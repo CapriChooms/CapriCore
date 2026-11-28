@@ -16,27 +16,24 @@ export class PanelFrames {
     this.observer = new ResizeObserver((entries) => {
       for (const { target } of entries) this.update(target);
     });
-    for (const host of document.querySelectorAll('[data-panel-cut]')) {
-      const svg = document.createElementNS(NS, 'svg');
-      svg.classList.add('panel-frame');
-      svg.setAttribute('aria-hidden', 'true');
-      svg.setAttribute('focusable', 'false');
-      for (const name of [
-        'panel-outline',
-        'panel-accent',
-        'panel-ghost-cyan',
-        'panel-ghost-pink',
-      ]) {
-        const path = document.createElementNS(NS, 'path');
-        path.setAttribute('class', name);
-        path.setAttribute('vector-effect', 'non-scaling-stroke');
-        svg.append(path);
-      }
-      host.append(svg);
-      this.panels.set(host, svg);
-      this.observer.observe(host);
-      this.update(host);
+    for (const host of document.querySelectorAll('[data-panel-cut]')) this.observe(host);
+  }
+  observe(host) {
+    if (this.panels.has(host)) return;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.classList.add('panel-frame');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    for (const name of ['panel-outline', 'panel-accent', 'panel-ghost-cyan', 'panel-ghost-pink']) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', name);
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(path);
     }
+    host.append(svg);
+    this.panels.set(host, svg);
+    this.observer.observe(host);
+    this.update(host);
   }
   update(host) {
     const svg = this.panels.get(host),

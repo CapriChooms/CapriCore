@@ -253,6 +253,7 @@ export async function* sseData(body) {
 
 const responseFailureCodes = new Set([
   'CONTEXT_COMPACTION_FAILED',
+  'CAPRI_CONTEXT_WINDOW_EXCEEDED',
   'CAPRI_MODEL_NOT_READY',
   'CAPRI_TOOL_LOOP',
   'CAPRI_TOOL_ENCODING',
@@ -354,6 +355,8 @@ function publicError(error, externalInference = false) {
       : 'The local model could not load. Free some memory or choose a smaller Qwen model, then try again.';
   if (error.code === 'CONTEXT_COMPACTION_FAILED')
     return 'Conversation context could not be compacted. Your history is preserved. Try a larger model or clear the current context in settings.';
+  if (error.code === 'CAPRI_CONTEXT_WINDOW_EXCEEDED')
+    return 'This request exceeds the model’s context window. Increase the context size in Language model settings or shorten the request.';
   if (error.name === 'TimeoutError') return 'Capri took too long to respond. You can try again.';
   if (/HTTP 401|HTTP 403/.test(error.message))
     return 'The local core rejected authentication. Check its configuration.';
@@ -651,7 +654,7 @@ export class ChatService {
     if (this.recentIds.size > 400) this.recentIds.delete(this.recentIds.values().next().value);
     const controller = new AbortController();
     const startedAt = Date.now();
-    let gatewayStartedAt;
+    let gatewayStartedAt, gatewayRequestOptions;
     const mediaPlayerTask = !input.mode && windowsMediaPlayerTask(input.text);
     const musicRequest =
       !input.mode &&
@@ -690,6 +693,7 @@ export class ChatService {
         ? recentOwner.text.slice(0, 800)
         : undefined;
     let phase = 'context';
+    let replyStage, replyDeadlineMs, replyDeadlineKind;
     let initialTextTimeoutMs = thinking
       ? Math.min(turnTimeoutMs, Math.max(this.firstTextTimeoutMs, this.thinkingFirstTextTimeoutMs))
       : this.firstTextTimeoutMs;
@@ -743,15 +747,16 @@ export class ChatService {
       spotifyStarted = false;
     const pendingTools = new Map(),
       seenTools = new Set();
-    const armDeadline = (ms) => {
+    const armDeadline = (
+      ms,
+      kind = pendingTools.size ? 'tool' : phase === 'model' ? 'first-text' : 'phase',
+    ) => {
       clearTimeout(firstTextTimer);
-      firstTextTimer = setTimeout(
-        () =>
-          firstTextDeadline.abort(
-            new DOMException('No reply text before deadline', 'TimeoutError'),
-          ),
-        ms,
-      );
+      firstTextTimer = setTimeout(() => {
+        replyDeadlineMs = ms;
+        replyDeadlineKind = kind;
+        firstTextDeadline.abort(new DOMException('No reply text before deadline', 'TimeoutError'));
+      }, ms);
       firstTextTimer.unref?.();
     };
     const toolProgress = (value) => {
@@ -798,13 +803,20 @@ export class ChatService {
         callId: value.callId,
       });
     };
-    const requestDeadline = (ms) =>
-      AbortSignal.any([controller.signal, firstTextDeadline.signal, AbortSignal.timeout(ms)]);
+    let turnDeadlineMs;
+    const requestDeadline = (ms) => {
+      turnDeadlineMs = ms;
+      return AbortSignal.any([
+        controller.signal,
+        firstTextDeadline.signal,
+        AbortSignal.timeout(ms),
+      ]);
+    };
     let requestSignal = requestDeadline(turnTimeoutMs);
     this.active.touchComputer = (awaitingApproval = false) => {
       // Human review is not a stalled model. The overall turn limit still applies.
       if (!requestSignal.aborted)
-        armDeadline(awaitingApproval ? this.timeoutMs : this.toolTimeoutMs);
+        armDeadline(awaitingApproval ? this.timeoutMs : this.toolTimeoutMs, 'tool');
     };
     const append = (value, factual = false) => {
       if (!value) return;
@@ -1478,6 +1490,17 @@ export class ChatService {
             (!input.mode && !thinking && dialogueOnly && conversationalTurn && !codeReview
               ? this.directLocalDialogue
               : null));
+      const gatewayToolScope = !tools || dialogueOnly ? 'dialogue' : domain;
+      // The decision to keep action tools can change after the reasoning prelude.
+      // OpenClaw only accepts non-off one-shot reasoning on dialogue/conversation.
+      const useConversationReasoning =
+        reasoningConversation &&
+        Boolean(
+          directDialogue || gatewayToolScope === 'dialogue' || gatewayToolScope === 'conversation',
+        );
+      const gatewayReasoningEffort = useConversationReasoning
+        ? reasoningEffort(interfaceState.reasoningEffort)
+        : 'off';
       const observation = smallTalk
         ? ''
         : observationText(interfaceState.screenObservation, input.text);
@@ -1528,7 +1551,7 @@ export class ChatService {
                 : []),
               ...(screenIdentity ? [screenIdentity] : []),
               conversationInstruction(interfaceState.languages, { compact: dialogueOnly }),
-              ...(reasoningConversation ? [reasoningInstruction] : []),
+              ...(useConversationReasoning ? [reasoningInstruction] : []),
               ...(this.active.webSearchOnly ? [WEB_SEARCH_INSTRUCTION] : []),
               ...(localToolTurn ? [localToolInstruction(localToolNames, localContextTurn)] : []),
               ...(styleChangedAt
@@ -1552,7 +1575,7 @@ export class ChatService {
             webContext;
       const directPayload = directDialogue
         ? lemonadeDialogue({
-            input: { ...input, thinking: reasoningConversation },
+            input: { ...input, thinking: useConversationReasoning },
             history: directSmallTalk ? [] : this.turnHistory(fresh),
             persona: this.persona(),
             languages: interfaceState.languages,
@@ -1581,6 +1604,12 @@ export class ChatService {
           : initialTextTimeoutMs,
       );
       gatewayStartedAt = performance.now();
+      replyStage = 'dispatched';
+      if (!directDialogue)
+        gatewayRequestOptions = {
+          gatewayToolScope: gatewayToolScope ?? 'full',
+          gatewayReasoningEffort,
+        };
       const response = directDialogue
         ? await directDialogue(directPayload, requestSignal)
         : await this.fetchImpl(`${this.gatewayUrl}/v1/chat/completions`, {
@@ -1597,14 +1626,8 @@ export class ChatService {
               'x-openclaw-message-channel': 'webchat',
               'x-capri-tool-progress': '1',
               'x-capri-trace-id': input.id,
-              ...(!tools || dialogueOnly
-                ? { 'x-capri-tools-once': 'dialogue' }
-                : domain
-                  ? { 'x-capri-tools-once': domain }
-                  : {}),
-              'x-capri-thinking-once': reasoningConversation
-                ? reasoningEffort(interfaceState.reasoningEffort)
-                : 'off',
+              ...(gatewayToolScope ? { 'x-capri-tools-once': gatewayToolScope } : {}),
+              'x-capri-thinking-once': gatewayReasoningEffort,
             },
             body: JSON.stringify({
               model: `openclaw/${this.agentId}`,
@@ -1622,7 +1645,9 @@ export class ChatService {
             }),
           });
       markResponseTiming('gateway_headers', { status: response.status });
+      replyStage = 'headers';
       if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
         if (this.npuDialogue) throw npuFailure();
         throw gatewayFailure(
           'CAPRI_GATEWAY_HTTP_ERROR',
@@ -1683,6 +1708,8 @@ export class ChatService {
           );
           if (/compaction|context overflow|prompt too large/i.test(detail))
             error.code = 'CONTEXT_COMPACTION_FAILED';
+          else if (/\bcontext window exceeded\b/i.test(detail))
+            error.code = 'CAPRI_CONTEXT_WINDOW_EXCEEDED';
           throw error;
         }
         if (packet.capri) {
@@ -1695,6 +1722,7 @@ export class ChatService {
         if (typeof delta !== 'string' || !delta) continue;
         if (!firstGatewayToken) {
           firstGatewayToken = true;
+          replyStage = 'delta';
           markResponseTiming('gateway_first_token');
         }
         received += delta.length;
@@ -1807,6 +1835,13 @@ export class ChatService {
           at: new Date().toISOString(),
           phase,
           elapsedMs: Date.now() - startedAt,
+          ...(replyStage ? { replyStage } : {}),
+          ...gatewayRequestOptions,
+          ...(reason?.name === 'TimeoutError' &&
+            requestSignal.aborted && {
+              replyDeadlineKind: replyDeadlineKind ?? 'turn',
+              replyDeadlineMs: replyDeadlineMs ?? turnDeadlineMs,
+            }),
           errorName: reason?.name ?? 'Error',
           ...(responseFailureCodes.has(reason?.code) ? { code: reason.code } : {}),
           ...(Object.hasOwn(modelPreparationErrors, reason?.cause?.code)

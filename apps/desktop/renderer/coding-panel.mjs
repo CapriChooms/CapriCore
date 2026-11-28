@@ -420,7 +420,7 @@ export class CodingPanel {
   }
   async open() {
     if (this.api.coding) this.show(await this.api.coding({ op: 'status' }));
-    this.ui.apply(this.ui.language);
+    this.ui.apply(this.ui.language, this.panel);
     return true;
   }
 }

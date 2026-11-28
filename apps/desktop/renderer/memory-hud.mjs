@@ -262,31 +262,23 @@ export class MemoryHUD {
       if (this.display.graphs.length) this.drawGraphs();
     });
     this.graphResize.observe(graphs);
-    toggle.onclick = (event) =>
-      this.changeDisplay(event.target.closest('[data-monitor-menu]') ? 'menu' : 'toggle');
+    this.settingsButton = toggle.querySelector('[data-monitor-open]');
+    this.styleButton = toggle.querySelector('[data-monitor-menu]');
+    this.settingsButton.onclick = () => this.openSettings('resources');
+    this.styleButton.onclick = () => this.openDisplayMenu();
     toggle.oncontextmenu = (event) => {
       event.preventDefault();
-      void this.changeDisplay('menu');
+      void this.openDisplayMenu();
     };
     toggle.onkeydown = (event) => {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        void this.changeDisplay('menu');
+        void this.openDisplayMenu();
       }
     };
     graphs.setAttribute('role', 'group');
     element.setAttribute('role', 'group');
-    this.contextButton.onclick = async () => {
-      if (this.openingContext) return;
-      this.openingContext = true;
-      try {
-        await this.api.openSettings('model-context');
-      } catch (error) {
-        this.onError(error.message);
-      } finally {
-        this.openingContext = false;
-      }
-    };
+    this.contextButton.onclick = () => this.openSettings('model-context');
     this.visibility = () => {
       if (document.hidden) {
         if (this.history.length) this.recordReading(systemMetrics(null));
@@ -297,11 +289,22 @@ export class MemoryHUD {
     };
     document.addEventListener('visibilitychange', this.visibility);
   }
-  async changeDisplay(action) {
+  async openSettings(section) {
+    if (this.openingSettings) return;
+    this.openingSettings = true;
+    try {
+      await this.api.openSettings(section);
+    } catch (error) {
+      this.onError(error.message);
+    } finally {
+      this.openingSettings = false;
+    }
+  }
+  async openDisplayMenu() {
     if (this.changingDisplay) return;
     this.changingDisplay = true;
     try {
-      await this.api.monitorDisplay(action);
+      await this.api.monitorDisplay('menu');
     } catch {
       this.onError('Monitor display could not be saved.');
     } finally {
@@ -309,15 +312,14 @@ export class MemoryHUD {
     }
   }
   displayLabel() {
-    const active = this.display.graphs.length > 0;
-    const label = this.ui.text(
-      active ? 'Collapse graphs' : this.active ? 'Expand graphs' : 'Show system resource graphs',
+    this.settingsButton.title = this.ui.text('Resource monitoring');
+    this.settingsButton.setAttribute('aria-label', this.settingsButton.title);
+    this.settingsButton.setAttribute(
+      'aria-description',
+      this.ui.text('Use the arrow or press Down to choose a monitor style.'),
     );
-    const shortcut = this.ui.text('Use the arrow or press Down to choose a monitor style.');
-    this.toggle.title = `${label} · ${shortcut}`;
-    this.toggle.setAttribute('aria-label', label);
-    this.toggle.setAttribute('aria-description', shortcut);
-    this.toggle.setAttribute('aria-pressed', String(active));
+    this.styleButton.title = this.ui.text('Chart style');
+    this.styleButton.setAttribute('aria-label', this.styleButton.title);
   }
   refreshLocale() {
     this.displayLabel();
@@ -554,6 +556,7 @@ export class MemoryHUD {
           const group = this.document.createElement('div');
           group.className = 'resource-warning-actions';
           for (const [label, section] of [
+            ['Resource monitoring', 'resources'],
             ['Change local model', 'local-model'],
             ['Change device', 'model-devices'],
             ['Use API', 'api'],
@@ -562,17 +565,7 @@ export class MemoryHUD {
             button.type = 'button';
             button.dataset.hitRegion = '';
             button.dataset.resourceAction = section;
-            button.onclick = async () => {
-              if (this.openingWarningSettings) return;
-              this.openingWarningSettings = true;
-              try {
-                await this.api.openSettings(section);
-              } catch (error) {
-                this.onError(error.message);
-              } finally {
-                this.openingWarningSettings = false;
-              }
-            };
+            button.onclick = () => this.openSettings(section);
             group.append(button);
             actions.push({ button, label });
           }

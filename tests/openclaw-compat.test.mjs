@@ -6,6 +6,30 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { applyOpenClawCompatibility } from '../scripts/openclaw-compat.mjs';
+import { d as toolPolicyRestrictsTools } from '../node_modules/openclaw/dist/tool-policy-14GRhbFd.mjs';
+import { n as buildAgentSystemPrompt } from '../node_modules/openclaw/dist/system-prompt-Dx_lziwQ.mjs';
+
+function companionPromptMode(attempt, promptMode = 'full') {
+  const manifest = JSON.parse(
+    readFileSync(new URL('../integrations/openclaw-compat/patches.json', import.meta.url), 'utf8'),
+  );
+  const patch = manifest.patches.find((entry) =>
+    entry.file.includes('attempt-system-prompt-prepare-'),
+  );
+  const declaration = patch.edits.find((edit) =>
+    edit.after.includes('const capriPersonalityPrompt ='),
+  ).after;
+  const compact = patch.edits.find((edit) =>
+    edit.after.includes('const capriLoopbackPrompt ='),
+  ).after;
+  const choose = new Function(
+    'attempt',
+    'toolPolicyRestricted',
+    'promptMode',
+    declaration + '\n' + compact + '\nreturn effectivePromptMode;',
+  );
+  return choose(attempt, toolPolicyRestrictsTools({ allow: attempt.toolsAllow }), promptMode);
+}
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), 'capri-compat-'));
@@ -147,4 +171,103 @@ test('an intentional Capri dialogue mask is distinct from broken tool allowlists
     { agentId: 'capri', toolsAllow: ['missing_plugin'] },
   ])
     assert.equal(allowed(attempt), false);
+});
+
+test('host-marked loopback companions keep a compact prompt across dialogue and tool scopes', () => {
+  const attempt = {
+    agentId: 'capri',
+    provider: 'capri-api',
+    model: { params: { capriLoopbackContext: true } },
+    extraSystemPrompt: 'CAPRI PERSONALITY (PERSONALITY.md):\nFixture persona',
+  };
+  for (const toolsAllow of [undefined, [], ['memory_search', 'memory_get'], ['desktop_control']]) {
+    const scoped = structuredClone({ ...attempt, toolsAllow });
+    const before = structuredClone(scoped);
+    assert.equal(companionPromptMode(scoped), 'minimal');
+    assert.deepEqual(scoped, before, 'prompt selection must not change admitted tool policies');
+  }
+  assert.equal(companionPromptMode(attempt, 'none'), 'none', 'raw model prompts stay raw');
+  assert.equal(companionPromptMode(attempt, 'minimal'), 'minimal');
+});
+
+test('compact loopback selection preserves hosted, unmarked and unrelated upstream behavior', () => {
+  const attempt = {
+    agentId: 'capri',
+    provider: 'capri-api',
+    model: { params: { capriLoopbackContext: true } },
+    extraSystemPrompt: 'CAPRI PERSONALITY (PERSONALITY.md):\nFixture persona',
+    toolsAllow: [],
+  };
+  for (const change of [
+    { agentId: 'other' },
+    { provider: 'other' },
+    { model: undefined },
+    { model: { params: {} } },
+    { model: { params: { capriLoopbackContext: false } } },
+    { model: { params: { capriLoopbackContext: 'true' } } },
+    { model: { params: { capriLoopbackContext: 1 } } },
+    { extraSystemPrompt: 'Unrelated system instructions' },
+    { extraSystemPrompt: undefined },
+  ]) {
+    const unmarked = { ...attempt, ...change };
+    assert.equal(companionPromptMode(unmarked), 'full');
+    assert.equal(
+      companionPromptMode({ ...unmarked, toolsAllow: ['memory_search'] }),
+      'minimal',
+      'the existing upstream restriction still selects its compact prompt',
+    );
+  }
+  assert.equal(
+    companionPromptMode({
+      ...attempt,
+      provider: 'ollama',
+      model: {},
+      extraSystemPrompt: 'CURRENT DESKTOP INTERFACE:',
+    }),
+    'minimal',
+    'the existing local native companion route is unchanged',
+  );
+});
+
+test('compact loopback rendering retains memory and persona with exactly the admitted tool names', () => {
+  const contextFiles = [
+    { path: 'MEMORY.md', content: 'PUBLIC_FIXTURE_MEMORY_FACT' },
+    { path: 'USER.md', content: 'PUBLIC_FIXTURE_OWNER_FACT' },
+  ];
+  const originalContext = structuredClone(contextFiles);
+  const prompts = [];
+  const allTools = ['memory_search', 'memory_get', 'desktop_control'];
+  for (const toolsAllow of [[], ['memory_search', 'memory_get'], ['desktop_control']]) {
+    const attempt = {
+      agentId: 'capri',
+      provider: 'capri-api',
+      model: { params: { capriLoopbackContext: true } },
+      extraSystemPrompt: 'CAPRI PERSONALITY (PERSONALITY.md):\nPUBLIC_FIXTURE_PERSONA',
+      toolsAllow,
+    };
+    const prompt = buildAgentSystemPrompt({
+      promptMode: companionPromptMode(attempt),
+      workspaceDir: 'E:/fixture',
+      toolNames: [...toolsAllow],
+      contextFiles,
+      extraSystemPrompt: attempt.extraSystemPrompt,
+      runtimeInfo: { agentId: 'capri', model: 'capri-api/fixture' },
+    });
+    for (const fact of [
+      'PUBLIC_FIXTURE_MEMORY_FACT',
+      'PUBLIC_FIXTURE_OWNER_FACT',
+      'PUBLIC_FIXTURE_PERSONA',
+    ])
+      assert.ok(prompt.includes(fact), fact);
+    for (const tool of allTools)
+      assert.equal(prompt.includes(tool), toolsAllow.includes(tool), tool);
+    assert.doesNotMatch(prompt, /## Documentation|## Conversation Context/);
+    assert.match(prompt, /## Subagent Context/);
+    prompts.push(prompt);
+  }
+  const stableEnd =
+    prompts[0].indexOf('PUBLIC_FIXTURE_OWNER_FACT') + 'PUBLIC_FIXTURE_OWNER_FACT'.length;
+  for (const prompt of prompts)
+    assert.equal(prompt.slice(0, stableEnd), prompts[0].slice(0, stableEnd));
+  assert.deepEqual(contextFiles, originalContext);
 });

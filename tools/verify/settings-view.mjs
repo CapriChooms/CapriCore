@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** Open the real settings window without relying on an OS-native menu. */
-export async function settingsView(application, section) {
-  const primary = application.windows().find((page) => page.url() === 'capri://desktop/index.html');
-  if (!primary) throw new Error('Companion renderer unavailable');
-  await primary.evaluate((section) => window.capri.openSettings(section), section);
+export async function settingsView(application, section, activate) {
+  if (activate) await activate();
+  else {
+    const primary = application
+      .windows()
+      .find((page) => page.url() === 'capri://desktop/index.html');
+    if (!primary) throw new Error('Companion renderer unavailable');
+    await primary.evaluate((section) => window.capri.openSettings(section), section);
+  }
   for (let i = 0; i < 100; i++) {
     const page = application
       .windows()
@@ -26,7 +31,10 @@ export async function settingsView(application, section) {
               window.webContents.getURL() === 'capri://desktop/settings.html' && window.isVisible(),
           ),
         );
-        if (visible) return page;
+        if (visible) {
+          await page.locator('#companion[aria-busy="false"]').waitFor({ timeout: 20000 });
+          return page;
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('Settings renderer loaded but its native window did not appear');

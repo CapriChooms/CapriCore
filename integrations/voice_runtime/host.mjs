@@ -10,7 +10,8 @@ import {
 } from '../../packages/runtime/src/index.mjs';
 import { LANGUAGE_PACKS } from '../../apps/desktop/renderer/language-settings.mjs';
 import { waitForVoiceReady } from './readiness.mjs';
-import { voiceStartupError } from './startup-error.mjs';
+import { voiceStartupDetails, VOICE_COMMIT_MESSAGE } from './startup-error.mjs';
+import { assertPrivatePath } from '../../packages/runtime/src/safe-file.mjs';
 import {
   selectedVoiceModel,
   voiceRuntime,
@@ -64,7 +65,9 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
   const deviceKey = readModelDevices(root).voice;
   const { python, env: runtimeEnv } = voiceRuntime(root, selected, deviceKey);
   if (!existsSync(python))
-    throw new Error('Install the voice environment with setup-voice-training.cmd.');
+    throw Object.assign(new Error('Install the voice environment with setup-voice-training.cmd.'), {
+      code: 'CAPRI_VOICE_PYTHON_MISSING',
+    });
   const marker = managedProcess('companion-voice');
   if (
     marker &&
@@ -83,14 +86,19 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
     // Another Capri installation may already own this port. Do not load a second
     // CUDA model just to discover that binding the HTTP socket will fail.
     if (/^HTTP (?:401|403) from /.test(error.message))
-      throw new Error(
-        'Voice port belongs to another installation. Close its voice service before starting this one.',
+      throw Object.assign(
+        new Error(
+          'Voice port belongs to another installation. Close its voice service before starting this one.',
+        ),
+        { code: 'CAPRI_VOICE_PORT_BUSY' },
       );
     return null;
   });
   signal?.throwIfAborted();
   if (current && !managedProcess('companion-voice'))
-    throw new Error('Voice port belongs to an unmanaged process.');
+    throw Object.assign(new Error('Voice port belongs to an unmanaged process.'), {
+      code: 'CAPRI_VOICE_PORT_BUSY',
+    });
   if (
     current &&
     (current.protocolVersion !== 2 ||
@@ -104,6 +112,28 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
   signal?.throwIfAborted();
   const startedAt = Date.now();
   let worker = managedProcess('companion-voice');
+  const diagnoseWorkerFailure = (error) => {
+    signal?.throwIfAborted();
+    for (const record of ['voice-startup-status.json', 'voice-startup-error.json']) {
+      try {
+        const file = path.join(root, 'data/run', record);
+        assertPrivatePath(file);
+        const info = lstatSync(file);
+        if (!info.isFile() || info.nlink !== 1 || info.size > 4096) continue;
+        const details = voiceStartupDetails(JSON.parse(readFileSync(file, 'utf8')), {
+          pid: worker?.pid ?? error.servicePid,
+          startedAt,
+        });
+        if (!details || !Object.keys(details).length) continue;
+        if (details.code === 'CAPRI_VOICE_COMMIT_LIMIT')
+          return Object.assign(new Error(VOICE_COMMIT_MESSAGE, { cause: error }), details);
+        return Object.assign(error, details);
+      } catch {
+        // Preserve the original process error if diagnostics are unavailable.
+      }
+    }
+    return error;
+  };
   if (!current && !worker) {
     const device = await voiceDeviceLaunch(root, python, runtimeEnv, {
       qwen: selected.backend === 'qwen3-tts',
@@ -131,28 +161,16 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
         },
         deviceKey: device.key,
       },
-    );
+    ).catch((error) => {
+      throw diagnoseWorkerFailure(error);
+    });
   }
   const result = await waitForVoiceReady({
     health,
     isRunning: () => managedProcess('companion-voice') !== null,
     signal,
   }).catch((error) => {
-    if (signal?.aborted) throw error;
-    try {
-      const file = path.join(root, 'data/run/voice-startup-error.json'),
-        info = lstatSync(file);
-      if (info.isFile() && !info.isSymbolicLink() && info.size < 4096) {
-        const specific = voiceStartupError(JSON.parse(readFileSync(file, 'utf8')), {
-          pid: worker?.pid,
-          startedAt,
-        });
-        if (specific) throw specific;
-      }
-    } catch (specific) {
-      if (specific.code === 'CAPRI_VOICE_COMMIT_LIMIT') throw specific;
-    }
-    throw error;
+    throw diagnoseWorkerFailure(error);
   });
   if (
     result?.ready !== true ||
@@ -162,8 +180,11 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
     result.adapterSha256 !== expected.adapterSha256 ||
     result.activeEngine !== expectedEngine
   )
-    throw new Error(
-      'Running voice service does not match the selected profile. Restart Capri with stop.cmd.',
+    throw Object.assign(
+      new Error(
+        'Running voice service does not match the selected profile. Restart Capri with stop.cmd.',
+      ),
+      { code: 'CAPRI_VOICE_PROFILE_MISMATCH' },
     );
   return result;
 }

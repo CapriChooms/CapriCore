@@ -2,6 +2,14 @@
   container-type: inline-size;
 }
 
+#avatar-gallery-panel > .settings-help-row {
+  justify-content: start;
+}
+
+#avatar-gallery-panel > .settings-help-row > h2 {
+  flex: 0 1 auto;
+}
+
 .avatar-gallery {
   min-inline-size: 0;
 }

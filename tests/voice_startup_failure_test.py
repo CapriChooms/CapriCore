@@ -1,10 +1,27 @@
 import unittest
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from integrations.voice_runtime.startup_failure import startup_failure, memory_status
+from integrations.voice_runtime.startup_failure import VoiceStartupStatus, startup_failure, memory_status
 from integrations.asr_runtime.protocol import rejection_code
 from integrations.voice_runtime.failure import inference_failure
 
 class StartupFailureTests(unittest.TestCase):
+    def test_startup_status_is_replaced_with_the_failed_stage_and_safe_code(self):
+        with TemporaryDirectory() as folder:
+            status = VoiceStartupStatus(Path(folder))
+            status.record('voice-imports')
+            self.assertEqual(json.loads(status.file.read_text())['startupStage'], 'voice-imports')
+            status.record('voice-warmup')
+            status.record(error=RuntimeError('CUDA out of memory at private model path'))
+            payload = status.file.read_text()
+            result = json.loads(payload)
+            self.assertEqual(result['startupStage'], 'voice-warmup')
+            self.assertEqual(result['code'], 'CAPRI_VOICE_CUDA_OOM')
+            self.assertNotIn('private model path', payload)
+            self.assertNotIn('voice-imports', payload)
+
     def test_runtime_diagnostics_contain_only_bounded_codes_not_exception_or_speech_text(self):
         class Limit(RuntimeError): code='CAPRI_VOICE_SPEECH_LIMIT'
         for error,code in [(Limit('private speech and token'), 'CAPRI_VOICE_SPEECH_LIMIT'),(RuntimeError('private speech and token'),'CAPRI_VOICE_INFERENCE_FAILED')]:

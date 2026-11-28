@@ -15,7 +15,12 @@ export class ButtonFeedback {
     document.addEventListener('visibilitychange', this.onVisibility);
   }
   press(button) {
-    if (!button.isConnected || button.disabled || button.getAttribute('aria-disabled') === 'true')
+    if (
+      button.hasAttribute('data-no-button-feedback') ||
+      !button.isConnected ||
+      button.disabled ||
+      button.getAttribute('aria-disabled') === 'true'
+    )
       return;
     this.animations.get(button)?.cancel();
     const surface = button.querySelector(':scope > .general-switch-track') ?? button;

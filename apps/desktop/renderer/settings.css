@@ -131,8 +131,7 @@ body.settings-window {
   inline-size: 76%;
   block-size: 31px;
 }
-#settings-loading::after,
-#companion[data-panel-loading] #settings-panel-loading::after {
+#settings-loading::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -144,8 +143,7 @@ body.settings-window {
   );
   transform: translateX(-100%);
 }
-[data-settings-loading] #settings-loading::after,
-#companion[data-panel-loading] #settings-panel-loading::after {
+[data-settings-loading] #settings-loading::after {
   animation: settings-placeholder-sweep 1.6s ease-in-out infinite;
 }
 @keyframes settings-placeholder-sweep {
@@ -153,25 +151,65 @@ body.settings-window {
     transform: translateX(100%);
   }
 }
-#settings-panel-loading {
-  display: none;
-  position: absolute;
-  inset: 14px;
-  overflow: hidden;
-  pointer-events: none;
+/* Retain each control's geometry while its panel loads. The sidebar stays live. */
+#companion [data-settings-pending] {
+  --control-placeholder: color-mix(
+    in srgb,
+    var(--settings-title) 15%,
+    var(--settings-card-surface)
+  );
 }
-#companion[data-panel-loading] #settings-panel-loading {
-  display: flex;
+#companion [data-settings-pending] :is(button, input, select, textarea, output, progress) {
+  appearance: none;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  box-shadow: none;
+  border-color: transparent !important;
+  background: var(--control-placeholder) !important;
 }
-#companion[data-panel-loading] #settings-forms {
+#companion [data-settings-pending] :is(input[type='range'], button, input[type='checkbox'])::before,
+#companion [data-settings-pending] :is(button, input)::after,
+#companion [data-settings-pending] :is(button, label) svg,
+#companion [data-settings-pending] :is(img, canvas) {
   visibility: hidden;
+}
+#companion [data-settings-pending] :is(label, .settings-help) {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  background-image: linear-gradient(var(--control-placeholder), var(--control-placeholder));
+  background-size: min(70%, 18rem) 0.75em;
+  background-position: left center;
+  background-repeat: no-repeat;
+}
+html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
+  background-position: right center;
+}
+#companion [data-settings-pending] .resource-monitor-grid:empty::before,
+#companion [data-settings-pending] .resource-monitor-grid:empty::after {
+  content: '';
+  min-block-size: 13rem;
+  border: 1px solid var(--settings-card-line);
+  background: radial-gradient(
+    circle at center,
+    var(--settings-panel-surface) 3rem,
+    var(--control-placeholder) 3rem 4.6rem,
+    var(--settings-panel-surface) 4.6rem
+  );
+}
+#companion [data-settings-pending] #avatar-gallery-items:empty {
+  min-block-size: 4rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--control-placeholder) 0 1.65rem,
+    transparent 1.65rem 2rem
+  );
 }
 @media (prefers-reduced-motion: reduce) {
   #settings-loading {
     transition: none;
   }
-  [data-settings-loading] #settings-loading::after,
-  #companion[data-panel-loading] #settings-panel-loading::after {
+  [data-settings-loading] #settings-loading::after {
     animation: none;
   }
 }
@@ -1120,6 +1158,11 @@ body.settings-window {
 .settings-window .settings-help {
   color: var(--settings-subtle);
 }
+.settings-window #wild-pranks-preview-status[data-active] {
+  color: var(--settings-title);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
 .settings-window .preferences-panel summary {
   color: var(--settings-title);
   cursor: pointer;
@@ -1540,29 +1583,51 @@ body.settings-window {
   margin: 0;
 }
 .settings-window :is(.settings-help-row, summary, legend) > .settings-info-button {
-  flex: 0 0 18px;
+  --info-frame: color-mix(in srgb, var(--settings-control-ink) 28%, var(--settings-control-line));
+  --info-surface: var(--settings-panel-surface);
+  --info-shape: polygon(
+    4px 0,
+    100% 0,
+    100% calc(100% - 4px),
+    calc(100% - 4px) 100%,
+    0 100%,
+    0 4px
+  );
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 20px;
   display: inline-grid;
   place-items: center;
-  inline-size: 18px;
-  block-size: 18px;
-  min-inline-size: 18px;
-  min-block-size: 18px;
+  inline-size: 20px;
+  block-size: 20px;
+  min-inline-size: 20px;
+  min-block-size: 20px;
   margin: 0;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--muted) 42%, transparent);
-  border-radius: 50%;
+  border: 0;
   clip-path: none;
   background: transparent;
-  color: var(--muted);
+  color: var(--settings-control-ink);
   box-shadow: none;
-  font:
-    600 italic 12px Georgia,
-    serif;
-  line-height: 1;
-  transition:
-    color 130ms ease,
-    border-color 130ms ease,
-    background 130ms ease;
+  font: 700 12px/1 var(--mono, monospace);
+}
+.settings-window .settings-info-button::before,
+.settings-window .settings-info-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--info-shape);
+  pointer-events: none;
+  transition: background-color 130ms ease;
+}
+.settings-window .settings-info-button::before {
+  z-index: -2;
+  background-color: var(--info-frame);
+}
+.settings-window .settings-info-button::after {
+  z-index: -1;
+  inset: 1px;
+  background-color: var(--info-surface);
 }
 .settings-window :is(summary, legend) > .settings-info-button {
   float: inline-end;
@@ -1571,10 +1636,18 @@ body.settings-window {
 .settings-window
   :is(.settings-help-row, summary, legend)
   > .settings-info-button:enabled:is(:hover, :focus-visible, [aria-expanded='true']) {
-  color: var(--cyan);
-  border-color: color-mix(in srgb, var(--cyan) 65%, transparent);
-  background: color-mix(in srgb, var(--cyan) 8%, transparent);
-  box-shadow: none;
+  --info-frame: var(--settings-control-ink);
+  --info-surface: var(--settings-control-hover);
+}
+.settings-window .settings-info-button:focus-visible {
+  outline: 1px solid var(--settings-control-ink);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-window .settings-info-button::before,
+  .settings-window .settings-info-button::after {
+    transition: none;
+  }
 }
 .computer-task-actions #computer-task-status {
   margin: 0;

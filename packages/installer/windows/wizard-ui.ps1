@@ -934,7 +934,10 @@ function Update-CapriPageControls{
             $choice.AccessibleName=Text-Capri 'voiceChoice'
             $choice.Enabled=$voiceItems.Count -gt 1
             $null=Add-CapriInfo 'voiceMode' 94
-            $null=Add-CapriLabel (Survey-Capri 'voiceHelp' 'info.voiceMode') 141 51
+            $voiceHelp=if(-not $voiceGpu -and $options.conversationLanguage -in $qwenVoice.languages){
+                Survey-Capri 'voiceCpuHelp' 'voiceHuggingFace'
+            }else{Survey-Capri 'voiceHelp' 'info.voiceMode'}
+            $null=Add-CapriLabel $voiceHelp 141 51
             $box=New-Object Capri.Setup.Cyberpunk.TextBox
             $box.Text=if($options.voiceMode -eq 'custom'){$options.voicePack}else{''}
             $box.ReadOnly=$true

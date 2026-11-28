@@ -11,13 +11,9 @@ import { SpriteImages } from './animation-director.mjs';
 import { faceAnimations, faceFrames } from './avatar-face-expressions.mjs';
 import { AvatarHeadpat } from './avatar-headpat.mjs';
 import { AvatarMouthLayer } from './avatar-mouth.mjs';
-import {
-  avatarFaceState,
-  composeAvatarFace,
-  loadAvatarFaceRig,
-  loadAvatarGestureFaces,
-} from './avatar-face-rig.mjs';
+import { avatarFaceState, composeAvatarFace, loadAvatarFaceRig, loadAvatarGestureFaces } from './avatar-face-rig.mjs';
 import { layeredBlinkAssets, prepareLayeredBlink } from './avatar-layered-blink.mjs';
+import { artKeyColors, artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import { AvatarSurfacePerformance } from './avatar-surface-performance.mjs';
 import {
   draw as drawTeleport,
@@ -120,10 +116,9 @@ export function galleryEntries({ frames = [], clips = [], defaultId = 'neutral',
     if (avatarPoseSegments(frame.id).length)
       add('sway-' + frame.id, 'Sway · ' + frame.label, 'sway', frame.id);
     if ((clips.length || isPose(frame)) && musicRig(frame.id)) {
-      const title =
-        frame.kind === 'reviewed_music'
-          ? musicTitle(frame.id)
-          : 'Music listening · ' + still(frame).title;
+      const title = frame.kind === 'reviewed_music'
+        ? musicTitle(frame.id)
+        : 'Music listening · ' + still(frame).title;
       add('dance-' + frame.id, title, 'music', frame.id);
     }
   }
@@ -141,7 +136,7 @@ function loadImage(url) {
 }
 
 async function registeredGalleryPose(image, id) {
-  const rig = await loadAvatarFaceRig();
+  const rig = await loadAvatarFaceRig(artKeyForImage(image));
   return composeAvatarFace(image, rig(image, id), avatarFaceState(id));
 }
 
@@ -149,6 +144,7 @@ export class AvatarGallery {
   constructor(panel, ui) {
     this.panel = panel;
     this.ui = ui;
+    this.artKey = '';
     this.stage = panel.querySelector('.avatar-gallery-stage');
     this.art = panel.querySelector('.avatar-gallery-art');
     this.poster = panel.querySelector('.avatar-gallery-poster');
@@ -323,6 +319,16 @@ export class AvatarGallery {
     } else this.refreshControls();
   }
 
+  setArtKey(key) {
+    if (this.artKey === key) return;
+    const playing = Boolean(this.run), scroll = this.items.scrollTop;
+    this.artKey = key;
+    if (!this.entries) return;
+    this.browse(this.category);
+    this.items.scrollTop = scroll;
+    if (playing && this.visible) void this.play();
+  }
+
   browse(category) {
     const changed = this.category !== category;
     this.category = category;
@@ -345,7 +351,7 @@ export class AvatarGallery {
       image.alt = '';
       image.loading = 'lazy';
       image.decoding = 'async';
-      image.src = entry.poster.url;
+      image.src = withArtKey(entry.poster.url, this.artKey);
       if (entry.poster.id === 'pose-sleep') image.dataset.frame = entry.poster.id;
       const label = document.createElement('span');
       thumbnail.append(image);
@@ -369,7 +375,7 @@ export class AvatarGallery {
     this.status.hidden = true;
     if (entry) {
       this.selection.set(this.category, entry.id);
-      this.poster.src = entry.poster.url;
+      this.poster.src = withArtKey(entry.poster.url, this.artKey);
       this.poster.dataset.frame = entry.poster.id;
       if (!entry.kind && isPose(entry.poster) && this.poster.currentSrc === this.poster.src)
         this.poseFace.update(this.poster, 'closed', entry.poster.id);
@@ -386,11 +392,7 @@ export class AvatarGallery {
 
   title(value) {
     if (value.startsWith('Music listening · '))
-      return (
-        this.ui.text('Music listening') +
-        ' · ' +
-        this.ui.text(value.slice('Music listening · '.length))
-      );
+      return this.ui.text('Music listening') + ' · ' + this.ui.text(value.slice('Music listening · '.length));
     return value.startsWith('Sway · ')
       ? this.ui.text('Sway') + ' · ' + this.ui.text(value.slice(7))
       : this.ui.text(value);
@@ -452,7 +454,7 @@ export class AvatarGallery {
     this.art.dataset.galleryPlaying = entry.id;
     this.refreshControls();
     try {
-      const source = await this.images.get(entry.poster.id);
+      const source = await this.images.get(entry.poster.id, this.artKey);
       if (this.run !== run) return;
       if (entry.kind === 'surface' && entry.id !== 'edge-hang') {
         const action = entry.action ?? entry.id;
@@ -471,7 +473,7 @@ export class AvatarGallery {
         return;
       }
       if (entry.kind === 'wave') {
-        this.wave ??= new AvatarWave(this.art, { canPlay: () => this.canPlay() });
+        this.wave ??= new AvatarWave(this.art, { canPlay: () => this.canPlay(), getArtKey: () => this.artKey });
         if (!(await this.wave.play({ shouldLoop: () => Boolean(this.loop) })) && this.run === run)
           this.unavailable();
         if (this.run === run) this.stop();
@@ -537,12 +539,13 @@ export class AvatarGallery {
   }
 
   async timeline(entry, source) {
+    const key = artKeyForImage(source);
     if (entry.kind === 'layered-face') {
       const [pose, eyes] = await Promise.all([
-        loadImage(layeredBlinkAssets.pose),
-        loadImage(layeredBlinkAssets.eyes),
+        loadImage(withArtKey(layeredBlinkAssets.pose, key)),
+        loadImage(withArtKey(layeredBlinkAssets.eyes, key)),
       ]);
-      const draw = prepareLayeredBlink(pose, eyes);
+      const draw = prepareLayeredBlink(pose, eyes, artKeyColors(key));
       return {
         duration: faceAnimations[entry.id].duration,
         paint: (ctx, time) => draw(ctx, resolution, faceAnimations[entry.id].sample(time)),
@@ -575,7 +578,7 @@ export class AvatarGallery {
         entry.sequence.map(async ({ id, ms }) => {
           duration += ms;
           const until = duration;
-          return { id, ms, until, image: await this.images.get(id) };
+          return { id, ms, until, image: await this.images.get(id, key) };
         }),
       );
       const effect = entry.effect && (await this.images.get(entry.effect.id));
@@ -596,8 +599,8 @@ export class AvatarGallery {
     if (entry.kind === 'intro') {
       const { frames, durationMs } = entry.intro;
       const [drawFace, ...images] = await Promise.all([
-        loadAvatarGestureFaces(),
-        ...frames.map(({ url }) => loadImage(url)),
+        loadAvatarGestureFaces(key),
+        ...frames.map(({ url }) => loadImage(withArtKey(url, key))),
       ]);
       return {
         duration: durationMs,
@@ -616,7 +619,7 @@ export class AvatarGallery {
     }
     if (entry.kind === 'music') {
       const animation = new MusicAnimation();
-      const pose = (this.musicPose ??= new MusicPoseLayer(resolution));
+      const pose = this.musicPose ??= new MusicPoseLayer(resolution);
       const notes = await Promise.all(this.notes.map(({ url }) => loadImage(url)));
       source = await registeredGalleryPose(source, entry.poster.id);
       if (!source.src) source.avatarTextureRevision ??= 1;

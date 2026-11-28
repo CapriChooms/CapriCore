@@ -47,11 +47,12 @@ import {
   settingsSection,
 } from './settings-registry.mjs';
 import { findSettings, indexSettings } from './settings-search.mjs';
+import { avatarArtKey } from './avatar-colors.mjs';
 import { SettingsLocation } from './settings-location.mjs';
 import { SettingsGuide } from './settings-guide.mjs';
 import { interferenceFrame } from './presence-model.mjs';
 import { CALL_VOICE_VOLUME_DEFAULT } from './call-audio-settings.mjs';
-import { dimmingFeatherWidth } from './dimming-settings.mjs';
+import { dimmingFeatherRatio } from './dimming-settings.mjs';
 import { CAMERA_BACKGROUND_COLOR, CAMERA_HEIGHT, CAMERA_WIDTH } from '../call-camera-protocol.mjs';
 
 const raw = window.capri,
@@ -179,6 +180,10 @@ general.innerHTML = `
       <button id="general-portrait" type="button" class="general-toggle" role="switch" aria-checked="false" aria-pressed="false" aria-describedby="general-portrait-help"><span>Keep portrait open</span><span class="general-switch-track" aria-hidden="true"></span></button>
       <p id="general-portrait-help">Keep the portrait visible. Turning this off restores the compact view.</p>
     </div>
+    <div id="general-login-startup-row" class="general-setting general-switch-row" hidden>
+      <button id="general-login-startup" type="button" class="general-toggle" role="switch" aria-checked="false" aria-pressed="false"><span>Start Capri at login</span><span class="general-switch-track" aria-hidden="true"></span></button>
+      <p id="general-login-startup-approval" hidden>Allow Capri in Login Items in System Settings.</p>
+    </div>
     <div class="general-setting general-switch-row">
       <button type="button" class="general-toggle" role="switch" data-window-action="focus-mode" aria-checked="false" aria-pressed="false" aria-describedby="general-focus-mode-help"><span>Focus mode</span><span class="general-switch-track" aria-hidden="true"></span></button>
       <p id="general-focus-mode-help">Hide both windows until you bring Capri back from the system tray.</p>
@@ -221,7 +226,13 @@ const shared = {
     return true;
   },
 };
-language = new LanguagePanel({ ...shared, confirm, onChange: () => renderNavigation() });
+language = new LanguagePanel({
+  ...shared,
+  confirm,
+  onChange: () => renderNavigation(),
+  cpuVoice: (languageId) => models.voices.cpuVoice(languageId),
+  openCpuVoice: async (languageId) => models.voices.openCpuVoice(languageId),
+});
 companion = new CompanionPanel({
   ...shared,
   confirm,
@@ -273,7 +284,8 @@ const credits = new CreditsPanel({
   ui,
   openProfile: (id) => api.communityLink(id).catch((error) => notice(error.message)),
 });
-let avatarGallery;
+let avatarGallery, resourceMonitor;
+let galleryArtKey = '';
 const developer = new DeveloperPanel({ api, ui, onError: notice });
 const discord = new DiscordPanel(shared);
 const music = new MusicListeningPanel({
@@ -577,6 +589,7 @@ function syncDraftActions() {
   );
   dirty.clear();
   for (const draft of changes) dirty.add(draft.panel);
+  document.body.toggleAttribute('data-unsaved-settings', changes.length > 0 || writes.size > 0);
   $('settings-draft-actions').hidden = !closeRequested || !changes.length;
   const locked = applyingDraft || resettingSettings;
   for (const id of ['settings-stay', 'settings-discard', 'settings-apply', 'settings-window-close'])
@@ -704,6 +717,7 @@ const companionSections = new Map(
       'Visual glitch',
       'Interface theme',
       'Portrait',
+      'Capri colors',
       'Desktop presentation',
       'System resource usage',
     ],
@@ -1058,8 +1072,7 @@ function showCallSetup() {
   const skill = 'capri.voice-calls';
   const enabled = skillState[skill]?.enabled === true;
   const ready = callAudio.callOutputReady === true && callAudio.mixingMic === true;
-  const pending =
-    pendingSkills.has(skill) || callAudioBusy || callSetupBusy || callSetup.busy === true;
+  const pending = pendingSkills.has(skill) || callAudioBusy || callSetupBusy || callSetup.busy === true;
   const phase = ready ? 'ready' : callSetup.phase === 'ready' ? 'idle' : callSetup.phase;
   const missing = phase === 'missing';
   const statuses = {
@@ -1121,10 +1134,7 @@ async function runCallSetup(action) {
       if (callAudio.supported) callOutputs = await raw.callAudioDevices();
     }
   } catch (error) {
-    const message = error.message.replace(
-      /^Error invoking remote method '[^']+': (?:Error: )?/,
-      '',
-    );
+    const message = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
     callSetup = { ...callSetup, phase: 'error', busy: false, error: message };
     notice(message);
   } finally {
@@ -1255,7 +1265,7 @@ $('general-reset-settings').onclick = async () => {
   syncDraftActions();
   let reset = false;
   try {
-    await Promise.allSettled([...writes, previewTail]);
+    await Promise.allSettled([...writes, previewTail, ...sectionLoads.values()]);
     const value = await raw.resetSettings();
     if (!value) return;
     reset = true;
@@ -1309,6 +1319,40 @@ for (const setting of windowToggles) {
     () => ({ [setting.action === 'portrait' ? 'portrait' : 'alwaysOnTop']: read() }),
   );
 }
+const loginStartupButton = $('general-login-startup');
+const loginStartupId = loginStartupButton.id;
+const loginStartupApproval = $('general-login-startup-approval');
+let savedLoginStartup = false;
+const readLoginStartup = () => loginStartupButton.getAttribute('aria-checked') === 'true';
+function showLoginStartup(value, force = false) {
+  $('general-login-startup-row').hidden = value?.available !== true;
+  loginStartupApproval.hidden = !value?.requiresApproval;
+  if (value?.requiresApproval)
+    loginStartupButton.setAttribute('aria-describedby', loginStartupApproval.id);
+  else loginStartupButton.removeAttribute('aria-describedby');
+  savedLoginStartup = value?.enabled === true;
+  if (force || !dirty.has(loginStartupId)) {
+    showGeneralToggle(loginStartupButton, savedLoginStartup);
+    captureDrafts(loginStartupId);
+  }
+}
+loginStartupButton.onclick = () => showGeneralToggle(loginStartupButton, !readLoginStartup());
+addDraft(
+  'general',
+  loginStartupId,
+  readLoginStartup,
+  async () => {
+    try {
+      showLoginStartup(await raw.loginStartup(readLoginStartup()), true);
+    } catch {
+      throw new Error('Could not change startup settings.');
+    }
+  },
+  () => showGeneralToggle(loginStartupButton, savedLoginStartup),
+);
+window.addEventListener('focus', () => {
+  void raw.loginStartup().then((value) => showLoginStartup(value)).catch(() => {});
+});
 for (const id of ['dimming-enabled', 'dimming-level', 'dimming-softness'])
   $(id).oninput = () => dimming(dimmingDraft());
 $('settings-portrait-zoom').oninput = () => {
@@ -1556,7 +1600,11 @@ function applyLanguage(locale) {
   settingsGuide.refresh();
   audioRouting.render();
   if (changed) speech.renderValue();
-  if (changed) avatarGallery?.translate();
+  if (changed) {
+    avatarGallery?.translate();
+    resourceMonitor?.render();
+    refreshDimmingSoftness();
+  }
   voiceApi.examples();
   voiceApi.sync();
   inference.refreshExamples();
@@ -1860,6 +1908,7 @@ const navGroups = SETTINGS_GROUPS.map(({ id, labels, sections, icon }) => {
   });
   return { group, title, labels, tabs };
 });
+models.bindIdleUnload(raw);
 const searchIndex = indexSettings(
   SETTINGS_SECTIONS.map(([section, sectionLabel, panel]) => ({
     section,
@@ -1911,7 +1960,7 @@ function renderNavigation() {
   );
 }
 
-let searchHighlight, pendingNavigation;
+let searchHighlight, navigationRevision = 0;
 function revealSearchMatch(match, panel) {
   const { target, label, heading, root } = match;
   if (!target?.isConnected) return;
@@ -1932,54 +1981,157 @@ function revealSearchMatch(match, panel) {
   focus.focus({ preventScroll: true });
 }
 
-async function navigate(id, focus = null, match = null) {
-  id = settingsSection(id);
-  if (busy || applyingDraft || resettingSettings || !SETTINGS_SECTIONS.some((s) => s[0] === id))
-    return;
-  settingsGuide.close({ restoreFocus: false });
-  if (current === 'microphone' && id !== current) {
-    stopMicrophoneMonitor();
-    companion.stopWakePreview();
-  }
-  rememberLocation();
-  locationSuspended = false;
-  busy = true;
-  settingsGuide.refresh();
-  panelLoading(true);
-  try {
-    if (id !== 'developer') developer.close();
-    if (id === 'avatar-gallery' && !avatarGallery) {
+const sectionLoaders = {
+  'avatar-gallery': async () => {
+    if (!avatarGallery) {
       const { AvatarGallery } = await import('./avatar-gallery.mjs');
       avatarGallery = new AvatarGallery($('avatar-gallery-panel'), ui);
+      avatarGallery.setArtKey(galleryArtKey);
       avatarGallery.load(latest.avatarGallery, latest.musicArtwork?.notes, latest.companion);
       avatarGallery.setVisible(settingsVisible);
+      avatarGallery.setActive(current === 'avatar-gallery');
     }
-    avatarGallery?.setActive(id === 'avatar-gallery');
-    if (current && id !== current) {
-      if (current === 'voice') void models.voices.stopPreview();
-      if (current === 'support') companion.showSupportFrame(false);
+  },
+  resources: async () => {
+    if (!resourceMonitor) {
+      const { ResourceMonitorPanel } = await import('./resource-monitor.mjs');
+      resourceMonitor = new ResourceMonitorPanel($('resource-monitor-panel'), ui, api, navigate);
+      resourceMonitor.setActive(current === 'resources' && settingsVisible);
+    }
+  },
+  personality: async () => {
+    if (dirty.has('personality-text')) return;
+    await companion.loadPersonality();
+    captureDrafts('personality-text');
+  },
+  microphone: () => devices(),
+  voice: async () => {
+    await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
+    language.windowsVoiceBlock = models.voices.value?.chatterboxInstallBlock;
+  },
+  models: () => models.refresh({ voice: false }),
+  api: () => inference.open(),
+  knowledge: () => knowledge.open({ privateMemory: false }),
+  'private-memory': () => knowledge.privateMemory.open(),
+  workflows: () => workflows.open(),
+  coding: () => coding.open(),
+  chess: () => chess.open(),
+  'user-tools': () => userTools.open(),
+  developer: () => developer.open(),
+  discord: async () => {
+    const pending = dirty.has('discord-panel');
+    await discord.open({ refresh: pending });
+    if (!pending) captureDrafts('discord-panel');
+  },
+  updates: () => updates.refresh(),
+  applications: () => applications.refresh({ includeComputer: false }),
+  computer: async () => {
+    const [access, task] = await Promise.all([
+      raw.computerAccessStatus(),
+      raw.computerTaskStatus(),
+    ]);
+    applications.showComputerAccess(access);
+    applications.showComputerTask(task);
+    if (!dirty.has('computer-access-panel')) {
+      await applications.appearance.open();
+      captureDrafts('computer-access-panel');
+    }
+  },
+  languages: () => language.refreshAvailability(),
+  audio: () => audioRouting.open(),
+  time: () => time.refresh(),
+  files: () => files.recovery(),
+  screen: () => screenCommand({ action: 'state' }),
+  calls: () => runCallAudio('state'),
+  'youtube-music': () => runYouTubeMusic('status'),
+  music: async () => {
+    const pending = dirty.has(music.panel.id);
+    await music.open({ preserveDraft: pending });
+    if (!pending) captureDrafts(music.panel.id);
+  },
+};
+const sectionLoads = new Map();
+function loadSection(id) {
+  if (!sectionLoads.has(id)) {
+    const loading = Promise.resolve()
+      .then(sectionLoaders[id])
+      .finally(() => sectionLoads.delete(id));
+    sectionLoads.set(id, loading);
+  }
+  return sectionLoads.get(id);
+}
+
+function presentSettingsShell() {
+  if (firstContentFrame) return;
+  firstContentFrame = (async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    finishSettingsLoading();
+    settingsGuide.refresh();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await raw.settingsRendered();
+  })().catch((error) => {
+    console.error('Settings first frame failed:', error);
+    notice(error.message);
+    firstContentFrame = null;
+  });
+}
+
+async function navigate(id, focus = null, match = null) {
+  id = settingsSection(id);
+  const row = SETTINGS_SECTIONS.find(([section]) => section === id);
+  if (!row || applyingDraft || resettingSettings) return;
+  const revision = ++navigationRevision;
+  try {
+    const previous = current;
+    const panel = $(row[2]);
+    const panels = id === 'microphone' ? [panel, companion.panel] : [panel];
+    const needsLoad =
+      Object.hasOwn(sectionLoaders, id) &&
+      (id !== 'resources' || !resourceMonitor) &&
+      (id !== 'avatar-gallery' || !avatarGallery);
+    rememberLocation();
+    locationSuspended = false;
+    current = id;
+    busy = needsLoad;
+    navigation.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    navigation.querySelector('[data-section="' + id + '"]')?.setAttribute('aria-current', 'page');
+    settingsGuide.close({ restoreFocus: false });
+    if (previous && previous !== id) {
+      if (previous === 'microphone') {
+        stopMicrophoneMonitor();
+        companion.stopWakePreview();
+      }
+      if (previous === 'voice') {
+        void models.voices.stopPreview();
+        voiceApi.clear();
+      }
+      if (previous === 'api') inference.clear();
+      if (previous === 'developer') developer.close();
+      if (previous === 'support') companion.showSupportFrame(false);
       closeRequested = false;
       notice();
     }
-    const row = SETTINGS_SECTIONS.find((s) => s[0] === id);
+    avatarGallery?.setActive(id === 'avatar-gallery');
+    resourceMonitor?.setActive(id === 'resources' && settingsVisible);
     if (id !== 'dialogue') companion.savedMemory.close();
-    current = id;
-    for (const panel of document.querySelectorAll('.preferences-panel, #dimming-panel'))
-      panel.hidden = true;
-    const panel = $(row[2]);
+    panelLoading(needsLoad ? panels : []);
+    for (const candidate of document.querySelectorAll('.preferences-panel, #dimming-panel'))
+      candidate.hidden = !panels.includes(candidate);
     panel.dataset.panelCut ??= '12';
-    panel.hidden = false;
+    frames ??= new PanelFrames();
+    frames.observe(panel);
     if (SKILL_BY_SECTION[id]) panel.prepend(skillHeader);
-    skillHeader.hidden = !SKILL_BY_SECTION[id];
+    showSkillSettings();
+    settingsGuide.refresh();
     if (id === 'voice' || id === 'microphone') {
       const languageControls = id === 'voice' ? voiceLanguageControls : recognitionLanguageControls;
       languageControls.lastElementChild.before(speechInstallation);
     }
     language.installScope = id === 'voice' || id === 'microphone' ? id : null;
-    language.details();
+    if (language.installScope) language.details();
     companion.panel.toggleAttribute('data-microphone-section', id === 'microphone');
-    if (panel === companion.panel || id === 'microphone') {
-      await companion.open(true, ['bug', 'support'].includes(id) ? id : 'settings');
+    if (panels.includes(companion.panel)) {
+      companion.showTab(['bug', 'support'].includes(id) ? id : 'settings');
       if (!['bug', 'support'].includes(id))
         $('companion-panel-title').textContent = ui.text(
           id === 'microphone' ? 'Wake acknowledgement' : row[1],
@@ -1988,105 +2140,62 @@ async function navigate(id, focus = null, match = null) {
       for (const node of groups.values()) node.hidden = !allowed.includes(node);
       windowDimming.hidden = id !== 'window';
     }
-    if (id === 'microphone') await devices();
+    if (id === 'voice') showVoiceSource(focus === 'api' ? 'api' : 'local');
+    else voiceApi.panel.hidden = true;
+    restoreLocation();
+    presentSettingsShell();
+    if (needsLoad) {
+      // Paint the selected section before requests or dynamic modules hydrate it.
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      if (revision !== navigationRevision) return;
+      await loadSection(id);
+      if (revision !== navigationRevision) return;
+      for (const view of panels) ui.apply(ui.language, view);
+    }
     if (id === 'voice') {
-      await effects.open(true);
-      await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
-      showVoiceSource(voiceApi.value?.enabled ? 'api' : 'local');
-    } else {
-      voiceApi.panel.hidden = true;
-      voiceApi.clear();
-    }
-    if (id === 'models') await models.open(true);
-    if (id !== 'api') inference.clear();
-    if (id === 'api') await inference.open();
-    if (id === 'knowledge') await knowledge.open({ privateMemory: false });
-    if (id === 'private-memory') await knowledge.privateMemory.open();
-    if (id === 'workflows') await workflows.open();
-    if (id === 'coding') await coding.open();
-    if (id === 'chess') await chess.open();
-    if (id === 'user-tools') await userTools.open();
-    if (id === 'developer') await developer.open();
-    if (id === 'discord') {
-      const pending = dirty.has('discord-panel');
-      await discord.open({ refresh: pending });
-      if (!pending) captureDrafts('discord-panel');
-    }
-    if (id === 'updates') await updates.open(true);
-    if (id === 'applications') await applications.open(true);
-    if (id === 'computer') {
-      applications.showComputerAccess(await raw.computerAccessStatus());
-      applications.showComputerTask(await raw.computerTaskStatus());
-      if (!dirty.has('computer-access-panel')) {
-        await applications.appearance.open();
-        captureDrafts('computer-access-panel');
-      }
-    }
-    if (id === 'languages') await language.open(true);
-    if (id === 'audio') await audioRouting.open();
-    if (id === 'time') await time.refresh();
-    if (id === 'files') await files.recovery();
-    if (id === 'screen') await screenCommand({ action: 'state' });
-    if (id === 'calls') await runCallAudio('state');
-    if (id === 'youtube-music') void runYouTubeMusic('status');
-    if (id === 'music') {
-      const pending = dirty.has(music.panel.id);
-      await music.open({ preserveDraft: pending });
-      if (!pending) captureDrafts(music.panel.id);
+      language.details();
+      showVoiceSource(
+        ['api', 'local'].includes(focus) ? focus : voiceApi.value?.enabled ? 'api' : 'local',
+      );
     }
     captureDrafts();
     syncDraftActions();
     queuePreview();
-    frames?.destroy();
-    frames = new PanelFrames();
-    await settingsGuide
-      .prepare()
-      .catch((error) => console.error('Settings guide unavailable:', error));
-    applyLanguage(ui.language);
-    renderNavigation();
-    await document.fonts.ready;
-    if (id === 'credits') credits.paintTeamRays();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    panelLoading(false);
-    finishSettingsLoading();
+    panelLoading();
     restoreLocation();
     if (id === 'coding') coding.revealPending();
-    if (id === 'credits') void credits.open();
+    if (id === 'credits') {
+      credits.paintTeamRays();
+      void credits.open();
+    }
+    const focusControl = {
+      models: {
+        context: 'models-context',
+        devices: 'model-device-language',
+        model: 'models-choice',
+        idle: 'models-idle-unload',
+      },
+      voice: { api: 'voice-source-api', local: 'voice-source-local' },
+    }[id]?.[focus];
     if (match) revealSearchMatch(match, panel);
-    else if (id === 'models' && ['context', 'devices', 'model'].includes(focus)) {
-      const control = $(
-        { context: 'models-context', devices: 'model-device-language', model: 'models-choice' }[
-          focus
-        ],
-      );
+    else if (focusControl) {
+      const control = $(focusControl);
       control.scrollIntoView({ block: 'center', behavior: 'instant' });
       const target = control.disabled ? (control.closest('.settings-card') ?? panel) : control;
       if (target !== control) target.tabIndex = -1;
       target.focus({ preventScroll: true });
     }
   } catch (error) {
-    notice(error.message);
+    if (revision === navigationRevision) notice(error.message);
   } finally {
-    busy = false;
-    panelLoading(false);
-    settingsGuide.refresh();
-    rememberLocation();
-    if (current && !firstContentFrame) {
-      // Native ready-to-show can fire for the empty shell. Acknowledge only
-      // after the selected form, translations, fonts and layout have painted.
-      firstContentFrame = (async () => {
-        await document.fonts.ready;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        await raw.settingsRendered();
-      })().catch((error) => {
-        console.error('Settings first frame failed:', error);
-        notice(error.message);
-        firstContentFrame = null;
-      });
+    if (revision === navigationRevision) {
+      busy = false;
+      panelLoading();
+      rememberLocation();
+      void settingsGuide
+        .prepare()
+        .catch((error) => console.error('Settings guide unavailable:', error));
     }
-    const next = pendingNavigation;
-    pendingNavigation = null;
-    if (next) void navigate(next.section, next.focus);
   }
 }
 function dimming(value) {
@@ -2094,11 +2203,16 @@ function dimming(value) {
   $('dimming-level').value = value.level;
   $('dimming-softness').value = value.softness;
   $('dimming-level-value').textContent = value.level + '%';
-  const softness = ui.text('{value} px', {
-    value: new Intl.NumberFormat(ui.language).format(dimmingFeatherWidth(value.softness)),
-  });
+  refreshDimmingSoftness();
+}
+function refreshDimmingSoftness() {
+  const input = $('dimming-softness');
+  const softness = new Intl.NumberFormat(ui.language, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  }).format(dimmingFeatherRatio(Number(input.value)));
   $('dimming-softness-value').textContent = softness;
-  $('dimming-softness').setAttribute('aria-valuetext', softness);
+  input.setAttribute('aria-valuetext', softness);
 }
 function showAvatarLayout(value) {
   $('settings-portrait-zoom').value = Math.round(value.zoom * 100);
@@ -2106,6 +2220,7 @@ function showAvatarLayout(value) {
 }
 function applyReset(value) {
   revisions = value.settingsVersions;
+  showLoginStartup(value.loginStartup, true);
   windowToggles[0].saved = value.alwaysOnTop;
   windowToggles[1].saved = value.portrait;
   for (const setting of windowToggles) showGeneralToggle($(setting.id), setting.saved);
@@ -2150,13 +2265,15 @@ function show(snapshot) {
   applications.showSpotify(snapshot.spotify);
   models.setConversationLanguage(snapshot.languages.conversation);
   models.show(snapshot.models);
-  if (!models.idleUnload) models.bindIdleUnload(raw);
   models.setIdleUnload(snapshot.modelIdlePolicy);
   updates.show(snapshot.updates);
   companion.show(snapshot.companion);
+  galleryArtKey = avatarArtKey(snapshot.companion?.avatarColors);
+  avatarGallery?.setArtKey(galleryArtKey);
   captureDrafts(companionPanelId);
   effects.show(snapshot.voiceEffects);
   effects.availability(!snapshot.activeTurnId && snapshot.voice.language !== 'off');
+  language.platform = snapshot.speechPlatform ?? 'win32';
   language.installed(snapshot.recognitionAvailability, snapshot.speechAvailability);
   language.installStatus(snapshot.speechInstallation);
   language.externalVoice = snapshot.voice.source === 'api';
@@ -2169,6 +2286,7 @@ function show(snapshot) {
   music.show(snapshot.musicListening);
   time.show(snapshot.time);
   dimming(snapshot.dimming);
+  showLoginStartup(snapshot.loginStartup, true);
   windowToggles[0].saved = snapshot.windowSettings?.alwaysOnTop !== false;
   windowToggles[1].saved = snapshot.presence?.pinned === true;
   for (const setting of windowToggles) showGeneralToggle($(setting.id), setting.saved);
@@ -2214,9 +2332,14 @@ function event(value) {
     syncCameraPreview();
     credits.setVisible(value.visible === true);
     avatarGallery?.setVisible(settingsVisible);
+    resourceMonitor?.setActive(settingsVisible && current === 'resources');
     developer.setVisible(value.visible === true && current === 'developer');
     if (value.visible === true && current === 'developer') void developer.refresh();
     return;
+  }
+  if (value.type === 'companion.settings') {
+    galleryArtKey = avatarArtKey(value.settings?.avatarColors);
+    avatarGallery?.setArtKey(galleryArtKey);
   }
   if (value.preview === true) return;
   if (value.type === 'companion.settings' && value.monitorChange && companionDraft.baseline) {
@@ -2298,7 +2421,6 @@ function event(value) {
     return;
   }
   if (value.type === 'settings.resume') {
-    pendingNavigation = null;
     if (!document.hidden) rememberLocation();
     lastPreview = undefined;
     locationSuspended = false;
@@ -2311,9 +2433,7 @@ function event(value) {
   }
   if (value.type === 'settings.navigate') {
     lastPreview = undefined;
-    // A shortcut can reopen Settings before the previous pane finishes painting.
-    if (busy) pendingNavigation = value;
-    else void navigate(value.section, value.focus);
+    void navigate(value.section, value.focus);
     return;
   }
   if (value.type === 'settings.close-request') {
@@ -2350,6 +2470,10 @@ function event(value) {
   if (value.type === 'settings.call-setup') {
     callSetup = value.state ?? { phase: 'idle' };
     showCallAudio();
+    return;
+  }
+  if (value.type === 'settings.cursor-prank-progress') {
+    companion.showPrankProgress(value.seconds);
     return;
   }
   if (value.type === 'confirmation.request') {
@@ -2442,8 +2566,10 @@ function event(value) {
     language.installStatus(value.settings ?? value);
     models.voices.speechStatus(value.settings ?? value);
   }
-  if (value.type === 'speech-components')
+  if (value.type === 'speech-components') {
     language.installed(value.recognitionAvailability, value.speechAvailability);
+    language.details();
+  }
   if (value.type === 'voice.settings') {
     latest.voice = value;
     if (audioRouting.value?.voiceVolume !== value.volume)
@@ -2542,7 +2668,6 @@ try {
   const snapshot = await raw.bootstrap();
   await prepareInterfaceLocale(snapshot.languages.interface);
   show(snapshot);
-  await companion.loadPersonality().catch((error) => notice(error.message));
   for (const draft of drafts)
     if (!['microphone-device', 'discord-panel', 'computer-access-panel'].includes(draft.panel))
       draft.baseline = draft.read();

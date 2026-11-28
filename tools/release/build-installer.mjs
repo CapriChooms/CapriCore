@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { exportSource } from './source-export.mjs';
 import { buildCamera } from './build-camera.mjs';
 import { root, writeJsonAtomic } from '../../packages/runtime/src/index.mjs';
-import { fileHash } from '../../packages/installer/src/download.mjs';
+import { fetchArtifact, fileHash } from '../../packages/installer/src/download.mjs';
 import { exportVoicePack } from './voice-pack-export.mjs';
 import { parseVersion, REPOSITORY } from '../../packages/updater/src/releases.mjs';
 import { validateInstallerCatalog } from '../localization/installer-catalog.mjs';
@@ -92,6 +92,11 @@ if (russianOptions.length)
     path.join(voice.directory, 'russian'),
   );
 const camera = await buildCamera(path.join(folder, 'camera-pack'));
+const { uv } = JSON.parse(
+  readFileSync(path.join(source.destination, 'config/installer.json'), 'utf8'),
+).artifacts;
+const uvArchive = path.join(folder, 'uv-runtime.zip');
+copyFileSync(await fetchArtifact(uv, path.join(root, '.runtime/installer/downloads')), uvArchive);
 const result = spawnSync(
   'powershell.exe',
   [
@@ -109,6 +114,8 @@ const result = spawnSync(
     version,
     '-CameraPack',
     camera,
+    '-UvArchive',
+    uvArchive,
     ...(voice ? ['-VoicePack', voice.directory] : []),
     ...signingArguments,
   ],

@@ -196,6 +196,7 @@ try {
       false,
     );
     const expected = section === 'model-context' ? 'models' : section;
+    await settings.locator('#companion[aria-busy="false"]').waitFor();
     assert.equal(
       await settings
         .locator('#settings-navigation [aria-current="page"]')

@@ -17,6 +17,8 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+.developer-toolbar > :is(label, .settings-help-row) {
   margin-inline-start: auto;
 }
 .developer-metrics {
@@ -140,7 +142,7 @@
   -webkit-user-select: text;
 }
 @media (max-width: 500px) {
-  .developer-toolbar label {
+  .developer-toolbar > :is(label, .settings-help-row) {
     margin-inline-start: 0;
   }
   .developer-metric strong {

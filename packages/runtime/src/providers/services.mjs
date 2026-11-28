@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { root, resourceRoot, requireExecutable } from '../host/paths.mjs';
 import { nodePath, llamaPath, openclawPath } from '../host/executables.mjs';
@@ -23,6 +25,26 @@ export async function stopManaged(name) {
 }
 
 let startingLlama;
+const run = promisify(execFile);
+
+export async function checkLinuxLlama(executable, { signal, execute = run } = {}) {
+  try {
+    await execute(executable, ['--version'], { timeout: 4500, maxBuffer: 32768, signal });
+  } catch (error) {
+    signal?.throwIfAborted();
+    const libc = /\bGLIBC_[0-9.]+['` ]* not found/i.test(error.stderr ?? '');
+    throw Object.assign(
+      new Error(
+        libc
+          ? 'This llama.cpp binary needs a newer glibc. Install a llama-server build for this Linux distribution.'
+          : 'llama-server could not start. Check that it is executable and built for this Linux distribution.',
+        { cause: error },
+      ),
+      { code: libc ? 'CAPRI_LLAMA_LINUX_GLIBC' : 'CAPRI_LLAMA_BUNDLE_INCOMPLETE' },
+    );
+  }
+}
+
 export function startLlama(rt, options) {
   startingLlama ??= startLocalLlama(rt, options).finally(() => {
     startingLlama = null;
@@ -98,6 +120,7 @@ async function startLocalLlama(
       },
     );
   }
+  if (process.platform === 'linux') await checkLinuxLlama(llamaPath, { signal });
   const id = preferences.language;
   const explicit = id !== 'auto' && id !== 'cpu' && !id.startsWith('npu-');
   const device = explicit

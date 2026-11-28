@@ -20,8 +20,15 @@ import {
   speechComponentSelection,
   speechPackAsset,
   SPEECH_GPU_UNSUPPORTED,
+  SPEECH_INSTALL_PLATFORM_UNSUPPORTED,
 } from '../packages/installer/src/speech-components.mjs';
 import { SpeechInstallService } from '../apps/desktop/speech-install-service.mjs';
+import {
+  SPEECH_ROCM_GPU_UNSUPPORTED,
+  SPEECH_ROCM_WINDOWS_UNSUPPORTED,
+  windowsVoiceBackend,
+  windowsVoiceGpuError,
+} from '../packages/runtime/src/hardware/voice-gpu.mjs';
 import { cacheBundledVoicePack } from '../packages/installer/src/voice-pack.mjs';
 import { listReleases } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
@@ -42,6 +49,26 @@ function fixture() {
     copyFileSync(path.join(root, 'config', file), path.join(folder, 'config', file));
   return folder;
 }
+
+test('the macOS preview does not download Windows speech dependencies', async () => {
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'darwin',
+        recognitionReady: () => false,
+        download: () => assert.fail('Windows artifacts must not be downloaded on macOS.'),
+        execute: () => assert.fail('Windows setup scripts must not run on macOS.'),
+      }),
+  });
+  service.start({ speech: 'off', recognition: 'en' });
+  await service.task;
+  assert.equal(service.snapshot().errorCode, 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED');
+  assert.equal(service.snapshot().error, SPEECH_INSTALL_PLATFORM_UNSUPPORTED);
+  assert.equal(service.snapshot().failedStage, 'checking');
+});
 function unpackCommand(args) {
   const component = args[args.indexOf('-Component') + 1];
   const names = {
@@ -618,8 +645,9 @@ test('an unsupported GPU is shown as a specific voice installation error', async
 });
 
 test('French voice on an unsupported Radeon stops before disk or network work with an actionable error', async () => {
+  const folder = fixture();
   const service = new SpeechInstallService({
-    root: fixture(),
+    root: folder,
     node: process.execPath,
     install: (selection, options) =>
       installSpeechComponents(selection, {
@@ -627,8 +655,11 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
         voiceReady: () => false,
         hardware: async () => ({
           platform: 'win32',
-          osRelease: '10.0.26100',
-          gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 6700 XT' }],
+          osRelease: '10.0.26300',
+          gpus: [
+            { vendor: 'amd', name: 'AMD Radeon RX 7600 XT', memoryKind: 'dedicated' },
+            { vendor: 'amd', name: 'AMD Radeon(TM) Graphics', memoryKind: 'shared' },
+          ],
         }),
         free: () => assert.fail('Unsupported GPU is checked before storage.'),
         download: () => assert.fail('Unsupported GPU must not download CUDA or model files.'),
@@ -640,7 +671,34 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
   assert.equal(service.snapshot().phase, 'error');
   assert.equal(service.snapshot().failedStage, 'checking');
   assert.equal(service.snapshot().selection.speech, 'fr');
-  assert.equal(service.snapshot().errorCode, 'CAPRI_VOICE_GPU_UNSUPPORTED');
-  assert.equal(service.snapshot().error, SPEECH_GPU_UNSUPPORTED);
+  assert.equal(service.snapshot().errorCode, 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED');
+  assert.equal(service.snapshot().error, SPEECH_ROCM_GPU_UNSUPPORTED);
   assert.equal(service.snapshot().progress, null);
+  const { event, code, stage, ...metadata } = JSON.parse(
+    readFileSync(path.join(folder, 'logs/speech-install.log'), 'utf8').trim(),
+  );
+  assert.deepEqual(
+    { event, code, stage },
+    {
+      event: 'failure',
+      code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      stage: 'checking',
+    },
+  );
+  assert.deepEqual(Object.keys(metadata).sort(), ['schemaVersion', 'service', 'time']);
+});
+
+test('ROCm distinguishes a Windows version requirement from an unsupported card and defers to CUDA', () => {
+  const hardware = {
+    platform: 'win32',
+    osRelease: '10.0.19045',
+    gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 9070 GRE' }],
+  };
+  assert.equal(windowsVoiceGpuError(hardware).message, SPEECH_ROCM_WINDOWS_UNSUPPORTED);
+  assert.equal(windowsVoiceGpuError(hardware).code, 'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED');
+  assert.equal(windowsVoiceBackend({ ...hardware, osRelease: '10.0.26100' }), 'rocm');
+  assert.equal(
+    windowsVoiceBackend({ ...hardware, gpus: [...hardware.gpus, { vendor: 'nvidia' }] }),
+    'cuda',
+  );
 });

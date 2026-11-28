@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
+import { loopbackPreflightOutputBudget } from '../packages/runtime/src/config/context-policy.mjs';
+import { t as resolveEffectiveCompactionReserveTokens } from '../node_modules/openclaw/dist/agent-compaction-constants-DmXQuPyL.mjs';
 
 // Execute the actual pinned runner with its external services replaced. The
 // preparation deliberately never finishes; no real Gateway or owner data is used.
@@ -14,6 +16,58 @@ const implementation = source.slice(
   source.indexOf('async function runMemoryFlushIfNeeded(params) {'),
   source.indexOf('async function recordMemoryFlushFailure('),
 );
+
+test('outer session preflight uses the loopback turn reserve without disabling true pressure', () => {
+  const part = (start, end) => {
+    const offset = source.indexOf(start);
+    const finish = source.indexOf(end, offset + 1);
+    assert.ok(offset >= 0 && finish > offset);
+    return source.slice(offset, finish);
+  };
+  const reserve = part('\tconst loopbackOutputTokens =', '\n\tconst freshPersistedTokens =');
+  const threshold = part(
+    'function resolveCompactionThreshold(',
+    '\nfunction resolveResponsesServerCompactionThreshold(',
+  );
+  const shouldCompact = part(
+    'function shouldRunPreflightCompaction(',
+    '\n/** One flush per compaction cycle',
+  );
+  const preflight = vm.runInNewContext(
+    `${threshold}\n${shouldCompact}\n((params, tokenCount) => {
+      const contextWindowTokens = 16384;
+      ${reserve}
+      const threshold = resolveCompactionThreshold({ contextWindowTokens, reserveTokensFloor });
+      return shouldRunPreflightCompaction({ entry: {}, tokenCount, threshold });
+    })`,
+    {
+      loopbackPreflightOutputBudget,
+      resolveEffectiveCompactionReserveTokens,
+      resolveMemoryFlushPlanForRun: () => ({ plan: { reserveTokensFloor: 4096 } }),
+      asPositiveFiniteNumber: (value) => value,
+    },
+  );
+  const config = {
+    models: {
+      providers: {
+        'capri-api': {
+          models: [
+            { id: 'fixture', maxTokens: 4096, params: { capriLoopbackContext: true } },
+            { id: 'cloud-fixture', maxTokens: 8192 },
+          ],
+        },
+      },
+    },
+  };
+  const run = { agentId: 'capri', provider: 'capri-api', model: 'fixture', thinkLevel: 'off' };
+  const wouldCompact = (tokenCount, overrides) =>
+    preflight({ cfg: config, followupRun: { run: { ...run, ...overrides } } }, tokenCount);
+  assert.equal(wouldCompact(13000), false);
+  assert.equal(wouldCompact(14500), true);
+  assert.equal(wouldCompact(13000, { thinkLevel: 'medium' }), true);
+  assert.equal(wouldCompact(13000, { model: 'cloud-fixture' }), true);
+  assert.equal(wouldCompact(13000, { agentId: 'other' }), true);
+});
 
 test('silent Capri maintenance aborts preparation on its own deadline without cancelling the owner', async () => {
   const owner = new AbortController(),

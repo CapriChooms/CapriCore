@@ -8,8 +8,8 @@ import { _electron } from 'playwright-core';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
-// Real settings renderer + confirmation broker + Spotify transaction; only native
-// compilation and desktop relaunch are fixtures. No models or Spotify are started.
+// Real settings renderer, confirmation broker and Spotify transaction with fixture
+// compilation, Gateway shutdown and desktop relaunch. No models or Spotify are started.
 const parent = path.join(root, '.runtime/desktop-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'spotify-settings-'));
@@ -68,7 +68,10 @@ try {
       mkdirSync(native, { recursive: true });
       for (const file of [...NATIVE_SOURCES, 'ExportAutomation.cs'])
         copyFileSync(path.join(root, 'integrations/spotify/native', file), path.join(native, file));
-      const rt = { configPath: path.join(fixture, 'config.json') };
+      const rt = {
+        configPath: path.join(fixture, 'config.json'),
+        logPrefix: 'spotify-fixture-gateway',
+      };
       writeJsonAtomic(rt.configPath, { agents: { entries: { capri: {} } } });
       const view = BrowserWindow.getAllWindows().find((view) =>
         view.webContents.getURL().endsWith('/settings.html'),
@@ -82,6 +85,12 @@ try {
         agentId: 'capri',
         node: process.execPath,
         emit,
+        stopService: async (name) => {
+          if (name !== rt.logPrefix) throw Error('Unexpected managed service');
+          steps.push('stop');
+          if (globalThis.spotifyVerification.failStop)
+            throw Error('Fixture Gateway stopped responding');
+        },
         execute: async () => {
           steps.push('prepare');
           const sourceSha256 = spotifySourceHash(fixture),
@@ -92,7 +101,7 @@ try {
           writeJsonAtomic(path.join(build, 'build.json'), { sourceSha256, artifact });
         },
       });
-      globalThis.spotifyVerification = { broker, service, steps, failRestart: false };
+      globalThis.spotifyVerification = { broker, service, steps, failStop: false, failRestart: false };
       for (const channel of ['capri:spotify-access', 'capri:spotify-status', 'capri:confirmation'])
         ipcMain.removeHandler(channel);
       ipcMain.handle('capri:spotify-status', () => service.snapshot());
@@ -107,7 +116,7 @@ try {
         )
           return false;
         await service.setEnabled(enabled, {
-          beforeCommit: async () => steps.push('stop'),
+          beforeCommit: () => {},
           restart: async () => {
             steps.push('restart');
             if (globalThis.spotifyVerification.failRestart) throw Error('Fixture restart failed');
@@ -149,6 +158,28 @@ try {
     'Confirmed enable prepares the bridge, commits permission and queues restart once',
   );
   await app.evaluate(() => {
+    globalThis.spotifyVerification.failStop = true;
+  });
+  await open();
+  await dialog.locator('[data-choice="confirm"]').click();
+  await settings.waitForFunction(() =>
+    document.getElementById('spotify-result').textContent.includes(
+      'Spotify access could not be applied. Reconnect to try again.',
+    ),
+  );
+  assert.deepEqual(await app.evaluate(() => globalThis.spotifyVerification.steps), [
+    'prepare',
+    'stop',
+    'restart',
+    'stop',
+  ]);
+  assert.equal(
+    await settings.evaluate(() => window.capri.spotifyStatus().then((value) => value.enabled)),
+    true,
+  );
+  report.checks.push('A Gateway shutdown failure preserves access and shows a readable error');
+  await app.evaluate(() => {
+    globalThis.spotifyVerification.failStop = false;
     globalThis.spotifyVerification.failRestart = true;
   });
   await open();

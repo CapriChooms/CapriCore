@@ -21,39 +21,26 @@ export function loopbackUrl(value) {
   }
 }
 
-const post = async (url, body, { fetchImpl, signal }) => {
+/** One short word of speech, discarded: keeps the voice server awake. */
+export async function voicePing(settings, { fetchImpl = fetch, signal } = {}) {
+  if (settings?.enabled !== true || !settings.baseUrl || !settings.model || !settings.voice)
+    throw new Error('not configured');
+  const url = settings.baseUrl.replace(/\/+$/u, '') + '/audio/speech';
   if (!loopbackUrl(url)) throw new Error('not a local address');
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      model: settings.model,
+      voice: settings.voice,
+      input: 'ok',
+      response_format: 'wav',
+    }),
     signal,
     redirect: 'error',
   });
   if (!response.ok) throw new Error('status ' + response.status);
   await response.body?.cancel();
-};
-
-/** One generated token: keeps the model server and its connection awake. */
-export function modelPing(settings, { fetchImpl = fetch, signal } = {}) {
-  if (settings?.enabled !== true || !settings.baseUrl || !settings.model)
-    return Promise.reject(new Error('not configured'));
-  return post(
-    settings.baseUrl.replace(/\/+$/u, '') + '/chat/completions',
-    { model: settings.model, max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] },
-    { fetchImpl, signal },
-  );
-}
-
-/** One short word of speech, discarded: keeps the voice server awake. */
-export function voicePing(settings, { fetchImpl = fetch, signal } = {}) {
-  if (settings?.enabled !== true || !settings.baseUrl || !settings.model || !settings.voice)
-    return Promise.reject(new Error('not configured'));
-  return post(
-    settings.baseUrl.replace(/\/+$/u, '') + '/audio/speech',
-    { model: settings.model, voice: settings.voice, input: 'ok', response_format: 'wav' },
-    { fetchImpl, signal },
-  );
 }
 
 /** Runs one ping and reports its duration in ms, or why it failed. Never rejects. */

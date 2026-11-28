@@ -23,6 +23,52 @@ function measurement(text, min, max) {
   const value = Number(text);
   return value >= min && value <= max ? value : null;
 }
+
+export function parseMacMemory(text, total) {
+  const pageSize = Number(/\bpage size of (\d+) bytes\b/.exec(text)?.[1]);
+  if (![4096, 16384].includes(pageSize)) return null;
+  const counts = new Map(
+    [...text.matchAll(/^([^:\r\n]+):[ \t]+(\d+)\.[ \t]*$/gm)].map(([, key, count]) => [
+      key,
+      Number(count),
+    ]),
+  );
+  const [anonymous, purgeable, wired, compressed] = [
+    'Anonymous pages',
+    'Pages purgeable',
+    'Pages wired down',
+    'Pages occupied by compressor',
+  ].map((key) => counts.get(key));
+  if (![anonymous, purgeable, wired, compressed].every(Number.isSafeInteger)) return null;
+  // File cache is reclaimable. Count physical compressor pages instead of
+  // their uncompressed or swapped-out equivalents.
+  const used = (Math.max(0, anonymous - purgeable) + wired + compressed) * pageSize;
+  return memoryUsage(total, total - used);
+}
+
+let macMemoryReading;
+let macMemoryPending;
+let nextMacMemoryAt = 0;
+export function readSystemRam() {
+  if (process.platform !== 'darwin') return memoryUsage(totalmem(), freemem());
+  if (macMemoryPending) return macMemoryPending;
+  if (Date.now() < nextMacMemoryAt) return macMemoryReading ?? null;
+  macMemoryPending = run('/usr/bin/vm_stat', [], {
+    env: { ...process.env, LC_ALL: 'C' },
+    timeout: 1500,
+    maxBuffer: 16384,
+  })
+    .then(({ stdout }) => parseMacMemory(stdout, totalmem()))
+    .catch(() => null)
+    .then((reading) => {
+      nextMacMemoryAt = Date.now() + 2000;
+      return (macMemoryReading = reading);
+    })
+    .finally(() => {
+      macMemoryPending = null;
+    });
+  return macMemoryPending;
+}
 export function parseGpuMemory(stdout, { telemetry = false } = {}) {
   return String(stdout)
     .trim()
@@ -89,11 +135,7 @@ async function readGpuMemory() {
 /** Read-only, bounded and shared by all callers. No timer or model loads.
  * An unavailable/failed driver is unknown, never zero usage or a stale sample. */
 export class MemorySampler {
-  constructor({
-    readGpu = readGpuMemory,
-    ram = () => memoryUsage(totalmem(), freemem()),
-    now = Date.now,
-  } = {}) {
+  constructor({ readGpu = readGpuMemory, ram = readSystemRam, now = Date.now } = {}) {
     Object.assign(this, { readGpu, ram, now });
     this.nextGpuAt = 0;
     this.gpus = [];
@@ -118,11 +160,11 @@ export class MemorySampler {
           this.pending = null;
         });
     }
-    await this.pending;
+    const [, ram] = await Promise.all([this.pending, this.ram()]);
     return {
       sampledAt: this.now(),
       gpuSampledAt: this.gpuSampledAt ?? null,
-      ram: this.ram(),
+      ram,
       gpus: this.gpus.map((gpu) => ({ ...gpu })),
     };
   }

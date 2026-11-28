@@ -88,12 +88,16 @@ try {
       `Saved ${profile.id} locally. Next: npm run models:pull, then npm run desktop. No models were downloaded by setup.`,
     );
   } else if (command === 'desktop') {
-    const marker = await startDesktop({ wait: args.includes('--wait') });
-    console.log(
-      marker.alreadyRunning
-        ? 'Showing the running Capri.'
-        : `Capri companion started (process ${marker.pid}).`,
-    );
+    await startDesktop({
+      wait: args.includes('--wait'),
+      onStarted: (marker) => {
+        console.log(
+          marker.alreadyRunning
+            ? 'Showing the running Capri.'
+            : `Capri companion started (process ${marker.pid}).`,
+        );
+      },
+    });
   } else if (command === 'models') {
     process.argv.splice(2, 1);
     await import('./models.mjs');

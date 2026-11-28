@@ -11,6 +11,7 @@ import {
   compactReplyHeight,
   fittedReplyHeight,
   REPLY_SPACE,
+  replySpaceFor,
 } from '../apps/desktop/renderer/reply-geometry.mjs';
 
 test('corner placement respects the taskbar, negative monitor coordinates and missing monitors', () => {
@@ -90,6 +91,16 @@ test('fitted reply height adds only the requested space above the compact window
   assert.equal(fittedReplyHeight(full, 76), compactReplyHeight(full) + 76);
   assert.equal(fittedReplyHeight(full, REPLY_SPACE), full);
   assert.equal(fittedReplyHeight(330, 76), 330);
+});
+
+test('subtitle pages and visible streaming replies keep one native window height', () => {
+  const frameHeights = [119, 141, 73];
+  const spaces = (streaming, pageCount) =>
+    frameHeights.map((height) => replySpaceFor(height, { streaming, pageCount }));
+  assert.deepEqual(spaces(false, 3), [REPLY_SPACE, REPLY_SPACE, REPLY_SPACE]);
+  assert.deepEqual(spaces(true, 1), [REPLY_SPACE, REPLY_SPACE, REPLY_SPACE]);
+  assert.equal(replySpaceFor(54, { streaming: true, pageCount: 0 }), 76);
+  assert.equal(replySpaceFor(73, { streaming: false, pageCount: 1 }), 95);
 });
 
 test('CRT hit testing samples the curved image and rejects out-of-range texture pixels', () => {

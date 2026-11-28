@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="developer-panel.css" />
     <link rel="stylesheet" href="credits.css" />
     <link rel="stylesheet" href="avatar-gallery.css" />
+    <link rel="stylesheet" href="resource-monitor.css" />
     <link rel="stylesheet" href="avatar-sleep.css" />
     <link rel="stylesheet" href="avatar-headpat.css" />
     <script type="module" src="settings-loading.mjs"></script>
@@ -100,21 +101,43 @@
         tabindex="0"
       ></div>
       <main id="companion" aria-busy="true">
-        <div id="settings-panel-loading" class="settings-loading-content" aria-hidden="true">
-          <i class="settings-skeleton skeleton-title"></i>
-          <div class="skeleton-group">
-            <i class="settings-skeleton skeleton-label"></i
-            ><i class="settings-skeleton skeleton-input"></i
-            ><i class="settings-skeleton skeleton-line"></i>
-          </div>
-          <div class="skeleton-group">
-            <i class="settings-skeleton skeleton-label"></i
-            ><i class="settings-skeleton skeleton-toggle"></i
-            ><i class="settings-skeleton skeleton-input"></i>
-          </div>
-        </div>
         <button id="settings-open" class="sr-only">Settings</button>
         <div id="settings-forms">
+          <section id="resource-monitor-panel" class="preferences-panel" aria-labelledby="resource-monitor-title" hidden>
+            <h2 id="resource-monitor-title">Resource monitoring</h2>
+            <div class="preferences-content resource-monitor">
+              <header class="resource-monitor-status">
+                <span class="resource-monitor-live" aria-hidden="true"></span>
+                <span>Live memory usage</span>
+                <time id="resource-monitor-time" data-untranslated></time>
+              </header>
+              <div class="resource-monitor-grid" data-untranslated></div>
+            </div>
+            <template id="resource-chart-template">
+              <article class="resource-card">
+                <header class="resource-card-heading">
+                  <div><h3></h3><p></p></div>
+                  <select hidden></select>
+                </header>
+                <div class="resource-ring">
+                  <svg viewBox="0 0 220 220" aria-hidden="true">
+                    <circle class="resource-ring-rail" cx="110" cy="110" r="101" />
+                    <circle class="resource-ring-ticks" cx="110" cy="110" r="99" />
+                    <circle class="resource-ring-base" cx="110" cy="110" r="83" />
+                    <circle class="resource-occupied-base" cx="110" cy="110" r="62" />
+                    <circle class="resource-occupied" cx="110" cy="110" r="62" pathLength="100" />
+                    <g class="resource-segments"></g>
+                  </svg>
+                  <div class="resource-ring-reading"><strong>—</strong><small></small></div>
+                </div>
+                <p class="resource-state" hidden></p>
+                <div class="resource-totals"></div>
+                <div class="resource-details"></div>
+                <div class="resource-legend"></div>
+                <p class="resource-basis"></p>
+              </article>
+            </template>
+          </section>
           <section
             id="avatar-gallery-panel"
             class="preferences-panel"
@@ -132,20 +155,10 @@
                 </div>
                 <div class="avatar-gallery-caption">
                   <h3 id="avatar-gallery-selection" data-untranslated></h3>
-                  <button
-                    id="avatar-gallery-zoom-out"
-                    type="button"
-                    aria-label="Zoom out"
-                    title="Zoom out"
-                  >
+                  <button id="avatar-gallery-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
                     &minus;
                   </button>
-                  <button
-                    id="avatar-gallery-zoom-in"
-                    type="button"
-                    aria-label="Zoom in"
-                    title="Zoom in"
-                  >
+                  <button id="avatar-gallery-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">
                     +
                   </button>
                   <button
@@ -179,14 +192,14 @@
                   role="group"
                   aria-labelledby="avatar-gallery-title"
                 >
-                  <button type="button" data-gallery-category="poses" aria-pressed="true">
-                    Poses
+                  <button type="button" data-gallery-category="animations" aria-pressed="false">
+                    Animations
                   </button>
                   <button type="button" data-gallery-category="expressions" aria-pressed="false">
                     Expressions
                   </button>
-                  <button type="button" data-gallery-category="animations" aria-pressed="false">
-                    Animations
+                  <button type="button" data-gallery-category="poses" aria-pressed="true">
+                    Poses
                   </button>
                 </div>
                 <div id="avatar-gallery-items" class="avatar-gallery-items"></div>

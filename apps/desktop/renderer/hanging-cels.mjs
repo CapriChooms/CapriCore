@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { artKeyFromUrl, withArtKey } from './avatar-colors.mjs';
 // The cells include the entire registered figure. Holding a drawing does not
 // transform the sprite, its grip, or its individual limbs at playback time.
 export const hangingCelActions = Object.freeze(['hang-pullup', 'hang-catch', 'hang-wrist-scan']);
@@ -155,14 +156,15 @@ export const hangingCelAssetNames = Object.freeze([
   ),
 ]);
 
-function atlasEntry(asset) {
-  let entry = assets.get(asset);
+function atlasEntry(asset, key = '') {
+  const url = withArtKey('capri://desktop/hanging-cels/' + asset + '.webp', key);
+  let entry = assets.get(url);
   if (!entry || (entry.retryAt && Date.now() >= entry.retryAt)) {
     const image = new Image();
     entry = { image };
     image.decoding = 'async';
-    image.src = 'capri://desktop/hanging-cels/' + asset + '.webp';
-    assets.set(asset, entry);
+    image.src = url;
+    assets.set(url, entry);
     entry.ready = image.decode().then(
       () => image.naturalWidth === columns * cellSize && image.naturalHeight === rows * cellSize,
       () => {
@@ -171,11 +173,14 @@ function atlasEntry(asset) {
       },
     );
   }
+  assets.delete(url);
+  assets.set(url, entry);
+  if (assets.size > hangingCelAssetNames.length * 2) assets.delete(assets.keys().next().value);
   return entry;
 }
 
-function loadAtlas(asset) {
-  const { image } = atlasEntry(asset);
+function loadAtlas(asset, key) {
+  const { image } = atlasEntry(asset, key);
   return image.complete &&
     image.naturalWidth === columns * cellSize &&
     image.naturalHeight === rows * cellSize
@@ -183,13 +188,13 @@ function loadAtlas(asset) {
     : null;
 }
 
-export async function prepareRegisteredCel(action) {
+export async function prepareRegisteredCel(action, key) {
   const timeline = timelines.get(action);
   if (!timeline) return true;
   const { asset, hasBreakdowns } = timeline;
   const [ready] = await Promise.all([
-    atlasEntry(asset).ready,
-    hasBreakdowns ? atlasEntry(asset + '-breakdowns').ready : true,
+    atlasEntry(asset, key).ready,
+    hasBreakdowns ? atlasEntry(asset + '-breakdowns', key).ready : true,
   ]);
   return ready;
 }
@@ -203,8 +208,9 @@ export function createCelPainter(canvas, getAtlas = loadAtlas) {
     draw(original, action, elapsedMs) {
       const timeline = timelines.get(action);
       if (!timeline) return false;
-      const keys = getAtlas(timeline.asset);
-      const breakdowns = timeline.hasBreakdowns ? getAtlas(timeline.asset + '-breakdowns') : null;
+      const key = artKeyFromUrl(original.currentSrc || original.src);
+      const keys = getAtlas(timeline.asset, key);
+      const breakdowns = timeline.hasBreakdowns ? getAtlas(timeline.asset + '-breakdowns', key) : null;
       const stop = timeline.stops.find((stop) => elapsedMs >= 0 && elapsedMs < stop.until);
       let cell = keys ? (stop?.cell ?? master) : master;
       let atlas = keys;

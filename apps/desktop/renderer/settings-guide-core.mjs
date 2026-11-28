@@ -1,8 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export const coreGuides = {
+  resources: [
+    [
+      '[data-memory="RAM"] .resource-card-heading h3',
+      [
+        'Read the RAM chart',
+        'The inner ring shows how much RAM is in use. Starting at the top, the outer ring shows the system and other apps, Capri processes, then available memory.',
+      ],
+      [
+        'Как читать диаграмму RAM',
+        'Внутреннее кольцо показывает, сколько RAM занято. На внешнем кольце сверху по часовой стрелке идут система и другие приложения, процессы Capri и доступная память.',
+      ],
+      { interfaceCopy: true, spotlight: '[data-memory="RAM"] .resource-ring' },
+    ],
+    [
+      '[data-memory="RAM"] .resource-totals',
+      [
+        'Check how much memory Capri uses',
+        'The Capri usage figure adds up the measured memory of Capri and its services. The ≥ sign marks a partial reading. A dash means the total is unavailable.',
+      ],
+      [
+        'Сколько памяти использует Capri',
+        'Показатель «Использует Capri» суммирует измеренный расход Capri и её служб. Знак ≥ означает, что измерена лишь часть расхода. Прочерк означает, что сумма недоступна.',
+      ],
+      { interfaceCopy: true },
+    ],
+    [
+      '[data-memory="VRAM"] .resource-card-heading h3',
+      [
+        'Read the VRAM chart',
+        'Choose a graphics adapter to see its dedicated memory. On devices with unified memory, the RAM chart includes memory shared by the CPU and GPU.',
+      ],
+      [
+        'Как читать диаграмму VRAM',
+        'Выбери графический адаптер, чтобы увидеть расход его выделенной памяти. На устройствах с объединённой памятью общий для CPU и GPU объём учтён в диаграмме RAM.',
+      ],
+      { interfaceCopy: true, spotlight: '[data-memory="VRAM"] .resource-ring' },
+    ],
+    [
+      '[data-memory="VRAM"] .resource-details',
+      [
+        'See which processes use memory',
+        'Hover over a segment or focus its legend entry to see the amount, share, and process IDs where available. Click a segment or press Enter on its legend entry to pin the details.',
+      ],
+      [
+        'Какие процессы используют память',
+        'Наведи указатель на сектор или выбери его в легенде с клавиатуры. В деталях появятся объём, доля и идентификаторы процессов, если эти данные доступны. Щёлкни по сектору или нажми Enter на пункте легенды, чтобы закрепить детали.',
+      ],
+      { interfaceCopy: true },
+    ],
+  ],
   'avatar-gallery': [
     [
-      '.avatar-gallery-categories',
+      '#avatar-gallery-title',
       [
         'Explore Capri’s poses and animations',
         'Choose Poses, Expressions or Animations. Select an item in the list to preview it.',
@@ -11,10 +61,10 @@ export const coreGuides = {
         'Посмотри позы и анимации Капри',
         'Открой «Позы», «Выражения» или «Анимации». Выбери элемент в списке, чтобы увидеть его в предпросмотре.',
       ],
-      { help: '#avatar-gallery-title' },
+      { spotlight: '.avatar-gallery-categories' },
     ],
     [
-      '#avatar-gallery-preview',
+      '#avatar-gallery-reset',
       [
         'Control the avatar preview',
         'Drag the avatar to reposition it. Use the mouse wheel or zoom buttons to resize it. Reset position and zoom restores the initial view.',
@@ -23,10 +73,10 @@ export const coreGuides = {
         'Настрой вид в предпросмотре',
         'Перетащи аватар, чтобы переместить его. Меняй масштаб колёсиком мыши или кнопками. Кнопка сброса вернёт исходный вид.',
       ],
-      { help: '#avatar-gallery-zoom-in, #avatar-gallery-zoom-out, #avatar-gallery-reset' },
+      { spotlight: '.avatar-gallery-stage' },
     ],
     [
-      '[data-gallery-category="animations"]',
+      '#avatar-gallery-loop',
       [
         'Replay or loop a preview',
         'Select an expression or animation to play it. Use Play animation to replay it and Loop animation to keep it playing.',
@@ -35,7 +85,7 @@ export const coreGuides = {
         'Повтори или зацикли анимацию',
         'Выбери выражение лица или анимацию для воспроизведения. Кнопка «Воспроизвести анимацию» запустит её снова, а «Зациклить анимацию» будет повторять её непрерывно.',
       ],
-      { help: '#avatar-gallery-play, #avatar-gallery-loop' },
+      { spotlight: '#avatar-gallery-loop:not([hidden]), [data-gallery-category="animations"]' },
     ],
   ],
   general: [

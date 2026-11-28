@@ -20,7 +20,10 @@ import languages from '../shared/languages.json' with { type: 'json' };
 import { privateLogRecord } from '../../packages/runtime/src/privacy-log.mjs';
 import { writePrivateBytesAtomic } from '../../packages/runtime/src/safe-file.mjs';
 import { probeHardware } from '../../packages/runtime/src/hardware/probe.mjs';
-import { voiceRocmSupported } from '../../packages/runtime/src/hardware/voice-gpu.mjs';
+import {
+  voiceRocmSupported,
+  windowsVoiceGpuError,
+} from '../../packages/runtime/src/hardware/voice-gpu.mjs';
 import { voiceRuntimeEnvironment } from '../../integrations/voice_runtime/environment.mjs';
 import {
   installBreezeTts,
@@ -32,6 +35,11 @@ import {
   prepareBreezeProfile,
   saveBreezeProfile,
 } from './breeze-voice.mjs';
+import {
+  LINUX_SYSTEM_VOICE,
+  LinuxSystemVoice,
+  linuxSystemVoiceExecutable,
+} from './linux-system-voice.mjs';
 
 export const RUSSIAN_QWEN_ID = 'qwen3-tts-1.7b-capri-ru';
 const qwenGpuVersions = { cuda: 'cu128', rocm: 'rocm7.2.1' };
@@ -67,6 +75,7 @@ export function voiceRuntimeKind(model) {
   if (model.backend === 'chatterbox-turbo') return 'turbo';
   if (model.backend === 'qwen3-tts') return 'qwen3-tts';
   if (model.backend === 'breeze-tts') return 'breeze-tts';
+  if (model.backend === LINUX_SYSTEM_VOICE.backend) return model.backend;
   return model.component ?? 'multilingual-v3';
 }
 
@@ -139,17 +148,23 @@ export function readVoiceSelections(root, models) {
   )
     throw new Error('The saved voice selection is invalid.');
   for (const [language, modelId] of Object.entries(value.languages)) {
-    if (!models.some((model) => model.id === modelId && model.languages.includes(language)))
+    const model =
+      modelId === LINUX_SYSTEM_VOICE.id
+        ? LINUX_SYSTEM_VOICE
+        : models.find((model) => model.id === modelId);
+    if (!model?.languages.includes(language))
       throw new Error('The saved voice selection needs a compatible model.');
   }
   return value.languages;
 }
 
-export function selectedVoiceModel(root, language, configRoot = root) {
+export function selectedVoiceModel(root, language, configRoot = root, platform = process.platform) {
   const file = path.join(configRoot, 'config/tts-catalog.json');
   const models = existsSync(file) ? readJson(file).models : builtinCatalog.models;
+  const saved = readVoiceSelections(root, models)[language];
+  if (platform === 'linux' && saved === LINUX_SYSTEM_VOICE.id) return LINUX_SYSTEM_VOICE;
   const selected =
-    readVoiceSelections(root, models)[language] ??
+    (saved === LINUX_SYSTEM_VOICE.id ? undefined : saved) ??
     voiceDefaults[language] ??
     voiceDefaults.multilingual;
   const model = models.find((item) => item.id === selected && item.languages.includes(language));
@@ -158,7 +173,7 @@ export function selectedVoiceModel(root, language, configRoot = root) {
 }
 
 export function voiceRuntimes(root, model) {
-  if (model.backend === 'breeze-tts') return [];
+  if (model.backend === 'breeze-tts' || model.backend === LINUX_SYSTEM_VOICE.backend) return [];
   if (model.backend !== 'qwen3-tts')
     return [
       {
@@ -189,7 +204,7 @@ export function voiceRuntime(root, model, deviceKey = 'auto') {
 }
 
 export function voicePython(root, model) {
-  return voiceRuntime(root, model).python;
+  return voiceRuntime(root, model)?.python;
 }
 
 /** Cross-family switches must restart Python; its dependency sets are isolated. */
@@ -215,6 +230,8 @@ export class VoiceCatalogService {
       ),
     ownerStamp = () => processStartedAt(process.pid),
     installBreeze = installBreezeTts,
+    platform = process.platform,
+    systemVoice = new LinuxSystemVoice({ executable: () => linuxSystemVoiceExecutable(platform) }),
   }) {
     Object.assign(this, {
       root,
@@ -227,8 +244,11 @@ export class VoiceCatalogService {
       prepare,
       ownerStamp,
       installBreeze,
+      platform,
+      systemVoice,
     });
     this.models = readJson(path.join(configRoot, 'config/tts-catalog.json')).models;
+    if (platform === 'linux') this.models.push(LINUX_SYSTEM_VOICE);
     this.applying = false;
     this.task = null;
     this.controller = null;
@@ -245,6 +265,8 @@ export class VoiceCatalogService {
   }
   installed(model) {
     try {
+      if (model.backend === LINUX_SYSTEM_VOICE.backend)
+        return Boolean(this.systemVoice.executable());
       if (model.backend === 'breeze-tts') return Boolean(installedBreezeTts(this.root));
       const companion = readVoiceSettings(this.root, { configRoot: this.configRoot });
       const profile = voiceDataPath(this.root, companion.profileDir);
@@ -271,26 +293,38 @@ export class VoiceCatalogService {
   }
   snapshot() {
     const selections = readVoiceSelections(this.root, this.models);
+    if (this.platform !== 'linux') {
+      for (const [language, id] of Object.entries(selections)) {
+        if (id === LINUX_SYSTEM_VOICE.id) delete selections[language];
+      }
+    }
     const breeze = loadBreezeProfile(this.root);
     return {
       schemaVersion: 1,
+      platform: this.platform,
       ...this.value,
       phase: this.applying ? 'applying' : this.value.phase,
       selections,
       russianQwenCudaReady: Boolean(qwenGpuRuntime(this.root, 'cuda')),
       qwenRocmReady: Boolean(qwenGpuRuntime(this.root, 'rocm')),
       qwenRocmSupported: this.qwenRocmSupported === true,
-      breezeSupported: process.platform === 'win32' && process.arch === 'x64',
+      chatterboxInstallBlock: this.chatterboxInstallBlock ?? null,
+      breezeSupported: this.platform === 'win32' && process.arch === 'x64',
       breezeVoice: breeze ? { name: breeze.name } : null,
       models: this.models.map((model) => ({ ...model, installed: this.installed(model) })),
       defaults: voiceDefaults,
     };
   }
   async refresh() {
-    this.qwenRocmSupported ??= await Promise.resolve()
-      .then(() => this.hardware())
-      .then(voiceRocmSupported)
-      .catch(() => false);
+    if (this.platform === 'win32' && this.chatterboxInstallBlock === undefined)
+      await Promise.resolve()
+        .then(() => this.hardware())
+        .then((hardware) => {
+          this.qwenRocmSupported = voiceRocmSupported(hardware);
+          const error = windowsVoiceGpuError(hardware);
+          this.chatterboxInstallBlock = error ? { code: error.code, message: error.message } : null;
+        })
+        .catch(() => {});
     return this.snapshot();
   }
   async select({ language, modelId } = {}) {
@@ -304,6 +338,7 @@ export class VoiceCatalogService {
       throw new Error(BREEZE_PROFILE_ERROR);
     this.applying = true;
     try {
+      if (model.backend === LINUX_SYSTEM_VOICE.backend) await this.systemVoice.prepare(language);
       await this.beforeChange();
       const languages = readVoiceSelections(this.root, this.models);
       languages[language] = modelId;
@@ -354,9 +389,11 @@ export class VoiceCatalogService {
     const model = this.models.find(
       (item) => item.id === modelId && item.languages.includes(language),
     );
+    if (model?.backend === LINUX_SYSTEM_VOICE.backend)
+      throw new Error('Install eSpeak NG with your Linux package manager to use the system voice.');
     if (model?.backend === 'breeze-tts') {
       if (acceptLicense !== true) throw new Error('Accept the Breeze TTS 2 model license.');
-      if (process.platform !== 'win32' || process.arch !== 'x64')
+      if (this.platform !== 'win32' || process.arch !== 'x64')
         throw new Error('Breeze TTS 2 requires Windows x64 with AVX2.');
       if (this.root !== this.configRoot)
         throw new Error('Installation is unavailable in interface verification.');
@@ -364,6 +401,7 @@ export class VoiceCatalogService {
     }
     if (!model || model.backend !== 'qwen3-tts')
       throw new Error('Use Install and enable in Languages for the Chatterbox voice models.');
+    if (this.platform !== 'win32') throw new Error('This voice pack uses the Windows installer.');
     if (
       typeof cuda !== 'boolean' ||
       typeof rocm !== 'boolean' ||

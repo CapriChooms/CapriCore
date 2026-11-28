@@ -493,7 +493,8 @@ function assemble(
     [0.58, 0.83],
     [0.8, 1],
   ];
-  const seams = [];
+  const plates = [],
+    seams = [];
   context.save();
   context.beginPath();
   for (const [index, [start, end]] of bands.entries()) {
@@ -520,6 +521,7 @@ function assemble(
       { x: left, y: top + height * 0.2 },
     ];
     trace(context, plate);
+    plates.push(plate);
     if (progress < 1)
       seams.push({
         edge: side > 0 ? plate.slice(1, 6) : [...plate.slice(6), plate[0]],
@@ -532,7 +534,7 @@ function assemble(
       });
   }
   context.clip();
-  drawCapri(to);
+  drawCapri(to, 0, plates);
   context.restore();
   for (const { edge, width } of seams)
     ribbon(

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import {
   existsSync,
   mkdtempSync,
@@ -269,6 +271,114 @@ test('native provider SSE remains incremental and keeps its terminal event', asy
   assert.equal(calls, 1);
 });
 
+test(
+  'loopback SSE waits for the provider close after [DONE] without delaying the reply',
+  { timeout: 6000 },
+  async (t) => {
+    const delta = 'data: {"choices":[{"delta":{"content":"Ready."},"finish_reason":null}]}\n\n';
+    const terminal = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    const sockets = new Set();
+    let currentSocket;
+    let connected;
+    let chunked = false;
+    const upstream = createTcpServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => {});
+      socket.once('close', () => sockets.delete(socket));
+      let request = '';
+      const receive = (bytes) => {
+        request += bytes.toString();
+        const headersEnd = request.indexOf('\r\n\r\n');
+        const length = Number(/content-length: (\d+)/iu.exec(request)?.[1]);
+        if (headersEnd < 0 || request.length < headersEnd + 4 + length) return;
+        socket.off('data', receive);
+        currentSocket = socket;
+        connected();
+        // KoboldCpp advertises keep-alive, but the server closes this SSE body
+        // after the terminal event. No chunking or length delimits it first.
+        const headers =
+          'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: keep-alive\r\n';
+        socket.write(
+          chunked
+            ? headers +
+                'Transfer-Encoding: chunked\r\n\r\n' +
+                delta.length.toString(16) +
+                '\r\n' +
+                delta +
+                '\r\n'
+            : headers + '\r\n' + delta,
+        );
+      };
+      socket.on('data', receive);
+    });
+    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    t.after(() => {
+      for (const socket of sockets) socket.destroy();
+      upstream.close();
+    });
+    const api = new InferenceApi({
+      root: mkdtempSync(path.join(os.tmpdir(), 'capri-loopback-sse-')),
+      storage,
+      config: apiSettings({
+        ...config,
+        baseUrl: `http://127.0.0.1:${upstream.address().port}/v1`,
+        model: 'koboldcpp/fixture',
+      }),
+    });
+    await api.start(0);
+    t.after(() => api.close());
+    const send = async () => {
+      const accepted = new Promise((resolve) => (connected = resolve));
+      const response = await api.localFetch(api.url + '/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], stream: true }),
+      });
+      await accepted;
+      return { response, socket: currentSocket, closed: once(currentSocket, 'close') };
+    };
+    const readUntilDone = async ({ response }) => {
+      let output = '';
+      for await (const chunk of response.body) {
+        output += Buffer.from(chunk).toString();
+        if (output.includes('data: [DONE]\n\n')) break;
+      }
+      return output;
+    };
+
+    const graceful = await send();
+    graceful.socket.write(terminal + 'data: provider trailer\n\n');
+    assert.equal(await readUntilDone(graceful), delta + terminal);
+    await delay(50);
+    assert.equal(graceful.socket.destroyed, false);
+    assert.equal(api.diagnostics().activeRequests, 1);
+    assert.equal(api.diagnostics().lastFailure, null);
+    graceful.socket.end();
+    await graceful.closed;
+
+    const stalled = await send();
+    stalled.socket.write(terminal);
+    assert.equal(await readUntilDone(stalled), delta + terminal);
+    await stalled.closed;
+    assert.equal(api.diagnostics().lastFailure, null);
+
+    const cancelled = await send();
+    const reader = cancelled.response.body.getReader();
+    assert.equal(Buffer.from((await reader.read()).value).toString(), delta);
+    await reader.cancel();
+    await cancelled.closed;
+    assert.equal(api.diagnostics().lastFailure?.code, 'CAPRI_API_CANCELLED');
+
+    chunked = true;
+    const interrupted = await send();
+    const partial = interrupted.response.body.getReader();
+    assert.equal(Buffer.from((await partial.read()).value).toString(), delta);
+    interrupted.socket.end();
+    await assert.rejects(partial.read());
+    assert.equal(api.diagnostics().lastFailure?.code, 'CAPRI_API_NETWORK_ERROR');
+    assert.equal(api.diagnostics().lastFailure?.networkCode, 'ECONNRESET');
+  },
+);
+
 test('remote availability checks streaming text and terminal success rather than a separate nonstream reply', async (t) => {
   const event = 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":null}]}\n\n';
   let mode = 'stream',
@@ -430,7 +540,7 @@ test('proxy diagnostics retain only safe failure classification and clear on the
   const { api } = await fixture(t, async () => {
     if (fail)
       throw new TypeError('Private provider response ' + key, {
-        cause: Object.assign(new Error(key), { code: 'ECONNRESET' }),
+        cause: Object.assign(new Error(key), { code: 'ECONNABORTED' }),
       });
     return Response.json({ choices: [{ message: { role: 'assistant', content: 'Ready.' } }] });
   });
@@ -443,7 +553,7 @@ test('proxy diagnostics retain only safe failure classification and clear on the
   assert.equal((await failed.json()).error.code, 'CAPRI_API_NETWORK_ERROR');
   const diagnostics = api.diagnostics();
   assert.equal(diagnostics.lastFailure.stage, 'connect');
-  assert.equal(diagnostics.lastFailure.networkCode, 'ECONNRESET');
+  assert.equal(diagnostics.lastFailure.networkCode, 'ECONNABORTED');
   assert.equal(diagnostics.lastFailure.httpStatus, 502);
   assert.equal(diagnostics.lastFailure.streaming, true);
   assert.ok(diagnostics.lastFailure.elapsedMs >= 0);

@@ -20,6 +20,7 @@ import {
 import { AvatarHeadpat } from './avatar-headpat.mjs';
 import { playAvatarObservation } from './avatar-observation.mjs';
 import { AvatarWave } from './avatar-wave.mjs';
+import { ART_KEY, artKeyForImage, artKeyFromUrl, withArtKey } from './avatar-colors.mjs';
 import { AvatarSurfacePerformance } from './avatar-surface-performance.mjs';
 import { cameraBreathScale, CameraFramePublisher, cameraPoseMotion } from './call-camera-frame.mjs';
 import { showAvatarTapEffect } from './avatar-tap-effect.mjs';
@@ -119,9 +120,10 @@ const pat = new AvatarHeadpat(document.body, redrawMouth);
 const context = effect.getContext('2d', { alpha: true });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const defaultAnchor = { x: 627 / 1254, y: 1166 / 1254 };
-const spriteAddress = /^capri:\/\/desktop\/(?:sprite\.png|sprites\/[a-z0-9_-]+\.png)$/i;
-const perchSprite = /\/desktop-perch(?:-[a-z]+)?\.png$/;
+const spriteAddress = /^capri:\/\/desktop\/(?:sprite\.png|sprites\/[a-z0-9_-]+\.png)(?:\?c=[a-f0-9]{18})?$/i;
+const perchSprite = /\/desktop-perch(?:-[a-z]+)?\.png(?:\?|$)/;
 const decodedFrames = new Map();
+let artKey = '';
 
 let prepared;
 let flight;
@@ -165,13 +167,13 @@ const musicAnimation = new MusicAnimation();
 const beatBody = new MusicPoseLayer();
 let sleeping = false;
 const wave = new AvatarWave(parked, {
-  canPlay: () => !parked.hidden && !flight && document.body.dataset.presentation !== 'dialogue',
+  canPlay: () => !parked.hidden && document.body.dataset.presentation !== 'dialogue',
+  getArtKey: () => artKeyForImage(parkedImage),
   onChange: ensureMusicAnimation,
 });
 const surface = new AvatarSurfacePerformance(stage, {
   canPlay: () =>
     !parked.hidden &&
-    !flight &&
     !sleeping &&
     !musicDragging &&
     !wave.run &&
@@ -185,19 +187,15 @@ const surface = new AvatarSurfacePerformance(stage, {
     ensureMusicAnimation();
   },
 });
-window.addEventListener(
-  'pagehide',
-  () => {
-    surface.dispose();
-    beatBody.clear();
-  },
-  { once: true },
-);
+window.addEventListener('pagehide', () => {
+  surface.dispose();
+  beatBody.clear();
+}, { once: true });
 const cameraApi = globalThis.capriAvatarCamera;
 if (cameraApi) {
   const cameraPublisher = new CameraFramePublisher({
     image: () => {
-      if (parked.hidden || flight || document.body.dataset.presentation === 'dialogue') return null;
+      if (parked.hidden || document.body.dataset.presentation === 'dialogue') return null;
       if (!surface.canvas.hidden) return surface.canvas;
       return wave.image ?? beatBody.image(mouth.image(parkedImage), cameraMusic);
     },
@@ -214,14 +212,10 @@ if (cameraApi) {
     cameraPublisher.setState(state);
     cameraPublisher.setPreview(preview);
   });
-  window.addEventListener(
-    'pagehide',
-    () => {
-      unsubscribeCamera();
-      cameraPublisher.stop();
-    },
-    { once: true },
-  );
+  window.addEventListener('pagehide', () => {
+    unsubscribeCamera();
+    cameraPublisher.stop();
+  }, { once: true });
 }
 let replyTurn = '',
   replyCollapsed = false,
@@ -237,12 +231,7 @@ function paintFace(now) {
     (item) => item && now - item.start < faceAnimations[item.id].duration,
   );
   const running =
-    clip &&
-    avatarFacePose(frameId) &&
-    !sleeping &&
-    !surface.active &&
-    !wave.image &&
-    !motionPreference.matches &&
+    clip && avatarFacePose(frameId) && !sleeping && !surface.active && !wave.image && !motionPreference.matches &&
     !pat.expression;
   const expression = sleeping ? 'idle-blink_closed' : (pat.expression ?? desktopExpression);
   mouth.update(
@@ -333,7 +322,6 @@ function animateMusic(now) {
       !sleeping &&
       !wave.image &&
       !surface.active &&
-      !flight &&
       !parked.hidden &&
       !document.hidden &&
       !musicDragging &&
@@ -361,7 +349,6 @@ function animateMusic(now) {
     !sleeping &&
     !pat.expression &&
     !wave.image &&
-    !flight &&
     !musicDragging &&
     !parked.hidden &&
     !document.hidden &&
@@ -388,7 +375,6 @@ function animateMusic(now) {
     sleeping ||
     wave.image ||
     surface.active ||
-    flight ||
     parked.hidden ||
     document.hidden ||
     musicDragging
@@ -403,7 +389,6 @@ function animateMusic(now) {
     !reduced &&
     !document.hidden &&
     pose &&
-    !flight &&
     !parked.hidden &&
     (music.motion || music.notes) &&
     (allowed || state.active)
@@ -412,7 +397,7 @@ function animateMusic(now) {
 }
 
 function frameIdFor(url) {
-  const id = /\/([a-z0-9_-]+)\.png$/i.exec(url)?.[1];
+  const id = /\/([a-z0-9_-]+)\.png(?:\?|$)/i.exec(url)?.[1];
   return id === 'sprite' ? 'neutral' : (id ?? '');
 }
 
@@ -426,7 +411,8 @@ function setMouth(shape) {
 
 parkedImage.addEventListener('load', redrawMouth);
 
-function loadFrame(url) {
+function loadFrame(source, key = artKey) {
+  const url = withArtKey(source, key);
   let loading = decodedFrames.get(url);
   decodedFrames.delete(url);
   if (!loading) {
@@ -443,14 +429,16 @@ function loadFrame(url) {
 }
 
 function loadSprite(url, tintColor) {
+  url = withArtKey(url, artKey);
   if (url === spriteUrl && tintColor === spriteTintColor && spritePromise) return spritePromise;
   spriteUrl = url;
   spriteTintColor = tintColor;
   spritePromise = (async () => {
-    const image = await loadFrame(url);
+    const key = artKey;
+    const image = await loadFrame(url, key);
     const id = frameIdFor(url);
     const pose = avatarFacePose(id);
-    const rig = pose && pose !== 'neutral' && (await loadAvatarFaceRig().catch(() => null));
+    const rig = pose && pose !== 'neutral' && (await loadAvatarFaceRig(key).catch(() => null));
     const art = rig ? composeAvatarFace(image, rig(image, id), avatarFaceState(id)) : image;
 
     if (!tintColor) return { image, art };
@@ -646,7 +634,13 @@ function showPose(url, dock) {
   const name = seated ? 'seat' : (dock ?? '');
   const frameId = frameIdFor(url);
   const pose = avatarPoseLandmarks(frameId);
-  if (parked.dataset.dock === name && parked.dataset.poseFrame === (pose ? frameId : '')) return;
+  if (parked.dataset.dock === name && parked.dataset.poseFrame === (pose ? frameId : '')) {
+    // The moving parts are cropped copies of the current frame, including its palette.
+    if (pose)
+      for (const { image } of movingLimbs)
+        if (image.getAttribute('href') !== url) image.setAttribute('href', url);
+    return;
+  }
   parked.dataset.dock = name;
   parked.dataset.poseFrame = pose ? frameId : '';
   parked.toggleAttribute('data-legacy-seat', seated);
@@ -708,11 +702,15 @@ function prepareRasterMotion(frameId, url) {
     );
     defs.append(mask);
     const limb = svgNode('g', {});
-    limb.append(
-      svgNode('image', { href: url, width: 1254, height: 1254, 'clip-path': `url(#${id})` }),
-    );
+    const image = svgNode('image', {
+      href: url,
+      width: 1254,
+      height: 1254,
+      'clip-path': `url(#${id})`,
+    });
+    limb.append(image);
     poseMotion.append(limb);
-    movingLimbs.push({ node: limb, segment });
+    movingLimbs.push({ node: limb, segment, image });
   }
   clip.append(svgNode('path', { d: outline, 'clip-rule': 'evenodd' }));
   defs.prepend(clip);
@@ -837,7 +835,7 @@ async function setFrame(value) {
   )
     return false;
   cancelPlacement();
-  const request = (frameRequest = {});
+  const request = (frameRequest = { url, anchor, point, dock });
   try {
     const image = await loadFrame(url);
     if (request !== frameRequest) return false;
@@ -878,6 +876,18 @@ async function setFrame(value) {
   } finally {
     if (frameRequest === request) frameRequest = undefined;
   }
+}
+
+function setArtKey(key) {
+  if (key !== '' && !ART_KEY.test(key)) return false;
+  if (key === artKey) return true;
+  artKey = key;
+  spritePromise = undefined;
+  wave.stop();
+  surface.stop();
+  if (!parked.hidden && !flight)
+    void setFrame(frameRequest ?? { url: parkedImage.src, dock: parked.dataset.dock });
+  return true;
 }
 
 function clamp(value, min, max) {
@@ -1212,6 +1222,20 @@ function markArrivalReady(run) {
     run.resolvePlay(run.arrival && run.park !== false ? parkedState() : true);
 }
 
+function parkArrival(run) {
+  const { to, sprite, anchor, arrival, arrivalSprite } = run;
+  parkedPoint = to;
+  placeParked(to, arrival?.anchor ?? anchor);
+  run.parkedClip = parked.style.clipPath;
+  parkedImage.src = (arrival ? arrivalSprite : sprite).image.src;
+  showPose(parkedImage.src, arrival?.dock);
+  parked.hidden = false;
+  redrawMouth();
+  animatePose();
+  scheduleBlink();
+  showHud();
+}
+
 function paint() {
   const run = flight;
   const { from, to, frame, sprite, anchor, arrival, arrivalSprite, motion, region } = run;
@@ -1228,12 +1252,24 @@ function paint() {
     arrivalAnchor: arrival?.anchor,
     motion,
     viewport: region,
-    materialize: flight.park !== false,
+    materialize: run.park !== false,
     quickArrival: run.interactiveArrival === true,
-    drawCapri(point, tint = 0) {
-      const arriving = point === to && arrival;
-      const image = arriving ? arrivalSprite : sprite;
+    drawCapri(point, tint = 0, plates) {
+      const atDestination = point === to && frame > arrivalStart;
+      const arriving = atDestination && arrival;
       const { left, top, scale } = position(point, arriving ? arrival.anchor : anchor);
+      if (atDestination && run.interactiveArrival === true) {
+        // Reveal the live pose through the same bands while the canvas draws the lightning.
+        if (run.parkedClip === undefined) parkArrival(run);
+        const reveal = plates?.map((plate) => {
+          const vertices = plate.map(({ x, y }) => `${x - left} ${y - top}`);
+          return `M${vertices.join('L')}Z`;
+        });
+        parked.style.clipPath = reveal ? `path("${reveal.join(' ')}")` : run.parkedClip;
+        markArrivalReady(run);
+        return;
+      }
+      const image = arriving ? arrivalSprite : sprite;
       context.save();
       if (point.clip) {
         const { x, y, width, height } = point.clip;
@@ -1247,7 +1283,7 @@ function paint() {
         context.drawImage(image.tint, left, top, scale, scale);
       }
       context.restore();
-      if (point === to && frame > arrivalStart) markArrivalReady(run);
+      if (atDestination) markArrivalReady(run);
     },
   });
   // These layers draw only the bolt. The other overlay or the home window draws Capri.
@@ -1260,19 +1296,13 @@ function complete(run = flight) {
   if (flight !== run) return false;
   run.completed = true;
   cancelAnimationFrame(run.raf);
-  const { to, sprite, anchor, arrival, arrivalSprite, park } = run;
+  const { arrival, park } = run;
   flight = undefined;
   if (park !== false) {
-    parkedPoint = to;
-    placeParked(to, arrival?.anchor ?? anchor);
-    parkedImage.src = (arrival ? arrivalSprite : sprite).image.src;
-    showPose(parkedImage.src, arrival?.dock);
-    parked.hidden = false;
-    redrawMouth();
-    ensureMusicAnimation();
-    animatePose();
-    scheduleBlink();
-    showHud();
+    if (run.parkedClip === undefined) parkArrival(run);
+    else parked.style.clipPath = run.parkedClip;
+    if (artKeyFromUrl(parkedImage.src) !== artKey)
+      void setFrame({ url: parkedImage.src, dock: parked.dataset.dock });
   }
   effect.hidden = true;
   // Parked animation uses the same sprite element without a full-screen canvas.
@@ -1486,10 +1516,11 @@ globalThis.capriAvatarDetach = Object.freeze({
     void wave.play();
   },
   async playSurface({ action, side } = {}) {
+    const point = parkedPoint;
     const url = parkedImage.src;
-    if (!spriteAddress.test(url)) return false;
-    const image = await loadFrame(url);
-    if (parkedImage.src !== url) return false;
+    if (parked.hidden || !spriteAddress.test(url)) return false;
+    const image = await loadFrame(url, artKeyFromUrl(url));
+    if (parked.hidden || parkedPoint !== point || parkedImage.src !== url) return false;
     pat.clear();
     return surface.play(action, image, frameIdFor(url), side);
   },
@@ -1499,6 +1530,7 @@ globalThis.capriAvatarDetach = Object.freeze({
       playAvatarObservation(stage, kind, frameIdFor(parkedImage.src));
   },
   setFrame,
+  setArtKey,
   setPlacement,
   cancelPlacement,
   settlePlacement,

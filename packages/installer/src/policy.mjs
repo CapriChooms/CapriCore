@@ -1,10 +1,13 @@
-import { voiceGpuSupported } from '../../runtime/src/hardware/voice-gpu.mjs';
 // SPDX-License-Identifier: GPL-3.0-only
 import { existsSync, lstatSync, readdirSync, readFileSync, statfsSync } from 'node:fs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { MODEL_CHOICES } from '../../runtime/src/hardware/model-catalog.mjs';
+import {
+  windowsVoiceBackend,
+  windowsVoiceGpuError,
+} from '../../runtime/src/hardware/voice-gpu.mjs';
 import { deviceSettingsFile, readModelDevices } from '../../runtime/src/model-device-settings.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { estimateInstallStorage } from './storage-estimate.mjs';
@@ -192,10 +195,10 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
   )
     throw new Error('The included voice reference needs an absolute folder.');
   if (bundledVoicePack) noLinks(bundledVoicePack);
-  if (voicePack && !qwen && !voiceGpuSupported(hardware))
-    throw new Error(
-      'This voice needs an NVIDIA GPU or a supported AMD ROCm GPU on Windows 11 (experimental).',
-    );
+  if (voicePack && !qwen) {
+    const gpuError = windowsVoiceGpuError(hardware);
+    if (gpuError) throw gpuError;
+  }
   const downloadModels = inferenceMode === 'local' && !modelSetupRequired && input.downloadModels;
   const installedModel = profile.source === 'huggingface' ? profile.model : null;
   const { requiredBytes } = estimateInstallStorage(
@@ -211,10 +214,7 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
     },
     {
       hardware,
-      rocmVoice:
-        voicePack &&
-        !qwen &&
-        !hardware.gpus?.some((gpu) => /nvidia/i.test(gpu.vendor ?? gpu.name ?? '')),
+      rocmVoice: Boolean(voicePack && !qwen && windowsVoiceBackend(hardware) === 'rocm'),
     },
   );
   if (freeBytes !== undefined) assertDiskSpace(target, freeBytes, requiredBytes);

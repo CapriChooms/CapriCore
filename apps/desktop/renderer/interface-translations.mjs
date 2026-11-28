@@ -145,19 +145,23 @@ export class InterfaceLanguage {
   languageName(id) {
     return displayLanguage(id, this.language);
   }
-  apply(language) {
+  apply(language, scope) {
     const previous = this.#messages;
-    this.language = metadata(language).id;
-    this.#messages = localeMessages(this.language);
-    document.documentElement.lang = this.language;
-    document.documentElement.dir = metadata(language).direction;
-    if (document.body.classList.contains('settings-window'))
-      document.title = this.text('Capri Settings');
-    const roots = [
-      ...document.querySelectorAll(
-        '#handle,#quick-actions,#portrait-panel,.dock-telemetry,#call-audio-dock,.composer label[for="message"],#wake-feedback,#reconnect,#notice,#wild-tab-notice,#clip-result,#action-approval,#time-alert,#computer-control-stop,#history-panel .history-heading,#history-empty,#dimming-panel,.preferences-panel,#welcome,#subtitle-controls,.packet-title,#settings-header,#confirmation-dialog,#stopwatch-controls',
-      ),
-    ];
+    if (!scope) {
+      this.language = metadata(language).id;
+      this.#messages = localeMessages(this.language);
+      document.documentElement.lang = this.language;
+      document.documentElement.dir = metadata(language).direction;
+      if (document.body.classList.contains('settings-window'))
+        document.title = this.text('Capri Settings');
+    }
+    const roots = scope
+      ? [scope]
+      : [
+          ...document.querySelectorAll(
+            '#handle,#quick-actions,#portrait-panel,.dock-telemetry,#call-audio-dock,.composer label[for="message"],#wake-feedback,#reconnect,#notice,#wild-tab-notice,#clip-result,#action-approval,#time-alert,#computer-control-stop,#history-panel .history-heading,#history-empty,#dimming-panel,.preferences-panel,#welcome,#subtitle-controls,.packet-title,#settings-header,#confirmation-dialog,#stopwatch-controls',
+          ),
+        ];
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       let node;
@@ -174,7 +178,9 @@ export class InterfaceLanguage {
         this.originals.set(node, { source, rendered });
       }
     }
-    for (const element of document.querySelectorAll('[title],[aria-label],[placeholder],[alt]')) {
+    for (const element of (scope ?? document).querySelectorAll(
+      '[title],[aria-label],[placeholder],[alt]',
+    )) {
       if (element.closest('[data-untranslated]')) continue;
       let records = this.attributes.get(element);
       if (!records) {

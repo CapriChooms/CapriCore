@@ -13,6 +13,19 @@ the connection times out before HTTPS starts, check how the VPN or proxy routes
 
 Enable tool calls and images only if the selected model supports them.
 
+### KoboldCpp on the same PC
+
+In **Custom**, use KoboldCpp's loopback address with the `/v1` suffix, such as
+`http://127.0.0.1:5001/v1`. Set Capri's context size to match **Context Size**
+in KoboldCpp. KoboldCpp can reuse the part of the prompt that matches its
+cached prefix. A context summary, a tool call or another conversation can change
+that prefix. [KoboldCpp context settings](https://github.com/LostRuins/koboldcpp.net/blob/main/src/content/docs/docs/settings/context-size.mdoc)
+
+If each reply is slow, export a Capri diagnostic ZIP immediately after a slow
+reply. Include the KoboldCpp version, model, configured context size, and the
+console lines with the prompt token count, cache reuse and socket error. The
+Capri ZIP records the Gateway's context estimate and reserve when available.
+
 ### Google Gemini
 
 Choose **Google Gemini**, or **Custom** on an older build, with this base URL:

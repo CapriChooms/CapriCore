@@ -2,6 +2,10 @@ import {
   LANGUAGE_DEFAULTS,
   LANGUAGE_PACKS,
   INTERFACE_LOCALES,
+  LINUX_VOICE_SETUP,
+  NATIVE_RECOGNITION_SETUP,
+  NON_WINDOWS_SPEECH_SETUP,
+  canRecoverVoiceOnCpu,
   languageBehaviorChanged,
   resolveLanguages,
   validateLanguages,
@@ -9,8 +13,9 @@ import {
 import { prepareInterfaceLocale } from './interface-translations.mjs';
 
 export class LanguagePanel {
-  constructor({ api, ui, onChange, onOpen, onError, confirm }) {
-    Object.assign(this, { api, ui, onChange, onOpen, onError, confirm });
+  constructor({ api, ui, onChange, onOpen, onError, confirm, cpuVoice, openCpuVoice }) {
+    Object.assign(this, { api, ui, onChange, onOpen, onError, confirm, cpuVoice, openCpuVoice });
+    this.platform = 'win32';
     this.value = { ...LANGUAGE_DEFAULTS };
     this.panel = document.getElementById('language-panel');
     this.populate = (id, choices) =>
@@ -40,6 +45,10 @@ export class LanguagePanel {
       this.api
         .bugReport({ category: 'voice', description: 'Voice installation failed.' })
         .catch((error) => this.onError(error.message));
+    document.getElementById('language-voice-cpu-alternative').onclick = () => {
+      const language = this.cpuVoiceLanguage();
+      if (language) void this.openCpuVoice(language).catch((error) => this.onError(error.message));
+    };
     for (const key of ['conversation', 'recognition', 'speech'])
       document.getElementById(`language-${key}`).addEventListener('change', () => this.details());
     document.getElementById('language-apply').addEventListener('click', async (event) => {
@@ -81,6 +90,8 @@ export class LanguagePanel {
     if (this.api.speechAvailability) this.speechAvailability = await this.api.speechAvailability();
     const speech = resolveLanguages(draft).speech;
     if (
+      this.platform === 'win32' &&
+      !this.windowsVoiceBlock &&
       this.installScope !== 'microphone' &&
       speech !== 'off' &&
       this.speechAvailability?.[speech] === false
@@ -131,17 +142,24 @@ export class LanguagePanel {
   }
   details() {
     const conversation = document.getElementById('language-conversation').value;
+    const canInstall = this.platform === 'win32';
+    const linux = this.platform === 'linux';
+    const platformVoice = linux ? LINUX_VOICE_SETUP : NON_WINDOWS_SPEECH_SETUP;
     document.getElementById('language-voice-help').textContent = this.ui.text(
-      'Choose the conversation language above. Automatic uses the matching Capri voice. Missing voices can be installed here with one button. No separate voice ZIP is needed.',
+      canInstall
+        ? 'Choose the conversation language above. Automatic uses the matching Capri voice. Missing voices can be installed here with one button. No separate voice ZIP is needed.'
+        : platformVoice,
     );
     const packForVoice = LANGUAGE_PACKS.find((p) => p.id === conversation);
     const voiceLabel = packForVoice
       ? this.ui.languageName(packForVoice.id)
       : document.getElementById('language-custom').value.trim() || this.ui.text('Other language');
     const engine = packForVoice?.speechReady
-      ? conversation === 'en'
-        ? 'Capri English'
-        : 'multilingual Capri'
+      ? linux && !this.externalVoice
+        ? 'System voice · eSpeak NG'
+        : conversation === 'en'
+          ? 'Capri English'
+          : 'multilingual Capri'
       : 'text only';
     const speech = document.getElementById('language-speech');
     const installed =
@@ -176,32 +194,42 @@ export class LanguagePanel {
       !this.speechAvailability[resolved.speech];
     const installButton = document.getElementById('language-install-speech');
     const busy = this.installation?.phase === 'installing';
-    const offerVoice = this.installScope !== 'microphone' && missingVoice;
-    const offerRecognition = this.installScope !== 'voice' && unavailable;
+    const blockedVoice = missingVoice && this.windowsVoiceBlock;
+    const offerVoice =
+      canInstall && this.installScope !== 'microphone' && missingVoice && !blockedVoice;
+    const offerRecognition = canInstall && this.installScope !== 'voice' && unavailable;
     installButton.hidden = (!offerVoice && !offerRecognition) || busy;
     installButton.textContent = this.ui.text(this.installScope ? 'Install' : 'Install and enable');
     document.getElementById('language-status').textContent = this.ui.text(
       this.externalVoice && resolved.speech !== 'off'
         ? 'External voice API is selected. Language support and voice identity depend on your provider.'
-        : missingVoice
-          ? this.installScope === 'voice'
-            ? 'Voice is not installed. Use Install below.'
-            : 'Voice is not installed. Use Install and enable below; Capri handles all files and applies your selected language automatically.'
-          : unavailable
-            ? 'Recognition is not installed. Use Install and enable below.'
-            : resolved.speech === 'off'
-              ? 'This language uses text replies. No matching spoken voice is available or voice is disabled.'
-              : resolved.speech === 'en'
-                ? 'English uses the trained Capri voice.'
-                : 'Multilingual voice uses Capri’s reference recording. Accent and similarity vary by language.',
+        : !canInstall && resolved.speech !== 'off'
+          ? missingVoice
+            ? platformVoice
+            : 'Local spoken replies use the selected system voice.'
+          : blockedVoice
+            ? blockedVoice.message
+            : missingVoice
+              ? this.installScope === 'voice'
+                ? 'Voice is not installed. Use Install below.'
+                : 'Voice is not installed. Use Install and enable below; Capri handles all files and applies your selected language automatically.'
+              : unavailable
+                ? 'Recognition is not installed. Use Install and enable below.'
+                : resolved.speech === 'off'
+                  ? 'This language uses text replies. No matching spoken voice is available or voice is disabled.'
+                  : resolved.speech === 'en'
+                    ? 'English uses the trained Capri voice.'
+                    : 'Multilingual voice uses Capri’s reference recording. Accent and similarity vary by language.',
     );
     document.getElementById('language-recognition-status').textContent = this.ui.text(
       resolved.recognition === 'off'
         ? 'Microphone is unavailable for this selection.'
         : unavailable
-          ? this.installScope === 'microphone'
-            ? 'Recognition is not installed. Use Install below.'
-            : 'Recognition is not installed. Use Install and enable below.'
+          ? !canInstall
+            ? NATIVE_RECOGNITION_SETUP
+            : this.installScope === 'microphone'
+              ? 'Recognition is not installed. Use Install below.'
+              : 'Recognition is not installed. Use Install and enable below.'
           : resolved.recognition === 'auto-europe'
             ? 'Fast automatic recognition of 25 European languages. Language is detected per utterance; switching languages inside one phrase may lose words. Other languages need Auto-detect / Whisper. No draft transcription is used.'
             : pack?.recognizer.startsWith('parakeet')
@@ -212,23 +240,33 @@ export class LanguagePanel {
     document.getElementById('language-install-details').hidden = !offerVoice && !offerRecognition;
     document.getElementById('language-install-help').textContent = this.ui.text(
       offerVoice
-        ? 'Setup installs the voice for your Conversation language automatically. English uses the included Capri voice; other supported languages use one multilingual model (BETA). No separate voice ZIP is needed. NVIDIA CUDA or a supported AMD ROCm GPU on Windows 11 is required. AMD support is experimental.'
+        ? 'The bundled Capri voice uses NVIDIA CUDA or experimental AMD ROCm on compatible Windows 11 hardware. CPU voice models for some languages and Voice API are available below.'
         : 'Downloads only the missing recognition components. Existing downloads are reused.',
     );
     this.renderInstallation();
   }
   async installSelected(value = this.draft()) {
+    if (this.platform !== 'win32')
+      throw new Error(
+        this.installScope === 'microphone'
+          ? NATIVE_RECOGNITION_SETUP
+          : this.platform === 'linux'
+            ? LINUX_VOICE_SETUP
+            : NON_WINDOWS_SPEECH_SETUP,
+      );
     const draft = validateLanguages(value);
     const resolved = resolveLanguages(draft);
+    const selection = {
+      speech:
+        this.installScope === 'microphone' || this.windowsVoiceBlock ? 'off' : resolved.speech,
+      recognition: this.installScope === 'voice' ? 'off' : resolved.recognition,
+    };
+    if (selection.speech === 'off' && selection.recognition === 'off' && this.windowsVoiceBlock)
+      throw new Error(this.windowsVoiceBlock.message);
     this.pendingLanguages = draft;
     this.pendingInstallScope = this.installScope;
     try {
-      this.installStatus(
-        await this.api.installSpeech({
-          speech: this.installScope === 'microphone' ? 'off' : resolved.speech,
-          recognition: this.installScope === 'voice' ? 'off' : resolved.recognition,
-        }),
-      );
+      this.installStatus(await this.api.installSpeech(selection));
     } catch (error) {
       this.pendingLanguages = null;
       throw error;
@@ -247,12 +285,30 @@ export class LanguagePanel {
         .then(async (saved) => {
           await prepareInterfaceLocale(saved.interface);
           this.show(saved);
-          if (!scope && resolveLanguages(draft).speech !== 'off')
+          if (
+            !scope &&
+            value.selection?.speech !== 'off' &&
+            resolveLanguages(draft).speech !== 'off'
+          )
             await this.api.setVoiceEnabled(true);
         })
         .catch((error) => this.onError(error.message));
     }
     if (['error', 'cancelled', 'interrupted'].includes(value.phase)) this.pendingLanguages = null;
+  }
+  cpuVoiceLanguage() {
+    if (this.platform !== 'win32' || this.installScope === 'microphone' || !this.openCpuVoice)
+      return null;
+    const selected = resolveLanguages(this.draft()).speech;
+    if (this.windowsVoiceBlock && this.speechAvailability?.[selected] === false)
+      return this.cpuVoice?.(selected) ? selected : null;
+    const status = this.installation;
+    const failed = status?.selection?.speech;
+    return status?.phase === 'error' &&
+      canRecoverVoiceOnCpu(status.errorCode) &&
+      this.cpuVoice?.(failed)
+      ? failed
+      : null;
   }
   renderInstallation() {
     const value = this.installation ?? { phase: 'idle' };
@@ -260,9 +316,11 @@ export class LanguagePanel {
     for (const key of ['interface', 'conversation', 'recognition', 'speech', 'custom', 'apply'])
       document.getElementById('language-' + key).disabled = busy;
     const box = document.getElementById('language-install-progress');
-    box.hidden = value.phase === 'idle';
+    box.hidden = value.phase === 'idle' || (this.platform !== 'win32' && !busy);
     document.getElementById('language-install-cancel').hidden = !busy;
     document.getElementById('language-install-report').hidden = value.phase !== 'error';
+    document.getElementById('language-voice-cpu-alternative').hidden =
+      busy || !this.cpuVoiceLanguage();
     const labels = {
       checking: 'Checking speech components…',
       python: 'Preparing speech installer…',
@@ -355,11 +413,14 @@ export class LanguagePanel {
     this.panel.hidden = !open;
     if (open) document.getElementById('language-interface').focus();
     else document.getElementById('settings-open')?.focus();
-    if (open && this.api.speechAvailability) {
+    if (open) await this.refreshAvailability();
+  }
+  async refreshAvailability() {
+    if (this.api.speechAvailability) {
       this.speechAvailability = await this.api.speechAvailability();
       this.details();
     }
-    if (open && this.api.speechInstallStatus)
+    if (this.api.speechInstallStatus)
       this.installStatus(await this.api.speechInstallStatus());
   }
 }

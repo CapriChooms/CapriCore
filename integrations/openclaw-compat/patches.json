@@ -90,7 +90,7 @@
     {
       "file": "dist/attempt-system-prompt-prepare-Djpx7-Xt.mjs",
       "beforeSha256": "0500919d37c39dd4dcd3a8ddfd8efd9b5190f0d128458828573e9600448cf71e",
-      "afterSha256": "f79d71d8f841f5f96d08b4b846ec8649b54c4739bc9a835a18f736814ff88f25",
+      "afterSha256": "1c0674ac48109360435b523c504ffa8bbc868113a5679632e4a68e5c9ad4bce3",
       "edits": [
         {
           "before": "if (attempt.operation === \"settled-tool-finalization\") {\n\t\tparams.setup.prepStages?.mark(\"system-prompt\");\n\t\treturn {\n\t\t\truntimeChannel: void 0,\n\t\t\truntimeInfo: { model: `${attempt.provider}/${attempt.modelId}` },\n\t\t\tsystemPromptReport: void 0,\n\t\t\tsystemPromptText: \"\"",
@@ -111,6 +111,21 @@
         {
           "before": "\t\t\t// Drop only an exact repeated SOUL body, never the source file or memories.\n\t\t\tcontextFiles: params.bootstrap.contextFiles.filter(file => !(capriDesktopPrompt && /(?:^|[\\\\/])SOUL\\.md$/i.test(file.path ?? \"\") &&\n\t\t\t\ttypeof file.content === \"string\" && file.content.trim() && attempt.extraSystemPrompt.replace(/\\r\\n/g, \"\\n\").includes(file.content.trim().replace(/\\r\\n/g, \"\\n\")))),",
           "after": "\t\t\t// Capri sends its one PERSONALITY.md through extraSystemPrompt. Keep memory, never re-inject retired character files or a second copy.\n\t\t\tcontextFiles: params.bootstrap.contextFiles.filter(file => !(capriPersonalityPrompt && /(?:^|[\\\\/])(?:SOUL|AGENTS|IDENTITY|TOOLS|PERSONALITY)\\.md$/i.test(file.path ?? \"\"))),"
+        },
+        {
+          "before": "\tconst effectivePromptMode = capriDesktopPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;",
+          "after": "\t// A host-marked loopback API uses the same compact companion surface.\n\t// Keep the admitted tools and memory context; hosted/unmarked profiles stay unchanged.\n\tconst capriLoopbackPrompt = promptMode === \"full\" && capriPersonalityPrompt && attempt.provider === \"capri-api\" && attempt.model?.params?.capriLoopbackContext === true;\n\tconst effectivePromptMode = capriDesktopPrompt || capriLoopbackPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;"
+        }
+      ],
+      "upgrades": [
+        {
+          "beforeSha256": "f79d71d8f841f5f96d08b4b846ec8649b54c4739bc9a835a18f736814ff88f25",
+          "edits": [
+            {
+              "before": "\tconst effectivePromptMode = capriDesktopPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;",
+              "after": "\t// A host-marked loopback API uses the same compact companion surface.\n\t// Keep the admitted tools and memory context; hosted/unmarked profiles stay unchanged.\n\tconst capriLoopbackPrompt = promptMode === \"full\" && capriPersonalityPrompt && attempt.provider === \"capri-api\" && attempt.model?.params?.capriLoopbackContext === true;\n\tconst effectivePromptMode = capriDesktopPrompt || capriLoopbackPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;"
+            }
+          ]
         }
       ]
     },
@@ -241,7 +256,7 @@
     {
       "file": "dist/agent-runner-memory-DiaaXOec.mjs",
       "beforeSha256": "a30dcb80f916395dd9144b130689a885bbf83684a6d6850f73570462ca74aa10",
-      "afterSha256": "05a54b70712be051ec20c6d8a7c82e33646ed056cec47702bdf72313c55a7c18",
+      "afterSha256": "e9e1880e287e2b4aac66d9ab119a76c1279d3dfb06249f4788a7d295673dbd69",
       "edits": [
         {
           "before": "async function runMemoryFlushIfNeeded(params) {\n\tconst abortSignal = resolveFollowupAbortSignal({",
@@ -258,6 +273,29 @@
         {
           "before": "\tparams.replyOperation?.setPhase(\"memory_flushing\");",
           "after": "\tif (params.followupRun.run.agentId === \"capri\") {\n\t\tcapriMemoryDeadline = AbortSignal.timeout(10000);\n\t\tabortSignal = AbortSignal.any([...(parentAbortSignal ? [parentAbortSignal] : []), capriMemoryDeadline]);\n\t}\n\tparams.replyOperation?.setPhase(\"memory_flushing\");"
+        },
+        {
+          "before": "//#region src/auto-reply/reply/memory-flush.ts",
+          "after": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";\n//#region src/auto-reply/reply/memory-flush.ts"
+        },
+        {
+          "before": "\tconst reserveTokensFloor = (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});",
+          "after": "\t// Capri: the session preflight and embedded attempt reserve the same output.\n\tconst loopbackOutputTokens = loopbackPreflightOutputBudget(params.cfg, params.followupRun.run, params.defaultModel);\n\tconst reserveTokensFloor = loopbackOutputTokens !== void 0 ? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: Math.max(1024, loopbackOutputTokens)\n\t}) : (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});"
+        }
+      ],
+      "upgrades": [
+        {
+          "beforeSha256": "05a54b70712be051ec20c6d8a7c82e33646ed056cec47702bdf72313c55a7c18",
+          "edits": [
+            {
+              "before": "//#region src/auto-reply/reply/memory-flush.ts",
+              "after": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";\n//#region src/auto-reply/reply/memory-flush.ts"
+            },
+            {
+              "before": "\tconst reserveTokensFloor = (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});",
+              "after": "\t// Capri: the session preflight and embedded attempt reserve the same output.\n\tconst loopbackOutputTokens = loopbackPreflightOutputBudget(params.cfg, params.followupRun.run, params.defaultModel);\n\tconst reserveTokensFloor = loopbackOutputTokens !== void 0 ? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: Math.max(1024, loopbackOutputTokens)\n\t}) : (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});"
+            }
+          ]
         }
       ]
     },

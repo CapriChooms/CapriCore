@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export const REPLY_SPACE = 148;
 export const MIN_COMPACT_HEIGHT = 300;
+const REPLY_VERTICAL_MARGINS = 22;
+
+export function replySpaceFor(frameHeight, { streaming, pageCount }) {
+  // Paging or appending text can change the cue height without changing the window.
+  if (pageCount > 1 || (streaming && pageCount > 0)) return REPLY_SPACE;
+  return Math.min(REPLY_SPACE, frameHeight + REPLY_VERTICAL_MARGINS);
+}
 
 export function compactReplyHeight(height) {
   return Math.min(height, Math.max(MIN_COMPACT_HEIGHT, height - REPLY_SPACE));

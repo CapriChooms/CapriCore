@@ -121,8 +121,9 @@
 }
 .update-notification-actions .update-notification-update {
   border-color: var(--update-card-ink);
-  background: color-mix(in srgb, var(--update-card-ink) 13%, var(--update-card-surface));
-  color: var(--update-card-ink);
+  background: var(--update-card-ink);
+  color: var(--update-card-surface);
+  font-weight: 700;
 }
 .update-notification-actions .update-notification-later {
   color: var(--ui-muted, var(--muted, #d5e4e7));
@@ -134,6 +135,12 @@
 .update-notification-actions button:focus-visible {
   outline: 1px solid var(--update-card-ink);
   outline-offset: -4px;
+}
+.update-notification-actions .update-notification-update:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--update-card-ink) 78%, white);
+}
+.update-notification-actions .update-notification-update:focus-visible {
+  outline-color: currentColor;
 }
 .update-notification-actions button:disabled {
   opacity: 0.55;

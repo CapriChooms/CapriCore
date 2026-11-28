@@ -9,7 +9,7 @@ import { runtime } from './context.mjs';
 import { electronBundleReady } from './host/electron-bundle.mjs';
 import { updateBlocksStartup } from './host/update-state.mjs';
 
-export async function startDesktop({ wait = false } = {}) {
+export async function startDesktop({ wait = false, onStarted } = {}) {
   if (updateBlocksStartup(root))
     throw new Error(
       'An update is in progress or was interrupted. Wait for it to finish, or repair this folder with the full installer.',
@@ -28,14 +28,21 @@ export async function startDesktop({ wait = false } = {}) {
       path.join(paths.data, 'run/desktop.show'),
       JSON.stringify({ show: true, launchNonce: process.env.CAPRI_LAUNCH_NONCE ?? null }),
     );
-    return { ...existing, alreadyRunning: true };
+    const marker = { ...existing, alreadyRunning: true };
+    onStarted?.(marker);
+    return marker;
   }
   const electronPackage = path.join(root, 'node_modules/electron');
   if (linux && !electronBundleReady(electronPackage, undefined, 'linux')) {
+    if (!existsSync(path.join(electronPackage, 'install.js')))
+      throw new Error('Capri dependencies are missing. Run npm ci in the Capri folder.');
     try {
       createRequire(path.join(root, 'package.json'))('electron');
     } catch (cause) {
-      throw new Error('Could not prepare Electron for Linux. Run npm ci and try again.', { cause });
+      throw new Error(
+        'Could not prepare Electron for Linux. Run node node_modules/electron/install.js to see the download error.',
+        { cause },
+      );
     }
   }
   if (!electronBundleReady(electronPackage, undefined, process.platform)) {
@@ -77,6 +84,7 @@ export async function startDesktop({ wait = false } = {}) {
       rt,
       wait ? { onExit: ended } : {},
     );
+    onStarted?.(marker);
     if (wait) await exit;
     return marker;
   } finally {

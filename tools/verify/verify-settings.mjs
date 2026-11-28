@@ -19,10 +19,26 @@ const folder = mkdtempSync(path.join(parent, 'settings-')),
   require = createRequire(import.meta.url);
 const entry = path.join(folder, 'test-main.mjs');
 const main = pathToFileURL(path.join(root, 'apps/desktop/main.mjs')).href;
+const youtubeMusic = pathToFileURL(path.join(root, 'integrations/youtube-music/service.mjs')).href;
 writeFileSync(
   entry,
   `
 import { app } from 'electron';
+import { YouTubeMusicService } from ${JSON.stringify(youtubeMusic)};
+const executeMusic = YouTubeMusicService.prototype.execute;
+YouTubeMusicService.prototype.execute = async function (id, command, signal) {
+  if (!globalThis.settingsVerificationExternalUrls || command.action !== 'open')
+    return executeMusic.call(this, id, command, signal);
+  // Exercise the external-browser fallback regardless of any Music tab open on the host.
+  const run = this.run;
+  this.run = async () => ({ ok: false, status: 'tab_not_found' });
+  this.browserLaunchPendingUntil = 0;
+  try {
+    return await executeMusic.call(this, id, command, signal);
+  } finally {
+    this.run = run;
+  }
+};
 try {
   await import(${JSON.stringify(main)});
 } catch (error) {
@@ -145,6 +161,13 @@ try {
       { timeout: 20000 },
     );
   };
+  const idleSearch = settings.locator('#settings-search');
+  await idleSearch.fill('Unload models when idle');
+  await settings
+    .locator('[data-setting-result="models-idle-unload"][data-result-section="models"]')
+    .waitFor();
+  await idleSearch.press('Escape');
+  record('Idle model unloading is searchable on the first Settings open');
   const codingHint = 'Choose and save a project folder to enable coding mode.';
   const setSkill = (id, enabled) =>
     settings.evaluate(({ id, enabled }) => window.capri.setSkill({ id, enabled }), { id, enabled });
@@ -362,10 +385,15 @@ try {
   assert.equal(await generalControls.locator('#reply-auto-hide').count(), 1);
   assert.equal(
     await generalControls.evaluateAll((rows) =>
-      rows.every((row) => {
-        const description = row.querySelector('input, button').getAttribute('aria-describedby');
-        return row.ownerDocument.getElementById(description)?.textContent.trim();
-      }),
+      rows
+        .filter((row) => !row.hidden)
+        .every((row) => {
+          const control = row.querySelector('input, button');
+          const description = control.getAttribute('aria-describedby');
+          if (control.id === 'general-login-startup' && !description)
+            return control.getAttribute('role') === 'switch' && control.textContent.trim();
+          return row.ownerDocument.getElementById(description)?.textContent.trim();
+        }),
     ),
     true,
   );
@@ -466,9 +494,9 @@ try {
       throw new Error('Process graph did not update: ' + JSON.stringify(probe), { cause: error });
     }
     assert.equal(await page.locator('#process-graphs-hud .process-graph').count(), 4);
-    assert.match(await page.locator('[data-metric="RAM"]').innerText(), /\d.*GB/);
+    assert.match(await page.locator('[data-metric="RAM"]').innerText(), /\d.*GiB/);
     assert.match(await page.locator('[data-metric="GPU"]').innerText(), /°C/);
-    record('System charts display live CPU load, memory in GB, and a GPU temperature field');
+    record('System charts display live CPU load, memory in GiB, and a GPU temperature field');
   }
   for (const mode of ['portrait', 'core']) {
     await page.evaluate((mode) => {
@@ -1027,7 +1055,7 @@ try {
   assert.equal(await githubAccess.locator('#updates-token-page').isVisible(), true);
   assert.equal(await githubAccess.locator('#updates-classic-token-page').isVisible(), true);
   assert.match(await githubAccess.textContent(), /Contents: Read-only/);
-  assert.match(await githubAccess.textContent(), /classic token scopes are broader/);
+  assert.match(await githubAccess.textContent(), /classic token scopes are broader/i);
   record('GitHub access explains the read-only token and classic fallback scopes');
   await application.evaluate(({ BrowserWindow }) => {
     const owner = BrowserWindow.getAllWindows().find(
@@ -1104,7 +1132,7 @@ try {
     (scope) => scope.kind === 'installation',
   );
   assert.equal(installation.root, folder);
-  assert.equal(installation.write, true);
+  assert.equal(installation.write, false);
   const fileAction = async (args, id) => {
     const response = await fetch(new URL('/action', endpoint.url), {
       method: 'POST',
@@ -1112,39 +1140,30 @@ try {
       body: JSON.stringify({ tool: 'filesystem_control', id: id.repeat(64), args }),
     });
     const result = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(result));
-    return result;
+    return { status: response.status, result };
   };
   const ownFile = { scopeId: installation.id, path: 'installation-access-fixture.json' };
-  assert.equal(
-    (await fileAction({ ...ownFile, action: 'write_text', text: '{"version":1}' }, 'a')).ok,
-    true,
-  );
+  writeFileSync(path.join(folder, ownFile.path), '{"version":1}');
   const original = await fileAction({ ...ownFile, action: 'read_text' }, 'b');
-  assert.equal(
-    (
-      await fileAction(
-        {
-          ...ownFile,
-          action: 'replace_text',
-          expectedHash: original.expectedHash,
-          text: '{"version":2}',
-        },
-        'c',
-      )
-    ).ok,
-    true,
+  assert.equal(original.status, 200, JSON.stringify(original.result));
+  assert.match(original.result.expectedHash, /^[a-f0-9]{64}$/);
+  const blocked = await fileAction(
+    {
+      ...ownFile,
+      action: 'replace_text',
+      expectedHash: original.result.expectedHash,
+      text: '{"version":2}',
+    },
+    'c',
   );
-  assert.equal(readFileSync(path.join(folder, ownFile.path), 'utf8'), '{"version":2}');
+  assert.notEqual(blocked.result.ok, true);
+  assert.equal(readFileSync(path.join(folder, ownFile.path), 'utf8'), '{"version":1}');
   await navigate('files');
-  assert.equal(
-    await settings.locator('#file-access-list input[type="checkbox"]').first().isChecked(),
-    true,
-  );
+  const installationWrite = settings.locator('#file-access-list input[type="checkbox"]').first();
+  assert.equal(await installationWrite.isChecked(), false);
+  assert.equal(await installationWrite.isDisabled(), true);
   assert.equal(await page.locator('#action-approval').isVisible(), false);
-  record(
-    'Default installation scope is visible and real native file replacement needs no extra dialog',
-  );
+  record('Default installation scope is visible and permits reading while denying replacement');
   await settings.screenshot({ path: path.join(folder, 'settings.png') });
   record('Repeated opening reuses two isolated windows', { prefs });
   assert.deepEqual(report.errors, []);

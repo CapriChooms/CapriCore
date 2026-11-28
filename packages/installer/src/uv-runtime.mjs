@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { noLinks, readJson } from './policy.mjs';
 import { fetchArtifact, fileHash } from './download.mjs';
@@ -11,6 +11,14 @@ function owned(root, relative) {
   const file = path.resolve(root, relative);
   if (!file.startsWith(root + path.sep)) throw Error('The uv runtime must stay inside Capri.');
   noLinks(file);
+  return file;
+}
+
+export async function bundledUvArchive(sourceRoot, spec, signal) {
+  const file = owned(sourceRoot, '.bundled-uv/uv.zip');
+  if (!existsSync(file)) return null;
+  if (statSync(file).size !== spec.bytes || (await fileHash(file, signal)) !== spec.sha256)
+    throw Error('Bundled uv archive differs from the pinned installer manifest.');
   return file;
 }
 

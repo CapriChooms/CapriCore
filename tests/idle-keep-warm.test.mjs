@@ -5,7 +5,6 @@ import {
   appendKeepWarmLog,
   keepWarmOnce,
   loopbackUrl,
-  modelPing,
   startKeepWarm,
   timedPing,
   voicePing,
@@ -30,18 +29,6 @@ test('only addresses on this computer count as local', () => {
     assert.equal(loopbackUrl(url), false, String(url));
 });
 
-test('the model ping asks for one token from the configured local server', async () => {
-  const seen = [];
-  await modelPing(
-    { enabled: true, baseUrl: 'http://127.0.0.1:8091/v1/', model: 'gemma-4-e2b' },
-    { fetchImpl: okFetch(seen) },
-  );
-  assert.equal(seen[0].url, 'http://127.0.0.1:8091/v1/chat/completions');
-  assert.equal(seen[0].method, 'POST');
-  assert.equal(seen[0].body.max_tokens, 1);
-  assert.equal(seen[0].body.model, 'gemma-4-e2b');
-});
-
 test('the voice ping asks for one short word in the configured voice', async () => {
   const seen = [];
   await voicePing(
@@ -61,29 +48,21 @@ test('pings refuse remote servers, missing settings and error replies', async ()
   const seen = [];
   const fetchImpl = okFetch(seen);
   await assert.rejects(
-    modelPing({ enabled: true, baseUrl: 'http://192.0.2.10:8091/v1', model: 'm' }, { fetchImpl }),
-    /not a local address/,
-  );
-  await assert.rejects(
     voicePing(
       { enabled: true, baseUrl: 'https://api.example.com/v1', model: 'm', voice: 'v' },
       { fetchImpl },
     ),
     /not a local address/,
   );
-  await assert.rejects(modelPing(null, { fetchImpl }), /not configured/);
-  await assert.rejects(
-    modelPing({ enabled: false, baseUrl: 'http://127.0.0.1:1/v1', model: 'm' }, { fetchImpl }),
-    /not configured/,
-  );
+  await assert.rejects(voicePing(null, { fetchImpl }), /not configured/);
   await assert.rejects(
     voicePing({ enabled: true, baseUrl: 'http://127.0.0.1:1/v1', model: 'm' }, { fetchImpl }),
     /not configured/,
   );
   assert.deepEqual(seen, []);
   await assert.rejects(
-    modelPing(
-      { enabled: true, baseUrl: 'http://127.0.0.1:1/v1', model: 'm' },
+    voicePing(
+      { enabled: true, baseUrl: 'http://127.0.0.1:1/v1', model: 'm', voice: 'v' },
       { fetchImpl: async () => ({ ok: false, status: 503 }) },
     ),
     /status 503/,
@@ -128,7 +107,7 @@ test('a round pings every service and records one line', async () => {
     idle: () => true,
     pings: {
       gateway: async () => {},
-      model: async () => {
+      voice: async () => {
         throw new Error('status 503');
       },
     },
@@ -137,7 +116,7 @@ test('a round pings every service and records one line', async () => {
   });
   assert.equal(entry.time, '2026-11-24T12:00:00.000Z');
   assert.equal(typeof entry.gateway, 'number');
-  assert.equal(entry.model, 'status 503');
+  assert.equal(entry.voice, 'status 503');
   assert.deepEqual(recorded, [entry]);
 });
 

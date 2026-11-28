@@ -12,6 +12,7 @@
     "deviceKeep": "Keep the current device",
     "deviceHelp": "Automatic uses compatible GPU acceleration when available. CPU only uses system RAM for the language model. This choice is separate from voice processing.",
     "voiceHelp": "Choose a voice compatible with your conversation language and hardware. You can configure more voices, including a voice API, in Spoken replies after installation.",
+    "voiceCpuHelp": "Choose Qwen3-TTS (CPU, BETA) to download a local voice for this PC. You can also configure a voice API in Spoken replies after installation.",
     "voiceOffRepair": "Keep the current voice without installing a new one",
     "cameraComponent": "Virtual camera for voice calls",
     "rebuildDependencies": "Reinstall core dependencies even if their checks pass",
@@ -33,6 +34,7 @@
     "deviceKeep": "Оставить текущее устройство",
     "deviceHelp": "В автоматическом режиме Capri использует доступное ускорение на совместимой видеокарте. Режим «Только CPU» использует оперативную память для языковой модели. Устройство озвучки настраивается отдельно.",
     "voiceHelp": "Выберите голос, совместимый с языком общения и вашим оборудованием. После установки в разделе «Озвучка ответов» можно выбрать другие голоса или подключить API голоса.",
+    "voiceCpuHelp": "Выберите Qwen3-TTS (CPU, BETA), чтобы скачать локальный голос для этого ПК. После установки в разделе «Озвучка ответов» можно подключить API голоса.",
     "voiceOffRepair": "Оставить текущий голос без загрузки нового",
     "cameraComponent": "Виртуальная камера для звонков",
     "rebuildDependencies": "Переустановить базовые зависимости, даже если проверка пройдена",
@@ -50,6 +52,7 @@
     "resetEmpty": "Die Standardeinstellungen sind bereits aktiv."
   },
   "fr": {
+    "voiceCpuHelp": "Choisissez Qwen3-TTS (CPU, BETA) pour télécharger une voix locale pour ce PC. Après l’installation, vous pouvez aussi configurer une API vocale dans les réglages de réponse vocale.",
     "cameraComponent": "Caméra virtuelle pour les appels",
     "rebuildDependencies": "Réinstaller les dépendances de base même si la vérification réussit",
     "resetDesktop": "Réinitialiser les préférences de l’application…",
@@ -82,6 +85,7 @@
     "resetEmpty": "As preferências já têm os valores predefinidos."
   },
   "pt-BR": {
+    "voiceCpuHelp": "Escolha Qwen3-TTS (CPU, BETA) para baixar uma voz local para este PC. Após a instalação, você também pode configurar uma API de voz nas configurações de respostas faladas.",
     "cameraComponent": "Câmera virtual para chamadas",
     "rebuildDependencies": "Reinstalar as dependências básicas mesmo que passem na verificação",
     "resetDesktop": "Redefinir as preferências do aplicativo…",

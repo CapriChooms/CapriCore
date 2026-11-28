@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { drawStartupIntro } from './startup-intro-motion.mjs';
 import { loadAvatarGestureFaces } from './avatar-face-rig.mjs';
+import { withArtKey } from './avatar-colors.mjs';
 
 /** One local presentation, driven by the existing render loop. No model, audio or network. */
 export class StartupIntro {
@@ -9,10 +10,11 @@ export class StartupIntro {
     api,
     eligible,
     readyImage = () => null,
+    getArtKey = () => '',
     interrupted = () => false,
     onChange = () => {},
   }) {
-    Object.assign(this, { canvas, api, eligible, readyImage, interrupted, onChange });
+    Object.assign(this, { canvas, api, eligible, readyImage, getArtKey, interrupted, onChange });
     this.context = canvas.getContext('2d', { alpha: true });
     this.images = [];
     this.pending = true;
@@ -66,10 +68,11 @@ export class StartupIntro {
   async run() {
     const generation = ++this.generation;
     if (!(await this.waitForPortrait(generation))) return;
+    const key = this.getArtKey();
     const images = this.config.frames.map(({ url }) => {
       const image = new Image();
       image.decoding = 'async';
-      image.src = url;
+      image.src = withArtKey(url, key);
       return image;
     });
     this.images = images;
@@ -78,11 +81,7 @@ export class StartupIntro {
       await Promise.race([
         Promise.all([
           ...images.map((image) => image.decode()),
-          loadAvatarGestureFaces()
-            .then((draw) => {
-              this.drawFace = draw;
-            })
-            .catch(() => {}),
+          loadAvatarGestureFaces(key).then((draw) => { this.drawFace = draw; }).catch(() => {}),
         ]),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error('Intro artwork unavailable')), 2200);

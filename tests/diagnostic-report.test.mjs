@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { createDiagnosticReport, validateReport } from '../apps/desktop/diagnostics/report.mjs';
 import { redactor } from '../apps/desktop/diagnostics/redact.mjs';
-import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
+import { diagnosticState, rendererDiagnosticLocation } from '../apps/desktop/diagnostics/state.mjs';
 import { diagnosticZip } from '../apps/desktop/diagnostics/archive.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
 import { registerCompanionIpc } from '../apps/desktop/main/companion-ipc.mjs';
@@ -25,6 +25,15 @@ import {
 } from '../packages/runtime/src/privacy-log.mjs';
 
 const parent = path.join(root, '.runtime/diagnostic-unit');
+test('renderer diagnostics retain a local module and line without retaining user paths', () => {
+  const location = rendererDiagnosticLocation('capri://desktop/app.js', 250);
+  assert.deepEqual(diagnosticState(location), { rendererModule: 'app.js', rendererLine: 250 });
+  assert.deepEqual(rendererDiagnosticLocation('file:///private/app.js', 62), {});
+  assert.deepEqual(rendererDiagnosticLocation('capri://desktop/app.js?private', 62), {});
+  assert.deepEqual(rendererDiagnosticLocation('capri://desktop/app.js', -1), {
+    rendererModule: 'app.js',
+  });
+});
 test('screen startup diagnostics preserve only the known stage and error class', () => {
   const message = 'Capri screen startup failed: {"stage":"capture","name":"AbortError"}';
   assert.deepEqual(diagnosticState({ message }).message, {
@@ -436,6 +445,22 @@ test('a useful report survives missing voice components and includes bounded red
       base +
       '\nvoice-secret-canary-12345',
   );
+  put(
+    base,
+    'logs/gateway-startup.jsonl',
+    [
+      { event: 'gateway-startup', stage: 'gateway-child-start' },
+      {
+        event: 'gateway-startup',
+        stage: 'gateway-child-output',
+        code: 'SQLITE_CORRUPT',
+        message: 'private_token',
+      },
+      { event: 'gateway-startup', stage: 'gateway-child-exit', exitCode: 1, requestedStop: false },
+    ]
+      .map((record) => JSON.stringify(record))
+      .join('\n'),
+  );
   const report = await createDiagnosticReport({
     root: base,
     input: {
@@ -448,7 +473,16 @@ test('a useful report survives missing voice components and includes bounded red
       backend: { phase: 'offline', code: 'CAPRI_SERVICE_STARTUP_TIMEOUT' },
       startup: { stages: [{ id: 'core', state: 'running' }] },
       response: {
-        lastFailure: { phase: 'model-loading', elapsedMs: 30000, errorName: 'TimeoutError' },
+        lastFailure: {
+          phase: 'model-loading',
+          elapsedMs: 30000,
+          errorName: 'TimeoutError',
+          replyStage: 'headers',
+          replyDeadlineKind: 'first-text',
+          replyDeadlineMs: 30000,
+          gatewayToolScope: 'conversation',
+          gatewayReasoningEffort: 'high',
+        },
       },
       recognition: {
         performance: {
@@ -459,7 +493,13 @@ test('a useful report survives missing voice components and includes bounded red
         },
       },
       messages: 'history canary',
-      lastVoiceFailure: { message: 'Authorization: Bearer private_token' },
+      lastVoiceFailure: {
+        startupStage: 'voice-imports',
+        code: 'CAPRI_VOICE_NATIVE_LIBRARY',
+        workerErrorClass: 'ImportError',
+        message: 'Authorization: Bearer private_token',
+      },
+      windowGraphics: { lastGpuExit: { processReason: 'oom', exitCode: 17 } },
       callAudio: { setup: { phase: 'error', lastFailure: 'skill-disabled' } },
     },
     hardware: async () => ({
@@ -483,10 +523,19 @@ test('a useful report survives missing voice components and includes bounded red
   assert.match(files.get('REPORT.md'), /Local voice also supports CPU inference/);
   assert.match(files.get('REPORT.md'), /missing Python module/);
   assert.match(files.get('REPORT.md'), /last reply failed during model-loading after 30000 ms/);
+  assert.match(files.get('REPORT.md'), /stage: headers.*Deadline: first-text \(30000 ms\)/);
+  assert.match(files.get('REPORT.md'), /voice-imports \(CAPRI_VOICE_NATIVE_LIBRARY\)/);
+  assert.match(files.get('REPORT.md'), /GPU process stopped \(oom, exit code 17\)/);
+  assert.match(
+    files.get('REPORT.md'),
+    /OpenClaw exited unexpectedly \(exit code 1\).*SQLITE_CORRUPT/,
+  );
   const session = JSON.parse(files.get('session.json'));
   assert.equal(session.backend.phase, 'offline');
   assert.deepEqual(session.startup.stages, [{ id: 'core', state: 'running' }]);
   assert.equal(session.voice.lastFailure.phase, 'synthesize');
+  assert.equal(session.response.lastFailure.gatewayToolScope, 'conversation');
+  assert.equal(session.response.lastFailure.gatewayReasoningEffort, 'high');
   assert.equal(session.callAudio.setup.lastFailure, 'skill-disabled');
   assert.deepEqual(session.recognition.performance.lastFailure, {
     code: 'ASR_START_NATIVE_CRASH',
@@ -496,9 +545,12 @@ test('a useful report survives missing voice components and includes bounded red
   assert.equal(JSON.parse(files.get('avatar.json')).files[0].exists, false);
   assert.match(files.get('REPORT.md'), /Missing avatar component/);
   const manifest = JSON.parse(files.get('manifest.json'));
-  assert.equal(manifest.inventory.length, 1);
-  assert.equal(manifest.inventory[0].truncated, true);
-  assert.equal(manifest.inventory[0].capturedBytes, 256 * 1024);
+  assert.equal(manifest.inventory.length, 2);
+  const voiceLog = manifest.inventory.find((item) =>
+    item.file.endsWith('companion-voice.stderr.log'),
+  );
+  assert.equal(voiceLog.truncated, true);
+  assert.equal(voiceLog.capturedBytes, 256 * 1024);
   for (const [name, content] of files)
     if (name.endsWith('.json')) assert.doesNotThrow(() => JSON.parse(content), name);
 });
@@ -596,6 +648,7 @@ test('custom voice profile names, reference paths and health prose never enter d
 test('voice reports do not attribute Chatterbox files to other engines or text-only mode', async (t) => {
   for (const [engine, voice, health, selection] of [
     ['breeze-tts', { language: 'en', source: 'local' }, { activeEngine: 'breeze-tts' }],
+    ['espeak-ng', { language: 'fr', source: 'local' }, { activeEngine: 'espeak-ng' }],
     ['external-api', { language: 'en', source: 'api' }, { activeEngine: 'turbo' }],
     ['off', { language: 'off', source: 'local' }, { activeEngine: 'turbo' }],
     [
@@ -653,6 +706,7 @@ test('voice reports do not attribute Chatterbox files to other engines or text-o
       } else {
         assert.deepEqual(pythonProbes, []);
       }
+      if (engine === 'espeak-ng') assert.equal(typeof diagnostics.systemVoice.available, 'boolean');
       if (selection && engine === 'breeze-tts') {
         assert.deepEqual(diagnostics.breeze, { runtimeInstalled: false, profileValid: false });
         assert.match(files.get('REPORT.md'), /Breeze TTS voice profile is missing or invalid/);

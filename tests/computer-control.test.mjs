@@ -146,6 +146,28 @@ test('cursor preview cancelled during origin capture never starts desktop input'
   assert.equal(state.visible || state.registered, false);
 });
 
+test('Escape is armed throughout the preview countdown and cancels before native cursor input', async () => {
+  const { state, control } = fixture();
+  const countdown = Promise.withResolvers();
+  const pending = control.runIdleCursor(() => true, undefined, undefined, {
+    preview: true,
+    preparePreview: (signal) => {
+      assert.equal(state.registered, true);
+      assert.deepEqual(state.calls, []);
+      countdown.resolve();
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    },
+  });
+  const cancelled = assert.rejects(pending, /stopped/i);
+  await countdown.promise;
+  state.escape();
+  await cancelled;
+  assert.deepEqual(state.calls, []);
+  assert.equal(state.registered || state.visible || control.snapshot().active, false);
+});
+
 test('idle cursor cannot be used by a chat tool and Escape interrupts it before input', async () => {
   const { state, control } = fixture();
   const shown = Promise.withResolvers();

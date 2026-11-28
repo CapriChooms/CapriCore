@@ -357,12 +357,19 @@ export class ApplicationsPanel {
   async open(open) {
     if ((await this.onOpen(open)) === false) return false;
     this.panel.hidden = !open;
-    if (open) {
-      this.showAccess(await this.api.applicationAccess());
-      this.showComputerAccess(await this.api.computerAccessStatus());
-      this.showSpotify(await this.api.spotifyStatus());
-      this.showCatalog(await this.api.appCatalog());
-    }
+    if (open) await this.refresh();
     document.getElementById(open ? 'application-notepad' : 'settings-open').focus();
+  }
+  async refresh({ includeComputer = true } = {}) {
+    const [access, computer, spotify, catalog] = await Promise.all([
+      this.api.applicationAccess(),
+      includeComputer ? this.api.computerAccessStatus() : null,
+      this.api.spotifyStatus(),
+      this.api.appCatalog(),
+    ]);
+    this.showAccess(access);
+    if (includeComputer) this.showComputerAccess(computer);
+    this.showSpotify(spotify);
+    this.showCatalog(catalog);
   }
 }

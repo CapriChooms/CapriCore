@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { syncAwareness } from '../apps/desktop/awareness-sync.mjs';
-import { voiceStartupError } from '../integrations/voice_runtime/startup-error.mjs';
+import {
+  voiceStartupDetails,
+  voiceStartupError,
+} from '../integrations/voice_runtime/startup-error.mjs';
 import { responsiveness } from '../packages/runtime/src/hardware/responsiveness.mjs';
 test('startup reduces concurrent model pressure when free RAM is low even on a larger-memory PC', () => {
   assert.equal(
@@ -64,4 +67,33 @@ test('memory failure is shown only for the current voice process, never a stale 
   assert.equal(error.code, value.code);
   assert.equal(voiceStartupError(value, { pid: 11, startedAt: now - 100 }), null);
   assert.equal(voiceStartupError(value, { pid: 10, startedAt: now + 100 }), null);
+});
+
+test('voice diagnosis keeps the last startup stage even when the native process cannot report an error', () => {
+  const at = Date.now();
+  const owner = { pid: 23, startedAt: at - 1 };
+  const record = { schemaVersion: 1, pid: 23, at, startupStage: 'voice-imports', elapsedMs: 42 };
+  assert.deepEqual(voiceStartupDetails(record, owner), {
+    startupStage: 'voice-imports',
+    startupElapsedMs: 42,
+  });
+  assert.deepEqual(
+    voiceStartupDetails(
+      {
+        ...record,
+        code: 'CAPRI_VOICE_NATIVE_LIBRARY',
+        errorClass: 'ImportError',
+        detail: 'private file',
+      },
+      owner,
+    ),
+    {
+      startupStage: 'voice-imports',
+      startupElapsedMs: 42,
+      code: 'CAPRI_VOICE_NATIVE_LIBRARY',
+      workerErrorClass: 'ImportError',
+    },
+  );
+  assert.equal(voiceStartupDetails({ ...record, startupStage: 'voice-ready' }, owner), null);
+  assert.equal(voiceStartupDetails(record, { ...owner, pid: 24 }), null);
 });

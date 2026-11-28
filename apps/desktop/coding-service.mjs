@@ -52,6 +52,19 @@ const cleanEnv = () =>
   );
 const positive = (number, max) => Number.isInteger(number) && number > 0 && number <= max;
 
+/** POSIX launchers need an execute bit; Windows keeps its .exe selection rule below. */
+export const isExecutableFile = (stat, platform = process.platform) =>
+  stat.isFile() && (platform === 'win32' || (stat.mode & 0o111) !== 0);
+
+export function isTaskShell(executable, platform = process.platform) {
+  const name = path.basename(executable);
+  return (
+    /^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)\.exe$/i.test(name) ||
+    (platform !== 'win32' &&
+      /^(?:sh|ash|bash|dash|zsh|ksh|fish|csh|tcsh|powershell|pwsh|osascript)$/i.test(name))
+  );
+}
+
 function rangedText(result, line, endLine) {
   if (line === undefined && endLine === undefined) return result;
   const fromLine = line ?? 1;
@@ -156,12 +169,13 @@ export class CodingService {
       value.editor &&
       (!IDE_KINDS.includes(value.editor.kind) ||
         !path.isAbsolute(value.editor.executable) ||
-        !/\.exe$/i.test(value.editor.executable))
+        (process.platform === 'win32' && !/\.exe$/i.test(value.editor.executable)))
     )
       fail('Choose a supported editor executable.');
     if (value.editor) {
       assertPrivatePath(value.editor.executable);
-      if (!lstatSync(value.editor.executable).isFile()) fail('Editor not found.');
+      if (!isExecutableFile(lstatSync(value.editor.executable)))
+        fail('Choose an executable editor file.');
     }
     if (!Array.isArray(value.tasks) || value.tasks.length > 12) fail('Too many project tasks.');
     const ids = new Set();
@@ -172,7 +186,7 @@ export class CodingService {
         !/^[\w -]{1,60}$/.test(task.id) ||
         ids.has(task.id) ||
         !path.isAbsolute(task.executable) ||
-        !/\.exe$/i.test(task.executable) ||
+        (process.platform === 'win32' && !/\.exe$/i.test(task.executable)) ||
         !Array.isArray(task.args) ||
         task.args.length > 30 ||
         task.args.some(
@@ -184,12 +198,9 @@ export class CodingService {
       )
         fail('Invalid approved project task.');
       assertPrivatePath(task.executable);
-      if (!lstatSync(task.executable).isFile()) fail('Task executable not found.');
-      if (
-        /^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)\.exe$/i.test(
-          path.basename(task.executable),
-        )
-      )
+      if (!isExecutableFile(lstatSync(task.executable)))
+        fail('Choose an executable project task file.');
+      if (isTaskShell(task.executable))
         fail('Choose a build/test executable instead of a command shell.');
       ids.add(task.id);
     }

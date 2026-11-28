@@ -281,6 +281,10 @@ internal static class ProgressProbe {
             string reportUrl = Uri.UnescapeDataString(UninstallProgress.ReportUrl("UNINSTALL_LINKED_PATH", "progressRemoving", "1.0.4", 3));
             Check(reportUrl.Contains("template=bug_report.yml") && reportUrl.Contains("version=1.0.4") &&
                 reportUrl.Contains("UNINSTALL_LINKED_PATH\nPhase: progressRemoving\nItems processed: 3"), "Missing safe bug report fields.");
+            foreach (string code in new[] { "UNINSTALL_WINDOW_OPEN", "UNINSTALL_SETUP_ACTIVE", "UNINSTALL_SETUP_LOCK_INVALID" }) {
+                string preflightReport = Uri.UnescapeDataString(UninstallProgress.ReportUrl(code, "progressPreparing", "1.2.2", 0));
+                Check(preflightReport.Contains(code + "\nPhase: progressPreparing\nItems processed: 0"), "Missing preflight diagnosis.");
+            }
             Check(!UninstallProgress.ReportUrl("private-code", "private-path", "private-version", 0).Contains("private"), "An arbitrary value was included in the report URL.");
             Console.WriteLine(Json.Serialize(new { language = args[1], snapshots = snapshots }));
             return 0;

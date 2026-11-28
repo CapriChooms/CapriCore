@@ -173,6 +173,18 @@ try {
   assert.equal(s.voice.ready, false);
   assert.equal(s.languages.customConversation, 'Tamil');
   checks.push('Unsupported spoken language has an explicit text-only state');
+  await page.evaluate(() => window.capri.setSkill({ id: 'capri.voice-output', enabled: false }));
+  const speaker = companion.locator('#voice-toggle');
+  await companion.waitForFunction(() => {
+    const button = document.getElementById('voice-toggle');
+    return button.dataset.skillEnabled === 'false' && !button.disabled;
+  });
+  await speaker.click();
+  await page.locator('[data-section="voice"][aria-current="page"]').waitFor();
+  s = await snapshot();
+  assert.equal(s.skills['capri.voice-output'].enabled, false);
+  assert.equal(s.voice.enabled, false);
+  checks.push('The inactive speaker opens Spoken replies from text-only mode without enabling it');
   await page.evaluate(async () => {
     await window.capri.setSkill({ id: 'capri.voice-output', enabled: true });
     await window.capri.setVoiceEnabled(true);
@@ -276,7 +288,7 @@ try {
   await page.evaluate(async () => {
     const { LanguagePanel } = await import('./language-panel.mjs');
     const { LANGUAGE_DEFAULTS } = await import('./language-settings.mjs');
-    const record = { selections: [], saved: [], enabled: [], errors: [], cancelled: 0 };
+    const record = { selections: [], saved: [], enabled: [], errors: [], cancelled: 0, cpu: [] };
     let status = { phase: 'idle' };
     const panel = new LanguagePanel({
       api: {
@@ -301,6 +313,8 @@ try {
       onOpen: async () => true,
       onError: (error) => record.errors.push(error),
       confirm: { ask: async () => 'install' },
+      cpuVoice: (language) => language === 'fr',
+      openCpuVoice: async (language) => record.cpu.push(language),
     });
     panel.installed({}, { pt: false });
     panel.show({ ...LANGUAGE_DEFAULTS, conversation: 'pt', recognition: 'off' });
@@ -361,6 +375,44 @@ try {
   await page
     .locator('#voice-local-settings')
     .screenshot({ path: path.join(folder, 'voice-installation.png') });
+  await page.evaluate(() => {
+    const fixture = window.speechInstallFixture;
+    fixture.panel.installScope = 'voice';
+    fixture.panel.windowsVoiceBlock = {
+      code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      message:
+        'Capri’s ROCm voice runtime requires a compatible Radeon GPU. Choose a CPU voice model or Voice API.',
+    };
+    fixture.panel.installed({}, { fr: false });
+    fixture.setStatus({ phase: 'idle' });
+    fixture.panel.show({ ...fixture.defaults, conversation: 'fr', recognition: 'off' });
+  });
+  assert.equal(await page.locator('#language-install-speech').isHidden(), true);
+  assert.match(await page.locator('#language-status').textContent(), /compatible Radeon GPU/);
+  await page.locator('#language-voice-cpu-alternative').click({ force: true });
+  assert.deepEqual(await page.evaluate(() => window.speechInstallFixture.record.cpu), ['fr']);
+  await page.evaluate(async () => {
+    const fixture = window.speechInstallFixture;
+    fixture.panel.platform = 'linux';
+    fixture.panel.windowsVoiceBlock = null;
+    fixture.setStatus({
+      phase: 'error',
+      selection: { speech: 'fr', recognition: 'off' },
+      errorCode: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      error: 'Windows-only error saved by an older version',
+    });
+    await fixture.panel.apply();
+  });
+  assert.equal(await page.locator('#language-install-speech').isHidden(), true);
+  assert.equal(await page.locator('#language-install-progress').isHidden(), true);
+  assert.equal(await page.locator('#language-voice-cpu-alternative').isHidden(), true);
+  assert.match(await page.locator('#language-status').textContent(), /eSpeak NG/);
+  const platformFixture = await page.evaluate(() => window.speechInstallFixture.record);
+  assert.equal(platformFixture.selections.length, 2);
+  assert.equal(platformFixture.saved.at(-1).conversation, 'fr');
+  checks.push(
+    'Unsupported Radeon offers a French CPU model, and Linux saves French without invoking Windows setup',
+  );
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

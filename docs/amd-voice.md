@@ -15,6 +15,12 @@ The pinned PyTorch matrix does not list GRE separately. Capri requires its
 GPU kernel checks to pass before using the runtime. Other Radeon models,
 integrated graphics, Windows 10 and NPUs are outside this configuration.
 
+AMD's general HIP SDK lists the RX 7600 XT as `gfx1102`. The PyTorch build
+Capri uses for voice targets `gfx1100`, `gfx1101`, `gfx1200` and `gfx1201`.
+On an RX 7600 XT, choose **Qwen3-TTS (CPU, BETA)** in Setup or download the
+CPU voice under **Settings → Skills → Spoken replies → Local** for a language
+it supports. A voice API is another option. [HIP SDK hardware requirements](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html) · [Pinned PyTorch matrix](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityrad/windows/windows_compatibility.html)
+
 ## Qwen3-TTS
 
 In **Settings → Skills → Spoken replies → Local**, download a Qwen voice and

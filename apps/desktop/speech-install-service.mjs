@@ -13,11 +13,17 @@ import voiceDownload from '../../config/voice-model-download.json' with { type: 
 import {
   installSpeechComponents,
   speechComponentSelection,
-  SPEECH_GPU_UNSUPPORTED,
 } from '../../packages/installer/src/speech-components.mjs';
 import { noLinks, readJson } from '../../packages/installer/src/policy.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { privateLogRecord } from '../../packages/runtime/src/privacy-log.mjs';
+
+const unsupportedCodes = new Set([
+  'CAPRI_VOICE_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
+]);
 
 /** Owns the installation lifetime; the renderer may close and reconnect without losing progress. */
 export class SpeechInstallService {
@@ -171,9 +177,14 @@ export class SpeechInstallService {
         });
       })
       .catch((error) => {
-        this.logMessage(String(error.stack ?? error));
+        const unsupported = unsupportedCodes.has(error.code) ? error.code : null;
+        this.logMessage(
+          unsupported
+            ? JSON.stringify({ event: 'failure', code: unsupported })
+            : String(error.stack ?? error),
+        );
         const known =
-          error.message === SPEECH_GPU_UNSUPPORTED ||
+          unsupported ||
           /^(Voice replies currently require|Not enough free space|GitHub access is unavailable|The included Capri voice pack is unavailable|Another installation process)/.test(
             error.message,
           );
@@ -183,10 +194,7 @@ export class SpeechInstallService {
           stage: null,
           progress: null,
           transferState: null,
-          errorCode:
-            !controller.signal.aborted && error.message === SPEECH_GPU_UNSUPPORTED
-              ? 'CAPRI_VOICE_GPU_UNSUPPORTED'
-              : null,
+          errorCode: controller.signal.aborted ? null : unsupported,
           error: controller.signal.aborted
             ? null
             : known

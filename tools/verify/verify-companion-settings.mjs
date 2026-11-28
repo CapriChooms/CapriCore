@@ -479,6 +479,22 @@ try {
     () =>
       document.documentElement.lang === 'ru' && document.getElementById('language-panel').hidden,
   );
+  const assertAvatarColorOrder = async (labels) => {
+    const rows = await page
+      .locator('[data-companion-group="Capri colors"] label[for^="avatar-color-"]')
+      .evaluateAll((rows) =>
+        rows.map((row) => [row.htmlFor, row.querySelector('span').textContent]),
+      );
+    assert.deepEqual(
+      rows,
+      ['avatar-color-hair', 'avatar-color-green', 'avatar-color-red'].map((id, index) => [
+        id,
+        labels[index],
+      ]),
+    );
+  };
+  page = await settingsView(application, 'appearance');
+  await assertAvatarColorOrder(['Волосы', 'Тело 1', 'Тело 2']);
   const savedState = await page.evaluate(() => window.capri.bootstrap());
   await page.evaluate(
     (state) =>
@@ -490,6 +506,7 @@ try {
   );
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   page = await settingsView(application, 'appearance');
+  await assertAvatarColorOrder(['Hair', 'Body 1', 'Body 2']);
   const palette = page.locator('#theme-preset');
   const originalTheme = await palette.inputValue();
   const swatchColors = () =>

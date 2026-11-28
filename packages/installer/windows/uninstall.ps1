@@ -20,6 +20,11 @@ function Wait-CapriUninstall {
         throw [OperationCanceledException]::new('Capri uninstall was cancelled.')
     }
 }
+function Stop-CapriUninstallPreflight([string]$Code,[string]$Message) {
+    $failure=[InvalidOperationException]::new($Message)
+    $failure.Data['CapriUninstallCode']=$Code
+    throw $failure
+}
 function Test-CapriRemovalLock([Exception]$Error) {
     for($cause=$Error;$cause;$cause=$cause.InnerException){
         if($cause.HResult -in @(-2147024864,-2147024863)){return $true}
@@ -117,7 +122,9 @@ try {
     if(-not ($MeasureOnly -or $PlanOnly)){
         $mutex=New-Object Threading.Mutex($false,('Local\Capri.Uninstall.'+$identity.installId))
         try{$ownsMutex=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$ownsMutex=$true}
-        if(-not $ownsMutex){throw 'An uninstall window is already open for this installation.'}
+        if(-not $ownsMutex){
+            Stop-CapriUninstallPreflight 'UNINSTALL_WINDOW_OPEN' 'An uninstall window is already open for this installation.'
+        }
     }
     if(-not ($Quiet -or $MeasureOnly -or $PlanOnly)){
         Import-CapriUninstallWindow
@@ -130,13 +137,19 @@ try {
         Assert-CapriNoLinks $activeLock
         $file=Get-Item -LiteralPath $activeLock -ErrorAction SilentlyContinue
         if(-not $file){return}
-        $lock=Read-CapriJson $activeLock
-        if($lock.pid -isnot [int] -or $lock.pid -le 0){throw 'Finish or cancel the installation before uninstalling.'}
+        try{$lock=Read-CapriJson $activeLock}catch{
+            Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' $_.Exception.Message
+        }
+        if(-not $lock -or -not $lock.PSObject.Properties['pid'] -or $lock.pid -isnot [int] -or $lock.pid -le 0){
+            Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' 'Finish or cancel the installation before uninstalling.'
+        }
         $owner=Get-Process -Id $lock.pid -ErrorAction SilentlyContinue
         if(-not $owner){return}
         # A process started after the lock was written cannot be its original owner.
         try{$reused=$owner.StartTime.ToUniversalTime() -gt $file.LastWriteTimeUtc}catch{$reused=$false}
-        if(-not $reused){throw 'Finish or cancel the installation before uninstalling.'}
+        if(-not $reused){
+            Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_ACTIVE' 'Finish or cancel the installation before uninstalling.'
+        }
     }
     Assert-CapriInstallerIdle
     $configPath=Join-Path $root 'config/installer.json'
@@ -420,7 +433,7 @@ try {
     if($PlanOnly){@{removeApplication=$RemoveApplication;deleteModels=[bool]$DeleteModels;deleteSettings=[bool]$DeleteSettings;trees=$trees;localSettings=$localTargets;sourceFiles=@($sourceTargets|ForEach-Object {$_.entry.path})}|ConvertTo-Json -Depth 5;return}
     Assert-CapriInstallerIdle
     if($complete -and $sharedTargets.Count -and (Test-Path -LiteralPath (Join-Path $localCapri 'Installer/active.json'))){
-        throw 'Finish or cancel the installation before removing Capri setup files.'
+        Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_ACTIVE' 'Finish or cancel the installation before removing Capri setup files.'
     }
     foreach($path in @($sharedTargets | Where-Object {$complete})+@($recoveryTargets | Where-Object {$RemoveApplication -and -not $keepUninstaller})){
         Assert-CapriNoLinks $path
@@ -487,6 +500,18 @@ try {
         if($progressWindow){$progressWindow.Advance()}
     }
     if($RemoveApplication){
+        $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        $startupApproved='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        if(Test-Path -LiteralPath $runKey){
+            $key=Get-Item -LiteralPath $runKey
+            foreach($name in $key.GetValueNames()){
+                if($name -cmatch '^Overyx\.Capri\.[a-f0-9]{16}$' -and
+                    $key.GetValue($name) -in @($applicationLauncher,('"'+$applicationLauncher+'"'))){
+                    Remove-ItemProperty -LiteralPath $startupApproved -Name $name -ErrorAction SilentlyContinue
+                    Remove-ItemProperty -LiteralPath $runKey -Name $name
+                }
+            }
+        }
         $teleportKey='HKCU:\Software\Classes\DesktopBackground\shell\Capri.Teleport'
         $teleportCommand=$teleportKey+'\command'
         if(Test-Path -LiteralPath $teleportKey){
@@ -553,9 +578,9 @@ try {
     exit 1223
 } catch {
     $failureMessage=$_.Exception.Message
-    $failureCode=if(Test-CapriRemovalLock $_.Exception){'UNINSTALL_FILES_IN_USE'}else{switch -Regex ($failureMessage) {
+    $preflightCode=$_.Exception.Data['CapriUninstallCode']
+    $failureCode=if($preflightCode){$preflightCode}elseif(Test-CapriRemovalLock $_.Exception){'UNINSTALL_FILES_IN_USE'}else{switch -Regex ($failureMessage) {
         'filesystem links' {'UNINSTALL_LINKED_PATH';break}
-        'already open|Finish or cancel' {'UNINSTALL_BUSY';break}
         'Could not stop Capri' {'UNINSTALL_STOP_FAILED';break}
         'Invalid managed installation|Invalid installed file' {'UNINSTALL_INVALID_INSTALLATION';break}
         default {'UNINSTALL_FAILED'}

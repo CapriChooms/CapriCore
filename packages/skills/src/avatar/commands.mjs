@@ -72,15 +72,14 @@ export function desktopAvatarCommand(text) {
     .normalize('NFKC')
     .trim()
     .replace(/[.!?…]+$/u, '')
-    .replace(/^(?:capri|капри)[\s,:!]+/iu, '')
+    .replace(/^(?:(?:hey\s+)?capri|капри)[\s,:!]+/iu, '')
     .replace(/^(?:please\s+|пожалуйста[,\s]+)/iu, '')
     .replace(/(?:,?\s+please|,?\s+пожалуйста)$/iu, '')
     .trim();
+  const act = command.replace(/^(?:can|could|would) you(?:,\s*|\s+)(?:please(?:,\s*|\s+))?/iu, '');
   if (
-    /^(?:(?:can|could|would) you )?(?:wave(?: at me| hello| to me)?|give me a wave)$/iu.test(
-      command,
-    ) ||
-    /^(?:помаши|махни|(?:можешь|могла бы) помахать)(?: мне(?: рукой)?| рукой(?: мне)?)?$/iu.test(
+    /^(?:wave(?: your hand)?(?: hello| hi)?(?: (?:at|to|for) me)?|give me a wave)$/iu.test(act) ||
+    /^(?:помаши|махни|(?:можешь|могла бы)(?:,? пожалуйста,?)? помахать)(?: мне(?: рукой)?| рукой(?: мне)?)?$/iu.test(
       command,
     ) ||
     /^(?:fais-moi (?:signe|coucou)(?: de la main)?|fais coucou|saluda con la mano|acena(?: para mim)?|winke?(?: mir)?(?: zu)?)$/iu.test(
@@ -88,7 +87,6 @@ export function desktopAvatarCommand(text) {
     )
   )
     return { action: 'wave' };
-  const act = command.replace(/^(?:can|could|would) you (?:please )?/iu, '');
   const performance = performanceCommands.find(([, pattern]) => pattern.test(act));
   if (performance) return { action: 'performance', performance: performance[0] };
   if (

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ChatService } from '../apps/desktop/chat-service.mjs';
 import { ContextSampler } from '../apps/desktop/context-usage.mjs';
 import { conversationBudget } from '../apps/desktop/conversation-budget.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 async function capture(text, extra = {}) {
   const store = {
@@ -118,7 +119,12 @@ test('cached context can budget a turn immediately while a shared metadata read 
       contextBudgetStatus: {
         model: 'fixture',
         sessionId: 'technical-id',
+        contextTokenBudget: 32768,
+        route: 'fits',
         estimatedPromptTokens: 22000,
+        effectiveReserveTokens: 2048,
+        overflowTokens: 0,
+        shouldCompact: false,
         privateText: 'MUST-NOT-CACHE',
       },
     },
@@ -132,6 +138,14 @@ test('cached context can budget a turn immediately while a shared metadata read 
   );
   cached.totalTokens = 0;
   assert.equal(sampler.peekSession().totalTokens, 18000);
+  assert.deepEqual(diagnosticState({ inferenceBudget: sampler.diagnostics() }).inferenceBudget, {
+    budgetRoute: 'fits',
+    estimatedPromptTokens: 22000,
+    effectiveReserveTokens: 2048,
+    overflowTokens: 0,
+    shouldCompact: false,
+  });
   sampler.invalidate();
   assert.equal(sampler.peekSession(), null);
+  assert.equal(sampler.diagnostics(), null);
 });

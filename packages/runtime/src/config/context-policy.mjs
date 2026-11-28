@@ -27,16 +27,24 @@ const localCompanionModel = (model) =>
   model === 'gemma4:e2b' ||
   /^capri-hf-[a-f0-9]{24}:latest$/.test(model ?? '');
 const positiveTokens = (value) => (Number.isSafeInteger(value) && value > 0 ? value : undefined);
+const isLoopbackApiModel = (model) =>
+  model?.provider === 'capri-api' && model.params?.capriLoopbackContext === true;
 
 /** Reserve only this turn's output; stored model/context/provider settings stay intact. */
 export function localTurnOutputBudget(model, { agentId, thinkingLevel } = {}) {
-  if (agentId !== 'capri' || model?.provider !== 'ollama' || !localCompanionModel(model.id))
+  if (agentId !== 'capri') return undefined;
+  const loopbackApi = isLoopbackApiModel(model);
+  if (!loopbackApi && (model?.provider !== 'ollama' || !localCompanionModel(model.id)))
     return undefined;
   const maximum = positiveTokens(model.maxTokens);
   if (!maximum) return undefined;
   const thinking = ['minimal', 'low', 'medium', 'high', 'xhigh', 'adaptive'].includes(
     thinkingLevel,
   );
+  if (loopbackApi) {
+    const requested = !thinking ? 2048 : ['minimal', 'low'].includes(thinkingLevel) ? 4096 : 8192;
+    return Math.min(requested, maximum);
+  }
   const contextTokens = Math.min(
     positiveTokens(model.contextWindow) ?? Infinity,
     positiveTokens(model.params?.num_ctx) ?? Infinity,
@@ -52,10 +60,31 @@ export function localTurnOutputBudget(model, { agentId, thinkingLevel } = {}) {
 
 export function modelForLocalTurn(model, options) {
   const maxTokens = localTurnOutputBudget(model, options);
+  if (isLoopbackApiModel(model))
+    return maxTokens !== undefined && maxTokens !== model.maxTokens
+      ? { ...model, maxTokens }
+      : model;
   return maxTokens !== undefined &&
     (maxTokens !== model.maxTokens || model.params?.num_predict !== maxTokens)
     ? { ...model, maxTokens, params: { ...model.params, num_predict: maxTokens } }
     : model;
+}
+
+/** The outer session preflight runs before an effective per-turn model exists. */
+export function loopbackPreflightOutputBudget(config, run, defaultModel) {
+  if (run?.agentId !== 'capri' || run.provider !== 'capri-api') return undefined;
+  const modelId = run.model ?? defaultModel;
+  const model = config.models?.providers?.[run.provider]?.models?.find(({ id }) => id === modelId);
+  return (
+    model &&
+    localTurnOutputBudget(
+      { ...model, provider: run.provider },
+      {
+        agentId: run.agentId,
+        thinkingLevel: run.thinkLevel,
+      },
+    )
+  );
 }
 
 /** Migrate old managed windows unless the owner explicitly selected the 16K experiment. */

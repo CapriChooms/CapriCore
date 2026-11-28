@@ -8,6 +8,7 @@ import {
   localTurnOutputBudget,
   modelForLocalTurn,
 } from '../packages/runtime/src/config/context-policy.mjs';
+import { applyInferenceProfile } from '../packages/runtime/src/config/inference-profile.mjs';
 import { applyOpenClawCompatibility } from '../scripts/openclaw-compat.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
 
@@ -91,9 +92,9 @@ test('custom providers, other agents and unknown local profiles retain their bud
   }
 });
 
-const reserveFor = (original, thinkingLevel) => {
+const reserveFor = (original, thinkingLevel, config) => {
   let reserve = 20000;
-  const cfg = {
+  const cfg = config ?? {
     agents: {
       defaults: { model: { primary: 'ollama/' + original.id } },
       entries: { capri: {} },
@@ -119,6 +120,67 @@ const reserveFor = (original, thinkingLevel) => {
   assert.deepEqual(cfg, snapshot);
   return reserve;
 };
+
+test('loopback OpenAI profiles compact on prompt pressure and reserve the actual output budget', () => {
+  const profile = (baseUrl, contextTokens) =>
+    applyInferenceProfile(
+      {
+        agents: { defaults: { compaction: { memoryFlush: { enabled: true } } } },
+        models: { providers: {} },
+      },
+      {
+        inferenceUrl: 'http://127.0.0.1:18791',
+        remote: { enabled: true, baseUrl, model: 'fixture', contextTokens, tools: false },
+      },
+      { agentId: 'capri' },
+    );
+
+  for (const context of [8192, 16384, 32768]) {
+    const cfg = profile('http://127.0.0.1:5001/v1', context);
+    const policy = cfg.agents.defaults.compaction;
+    const original = { ...cfg.models.providers['capri-api'].models[0], provider: 'capri-api' };
+    const ordinary = modelForLocalTurn(original, mode());
+    assert.equal(ordinary.maxTokens, 2048);
+    assert.deepEqual(ordinary.params, original.params);
+    assert.equal(modelForLocalTurn(original, mode('medium')).maxTokens, context / 4);
+    assert.equal(original.maxTokens, context / 4);
+    assert.equal(policy.maxActiveTranscriptBytes, 0);
+    assert.equal(policy.enabled, true);
+    assert.equal(policy.midTurnPrecheck.enabled, true);
+    assert.equal(policy.memoryFlush.enabled, true);
+    assert.equal(modelForLocalTurn(original, { agentId: 'other' }), original);
+
+    const reserveTokens = reserveFor(original, 'off', cfg);
+    assert.equal(reserveTokens, 2048);
+    const check = (estimatedPromptTokens) =>
+      precheck({
+        messages: [],
+        prompt: '',
+        contextTokenBudget: context,
+        reserveTokens,
+        llmBoundaryTokenPressure: { estimatedPromptTokens, source: 'synthetic_fixed_boundary' },
+      });
+    assert.equal(check(context - 3000).route, 'fits');
+    assert.equal(check(context - 1999).route, 'compact_only');
+
+    applyInferenceProfile(
+      cfg,
+      { remote: { enabled: false } },
+      {
+        agentId: 'capri',
+        model: 'capri-qwen3.5:9b',
+        contextTokens: 32768,
+      },
+    );
+    assert.equal(cfg.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
+  }
+
+  const cloud = profile('https://example.com/v1', 32768);
+  const cloudModel = { ...cloud.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(cloud.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
+  assert.equal(modelForLocalTurn(cloudModel, mode()), cloudModel);
+  assert.equal(reserveFor(cloudModel, 'off', cloud), 8192);
+});
 
 test('native preflight no longer compacts a fitting ordinary Gemma/Ministral prompt for unused output', () => {
   for (const id of aliases) {

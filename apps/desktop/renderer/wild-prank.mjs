@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { withArtKey } from './avatar-colors.mjs';
+
 export function playWildPrankEffect(prank, { anchorX, anchorY, dx, dy, variant, duration }) {
   for (const [name, value] of Object.entries({ x: anchorX, y: anchorY, dx, dy }))
     prank.style.setProperty('--' + name, value + 'px');
@@ -10,4 +12,9 @@ export function playWildPrankEffect(prank, { anchorX, anchorY, dx, dy, variant, 
 
 const desktopPrank = globalThis.document?.getElementById('prank');
 if (desktopPrank)
-  globalThis.playWildPrank = (options) => playWildPrankEffect(desktopPrank, options);
+  globalThis.playWildPrank = async (options) => {
+    const image = desktopPrank.querySelector('.avatar img');
+    image.src = withArtKey('/sprite.png', options.artKey);
+    await image.decode();
+    return playWildPrankEffect(desktopPrank, options);
+  };

@@ -1,4 +1,3 @@
-import { voiceGpuSupported } from '../../runtime/src/hardware/voice-gpu.mjs';
 // SPDX-License-Identifier: GPL-3.0-only
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
@@ -15,13 +14,18 @@ import { installationLock } from './lock.mjs';
 import { BUNDLED_VOICE_LOCATIONS, validateVoicePack, importVoicePack } from './voice-pack.mjs';
 import { writeJsonAtomic } from '../../runtime/src/atomic-json.mjs';
 import { probeHardware } from '../../runtime/src/hardware/probe.mjs';
+import {
+  windowsVoiceBackend,
+  windowsVoiceGpuError,
+} from '../../runtime/src/hardware/voice-gpu.mjs';
 import { listReleases } from '../../updater/src/github.mjs';
 import { downloadUpdate } from '../../updater/src/download.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { processStartedAt } from '../../runtime/src/host/processes.mjs';
 
-export const SPEECH_GPU_UNSUPPORTED =
-  'Voice needs NVIDIA CUDA or a supported AMD ROCm GPU on Windows 11 (experimental). This PC can still use text replies and microphone recognition. Integrated graphics and Intel voice acceleration are not supported.';
+export { SPEECH_GPU_UNSUPPORTED } from '../../runtime/src/hardware/voice-gpu.mjs';
+export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
+  'Automatic installation of downloadable speech components is available on Windows. See Spoken replies for voice options on this platform.';
 
 export function speechComponentSelection(value) {
   if (
@@ -88,6 +92,7 @@ export async function installSpeechComponents(
     voiceReady = speechModelsInstalled,
     recognitionReady = recognitionModelsInstalled,
     ownerStamp = () => processStartedAt(process.pid),
+    platform = process.platform,
   } = {},
 ) {
   selection = speechComponentSelection(selection);
@@ -106,15 +111,17 @@ export async function installSpeechComponents(
     const needAsr =
       selection.recognition !== 'off' && !recognitionReady(root, selection.recognition, config);
     if (!needVoice && !needAsr) return;
+    if (platform !== 'win32')
+      throw Object.assign(new Error(SPEECH_INSTALL_PLATFORM_UNSUPPORTED), {
+        code: 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
+      });
     let rocmVoice = false;
     if (needVoice) {
       const detected = await hardware();
       signal?.throwIfAborted();
-      if (!voiceGpuSupported(detected))
-        throw Object.assign(new Error(SPEECH_GPU_UNSUPPORTED), {
-          code: 'CAPRI_VOICE_GPU_UNSUPPORTED',
-        });
-      rocmVoice = !detected.gpus?.some((gpu) => /nvidia/i.test(gpu.vendor ?? gpu.name ?? ''));
+      const gpuError = windowsVoiceGpuError(detected);
+      if (gpuError) throw gpuError;
+      rocmVoice = windowsVoiceBackend(detected) === 'rocm';
     }
     const { requiredBytes } = estimateSpeechStorage(
       {

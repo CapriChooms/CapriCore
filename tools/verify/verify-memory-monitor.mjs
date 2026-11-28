@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _electron } from 'playwright-core';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
+import { settingsView } from './settings-view.mjs';
 
 const parent = path.join(root, '.runtime/desktop-verification');
 mkdirSync(parent, { recursive: true });
@@ -21,6 +22,7 @@ import { app, BrowserWindow, Menu } from 'electron';
 import { MemorySampler, memoryUsage } from ${source('packages/runtime/src/hardware/memory.mjs')};
 import { CpuSampler } from ${source('apps/desktop/system-resources.mjs')};
 import { ProcessLoadSampler } from ${source('apps/desktop/process-load.mjs')};
+import { ResourceMonitor } from ${source('apps/desktop/resource-monitor.mjs')};
 const visible = new WeakSet();
 app.on('browser-window-created', (_, window) => window.webContents.setBackgroundThrottling(false));
 BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive = function () { visible.add(this); };
@@ -40,6 +42,7 @@ MemorySampler.prototype.sample = async function () {
 };
 CpuSampler.prototype.sample = async () => ({ utilization: 21, temperatureCelsius: fixture.cpuTemperature, temperatureSampledAt: 1 });
 ProcessLoadSampler.prototype.sample = async () => ({ cpuPercent: 1, ramBytes: 1e9, vramBytes: null });
+ResourceMonitor.prototype.sample = async () => null;
 await import(${source('apps/desktop/main.mjs')});
 `,
 );
@@ -179,15 +182,35 @@ try {
   await ramWarning.locator('.resource-warning-dismiss').click();
   report.checks.push('Separate RAM/VRAM dismiss buttons; warning reappears only after recovery');
   const monitor = page.locator('#monitor-display');
+  const monitorShortcut = monitor.getByRole('button', { name: 'Resource monitoring' });
+  const styleMenu = monitor.getByRole('button', { name: 'Chart style' });
+  let settings = await settingsView(application, 'resources', () => monitorShortcut.click());
+  await settings.locator('#resource-monitor-panel').waitFor({ state: 'visible' });
+  const sections = await settings
+    .locator('#settings-navigation [data-section]')
+    .evaluateAll((entries) => entries.map((entry) => entry.dataset.section));
+  assert.deepEqual(sections.slice(sections.indexOf('window'), sections.indexOf('window') + 3), [
+    'window',
+    'resources',
+    'models',
+  ]);
+  assert.equal(await page.locator('#process-graphs-hud').isVisible(), true);
+  await settings.locator('#settings-window-close').click();
+  report.checks.push(
+    'Pie chart shortcut opens Resource monitoring between Window and Language model',
+  );
   const ramCurve = page.locator('[data-metric="RAM"] path');
   const segmentCount = async () => (await ramCurve.getAttribute('d')).match(/L/g)?.length ?? 0;
   const beforeCollapse = await segmentCount();
-  await monitor.locator('svg').click();
+  await styleMenu.click();
+  await application.evaluate(() => globalThis.monitorFixture.menu[0].click());
   await page.locator('#process-graphs-hud').waitFor({ state: 'hidden' });
-  assert.equal(await monitor.getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('[data-memory="RAM"]').isVisible(), true);
   await waitSample(await sampleIndex());
-  await monitor.locator('[data-monitor-menu]').click();
+  settings = await settingsView(application, 'resources', () => monitorShortcut.press('Enter'));
+  assert.equal(await page.locator('#process-graphs-hud').isHidden(), true);
+  await settings.locator('#settings-window-close').click();
+  await styleMenu.click();
   const menu = await application.evaluate(() =>
     globalThis.monitorFixture.menu.map(({ label, checked }) => ({ label, checked })),
   );
@@ -195,32 +218,30 @@ try {
     { label: 'Circles', checked: true },
     { label: 'Bars', checked: false },
     { label: 'Graphs', checked: false },
+    { label: 'Off', checked: false },
   ]);
   await application.evaluate(() => globalThis.monitorFixture.menu[1].click());
   await page.waitForFunction(() => document.querySelector('#memory-hud').dataset.style === 'bars');
-  await monitor.press('ArrowDown');
+  await monitorShortcut.press('ArrowDown');
   await application.evaluate(() => globalThis.monitorFixture.menu[2].click());
   await page.locator('#process-graphs-hud').waitFor({ state: 'visible' });
-  assert.equal(await monitor.getAttribute('aria-pressed'), 'true');
   assert.ok(
     (await segmentCount()) > beforeCollapse,
     'Samples while collapsed must extend the curve',
   );
-  await monitor.locator('svg').click();
+  await styleMenu.click();
+  await application.evaluate(() => globalThis.monitorFixture.menu[1].click());
   await page.locator('#process-graphs-hud').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#memory-hud').getAttribute('data-style'), 'bars');
   report.checks.push(
-    'One-click graph toggle, three native styles, keyboard menu and preserved fallback',
+    'Independent keyboard shortcuts, native chart styles and sampling while graphs are hidden',
   );
   await page.screenshot({ path: path.join(folder, 'portrait-bars.png') });
   report.checks.push('Enabled by default, live RAM, portrait layout');
   assert.equal(await page.locator('#memory-hud .memory-gauge').count(), 4);
   assert.equal(await contextButton.locator('strong').textContent(), '—');
   assert.match(await contextButton.getAttribute('title'), /tokens/);
-  const settingsOpened = application.waitForEvent('window', { timeout: 15000 });
-  await contextButton.click();
-  const settings = await settingsOpened;
-  await settings.waitForURL('**/settings.html');
+  settings = await settingsView(application, 'models', () => contextButton.click());
   const contextFocused = async () => {
     await settings.waitForFunction(() => document.activeElement?.id === 'models-context');
     const rect = await settings.locator('#models-context').boundingBox();
@@ -236,7 +257,7 @@ try {
   report.checks.push(
     'CTX opens a new settings window directly at context; unavailable usage stays unknown',
   );
-  await page.evaluate(() => window.capri.openSettings('appearance'));
+  settings = await settingsView(application, 'appearance');
   await settings.locator('#memory-style').waitFor();
   await settings.locator('#memory-style').selectOption('rings');
   const interval = settings.locator('#memory-interval');
@@ -264,13 +285,12 @@ try {
   // The compact presence header deliberately hides the CTX shortcut.
   await page.evaluate(() => window.capri.windowAction('portrait', true));
   await contextButton.waitFor({ state: 'visible' });
-  await contextButton.focus();
-  await contextButton.press('Enter');
+  settings = await settingsView(application, 'models', () => contextButton.press('Enter'));
   await contextFocused();
   await settings.locator('#settings-window-close').click();
-  report.checks.push('Keyboard activation navigates reused settings; rings stay clickable');
+  report.checks.push('Keyboard activation navigates to the context selector; rings stay clickable');
   await page.evaluate(() => window.capri.windowAction('portrait', false));
-  await page.evaluate(() => window.capri.openSettings('appearance'));
+  settings = await settingsView(application, 'appearance');
   await settings.locator('#memory-style').selectOption('bars');
   await page.waitForFunction(() => document.querySelector('#memory-hud').dataset.style === 'bars');
   await fit();

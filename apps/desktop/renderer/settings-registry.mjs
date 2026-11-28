@@ -38,6 +38,7 @@ export const SETTINGS_GROUPS = Object.freeze([
       ['appearance', 'Appearance and animations', 'companion-settings'],
       ['avatar-gallery', 'Avatar gallery', 'avatar-gallery-panel'],
       ['window', 'Window', 'companion-settings'],
+      ['resources', 'Resource monitoring', 'resource-monitor-panel'],
       ['models', 'Language model', 'models-panel'],
       ['api', 'API connections', 'inference-panel'],
     ],

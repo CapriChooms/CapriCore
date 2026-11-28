@@ -21,6 +21,7 @@ test('missing spoken language requires an explicit install or text-only choice b
         installed = [];
       const draft = { ...LANGUAGE_DEFAULTS, conversation: speech };
       const panel = {
+        platform: 'win32',
         value: LANGUAGE_DEFAULTS,
         api: {
           speechAvailability: async () => ({ [speech]: false }),
@@ -48,6 +49,7 @@ test('missing spoken language requires an explicit install or text-only choice b
 test('installed language applies normally and leaving settings waits for a missing-voice decision', async () => {
   let saved;
   const panel = {
+    platform: 'win32',
     value: LANGUAGE_DEFAULTS,
     api: {
       speechAvailability: async () => ({ pt: true }),
@@ -57,6 +59,7 @@ test('installed language applies normally and leaving settings waits for a missi
       },
     },
     draft: () => ({ ...LANGUAGE_DEFAULTS, conversation: 'pt' }),
+    confirm: { ask: () => assert.fail('An installed voice prompted for installation') },
     show: () => {},
   };
   assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
@@ -70,6 +73,27 @@ test('installed language applies normally and leaving settings waits for a missi
   assert.equal(await LanguagePanel.prototype.beforeClose.call(closing), false);
 });
 
+test('Linux and macOS save the spoken language before configuring system voice or Voice API', async () => {
+  for (const platform of ['linux', 'darwin']) {
+    const draft = { ...LANGUAGE_DEFAULTS, conversation: 'pt' };
+    let saved;
+    const panel = {
+      platform,
+      value: LANGUAGE_DEFAULTS,
+      api: {
+        speechAvailability: async () => ({ pt: false }),
+        setLanguages: async (value) => (saved = value),
+      },
+      draft: () => draft,
+      confirm: { ask: () => assert.fail('Prompted for the Windows installer on ' + platform) },
+      installSelected: () => assert.fail('Launched the Windows installer on ' + platform),
+      show: () => {},
+    };
+    assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
+    assert.deepEqual(saved, draft);
+  }
+});
+
 test('changing only the interface language saves with a missing voice', async (t) => {
   const load = t.mock.method(globalThis, 'fetch', async (url) => {
     assert.equal(url, '/locales/ru.json');
@@ -79,6 +103,7 @@ test('changing only the interface language saves with a missing voice', async (t
   const draft = { ...value, interface: 'ru' };
   let saved;
   const panel = {
+    platform: 'win32',
     value,
     draft: () => draft,
     api: {

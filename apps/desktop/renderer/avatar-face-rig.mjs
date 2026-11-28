@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { faceAnimations, faceFrames, speechMouths } from './avatar-face-expressions.mjs';
+import { artKeyColors, artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import {
   faceEyeCenters,
   layeredBlinkAssets,
@@ -204,50 +205,56 @@ const loadImage = async (url) => {
   return image;
 };
 
-let artwork;
-export function loadAvatarFaceRig() {
-  artwork ??= Promise.all([
-    ...Object.values(layeredBlinkAssets).map(loadImage),
-    loadFaceAtlas('poses').catch(() => null),
-  ])
-    .then(([pose, eyes, atlas]) => prepareAvatarFaceRig(pose, eyes, atlas))
-    .catch((error) => {
-      artwork = null;
-      throw error;
-    });
-  return artwork;
+const faceRigs = new Map();
+const gestureRigs = new Map();
+function paletteArtwork(cache, key, load) {
+  const previous = cache.get(key);
+  cache.delete(key);
+  const pending = previous ?? load().catch((error) => {
+    if (cache.get(key) === pending) cache.delete(key);
+    throw error;
+  });
+  cache.set(key, pending);
+  if (cache.size > 2) cache.delete(cache.keys().next().value);
+  return pending;
 }
 
-async function loadFaceAtlas(group) {
+export function loadAvatarFaceRig(key = '') {
+  return paletteArtwork(faceRigs, key, async () => {
+    const [pose, eyes, atlas] = await Promise.all([
+      ...Object.values(layeredBlinkAssets).map((url) => loadImage(withArtKey(url, key))),
+      loadFaceAtlas('poses', key).catch(() => null),
+    ]);
+    return prepareAvatarFaceRig(pose, eyes, atlas, artKeyColors(key));
+  });
+}
+
+async function loadFaceAtlas(group, key) {
   const prefix = '/avatar-face-' + group;
   const [image, response] = await Promise.all([
-    loadImage(prefix + '.png'),
+    loadImage(withArtKey(prefix + '.png', key)),
     fetch(prefix + '.json'),
   ]);
   if (!response.ok) throw new Error('Missing avatar face registrations');
   return { image, entries: await response.json() };
 }
 
-let gestureFaces;
-export function loadAvatarGestureFaces() {
-  gestureFaces ??= loadFaceAtlas('gestures')
-    .then(({ image, entries }) => (context, id, outputSize) => {
+export function loadAvatarGestureFaces(key = '') {
+  return paletteArtwork(gestureRigs, key, async () => {
+    const { image, entries } = await loadFaceAtlas('gestures', key);
+    return (context, id, outputSize) => {
       const entry = entries[id];
       if (!entry) return false;
       const [u, v, x, y, w, h] = entry;
       const scale = outputSize / faceSize;
       context.drawImage(image, u, v, w, h, x * scale, y * scale, w * scale, h * scale);
       return true;
-    })
-    .catch((error) => {
-      gestureFaces = null;
-      throw error;
-    });
-  return gestureFaces;
+    };
+  });
 }
 
-export function prepareAvatarFaceRig(standing, eyes, atlas) {
-  const draw = prepareLayeredBlink(standing, eyes);
+export function prepareAvatarFaceRig(standing, eyes, atlas, colors) {
+  const draw = prepareLayeredBlink(standing, eyes, colors);
   const prepared = new Map();
   return (image, frameId) => {
     const id = avatarFacePose(frameId);
@@ -277,6 +284,7 @@ export function composeAvatarFace(image, patch, state) {
   const plate = canvasOf(width, height);
   patch.paint(plate.getContext('2d'), state);
   const canvas = canvasOf(faceSize, faceSize);
+  canvas.avatarArtKey = artKeyForImage(image);
   const context = canvas.getContext('2d');
   context.drawImage(image, 0, 0);
   context.drawImage(plate, x, y);

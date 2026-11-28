@@ -30,6 +30,7 @@ import {
   saveModelDevices,
 } from '../../runtime/src/model-device-settings.mjs';
 import { fetchArtifact, fileHash } from './download.mjs';
+import { bundledUvArchive } from './uv-runtime.mjs';
 import { runCommand } from './commands.mjs';
 import { installNpmDependencies } from './npm-install.mjs';
 import { replaceSourceFile } from './replace-source-file.mjs';
@@ -408,11 +409,14 @@ export async function install(
       });
       return;
     }
-    activity('fetchRuntime', component);
+    const bundledArchive = name === 'uv' ? await bundledUvArchive(sourceRoot, spec, signal) : null;
+    if (bundledArchive)
+      emit({ type: 'log', step: currentStep, message: 'Verified bundled archive for ' + name });
+    else activity('fetchRuntime', component);
     let sourceHost = new URL(spec.url).hostname;
     let archive;
     try {
-      archive = await download(spec, path.join(cache, 'downloads'), {
+      archive = bundledArchive ?? await download(spec, path.join(cache, 'downloads'), {
         signal,
         pauseFile,
         onSource: ({ host, index }) => {
@@ -737,12 +741,7 @@ export async function install(
           download,
           execute,
           onReferenceDownload: (progress) =>
-            emit({
-              type: 'download',
-              step: 'voice-runtime',
-              file: 'Capri voice pack',
-              ...progress,
-            }),
+            emit({ type: 'download', step: 'voice-runtime', file: 'Capri voice pack', ...progress }),
         });
         await ps('tools/setup/setup-qwen-tts.ps1', ['-DependenciesOnly']);
       });

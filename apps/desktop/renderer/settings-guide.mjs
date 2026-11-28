@@ -262,13 +262,13 @@ export class SettingsGuide {
     this.opener.setAttribute('aria-label', description);
     this.opener.title = description;
     if (this.active && this.modal.dataset.uiLocale !== this.locale) this.render();
-    if (this.content) this.attachHelp();
+    if (this.content && !this.opener.disabled) this.attachHelp();
   }
 
   async prepare() {
     this.content ??= await loadCatalog();
     await loadGuideLocale(this.locale).catch(() => {});
-    this.attachHelp();
+    this.refresh();
   }
 
   attachHelp() {

@@ -1,39 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { dimmingFeatherWidth } from './dimming-settings.mjs';
+import { dimmingFeatherRatio } from './dimming-settings.mjs';
 
 const surfaces = [
-  '.companion-toolbar, #portrait-panel, #subtitle-frame, .composer',
-  'body:not([data-horizontal-portrait]) .dock-telemetry:has(:is(#process-graphs-hud, #memory-hud, #monitor-display, #microphone-preview):not([hidden]))',
-  'body[data-horizontal-portrait] :is(#resource-monitor, #microphone-preview)',
-  '#reconnect, #computer-control-stop',
+  '#handle .identity > *, #handle .window-actions button, #quick-actions button, #compact-status',
+  '#process-graphs-hud .process-graph, #memory-hud .memory-gauge, #monitor-display > button',
+  '#portrait-panel, #subtitle-frame, .reply-tail, .composer, #microphone-preview',
+  '#models-warm, #connection-status:has(#reconnect:not([hidden])), #internet-status',
+  '#computer-control-stop, #computer-task-live',
   '#history-panel, #inference-picker, #voice-volume-menu, #stopwatch-controls',
   '#startup-progress, #attachment-drafts, #call-audio-dock',
   '#wild-tab-notice, #thinking-progress, #update-notification, .resource-warning',
   '.preferences-panel, #dimming-panel, #notice, #clip-result, #time-alert, #action-approval',
 ].join(', ');
-const scrollSurfaces = '.dock-notifications, #reply-slot[data-resizing]';
+// Scrolling a rail must not cast shade behind controls clipped by its viewport.
+const scrollSurfaces =
+  '.dock-notifications, #reply-slot[data-resizing], .skills-toolbar, #process-graphs-hud, #memory-hud';
 const snap = (value) => Math.round(value * 64) / 64;
 
-function surfaceBox(host, style) {
-  if (style.display !== 'contents') return host.getBoundingClientRect();
-  // The stacked layouts flatten the toolbar wrapper into its two rows.
-  const rows = [...host.children]
-    .map((row) => row.getBoundingClientRect())
-    .filter(({ width, height }) => width > 0 && height > 0);
-  if (!rows.length) return host.getBoundingClientRect();
-  const x = Math.min(...rows.map((row) => row.left));
-  const y = Math.min(...rows.map((row) => row.top));
-  return new DOMRect(
-    x,
-    y,
-    Math.max(...rows.map((row) => row.right)) - x,
-    Math.max(...rows.map((row) => row.bottom)) - y,
-  );
-}
-
 export function featherForSurface(softness, { width, height }) {
-  // Short panels keep a fully shaded center even at the maximum global setting.
-  return Math.min(dimmingFeatherWidth(softness), Math.min(width, height) / 4);
+  return Math.min(width, height) * dimmingFeatherRatio(softness);
 }
 
 export class DimmingMask {
@@ -55,13 +40,15 @@ export class DimmingMask {
     const scrollBounds = new Map();
     for (const host of this.root.querySelectorAll(surfaces)) {
       const style = getComputedStyle(host);
-      if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
-      const rect = surfaceBox(host, style);
+      const reply = host.closest('#subtitle-stage');
+      const opacity = Number(style.opacity) * (reply ? Number(getComputedStyle(reply).opacity) : 1);
+      if (style.visibility !== 'visible' || opacity === 0) continue;
+      const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
 
       let inset = 'none';
-      const scroller = host.closest(scrollSurfaces);
-      if (scroller && scroller !== host) {
+      const scroller = host.parentElement?.closest(scrollSurfaces);
+      if (scroller) {
         if (!scrollBounds.has(scroller)) {
           const overflow = getComputedStyle(scroller).overflow;
           scrollBounds.set(
@@ -100,7 +87,7 @@ export class DimmingMask {
         inset,
         clipPath: style.clipPath,
         borderRadius: style.borderRadius,
-        opacity: style.opacity,
+        opacity,
         feather: featherForSurface(this.softness, rect),
       });
     }
@@ -125,7 +112,14 @@ export class DimmingMask {
       if (signature === plane.signature) continue;
       plane.signature = signature;
       const [left, top, width, height] = box.map((value) => value + 'px');
-      Object.assign(plane.element.style, { left, top, width, height, clipPath: inset, opacity });
+      Object.assign(plane.element.style, {
+        left,
+        top,
+        width,
+        height,
+        clipPath: inset,
+        opacity: String(opacity),
+      });
       Object.assign(plane.surface.style, { clipPath, borderRadius });
       plane.surface.style.setProperty('--shade-shape', clipPath);
       plane.surface.style.setProperty('--shade-inset', snap(feather * 0.65) + 'px');

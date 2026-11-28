@@ -7,6 +7,19 @@ export {
 } from './interface-translations.mjs';
 import catalog from '../../shared/languages.json' with { type: 'json' };
 
+export const LINUX_VOICE_SETUP =
+  'For local spoken replies on Linux, install eSpeak NG with your package manager, then select System voice · eSpeak NG in Voice models. You can also use Voice API.';
+export const NON_WINDOWS_SPEECH_SETUP =
+  'The automatic installer for Capri voices and microphone models is available on Windows. For spoken replies on this platform, use Voice API.';
+export const NATIVE_RECOGNITION_SETUP =
+  'Automatic installation of microphone models is available on Windows.';
+export const canRecoverVoiceOnCpu = (code) =>
+  [
+    'CAPRI_VOICE_GPU_UNSUPPORTED',
+    'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+    'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  ].includes(code);
+
 export const LANGUAGE_DEFAULTS = Object.freeze({
   interface: 'en',
   conversation: 'en',

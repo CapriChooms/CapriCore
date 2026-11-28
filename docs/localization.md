@@ -1,11 +1,11 @@
 # Interface localization
 
-The Windows Setup.exe also includes all 50 interface languages. Its language is
+The Windows Setup.exe also includes all 51 interface locales. Its language is
 chosen on the Welcome page and is independent of the conversation/voice language.
 The initial selection follows the Windows UI culture, with English fallback.
 See [installer localization](installation-wizard.md#installer-localization).
 
-The desktop has 50 interface locales. Open Menu → Languages… → Interface language, then apply. Language names appear in their own language, with English kept first for recovery. Interface changes apply immediately and persist on restart. They do not change conversation language, recognition, the voice, microphone permissions, file permissions or owner memory. UI-only changes also work when a speech model is absent.
+The desktop has 51 interface locales. Open Menu → Languages… → Interface language, then apply. Language names appear in their own language, with English kept first for recovery. Interface changes apply immediately and persist on restart. They do not change conversation language, recognition, the voice, microphone permissions, file permissions or owner memory. UI-only changes also work when a speech model is absent.
 
 Coverage includes the common controls, native menus, settings, tooltips, screen-observation controls, voice effects, microphone settings and known status/error messages. Arabic, Hebrew, Persian and Urdu use right-to-left settings and text layout; the companion's screen position and portrait geometry remain stable. Number/date formatting follows the selected interface locale. Dialogue, subtitle content, drafts, device names, file paths and window titles remain data and are not translated by the UI layer. Newly added or unknown UI messages fall back to English.
 
@@ -17,7 +17,7 @@ Coverage includes the common controls, native menus, settings, tooltips, screen-
 - `config/interface-glossary.json`: curated core terminology, including the distinction between conversation language, recognition and spoken voice.
 - `apps/shared/interface-locales.json`: generated index with locale metadata and localized language names. The desktop loads individual message catalogs from `apps/desktop/locales` on demand, entirely offline.
 
-English, Russian, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Ukrainian, Czech, Slovak, Bulgarian, Croatian, Serbian, Slovenian, Romanian, Hungarian, Greek, Danish, Norwegian, Swedish, Finnish, Estonian, Latvian, Lithuanian, Icelandic, Catalan, Arabic, Hebrew, Persian, Urdu, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Chinese, Japanese, Korean, Vietnamese, Thai, Indonesian, Malay, Filipino, Turkish, Swahili and Afrikaans are included.
+English, Russian, German, French, Spanish, Italian, Portuguese, Brazilian Portuguese, Dutch, Polish, Ukrainian, Czech, Slovak, Bulgarian, Croatian, Serbian, Slovenian, Romanian, Hungarian, Greek, Danish, Norwegian, Swedish, Finnish, Estonian, Latvian, Lithuanian, Icelandic, Catalan, Arabic, Hebrew, Persian, Urdu, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Chinese, Japanese, Korean, Vietnamese, Thai, Indonesian, Malay, Filipino, Turkish, Swahili and Afrikaans are included.
 
 New translations were prepared locally using Qwen3.5-9B from public UI strings only, without a persona, owner history or action tools. Generation and contextual review use explicit English keys to prevent translations becoming associated with neighboring entries. Product names, filenames and substitution slots are preserved. Core labels have a separate glossary; machine review catches meaning/order errors and distinguishes minimizing to the signal icon from sending an OS signal, and releasing models from loading them. These checks do not constitute native-speaker proofreading. Native review is welcome before a public release, especially for permissions, uncommon languages and longer help paragraphs.
 

@@ -557,6 +557,18 @@ export class SettingsWindow {
         this.pendingEvents.delete(this.pendingEvents.keys().next().value);
     }
   }
+  async resolveDraftsBeforeRestart() {
+    const view = this.window;
+    if (!view || !this.ready || view.webContents.isCrashed()) return false;
+    const unsaved = await view.webContents.executeJavaScript(
+      "document.body.hasAttribute('data-unsaved-settings')",
+    );
+    if (!unsaved || view !== this.window) return false;
+    await this.open();
+    this.send({ type: 'settings.close-request' });
+    return true;
+  }
+
   hide({ releaseWhenIdle = false } = {}) {
     clearTimeout(this.recoveryTimer);
     clearTimeout(this.recoveryTimeout);

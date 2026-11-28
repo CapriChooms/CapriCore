@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { artKeyFromUrl } from './avatar-colors.mjs';
 
 import { faceAnimations } from './avatar-face-expressions.mjs';
 import {
@@ -162,14 +163,21 @@ export class AvatarMouthLayer {
       canvas.hidden = true;
       return;
     }
-    if (!this.rig) {
-      if (!this.loading) {
-        this.loading = loadAvatarFaceRig()
-          .then((rig) => {
-            this.rig = rig;
-            this.onReady?.();
-          })
-          .catch(() => {});
+    const key = artKeyFromUrl(sprite.currentSrc || sprite.src);
+    if (this.rigKey !== key) {
+      canvas.hidden = true;
+      if (this.loadingKey !== key) {
+        this.loadingKey = key;
+        loadAvatarFaceRig(key).then((rig) => {
+          if (this.loadingKey !== key || artKeyFromUrl(sprite.currentSrc || sprite.src) !== key) {
+            if (this.loadingKey === key) this.loadingKey = undefined;
+            return;
+          }
+          this.rig = rig;
+          this.rigKey = key;
+          this.source = null;
+          this.onReady?.();
+        }).catch(() => {});
       }
       return;
     }
@@ -192,6 +200,7 @@ export class AvatarMouthLayer {
       return;
     }
     const patch = this.rig(image, frameId);
+    canvas.avatarArtKey = key;
     const [x, y, width, height] = patch.bounds;
     if (this.patch !== patch) {
       this.patch = patch;

@@ -5,6 +5,8 @@ const estimates = { core: 15, models: 12, recognition: 8, voice: 25 };
 const coreStartupMessages = Object.freeze({
   CAPRI_LLAMA_BUNDLE_INCOMPLETE:
     'Your saved data has been preserved. Repair Capri with the installer and try again.',
+  CAPRI_LLAMA_LINUX_GLIBC:
+    'This llama.cpp binary needs a newer glibc. Install a llama-server build for this Linux distribution.',
   CAPRI_GATEWAY_RUNTIME_MISSING:
     'Your saved data has been preserved. Repair Capri with the installer and try again.',
   CAPRI_GATEWAY_STORAGE_MIGRATION_FAILED:

@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { COMPANION_DEFAULTS } from '../companion-settings.mjs';
 import { pointInRect, spriteDragHit, spritePressKind } from '../geometry.mjs';
+import { avatarArtKey } from '../renderer/avatar-colors.mjs';
 import { DRAG_LIGHTNING_COLOR, teleportLightningSettings } from '../renderer/teleport-effects.mjs';
 
 const overlayUrl = 'capri://desktop/avatar-detach.html';
@@ -237,6 +238,7 @@ export class AvatarDetach {
     getEffects = () => undefined,
     getSleeping = () => false,
     getTheme = () => undefined,
+    getColors = () => undefined,
     getPresentation = () => 'character',
     getPortraitGeometry = () => undefined,
     onReturnPlacement = () => {},
@@ -260,6 +262,7 @@ export class AvatarDetach {
       getEffects,
       getSleeping,
       getTheme,
+      getColors,
       getPresentation,
       getPortraitGeometry,
       onReturnPlacement,
@@ -379,14 +382,20 @@ export class AvatarDetach {
 
   refreshTheme(overlays = [this.overlay, this.nextOverlay]) {
     const theme = this.getTheme();
-    if (!theme) return;
+    const key = avatarArtKey(this.getColors());
     for (const overlay of overlays) {
       if (!overlay || overlay.isDestroyed() || overlay.webContents.getURL() !== overlayUrl)
         continue;
-      void overlay.webContents
-        .executeJavaScript(`globalThis.capriAvatarDetach.setTheme(${JSON.stringify(theme)})`)
-        .catch(() => {});
+      if (theme)
+        void overlay.webContents
+          .executeJavaScript(`globalThis.capriAvatarDetach.setTheme(${JSON.stringify(theme)})`)
+          .catch(() => {});
+      if (key || this.artKey)
+        void overlay.webContents
+          .executeJavaScript(`globalThis.capriAvatarDetach.setArtKey(${JSON.stringify(key)})`)
+          .catch(() => {});
     }
+    this.artKey = key;
   }
 
   async refreshPresentation() {
@@ -1203,9 +1212,6 @@ export class AvatarDetach {
       stillAllowed();
     if (!available()) return false;
     try {
-      // Releasing pointer input early during arrival does not finish the flight.
-      await withTimeout(this.sendOverlay(overlay, 'whenSettled'), this.timeoutMs);
-      if (!available()) return false;
       const started = await withTimeout(
         this.sendOverlay(overlay, 'playSurface', { action, side }),
         this.timeoutMs,

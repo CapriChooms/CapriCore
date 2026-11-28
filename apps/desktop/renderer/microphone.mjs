@@ -7,6 +7,8 @@ import { CaptureWatchdog } from './capture-watchdog.mjs';
 const MAX_QUEUED_PACKETS = 50;
 const LOOPBACK_GAIN = 0.4;
 const PLAYBACK_TAIL_SECONDS = 0.4;
+const MICROPHONE_DISCONNECTED =
+  'The microphone disconnected. Choose an available device in Menu → Microphone input.';
 export function microphoneConstraints(deviceId = '') {
   return {
     video: false,
@@ -33,16 +35,26 @@ export class MicrophoneClient {
     this.playbackState = { speaking: false, text: '' };
     this.watchdog = new CaptureWatchdog();
   }
-  /** Called every second while listening; restarts capture that stopped delivering sound. */
-  watchCapture(run) {
-    if (this.run !== run || this.state.status !== 'listening') return;
-    const verdict = this.watchdog.check();
+  /** Checks for missing packets and handles the end of the system default track. */
+  watchCapture(run, disconnected = false) {
+    if (this.run !== run) return;
+    const listening = this.state.status === 'listening';
+    // An explicitly selected microphone must never switch to another input.
+    if (disconnected && (!listening || run.deviceId)) {
+      this.stop();
+      this.onError(MICROPHONE_DISCONNECTED);
+      return;
+    }
+    if (!listening) return;
+    const verdict = this.watchdog.check(disconnected);
     if (verdict === 'ok') return;
     this.stop(true, { keepModelWarm: verdict === 'restart' });
     if (verdict === 'restart') void this.start();
     else
       this.onError(
-        'The microphone stopped delivering sound and could not be restarted. Enable the microphone to retry.',
+        disconnected
+          ? MICROPHONE_DISCONNECTED
+          : 'The microphone stopped delivering sound and could not be restarted. Enable the microphone to retry.',
       );
   }
   settings(value) {
@@ -91,22 +103,14 @@ export class MicrophoneClient {
       }
       // Keep AEC, but avoid clipping or removing quiet syllables through the
       // browser's additional gain and denoising stages. Recognition uses PCM.
-      run.stream = await navigator.mediaDevices.getUserMedia(
-        microphoneConstraints(capture.deviceId),
-      );
+      run.deviceId = capture.deviceId;
+      run.stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(run.deviceId));
       if (this.run !== run) {
         for (const track of run.stream.getTracks()) track.stop();
         return;
       }
       for (const track of run.stream.getAudioTracks())
-        track.addEventListener('ended', () => {
-          if (this.run === run) {
-            this.stop();
-            this.onError(
-              'The microphone disconnected. Choose an available device in Menu → Microphone input.',
-            );
-          }
-        });
+        track.addEventListener('ended', () => this.watchCapture(run, true), { once: true });
       await run.context.audioWorklet.addModule(new URL('microphone-worklet.mjs', import.meta.url));
       if (this.run !== run) return;
       run.source = run.context.createMediaStreamSource(run.stream);

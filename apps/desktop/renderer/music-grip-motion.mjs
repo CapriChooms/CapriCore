@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import { avatarPoseSegments } from '../avatar-pose-motion.mjs';
 import { armRegions, gripArt } from './music-grip-art.mjs';
 
@@ -78,7 +79,6 @@ export class GripBeatLayer {
     this.arms = armRegions(this.profile);
     this.segments = avatarPoseSegments(id);
     this.atlas = new Image();
-    this.atlas.src = '/music-grip-plates/' + id + '.png';
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.canvas.height = size;
     this.face = new Path2D();
@@ -94,6 +94,11 @@ export class GripBeatLayer {
       this.body.rect(x, y, right - x, bottom - y);
   }
   image(source, channels) {
+    const key = artKeyForImage(source);
+    if (this.artKey !== key) {
+      this.artKey = key;
+      this.atlas.src = withArtKey('/music-grip-plates/' + this.id + '.png', key);
+    }
     if (!this.atlas.complete || !this.atlas.naturalWidth) return source;
     const ctx = this.canvas.getContext('2d'),
       { axis } = this.profile;

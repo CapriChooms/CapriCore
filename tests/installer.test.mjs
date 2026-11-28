@@ -227,13 +227,22 @@ test('Setup accepts RX 9070 GRE for Chatterbox on Windows 11 and uses the ROCm e
   const estimate = estimateInstallStorage(input, { hardware: detected.hardware, rocmVoice: true });
   assert.equal(plan.voiceMode, 'bundled');
   assert.equal(plan.requiredBytes, estimate.requiredBytes);
-  assert.throws(
-    () => validateRequest(input, radeon('AMD Radeon RX 9070 GRE', '10.0.19045')),
-    /NVIDIA GPU/,
-  );
-  assert.throws(
-    () => validateRequest(input, radeon('AMD Radeon RX 9070 GRE Mobile')),
-    /NVIDIA GPU/,
+  assert.throws(() => validateRequest(input, radeon('AMD Radeon RX 9070 GRE', '10.0.19045')), {
+    code: 'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  });
+  assert.throws(() => validateRequest(input, radeon('AMD Radeon RX 9070 GRE Mobile')), {
+    code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+  });
+  const rx7600 = radeon('AMD Radeon RX 7600 XT');
+  assert.throws(() => validateRequest({ ...input, conversationLanguage: 'fr' }, rx7600), {
+    code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+  });
+  assert.equal(
+    validateRequest(
+      { ...input, conversationLanguage: 'fr', voiceMode: 'qwen', voicePack: '' },
+      rx7600,
+    ).voiceMode,
+    'qwen',
   );
 });
 test('dependency downloads verify bytes and checksum, reuse verified cache and reject hostile redirects', async () => {

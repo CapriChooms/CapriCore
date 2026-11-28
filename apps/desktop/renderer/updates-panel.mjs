@@ -31,7 +31,7 @@ export class UpdatesPanel {
           <div class="update-status" role="status" aria-live="polite"><p id="updates-status"></p><strong id="updates-release" data-untranslated></strong><progress id="updates-progress" max="100" hidden></progress><p id="updates-transfer" data-untranslated></p><p id="updates-error"></p></div>
           <label class="update-channel"><input id="updates-automatic" type="checkbox" checked>Automatically check for updates</label>
           <div class="settings-actions"><button type="button" id="updates-check">Check for updates</button><button type="button" id="updates-download" hidden>Download update</button><button type="button" id="updates-cancel" hidden>Cancel download</button></div>
-          <div class="settings-actions"><button type="button" id="updates-install" class="update-install" hidden>Restart and update</button></div>
+          <div class="settings-actions"><button type="button" id="updates-install" hidden>Restart and update</button></div>
           <p class="settings-help" id="updates-preserve">Your history, memory, models and personal settings are kept. Capri restarts only when you choose to install.</p>
           <p class="settings-help" id="updates-source" hidden>This is a development checkout. The downloaded installer creates or updates a separate managed installation.</p>
           <p class="settings-help" id="updates-full" hidden>The full installer will open; select your current installation folder to keep your data.</p>
@@ -267,12 +267,15 @@ export class UpdatesPanel {
     this.panel.hidden = !open;
     if (!open) this.get('token').value = '';
     if (open) {
-      this.show(await this.api.updateStatus());
-      if (!['archive', 'manual'].includes(this.value?.mode) && this.api.githubStatus)
-        this.showAccess(await this.api.githubStatus());
-      this.ui.apply(this.ui.language);
+      await this.refresh();
+      this.ui.apply(this.ui.language, this.panel);
     }
     return true;
+  }
+  async refresh() {
+    this.show(await this.api.updateStatus());
+    if (!['archive', 'manual'].includes(this.value?.mode) && this.api.githubStatus)
+      this.showAccess(await this.api.githubStatus());
   }
   showAccess(value) {
     this.access = value;

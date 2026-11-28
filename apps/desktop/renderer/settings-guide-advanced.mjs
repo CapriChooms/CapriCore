@@ -624,12 +624,12 @@ export const advancedGuides = {
   ],
   developer: [
     step(
-      '#developer-refresh-card',
+      '#developer-live',
       'Collect a recent timing sample',
       'Send a message, then refresh this tab. Live refresh updates the counters while this tab is visible. Turn it off to inspect a fixed sample.',
       'Обнови замер времени ответа',
       'Отправь сообщение и обнови эту вкладку. Автообновление считывает показатели, пока вкладка видна. Выключи его, чтобы разобрать один замер.',
-      '#developer-refresh, #developer-live',
+      '#developer-refresh',
       '#developer-refresh-card',
     ),
     step(

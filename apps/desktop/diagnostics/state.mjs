@@ -1,9 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { diagnosticModelId, privateLogRecord } from '../../../packages/runtime/src/privacy-log.mjs';
 import { isCallSetupFailure } from '../call-audio-setup.mjs';
+import {
+  voiceStartupStages,
+  voiceStartupErrorClasses,
+} from '../../../integrations/voice_runtime/startup-error.mjs';
 
 const PRIVATE_FIELD =
   /(?:prompt|transcript|utterance|messages|history|personality|content|goal|query|parameters|arguments|clipboard|windowTitle|caption|fileName|filePath|executable|url|token|secret|password|headers|environment|recording|screenshot|image|audioData|text)/i;
+const rendererModules = new Set(['app.js', 'index.html', 'settings-app.mjs', 'settings.html']);
+
+export function rendererDiagnosticLocation(sourceId, lineNumber) {
+  const source = /^capri:\/\/desktop\/([^/]+)$/.exec(sourceId)?.[1];
+  if (!rendererModules.has(source)) return {};
+  return {
+    rendererModule: source,
+    ...(Number.isSafeInteger(lineNumber) && lineNumber > 0 && lineNumber <= 100000
+      ? { rendererLine: lineNumber }
+      : {}),
+  };
+}
 const STATES = new Set([
   'encrypted',
   'incomplete',
@@ -121,6 +137,7 @@ const STATES = new Set([
   'qwen3-tts',
   'qwen3-tts-ru-lora',
   'breeze-tts',
+  'espeak-ng',
   'native',
   'wgc',
   'dxgi',
@@ -159,6 +176,34 @@ const CONTROL_VALUES = {
     'cuda-oom',
   ]),
   phase: new Set(['offline', 'model-loading', 'prepare', 'synthesize']),
+  replyStage: new Set(['dispatched', 'headers', 'delta']),
+  gatewayToolScope: new Set([
+    'dialogue',
+    'conversation',
+    'desktop',
+    'spotify',
+    'calculator',
+    'full',
+  ]),
+  gatewayReasoningEffort: new Set(['off', 'low', 'medium', 'high']),
+  replyDeadlineKind: new Set(['first-text', 'tool', 'phase', 'turn']),
+  budgetRoute: new Set([
+    'fits',
+    'compact_only',
+    'compact_then_truncate',
+    'truncate_tool_results_only',
+  ]),
+  startupStage: voiceStartupStages,
+  workerErrorClass: voiceStartupErrorClasses,
+  processReason: new Set([
+    'abnormal-exit',
+    'killed',
+    'crashed',
+    'oom',
+    'launch-failed',
+    'integrity-failure',
+    'memory-eviction',
+  ]),
   state: new Set(['running']),
   action: new Set([
     'observe',
@@ -269,6 +314,7 @@ export function diagnosticState(value, key = '', depth = 0) {
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'string') {
+    if (key === 'rendererModule' && rendererModules.has(value)) return value;
     const screenFailure = key === 'message' && screenStartupFailure.exec(value);
     if (screenFailure)
       return { event: 'screen-startup-failed', stage: screenFailure[1], name: screenFailure[2] };

@@ -37,11 +37,11 @@ export class CaptureWatchdog {
   disarm() {
     this.last = null;
   }
-  /** 'ok', 'restart' (capture stalled, try again) or 'give-up' (it keeps stalling). */
-  check() {
+  /** An ended track consumes the same restart budget as missing capture packets. */
+  check(disconnected = false) {
     if (this.last === null) return 'ok';
     const time = this.now();
-    if (time - this.last < this.stallMs) return 'ok';
+    if (!disconnected && time - this.last < this.stallMs) return 'ok';
     this.restarts = this.restarts.filter((at) => time - at < this.windowMs);
     this.last = null;
     if (this.restarts.length >= this.maxRestarts) return 'give-up';

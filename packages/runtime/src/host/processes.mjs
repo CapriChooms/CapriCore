@@ -83,6 +83,8 @@ function readMarker(name) {
     return null;
   }
 }
+// Consumers that batch their OS reads must independently match the start stamp.
+export { readMarker as readManagedProcessMarker };
 export function managedProcess(name) {
   const marker = readMarker(name);
   return marker && processStartedAt(marker.pid) === marker.startedAt ? marker : null;
@@ -185,10 +187,11 @@ export function launch(
     stdio: 'ignore',
   });
   child.once('error', (error) => record('stderr', { event: 'spawn-failed', code: error.code }));
-  child.once('exit', (code) =>
-    record(code ? 'stderr' : 'stdout', {
+  child.once('exit', (code, signal) =>
+    record(code || signal ? 'stderr' : 'stdout', {
       event: 'exited',
       ...(Number.isInteger(code) ? { exitCode: code } : {}),
+      ...(signal ? { exitSignal: signal } : {}),
     }),
   );
   return new Promise((resolve, reject) => {
@@ -211,6 +214,7 @@ export function launch(
             Object.assign(new Error(`${name} exited during startup (${status}).`), {
               code: 'CAPRI_SERVICE_EXITED',
               exitCode: child.exitCode ?? undefined,
+              servicePid: child.pid,
             }),
           );
           return;

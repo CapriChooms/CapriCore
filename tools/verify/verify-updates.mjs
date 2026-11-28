@@ -177,6 +177,19 @@ try {
   assert.equal(await settings.locator('#updates-release').textContent(), 'v99.0.0');
   assert.equal(await settings.locator('#updates-install').textContent(), 'Open installer');
   assert.equal(
+    await settings.locator('#updates-install').evaluate((button) => {
+      const style = getComputedStyle(button);
+      const secondary = getComputedStyle(document.getElementById('updates-check'));
+      return (
+        button.offsetHeight >= 40 &&
+        Number(style.fontWeight) >= 700 &&
+        style.backgroundColor !== secondary.backgroundColor &&
+        style.color !== style.backgroundColor
+      );
+    }),
+    true,
+  );
+  assert.equal(
     await settings.evaluate(() =>
       window.capri.installUpdate().then(
         () => true,

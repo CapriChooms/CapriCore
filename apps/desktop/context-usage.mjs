@@ -38,6 +38,23 @@ export class ContextSampler {
   peekSession() {
     return this.session ? structuredClone(this.session) : null;
   }
+  diagnostics() {
+    const budget = this.session?.contextBudgetStatus;
+    if (
+      !budget ||
+      budget.model !== this.model ||
+      budget.sessionId !== this.session.sessionId ||
+      budget.contextTokenBudget !== this.contextTokens
+    )
+      return null;
+    return {
+      budgetRoute: budget.route,
+      estimatedPromptTokens: budget.estimatedPromptTokens,
+      effectiveReserveTokens: budget.effectiveReserveTokens,
+      overflowTokens: budget.overflowTokens,
+      shouldCompact: budget.shouldCompact,
+    };
+  }
   async sample({ available = true } = {}) {
     if (!available) {
       this.invalidate();
@@ -59,7 +76,13 @@ export class ContextSampler {
                         contextBudgetStatus: {
                           model: session.contextBudgetStatus.model,
                           sessionId: session.contextBudgetStatus.sessionId,
+                          contextTokenBudget: session.contextBudgetStatus.contextTokenBudget,
+                          route: session.contextBudgetStatus.route,
                           estimatedPromptTokens: session.contextBudgetStatus.estimatedPromptTokens,
+                          effectiveReserveTokens:
+                            session.contextBudgetStatus.effectiveReserveTokens,
+                          overflowTokens: session.contextBudgetStatus.overflowTokens,
+                          shouldCompact: session.contextBudgetStatus.shouldCompact,
                         },
                       }
                     : {}),

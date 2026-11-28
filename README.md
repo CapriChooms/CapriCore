@@ -1,20 +1,20 @@
 <img src="assets/default/icon-source.png" alt="CapriCore lightning logo" width="72" align="right">
 
-# CapriCore · Capri 1.3.0
+# CapriCore · Capri 1.3.1
 
 Capri is an AI desktop companion powered by OpenClaw. Run a bundled local model, import a compatible Hugging Face GGUF model, or connect to an OpenAI-compatible API. Capri supports text and voice chat, persistent memory, an animated desktop avatar, and optional tools for working with apps and files.
 
 [Website](https://capri-core.com/) · [Discord](https://discord.gg/capricore) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
-**[Download Capri for Windows, Linux or macOS](https://github.com/CapriChooms/CapriCore/releases/latest)** · [1.3.0 release notes](docs/releases/v1.3.0.md) · [Report a bug](https://github.com/CapriChooms/CapriCore/issues/new/choose)
+**[Download Capri for Windows, Linux or macOS](https://github.com/CapriChooms/CapriCore/releases/latest)** · [1.3.1 release notes](docs/releases/v1.3.1.md) · [Report a bug](https://github.com/CapriChooms/CapriCore/issues/new/choose)
 
 The public repository and releases are **CapriChooms/CapriCore**. Downloads and update checks do not require a GitHub account, invitation or token.
 
-Capri is available on Windows x64, Linux x86-64 and Apple Silicon. Some desktop integrations currently require Windows. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
+Capri is available on Windows x64, Linux x86-64 and Apple Silicon. Some desktop integrations require Windows. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
 
-## What's new in 1.3.0
+## What's new in 1.3.1
 
-See the [1.3.0 release notes](docs/releases/v1.3.0.md) for the changes and download options.
+See the [1.3.1 release notes](docs/releases/v1.3.1.md) for the changes and download options.
 
 ## What Capri can do
 
@@ -43,7 +43,7 @@ For voice replies on a supported GPU, choose your **Conversation language** and 
 
 Capri starts with the microphone and voice replies **off** on every launch. Their models stay unloaded until you enable the microphone or speaker button. Installing a speech pack does not turn it on automatically at startup; your selected languages and downloaded models are kept.
 
-License/download consent, hardware profiles, language choices, progress, cancellation, repair and selective uninstall are explained in the [wizard guide](docs/installation-wizard.md). The installer is unsigned; publisher signing and broader clean-machine qualification remain release work. Capri has read-only File access to its installation folder by default. You can revoke it in **Settings → File access**. Other folders, microphone and screen access require separate grants.
+License/download consent, hardware profiles, language choices, progress, cancellation, repair and selective uninstall are explained in the [wizard guide](docs/installation-wizard.md). The installer is unsigned; publisher signing and broader clean-machine qualification remain release work. Capri has read-only access to its installation folder by default. You can revoke it in **Settings → File access**. Other folders, microphone and screen access require separate grants.
 
 ## Start from source
 

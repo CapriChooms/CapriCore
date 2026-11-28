@@ -5,6 +5,7 @@ import {
   MemorySampler,
   memoryUsage,
   parseGpuMemory,
+  parseMacMemory,
 } from '../packages/runtime/src/hardware/memory.mjs';
 import { gpuBudget } from '../packages/runtime/src/hardware/gpu-budget.mjs';
 import {
@@ -33,6 +34,23 @@ import {
   validateCompanionSettings,
 } from '../apps/desktop/companion-settings.mjs';
 import { startModelServices } from '../apps/desktop/model-startup.mjs';
+
+test('macOS RAM excludes reclaimable cache and counts physical compressor pages', () => {
+  for (const pageSize of [4096, 16384]) {
+    const stats = `Mach Virtual Memory Statistics: (page size of ${pageSize} bytes)
+Pages free:                              143.
+Pages purgeable:                         300.
+File-backed pages:                     17000.
+Anonymous pages:                       11500.
+Pages wired down:                       4000.
+Pages stored in compressor:             6000.
+Pages occupied by compressor:           2000.
+`;
+    const total = 32768 * pageSize;
+    assert.equal(parseMacMemory(stats, total).usedBytes, 17200 * pageSize);
+    assert.equal(parseMacMemory(stats.replace('Anonymous pages:', 'Unknown pages:'), total), null);
+  }
+});
 
 test('memory readings reject unavailable values and choose pressure per GPU, never pool incompatible cards', () => {
   const gpus = parseGpuMemory(

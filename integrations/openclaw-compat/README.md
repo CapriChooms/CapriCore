@@ -34,4 +34,13 @@ The patch manifest also records the exact hash of the previously reviewed HTTP a
 
 ## Local desktop prompt budget
 
-Only Capri/Ollama requests carrying the desktop interface marker use the native compact prompt surface. Tool schemas and permission policies are unchanged, and the desktop explicitly retains memory-search guidance. Native context excludes SOUL.md only when its exact body is already present in the same request's persona. Source files, shared history and memory are preserved. The single-agent local Capri model reserves its declared maximum output (up to 2048 tokens) rather than the generic quarter-window reserve. All other profiles keep upstream behavior. These guards and the previous patched prompt-preparation hash are pinned in the manifest.
+Capri's managed Ollama routes use the compact system prompt for desktop turns.
+Local OpenAI-compatible profiles also use it when the request supplies Capri's
+persona. The compact prompt includes memory files and the tool schemas allowed
+for the turn. Native context excludes SOUL.md when the same persona already
+contains its exact body.
+
+An ordinary local API reply reserves up to 2048 output tokens. Thinking mode
+uses its own reserve, bounded by the configured context. The model's token
+budget drives compaction and the saved transcript remains available. The
+reviewed prompt-preparation hashes and their upgrade paths are in the manifest.

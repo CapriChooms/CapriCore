@@ -15,29 +15,44 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 _STARTED_AT = time.perf_counter()
 
-import torch
-
 from integrations.voice_training.dataset import ROOT
-from .model import settings
-from .multilingual import VoicePool
-from integrations.multilingual import LANGUAGES, MissingSpeechModel
-from .inference import VoiceCancelled, check_cancelled
-from .failure import inference_failure
-from .catalog import selected_voice
+from .startup_failure import VoiceStartupStatus
+
+_startup = VoiceStartupStatus(ROOT) if __name__ == '__main__' else None
+if _startup:
+    _startup.record('voice-imports')
+try:
+    import torch
+    from .model import settings
+    from .multilingual import VoicePool
+    from integrations.multilingual import LANGUAGES, MissingSpeechModel
+    from .inference import VoiceCancelled, check_cancelled
+    from .failure import inference_failure
+    from .catalog import selected_voice
+except Exception as error:
+    if _startup:
+        _startup.record(error=error)
+    raise
 
 
-def load_and_warm(config, language, cancelled=None):
+def load_and_warm(config, language, cancelled=None, startup=None):
     started = time.perf_counter()
     check_cancelled(cancelled)
+    if startup:
+        startup.record('voice-device')
     selected = selected_voice(language)
     if config.get('computeDevice') != 'cpu' and (
         config.get('validateTurbo') or selected['backend'] != 'qwen3-tts'
     ):
         from .compatibility import require_cuda
         require_cuda(torch)
+    if startup:
+        startup.record('voice-model-load')
     voice = VoicePool(config)
     voice.prepare(language, cancelled)
     prepared = time.perf_counter()
+    if startup:
+        startup.record('voice-warmup')
     greetings = {'ru': 'Привет.', 'zh': '你好。', 'ja': 'こんにちは。', 'ko': '안녕하세요.',
                  'de': 'Hallo.', 'fr': 'Bonjour.', 'pt': 'Olá.', 'pt-BR': 'Oi.', 'es': 'Hola.', 'it': 'Ciao.'}
     if cancelled is None:
@@ -54,12 +69,14 @@ def load_and_warm(config, language, cancelled=None):
     return voice
 
 
-def serve(language='en', validate_turbo=False):
+def serve(language='en', validate_turbo=False, startup=None):
     stop_file = ROOT / "data/run/companion-voice.stop"
     # Imports can outlive an owner-requested restart. This request belongs to
     # this process: stale requests were cleared by the launcher before spawn.
     if stop_file.exists():
         return
+    if startup:
+        startup.record('voice-configuration')
     if not LANGUAGES.get(language, {}).get('speech'):
         raise ValueError('Unsupported spoken language')
     config = settings()
@@ -89,7 +106,7 @@ def serve(language='en', validate_turbo=False):
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capri-tts")
     # Load the selected backend directly, without first loading English Turbo.
     try:
-        voice = worker.submit(load_and_warm, config, language, stopping).result()
+        voice = worker.submit(load_and_warm, config, language, stopping, startup).result()
         if stop_file.exists():
             stopping.set()
         check_cancelled(stopping)
@@ -97,14 +114,8 @@ def serve(language='en', validate_turbo=False):
         closing.set()
         worker.shutdown(wait=True, cancel_futures=True)
         return
-    except Exception as error:
+    except Exception:
         closing.set()
-        from .startup_failure import startup_failure
-        from integrations.voice_training.dataset import write_json
-        try:
-            write_json(ROOT / 'data/run/voice-startup-error.json', startup_failure(error))
-        except Exception:
-            pass  # Preserve the original traceback even if diagnostic storage fails.
         worker.shutdown(wait=True, cancel_futures=True)
         raise
     busy = threading.Lock()
@@ -242,8 +253,17 @@ def serve(language='en', validate_turbo=False):
                     active.pop(request_id, None)
                 busy.release()
 
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
+    if startup:
+        startup.record('voice-listen')
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
+    except OSError:
+        closing.set()
+        worker.shutdown(wait=True, cancel_futures=True)
+        raise
     server.daemon_threads = True
+    if startup:
+        startup.record('voice-ready')
 
     def watch():
         while not stopping.wait(.25):
@@ -272,4 +292,9 @@ if __name__ == "__main__":
     parser.add_argument('--validate-turbo', action='store_true')
     args = parser.parse_args()
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
-    serve(args.language, args.validate_turbo)
+    try:
+        serve(args.language, args.validate_turbo, startup=_startup)
+    except Exception as error:
+        if _startup.stage != 'voice-ready':
+            _startup.record(error=error)
+        raise

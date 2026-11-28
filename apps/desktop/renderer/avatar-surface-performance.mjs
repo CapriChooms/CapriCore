@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { prepareRegisteredCel, registeredCelClip } from './hanging-cels.mjs';
 import { loadAvatarFaceRig, loadAvatarGestureFaces } from './avatar-face-rig.mjs';
+import { artKeyFromUrl } from './avatar-colors.mjs';
 import {
   createScreenInteractionRenderer,
   getScreenInteraction,
@@ -44,18 +45,24 @@ export class AvatarSurfacePerformance {
     if (!entry || !this.canPlay()) return false;
     this.stop();
     const run = (this.run = {});
+    const key = artKeyFromUrl(image.currentSrc || image.src);
     try {
       this.onChange();
       const [ready, faceRig, gestures] = await Promise.all([
-        prepareRegisteredCel(action),
-        loadAvatarFaceRig().catch(() => null),
-        registeredCelClip(action) ? loadAvatarGestureFaces().catch(() => null) : null,
+        prepareRegisteredCel(action, key),
+        loadAvatarFaceRig(key).catch(() => null),
+        registeredCelClip(action) ? loadAvatarGestureFaces(key).catch(() => null) : null,
       ]);
       if (!ready || this.run !== run || !this.canPlay()) {
         if (this.run === run) this.stop();
         return false;
       }
-      if (gestures) this.gestureFaces = gestures;
+      if (this.renderer && this.rendererKey !== key) {
+        this.renderer.dispose();
+        this.renderer = null;
+      }
+      this.rendererKey = key;
+      this.gestureFaces = gestures;
       this.renderer ??= createScreenInteractionRenderer(this.canvas, {
         faceRig,
         drawGestureFace: (...args) => this.gestureFaces?.(...args),

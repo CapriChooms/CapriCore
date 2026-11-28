@@ -166,41 +166,174 @@ function assertGeometry(shade, compact) {
   assert.ok(shade.x + shade.width <= width + 1 && shade.y + shade.height <= height + 1);
   assert.ok(shade.height < height, 'Signal core must not shade the unused portrait area');
 }
-async function shadePixels() {
+
+async function assertIndividualSurfaces(softness, groups) {
+  const geometry = await page.evaluate((groups) => {
+    const boxes = [...document.querySelectorAll('#window-shade > .dimming-plane')].map((plane) => {
+      const surface = getComputedStyle(plane.firstElementChild);
+      return {
+        rect: plane.getBoundingClientRect().toJSON(),
+        opacity: Number(getComputedStyle(plane).opacity),
+        radius: surface.borderRadius,
+        clipPath: surface.clipPath,
+        blur: parseFloat(surface.getPropertyValue('--shade-blur')),
+      };
+    });
+    return groups.map((selector) =>
+      [...document.querySelectorAll(selector)].flatMap((node) => {
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        const scroller = node.closest('.skills-toolbar, #process-graphs-hud, #memory-hud');
+        const clip = scroller?.getBoundingClientRect();
+        if (
+          !node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+          rect.width < 1 ||
+          rect.height < 1 ||
+          (clip &&
+            (rect.right <= clip.left ||
+              rect.left >= clip.right ||
+              rect.bottom <= clip.top ||
+              rect.top >= clip.bottom))
+        )
+          return [];
+        const matching = boxes.filter(({ rect: plane }) =>
+          ['left', 'top', 'width', 'height'].every((key) => Math.abs(plane[key] - rect[key]) < 1),
+        );
+        return [
+          {
+            name: node.id || node.dataset.metric || node.className,
+            rect: rect.toJSON(),
+            opacity: Number(style.opacity),
+            radius: style.borderRadius,
+            clipPath: style.clipPath,
+            matching,
+          },
+        ];
+      }),
+    );
+  }, groups);
+  for (const [index, targets] of geometry.entries()) {
+    assert.ok(targets.length, `No visible targets for ${groups[index]}`);
+    for (const { name, rect, opacity, radius, clipPath, matching } of targets) {
+      assert.equal(matching.length, 1, `${name} must have a plane with its exact bounds`);
+      const [plane] = matching;
+      assert.equal(plane.opacity, opacity, `${name} opacity`);
+      assert.equal(plane.radius, radius, `${name} corner radius`);
+      assert.equal(plane.clipPath, clipPath, `${name} outline`);
+      const feather = Math.min(rect.width, rect.height) * (softness / 1000);
+      assert.ok(
+        Math.abs(plane.blur - feather * 0.32) <= 0.03,
+        `${name} feather: ${JSON.stringify({ rect, feather, blur: plane.blur })}`,
+      );
+    }
+  }
+}
+
+async function shadePixels(preview) {
   const sample = await page.evaluate(() => {
     const owner = document.getElementById('companion');
     const layer = document.getElementById('window-shade');
     const clone = layer.cloneNode(true);
     const box = layer.getBoundingClientRect();
     const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const visibleBoxes = (selector) =>
+      [...document.querySelectorAll(selector)]
+        .filter((node) => getComputedStyle(node).visibility === 'visible')
+        .map((node) => node.getBoundingClientRect())
+        .filter(({ width, height }) => width > 0 && height > 0);
     const portrait = rect('#portrait-panel');
     const composer = rect('.composer');
     const reply = rect('#subtitle-frame');
+    const header = rect('#handle');
     const support = rect('#support-author');
     const reportButton = rect('#report-bug');
+    const identityRight = Math.max(
+      ...visibleBoxes('#handle .identity > *').map((box) => box.right),
+    );
+    const monitor = rect('#monitor-display');
+    const telemetry = rect('.dock-telemetry');
     const centerY = (r) => r.top + r.height / 2;
     const centerX = (r) => r.left + r.width / 2;
-    const [metricA, metricB] = [...document.querySelectorAll('.process-graph, .memory-gauge')]
-      .map((node) => node.getBoundingClientRect())
-      .filter((r) => r.width > 0 && r.height > 0);
-    const metricsGap =
-      metricB &&
-      (metricB.top >= metricA.bottom
-        ? [centerX(metricA), (metricA.bottom + metricB.top) / 2]
-        : [(metricA.right + metricB.left) / 2, centerY(metricA)]);
+    const center = (r) => [centerX(r), centerY(r)];
+    const findGap = (a, b) => {
+      if (!a || !b) return null;
+      const top = Math.max(a.top, b.top),
+        bottom = Math.min(a.bottom, b.bottom);
+      if (bottom > top && b.left - a.right > 1) return [(a.right + b.left) / 2, (top + bottom) / 2];
+      const left = Math.max(a.left, b.left),
+        right = Math.min(a.right, b.right);
+      if (right > left && b.top - a.bottom > 1) return [(left + right) / 2, (a.bottom + b.top) / 2];
+      return null;
+    };
+    const metrics = visibleBoxes('.process-graph, .memory-gauge');
+    const metricsGap = findGap(...metrics);
+    const quickButtons = visibleBoxes('#quick-actions button').sort((a, b) => a.left - b.left);
+    const quickSettings = rect('#settings-open');
+    const [firstQuick, secondQuick] = quickButtons;
+    const quickGap = findGap(firstQuick, secondQuick);
+    const emptyQuick =
+      firstQuick?.left - rect('#quick-actions').left > 12
+        ? [firstQuick.left - 5, centerY(firstQuick)]
+        : null;
+    const toolbarGap =
+      firstQuick?.top - reportButton.bottom > 2
+        ? [centerX(reportButton), (firstQuick.top + reportButton.bottom) / 2]
+        : null;
+    const metricsRight = Math.max(...metrics.map((r) => r.right));
+    const metricsBottom = Math.max(...metrics.map((r) => r.bottom));
+    const monitorGap =
+      metrics.length && monitor.left - metricsRight > 2
+        ? [(monitor.left + metricsRight) / 2, centerY(monitor)]
+        : null;
+    const monitorTail =
+      monitor.height && metricsBottom - monitor.bottom > 3
+        ? [centerX(monitor), (metricsBottom + monitor.bottom) / 2]
+        : null;
+    const telemetryTail =
+      metrics.length && telemetry.bottom - metricsBottom > 4
+        ? [centerX(metrics[0]), (telemetry.bottom + metricsBottom) / 2]
+        : null;
+    const emptyTelemetry =
+      !metrics.length && monitor.left - telemetry.left > 12
+        ? [(monitor.left + telemetry.left) / 2, centerY(monitor)]
+        : null;
     const panelGap = document.body.hasAttribute('data-horizontal-portrait')
       ? [portrait.right + 5, centerY(portrait)]
       : [portrait.left + portrait.width / 2, (portrait.top + reply.bottom) / 2];
     const points = {
-      center: [portrait.left + portrait.width / 2, centerY(portrait)],
+      center: center(portrait),
       edge: [portrait.left + 2, centerY(portrait)],
       corner: [1, 1],
-      composer: [composer.left + composer.width / 2, centerY(composer)],
+      composer: center(composer),
       cut: [composer.left + 2, composer.top + 2],
-      button: [support.left + support.width / 2, centerY(support)],
+      button: center(support),
       buttonGap: [(support.right + reportButton.left) / 2, centerY(support)],
+      ...(Number.isFinite(identityRight) && support.left - identityRight > 12
+        ? { headerGap: [(support.left + identityRight) / 2, centerY(support)] }
+        : {}),
+      ...(quickSettings.height ? { quickButton: center(quickSettings) } : {}),
+      ...(quickGap ? { quickGap } : {}),
+      ...(emptyQuick ? { emptyQuick } : {}),
+      ...(toolbarGap ? { toolbarGap } : {}),
+      ...(metrics.length ? { metric: center(metrics[0]) } : {}),
       ...(metricsGap ? { metricsGap } : {}),
+      ...(monitor.height ? { monitor: center(visibleBoxes('#monitor-display > button')[0]) } : {}),
+      ...(monitorGap ? { monitorGap } : {}),
+      ...(monitorTail ? { monitorTail } : {}),
+      ...(telemetryTail ? { telemetryTail } : {}),
+      ...(emptyTelemetry ? { emptyTelemetry } : {}),
+      ...Object.fromEntries(
+        [
+          ['history', '#history-panel'],
+          ['reply', '#subtitle-frame'],
+          ['microphone', '#microphone-preview'],
+          ['connection', '#connection-status:has(#reconnect:not([hidden]))'],
+        ].flatMap(([name, selector]) => visibleBoxes(selector).map((box) => [name, center(box)])),
+      ),
       panelGap,
+      ...(header.top > 24 && document.body.dataset.presence === 'core'
+        ? { aboveDock: [centerX(header), header.top / 2] }
+        : {}),
     };
     clone.dataset.fixture = '';
     Object.assign(clone.style, {
@@ -216,34 +349,190 @@ async function shadePixels() {
   });
   let bytes;
   try {
-    bytes = await page.screenshot({ omitBackground: true });
+    bytes = await page.screenshot({
+      omitBackground: true,
+      path: preview ? path.join(folder, preview + '-mask.png') : undefined,
+    });
   } finally {
     await page.evaluate(() => {
       document.querySelector('#window-shade[data-fixture]').remove();
       document.getElementById('companion').style.removeProperty('opacity');
     });
   }
+  const pixels = await samplePixels(bytes, sample);
+  return Object.fromEntries(Object.entries(pixels).map(([name, rgba]) => [name, rgba[3]]));
+}
+
+async function samplePixels(bytes, sample) {
   return application.evaluate(
     ({ nativeImage }, { base64, points, width, height }) => {
       const image = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
       const size = image.getSize();
       const pixels = image.toBitmap();
-      const alpha = ([x, y]) =>
-        pixels[
+      const rgba = ([x, y]) => {
+        const index =
           (Math.floor((y * size.height) / height) * size.width +
             Math.floor((x * size.width) / width)) *
-            4 +
-            3
-        ];
-      return Object.fromEntries(
-        Object.entries(points).map(([name, point]) => [name, alpha(point)]),
-      );
+          4;
+        const [blue, green, red, alpha] = pixels.subarray(index, index + 4);
+        return [red, green, blue, alpha];
+      };
+      return Object.fromEntries(Object.entries(points).map(([name, point]) => [name, rgba(point)]));
     },
     { ...sample, base64: bytes.toString('base64') },
   );
 }
+function assertAlpha(pixels, expected, names) {
+  for (const name of names)
+    assert.ok(
+      Math.abs(pixels[name] - expected) <= 3,
+      `${name} expected alpha ${expected}: ${JSON.stringify(pixels)}`,
+    );
+}
+
+function luminance(color) {
+  const [red, green, blue] = color.map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+
+async function previewOnLight(name, textSelectors) {
+  await page.evaluate(() => (document.documentElement.style.background = '#fff'));
+  try {
+    await page.screenshot({ path: path.join(folder, name + '.png') });
+    if (!textSelectors) return;
+    const sample = await page.evaluate((selector) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
+      const colors = {};
+      const rgb = (color) => {
+        context.fillStyle = color;
+        context.clearRect(0, 0, 1, 1);
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      for (const [index, node] of [...document.querySelectorAll(selector)].entries()) {
+        if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const { left, top, width, height } = node.getBoundingClientRect();
+        if (width < 1 || height < 1) continue;
+        const name = `${node.textContent.trim()}/${index}`;
+        const style = getComputedStyle(node);
+        if (parseFloat(style.webkitTextStrokeWidth) < 1 || !style.paintOrder.startsWith('stroke')) {
+          throw new Error(`${name} needs a contrasting edge behind the text`);
+        }
+        colors[name] = { text: rgb(style.color), outline: rgb(style.webkitTextStrokeColor) };
+      }
+      return { points: { white: [1, 1] }, colors, width: innerWidth, height: innerHeight };
+    }, textSelectors);
+    const pageColors = await samplePixels(await page.screenshot(), sample);
+    assert.deepEqual(pageColors.white, [255, 255, 255, 255]);
+    assert.ok(Object.keys(sample.colors).length >= 4, name);
+    const ratios = Object.entries(sample.colors).map(([id, { text, outline }]) => {
+      assert.equal(outline[3], 255);
+      const light = luminance(text.slice(0, 3));
+      const dark = luminance(outline.slice(0, 3));
+      const ratio = (light + 0.05) / (dark + 0.05);
+      assert.ok(ratio >= 4.5, `${id} contrast ${ratio.toFixed(2)} against its text outline`);
+      return ratio;
+    });
+    report.contrastOnWhite ??= {};
+    report.contrastOnWhite[name] = Math.round(Math.min(...ratios) * 100) / 100;
+  } finally {
+    await page.evaluate(() => document.documentElement.style.removeProperty('background'));
+  }
+}
+
+async function companionSettings(changes) {
+  await page.evaluate(async (changes) => {
+    const { companion } = await window.capri.bootstrap();
+    await window.capri.setCompanionSettings({ ...companion, ...changes });
+  }, changes);
+}
+
+async function settleLayout() {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+async function visibleHudBacking(name, metric) {
+  const sample = await page.evaluate((metric) => {
+    document.documentElement.style.background = '#fff';
+    const [first, second] = document.querySelectorAll(metric);
+    const parts = {
+      metric: first,
+      monitor: document.querySelector('#monitor-display > [data-monitor-open]'),
+      toolbar: document.getElementById('quit'),
+    };
+    // Retain the live surfaces and their dimensions while hiding foreground ink.
+    const foreground = Object.values(parts).flatMap((element) => [...element.children]);
+    globalThis.dimmingHudTestInk = foreground.map((element) => {
+      const inline = element.style.getPropertyValue('visibility');
+      const priority = element.style.getPropertyPriority('visibility');
+      element.style.setProperty('visibility', 'hidden', 'important');
+      return { element, inline, priority };
+    });
+    const left = first.getBoundingClientRect();
+    const right = second.getBoundingClientRect();
+    const points = Object.fromEntries(
+      Object.entries(parts).map(([part, element]) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [part, [x + width / 2, y + height / 2]];
+      }),
+    );
+    points.gap = [(left.right + right.left) / 2, left.top + left.height / 2];
+    return { points, width: innerWidth, height: innerHeight };
+  }, metric);
+  try {
+    return await samplePixels(
+      await page.screenshot({ path: path.join(folder, name + '.png') }),
+      sample,
+    );
+  } finally {
+    await page.evaluate(() => {
+      for (const { element, inline, priority } of globalThis.dimmingHudTestInk)
+        element.style.setProperty('visibility', inline, priority);
+      delete globalThis.dimmingHudTestInk;
+      document.documentElement.style.removeProperty('background');
+    });
+  }
+}
+
+async function checkHudStrength(view, metric) {
+  await settings({ enabled: true, level: 15, softness: 140 });
+  const light = await visibleHudBacking(view + '-strength-15', metric);
+  await settings({ enabled: true, level: 75, softness: 140 });
+  const dark = await visibleHudBacking(view + '-strength-75', metric);
+  report.hudStrength ??= {};
+  report.hudStrength[view] = { light, dark };
+  assert.deepEqual(light.gap, [255, 255, 255, 255]);
+  assert.deepEqual(dark.gap, light.gap);
+  for (const [subject, minimum] of [
+    ['metric', 110],
+    ['monitor', 50],
+    ['toolbar', 40],
+  ]) {
+    assert.ok(
+      light[subject][0] - dark[subject][0] >= minimum,
+      `${subject} stayed too dark at low strength (${light[subject]}) or too light at high strength (${dark[subject]})`,
+    );
+  }
+}
+
 try {
   await launch();
+  await presence('portrait');
+  await companionSettings({ processGraphs: true, memoryMonitor: true });
+  await page.locator('#process-graphs-hud').waitFor({ state: 'visible' });
+  await checkHudStrength('graphs', '#process-graphs-hud .process-graph');
+  await companionSettings({ interfaceTheme: { preset: 'amethyst' } });
+  await page.waitForFunction(() => document.documentElement.dataset.interfaceTheme === 'amethyst');
+  await checkHudStrength('graphs-amethyst', '#process-graphs-hud .process-graph');
+  await companionSettings({ interfaceTheme: { preset: 'capri' } });
+  await page.waitForFunction(() => document.documentElement.dataset.interfaceTheme === 'capri');
   await settings({ enabled: true, level: 65, softness: 140 });
   for (const mode of ['core', 'portrait', 'core']) {
     await presence(mode);
@@ -253,6 +542,11 @@ try {
     assertGeometry(shade, mode === 'core');
   }
   checks.push('Backdrop stays visible in signal core and portrait without intercepting clicks');
+  await settings({ enabled: true, level: 85, softness: 0 });
+  const core = await shadePixels('signal-core');
+  assertAlpha(core, 217, ['button', 'quickButton']);
+  assertAlpha(core, 0, ['aboveDock', 'toolbarGap', 'buttonGap', 'quickGap']);
+  checks.push('Signal core shades the visible controls and clears the space above the dock');
   const drift = await page.evaluate(() => {
     const companion = document.getElementById('companion');
     const mask = document.querySelector('#window-shade .dimming-plane');
@@ -348,63 +642,157 @@ try {
   await resizePortraitTo(originalBounds);
   await settings({ enabled: true, level: 65, softness: 140 });
   checks.push('Resizing and maximum feather width preserve the composer contour');
+  await previewOnLight('vertical-light');
   const soft = await shadePixels();
   assert.ok(Math.abs(soft.center - 166) <= 3);
   assert.ok(soft.edge < 80 && soft.corner < 5, JSON.stringify(soft));
-  assert.ok(soft.buttonGap > 80 && soft.panelGap < 5, JSON.stringify(soft));
+  assertAlpha(soft, 0, ['buttonGap', 'quickGap', 'metricsGap', 'panelGap']);
+  await assertIndividualSurfaces(140, [
+    '#handle .identity > *',
+    '#handle .window-actions button',
+    '#quick-actions button',
+    '#process-graphs-hud .process-graph',
+    '#monitor-display > button',
+  ]);
   await settings({ enabled: true, level: 85, softness: 0 });
-  const hard = await shadePixels();
-  assert.ok(Math.abs(hard.center - 217) <= 3);
-  assert.ok(Math.abs(hard.edge - 217) <= 3 && Math.abs(hard.button - 217) <= 3);
-  assert.ok(hard.corner < 5 && hard.cut < 5 && hard.panelGap < 5, JSON.stringify(hard));
-  assert.ok(Math.abs(hard.buttonGap - 217) <= 3, JSON.stringify(hard));
-  assert.ok(Math.abs(hard.metricsGap - 217) <= 3, JSON.stringify(hard));
+  const hard = await shadePixels('vertical');
+  assertAlpha(hard, 217, [
+    'center',
+    'edge',
+    'composer',
+    'reply',
+    'button',
+    'quickButton',
+    'metric',
+    'monitor',
+  ]);
+  assertAlpha(hard, 0, [
+    'corner',
+    'cut',
+    'panelGap',
+    'buttonGap',
+    'quickGap',
+    'metricsGap',
+    'emptyQuick',
+    'toolbarGap',
+    'monitorGap',
+    'monitorTail',
+    'telemetryTail',
+  ]);
   await settings({ enabled: false, level: 85, softness: 140 });
   const disabled = await shadePixels();
   assert.equal(disabled.center, 0);
+  await previewOnLight('graphs-light-dimming-off', '#process-graphs-hud .process-graph-label > *');
   await settings({ enabled: true, level: 0, softness: 140 });
   assert.equal((await shadePixels()).center, 0);
   checks.push(
-    'Pixel alpha verifies toolbar and resource sections fill internal gaps, preserves gaps between panels and clipped corners',
+    'Toolbar controls, graph cards and monitor buttons have individual outlines and clear gaps, with equal relative feather widths',
   );
 
-  await page.evaluate(async () => {
-    const { companion } = await window.capri.bootstrap();
-    await window.capri.setCompanionSettings({ ...companion, windowLayout: 'horizontal' });
-  });
+  await companionSettings({ windowLayout: 'horizontal' });
   await page.waitForFunction(() => document.body.hasAttribute('data-horizontal-portrait'));
   await settings({ enabled: true, level: 85, softness: 0 });
-  const horizontal = await shadePixels();
-  assert.ok(Math.abs(horizontal.center - 217) <= 3, JSON.stringify(horizontal));
-  assert.ok(
-    horizontal.panelGap < 5 && Math.abs(horizontal.buttonGap - 217) <= 3,
-    JSON.stringify(horizontal),
-  );
-  assert.ok(Math.abs(horizontal.metricsGap - 217) <= 3, JSON.stringify(horizontal));
-  await page.evaluate(async () => {
-    const { companion } = await window.capri.bootstrap();
-    await window.capri.setCompanionSettings({ ...companion, windowLayout: 'vertical' });
-  });
+  const horizontal = await shadePixels('horizontal');
+  assertAlpha(horizontal, 217, ['center', 'button', 'metric', 'monitor']);
+  assertAlpha(horizontal, 0, ['buttonGap', 'metricsGap', 'headerGap', 'panelGap']);
+  await previewOnLight('horizontal-light');
+  await companionSettings({ windowLayout: 'vertical' });
   await page.waitForFunction(() => !document.body.hasAttribute('data-horizontal-portrait'));
   checks.push('Horizontal portrait keeps the space beside the portrait transparent');
+
+  for (const memoryStyle of ['rings', 'bars']) {
+    await companionSettings({ processGraphs: false, memoryMonitor: true, memoryStyle });
+    await page
+      .locator(`#memory-hud[data-style="${memoryStyle}"]:not([hidden])`)
+      .waitFor({ state: 'visible' });
+    await checkHudStrength(memoryStyle, '#memory-hud .memory-gauge');
+    await settings({ enabled: true, level: 85, softness: 0 });
+    const pixels = await shadePixels(memoryStyle);
+    assertAlpha(pixels, 217, ['metric', 'monitor']);
+    assertAlpha(pixels, 0, ['metricsGap']);
+    await settings({ enabled: true, level: 65, softness: 320 });
+    await assertIndividualSurfaces(320, ['#memory-hud .memory-gauge']);
+    await settings({ enabled: false, level: 85, softness: 0 });
+    await previewOnLight(
+      `${memoryStyle}-light-dimming-off`,
+      '#memory-hud .memory-label > :is(span, strong)',
+    );
+  }
+  await settings({ enabled: true, level: 85, softness: 0 });
+  await companionSettings({ processGraphs: false, memoryMonitor: false });
+  await page.locator('#memory-hud').waitFor({ state: 'hidden' });
+  await settleLayout();
+  const monitorOnly = await shadePixels('monitor-only');
+  assertAlpha(monitorOnly, 217, ['monitor']);
+  assertAlpha(monitorOnly, 0, ['emptyTelemetry']);
+  await page.evaluate(() => {
+    document.getElementById('microphone-preview').hidden = false;
+    // The real microphone callback requests a repaint even when the reserved row keeps its size.
+    window.dispatchEvent(new Event('resize'));
+  });
+  await settleLayout();
+  assertAlpha(await shadePixels(), 217, ['microphone']);
+  await page.evaluate(() => (document.getElementById('microphone-preview').hidden = true));
+  await companionSettings({ processGraphs: true, memoryMonitor: true });
+  await page.locator('#process-graphs-hud').waitFor({ state: 'visible' });
+  checks.push(
+    'Ring and bar meters shade their own bounds, and resource values stay readable on white with dimming off',
+  );
+  checks.push(
+    'Strength changes the visible graph, ring, bar and control backdrops without filling their gaps',
+  );
+
+  await page.evaluate(() => {
+    document.getElementById('reconnect').hidden = false;
+    document.getElementById('status').classList.remove('sr-only');
+    window.dispatchEvent(new Event('resize'));
+  });
+  await settleLayout();
+  assertAlpha(await shadePixels(), 217, ['connection']);
+  await page.evaluate(() => {
+    document.getElementById('reconnect').hidden = true;
+    document.getElementById('status').classList.add('sr-only');
+    window.dispatchEvent(new Event('resize'));
+  });
+  await settleLayout();
+  assert.equal((await shadePixels()).connection, undefined);
+  checks.push('The reconnect button and its explanation share one visible surface');
+
+  await page.evaluate(() => document.getElementById('history-toggle').click());
+  await page.locator('#history-panel:not([hidden])').waitFor({ state: 'visible' });
+  await settleLayout();
+  const history = await shadePixels();
+  assertAlpha(history, 217, ['history']);
+  await page.evaluate(() => document.getElementById('history-close').click());
+  await page.locator('#history-panel').waitFor({ state: 'hidden' });
+  await settleLayout();
+  assert.equal((await shadePixels()).history, undefined);
+  checks.push('Conversation history receives a panel mask while open');
 
   await settings({ enabled: true, level: 57, softness: 95 });
   const configuration = await settingsView(application, 'window');
   const softness = configuration.locator('#dimming-softness');
-  assert.equal(await softness.getAttribute('aria-valuetext'), '9.5 px');
+  assert.equal(await softness.getAttribute('aria-valuetext'), '9.5%');
+  await configuration.locator('#dimming-level').fill('24');
   await softness.fill('320');
   await page.waitForFunction(
-    () => document.getElementById('dimming-softness').getAttribute('aria-valuetext') === '32 px',
+    () =>
+      document.getElementById('dimming-softness').getAttribute('aria-valuetext') === '32%' &&
+      getComputedStyle(document.getElementById('window-shade')).opacity === '0.24',
   );
   const preview = await shadePixels();
   assert.ok(preview.edge < 60 && preview.panelGap < 5, JSON.stringify(preview));
   await configuration.locator('#settings-window-close').click();
   await configuration.locator('#settings-discard').click();
   await page.waitForFunction(
-    () => document.getElementById('dimming-softness').getAttribute('aria-valuetext') === '9.5 px',
+    () =>
+      document.getElementById('dimming-softness').getAttribute('aria-valuetext') === '9.5%' &&
+      getComputedStyle(document.getElementById('window-shade')).opacity === '0.57',
   );
   await configuration.evaluate(() => window.capri.closeSettings());
-  checks.push('Settings displays the new feather width, live preview and discard restore the mask');
+  checks.push(
+    'Window settings preview Strength and feather percentages live, then restore both on discard',
+  );
 
   await application.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
@@ -423,6 +811,7 @@ try {
       .showInactive(),
   );
   assert.equal((await layer()).opacity, 0.57);
+  await presence('core');
   await page.screenshot({ path: path.join(folder, 'signal-core.png'), omitBackground: true });
   await presence('portrait');
   await page.screenshot({ path: path.join(folder, 'portrait.png'), omitBackground: true });

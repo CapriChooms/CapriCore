@@ -5,9 +5,29 @@ const waveAsset = 'capri://desktop/capri-wave.webp';
 const canvasSize = 627;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function recolorFrame(worker, frame, key, signal) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      worker.onmessage = worker.onerror = null;
+      signal.removeEventListener('abort', abort);
+    };
+    const abort = () => { cleanup(); reject(signal.reason); };
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      cleanup();
+      if (data) resolve(data);
+      else reject(new Error('Wave frame could not be recolored'));
+    };
+    worker.onerror = () => { cleanup(); reject(new Error('Wave color worker stopped')); };
+    try { worker.postMessage({ frame, key, size: canvasSize }, [frame]); }
+    catch (error) { cleanup(); reject(error); }
+  });
+}
+
 export class AvatarWave {
-  constructor(parent, { canPlay, onChange = () => {} }) {
-    Object.assign(this, { parent, canPlay, onChange });
+  constructor(parent, { canPlay, getArtKey = () => '', onChange = () => {} }) {
+    Object.assign(this, { parent, canPlay, getArtKey, onChange });
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'avatar-wave';
@@ -36,6 +56,7 @@ export class AvatarWave {
     this.run = null;
     run.controller.abort();
     run.decoder?.close();
+    run.worker?.terminate();
     if (!this.image) return;
     this.canvas.hidden = true;
     this.canvas.width = this.canvas.height = 1;
@@ -47,10 +68,11 @@ export class AvatarWave {
     if (this.run || !this.available() || !globalThis.ImageDecoder) return false;
     const run = (this.run = { controller: new AbortController() });
     const current = () => this.run === run && this.available();
+    const key = this.getArtKey();
     try {
       const [response, drawFace] = await Promise.all([
         fetch(waveAsset, { signal: run.controller.signal }),
-        loadAvatarGestureFaces().catch(() => null),
+        loadAvatarGestureFaces(key).catch(() => null),
       ]);
       if (!response.ok) throw new Error('Wave artwork unavailable');
       const data = await response.arrayBuffer();
@@ -69,17 +91,29 @@ export class AvatarWave {
       do {
         for (let frameIndex = 0; frameIndex < count && current(); frameIndex++) {
           const { image } = await decoder.decode({ frameIndex });
+          let bitmap;
           try {
             const timestamp = image.timestamp / 1000;
+            const duration = image.duration / 1000;
+            if (started !== undefined) {
+              end = started + timestamp + duration;
+              // Skip expired frames before sending them to the recoloring worker.
+              // This keeps late work from blocking the next visible part of the wave.
+              if (frameIndex < count - 1 && performance.now() >= end) continue;
+            }
+            if (key) {
+              run.worker ??= new Worker(new URL('./avatar-wave-color-worker.mjs', import.meta.url), {
+                type: 'module',
+              });
+              bitmap = await recolorFrame(run.worker, image, key, run.controller.signal);
+            } else bitmap = image;
             started ??= performance.now();
-            end = started + timestamp + image.duration / 1000;
+            end = started + timestamp + duration;
             const delay = started + timestamp - performance.now();
             if (delay > 0) await wait(delay);
             if (!current()) return false;
-            // After a slow decode, skip frames whose full display interval has already elapsed.
-            if (performance.now() >= end) continue;
             context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-            context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
+            context.drawImage(bitmap, 0, 0, this.canvas.width, this.canvas.height);
             drawFace?.(context, 'wave:' + frameIndex, canvasSize);
             this.canvas.avatarTextureRevision = frameIndex;
             if (this.canvas.hidden) {
@@ -88,6 +122,7 @@ export class AvatarWave {
               this.onChange();
             }
           } finally {
+            if (bitmap && bitmap !== image) bitmap.close();
             image.close();
           }
         }

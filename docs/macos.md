@@ -8,7 +8,7 @@ node node_modules/electron/install.js
 node tools/release/build-platform-preview.mjs macos
 ```
 
-Extract the ZIP in `release/platform-previews/`. Open **Capri.app** in Finder or move it to Applications. It includes the pinned Electron, Node, OpenClaw and llama.cpp runtimes. The experimental archive uses an ad hoc signature and is not Apple-notarized. See [asset terms](character-assets.md) and [redistribution](licensing.md).
+Extract the ZIP in `release/platform-previews/`. Open **Capri.app** in Finder or move it to Applications. It includes the pinned Electron, Node, OpenClaw and llama.cpp runtimes. The archive uses an ad hoc signature. Apple notarization requires a Developer ID signature. See [asset terms](character-assets.md) and [redistribution](licensing.md).
 
 On the first local launch, Capri lists the missing models and asks before downloading them. On a Mac with 8 GiB of memory or less, a fresh installation selects Qwen 0.8B and the existing experimental 16K context preset. This downloads up to 2.18 GB for chat and memory. Larger Macs start with Qwen 2B, up to 3.84 GB. Select **Later** to explore the interface first. Use **Reconnect** to continue setup. An API connection still needs the local embedding model for memory. Chat history, models and settings live in `~/Library/Application Support/CapriCore`. To update, quit Capri and replace the application bundle.
 

@@ -7,6 +7,7 @@ import { steamTextPoint } from './steam-screen-text.mjs';
 import { isSteamClient, isSteamPlayLabel, steamGameGoal } from './steam-task-state.mjs';
 
 export const COMPUTER_SESSION_TIMEOUT_MS = 600000;
+export const CURSOR_PRANK_PREVIEW_SECONDS = 3;
 export const COMPUTER_ACTIONS = new Set([
   'begin_control',
   'end_control',
@@ -207,27 +208,43 @@ export class ComputerControl {
     }
     return this.#begin(goal, { maxSteps, signal });
   }
-  async runIdleCursor(permitted, signal, canFinish = permitted, { preview = false } = {}) {
+  async runIdleCursor(
+    permitted,
+    signal,
+    canFinish = permitted,
+    { preview = false, preparePreview } = {},
+  ) {
     const cancelled = { moved: false, code: 'CAPRI_IDLE_CURSOR_CANCELLED' };
     const mayStart = () =>
       !this.session && !this.stopping && !signal?.aborted && this.allowed() && permitted();
     if (!mayStart()) return cancelled;
     let previewToken;
-    if (preview) {
-      const receipt = await this.bridge(
-        { action: 'idle_cursor_preview_origin' },
-        { signal, stillAllowed: mayStart },
-      );
-      if (typeof receipt.previewToken !== 'string' || !receipt.previewToken || !mayStart())
-        return cancelled;
-      previewToken = receipt.previewToken;
+    const previewOrigin = async (options) => {
+      const receipt = await this.bridge({ action: 'idle_cursor_preview_origin' }, options);
+      return typeof receipt.previewToken === 'string' && options.stillAllowed()
+        ? receipt.previewToken
+        : '';
+    };
+    if (preview && !preparePreview) {
+      previewToken = await previewOrigin({ signal, stillAllowed: mayStart });
+      if (!previewToken) return cancelled;
     }
+    const prepare =
+      preview && preparePreview
+        ? async (options) => {
+            await preparePreview(options.signal);
+            options.signal.throwIfAborted();
+            previewToken = await previewOrigin(options);
+            if (!previewToken) throw new Error('Computer control cancelled.');
+          }
+        : undefined;
     let dispatched = false;
     const starting = this.#begin('Idle cursor prank', {
       maxSteps: 1,
       signal,
       idleCursor: () => (dispatched ? canFinish() : permitted()),
       preview,
+      prepare,
     });
     const session = this.session;
     try {
@@ -262,7 +279,7 @@ export class ComputerControl {
       if (this.session === session) await this.stop({ blockTurn: false });
     }
   }
-  async #begin(goal, { maxSteps, signal, idleCursor, preview = false }) {
+  async #begin(goal, { maxSteps, signal, idleCursor, preview = false, prepare }) {
     const session = {
       id: randomUUID(),
       turn: this.currentTurn(),
@@ -270,7 +287,10 @@ export class ComputerControl {
       idleCursor,
       maxSteps,
       steps: 0,
-      deadline: this.now() + (idleCursor ? IDLE_CURSOR_SESSION_MS : this.timeoutMs),
+      deadline:
+        this.now() +
+        (idleCursor ? IDLE_CURSOR_SESSION_MS : this.timeoutMs) +
+        (prepare ? CURSOR_PRANK_PREVIEW_SECONDS * 1000 : 0),
       controller: new AbortController(),
       target: null,
       ready: false,
@@ -294,6 +314,13 @@ export class ComputerControl {
           }),
           { code: 'COMPUTER_ESCAPE_UNAVAILABLE' },
         );
+      }
+      if (prepare) {
+        session.controller.signal.throwIfAborted();
+        await prepare({
+          signal: session.controller.signal,
+          stillAllowed: () => this.session === session && this.#authorized(session),
+        });
       }
       const boundary = AbortSignal.any([
         session.controller.signal,

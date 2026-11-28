@@ -433,17 +433,39 @@ function uninstallFixture() {
 }
 
 test(
-  'uninstall blocks a live setup and ignores a stale lock whose PID was reused',
+  'uninstall diagnoses preflight blockers and ignores a stale lock whose PID was reused',
   { skip: !windows },
   () => {
     const target = uninstallFixture();
     const lock = path.join(target, '.runtime/installer/install.lock.json');
+    const uninstaller = 'packages/installer/windows/uninstall.ps1';
+    const run = () => ps(uninstaller, ['-InstallRoot', target, '-Quiet']);
+    const wrapper = path.join(folder(), 'hold-uninstall-mutex.ps1');
+    writeFileSync(
+      wrapper,
+      String.raw`param($Uninstaller,$InstallRoot)
+$identity=Get-Content -LiteralPath (Join-Path $InstallRoot '.capri-install.json') -Raw | ConvertFrom-Json
+$mutex=[Threading.Mutex]::new($true,('Local\Capri.Uninstall.'+$identity.installId))
+try {
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Uninstaller -InstallRoot $InstallRoot -Quiet
+  $code=$LASTEXITCODE
+} finally {$mutex.ReleaseMutex();$mutex.Dispose()}
+exit $code
+`,
+    );
+    const concurrent = ps(wrapper, [path.join(root, uninstaller), target]);
+    assert.equal(concurrent.status, 1, concurrent.stderr);
+    assert.match(concurrent.stderr, /UNINSTALL_WINDOW_OPEN: An uninstall window is already open/);
+    for (const contents of ['{"pid":0}', '{}', '{']) {
+      writeFileSync(lock, contents);
+      const invalid = run();
+      assert.equal(invalid.status, 1, invalid.stderr);
+      assert.match(invalid.stderr, /UNINSTALL_SETUP_LOCK_INVALID:/);
+    }
     writeJsonAtomic(lock, { pid: process.pid, id: randomUUID() });
-    const run = () =>
-      ps('packages/installer/windows/uninstall.ps1', ['-InstallRoot', target, '-Quiet']);
     const blocked = run();
     assert.equal(blocked.status, 1, blocked.stderr);
-    assert.match(blocked.stderr, /Finish or cancel the installation/);
+    assert.match(blocked.stderr, /UNINSTALL_SETUP_ACTIVE: Finish or cancel the installation/);
     assert.equal(existsSync(path.join(target, 'apps/example.mjs')), true);
     const previousProcess = new Date('2020-01-01T00:00:00Z');
     utimesSync(lock, previousProcess, previousProcess);

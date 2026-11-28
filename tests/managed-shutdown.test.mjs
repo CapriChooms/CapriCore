@@ -3,7 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
+  mkdtempDisposableSync,
   mkdirSync,
+  cpSync,
+  copyFileSync,
   writeFileSync,
   readFileSync,
   existsSync,
@@ -11,18 +14,68 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { root, paths } from '../packages/runtime/src/host/paths.mjs';
 import { nodePath } from '../packages/runtime/src/host/executables.mjs';
 import { runtime, initialize } from '../packages/runtime/src/context.mjs';
+import { privateLog } from '../packages/runtime/src/privacy-log.mjs';
 import {
   launch,
   markerPath,
   processStartedAt,
   stopProcess,
 } from '../packages/runtime/src/host/processes.mjs';
+
+test('the detached Gateway host retains a recognized startup failure and exit without raw output', () => {
+  const base = path.join(paths.cache, 'shutdown-test');
+  mkdirSync(base, { recursive: true });
+  using fixture = mkdtempDisposableSync(path.join(base, 'gateway-diagnostics-'));
+  const runtimeDir = path.join(fixture.path, 'packages/runtime');
+  const upstream = path.join(fixture.path, 'node_modules/openclaw');
+  mkdirSync(path.join(runtimeDir, 'bin'), { recursive: true });
+  mkdirSync(upstream, { recursive: true });
+  cpSync(path.join(root, 'packages/runtime/src'), path.join(runtimeDir, 'src'), {
+    recursive: true,
+  });
+  for (const file of ['gateway-host.mjs', 'response-timing-preload.mjs'])
+    copyFileSync(path.join(root, 'packages/runtime/bin', file), path.join(runtimeDir, 'bin', file));
+  writeFileSync(
+    path.join(upstream, 'openclaw.mjs'),
+    `
+    process.stderr.write('Error: SQLI');
+    setTimeout(() => {
+      process.stderr.write('TE_CORRUPT at private conversation file');
+      process.exitCode = 1;
+    }, 25);
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [path.join(runtimeDir, 'bin/gateway-host.mjs'), 'fixture'],
+    {
+      env: { ...process.env, CAPRI_GATEWAY_PORT: '18789' },
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10000,
+    },
+  );
+  assert.equal(result.status, 1, result.error?.message ?? result.stderr);
+  assert.equal(result.stderr, '');
+  const persisted = readFileSync(path.join(fixture.path, 'logs/gateway-startup.jsonl'), 'utf8');
+  assert.equal(persisted.includes('private conversation file'), false);
+  const records = privateLog(persisted)
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    records.map(({ stage }) => stage),
+    ['gateway-child-start', 'gateway-child-output', 'gateway-child-exit'],
+  );
+  assert.equal(records[1].code, 'SQLITE_CORRUPT');
+  assert.equal(records[2].exitCode, 1);
+  assert.equal(records[2].requestedStop, false);
+});
 
 test(
   'Windows process ownership can be verified and released when PowerShell is missing from PATH',

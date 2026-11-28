@@ -220,6 +220,8 @@ test('recent desktop controls have localized labels instead of English source co
     'Image preview unavailable',
     'Fit to screen',
     'Actual size',
+    'Cursor teleport — press Escape to stop',
+    'Timing summary copied.',
     'Attachments',
     'Choose recordings folder',
     'Use separate takes. Group clips from the same scene in one subfolder.',

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, rename, unlink } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
@@ -14,26 +14,53 @@ export class ProcessLoadSampler {
   constructor({
     root,
     pid = process.pid,
+    idleMs = 15000,
     now = () => performance.now(),
     cores = availableParallelism(),
     read = () => this.readWindows(root, pid),
   }) {
-    Object.assign(this, { now, cores, read });
+    Object.assign(this, { root, pid, idleMs, now, cores, read });
     this.generation = 0;
   }
 
-  async readWindows(root, pid) {
+  async readWindows(root, pid, command = 'sample') {
     if (process.platform !== 'win32') throw new Error('Windows counters unavailable');
     const generation = this.generation;
     this.executable ??= await this.prepare(root);
     if (generation !== this.generation) throw new Error('Process monitoring paused');
     clearTimeout(this.idleTimer);
     const child = this.worker ?? this.startWorker(pid, root);
-    const sample = await this.request(child);
+    const sample = await this.request(child, command);
     if (generation !== this.generation) throw new Error('Process monitoring paused');
-    this.idleTimer = setTimeout(() => this.stop(), 15000);
+    this.idleTimer = setTimeout(() => this.stop(), this.idleMs);
     this.idleTimer.unref();
     return sample;
+  }
+
+  // The Settings monitor owns a separate sampler so hiding the compact HUD
+  // cannot interrupt its snapshot and vice versa.
+  details(anchors) {
+    if (this.pending) return this.pending;
+    if (this.retryAt > this.now()) return Promise.resolve(null);
+    const command = ['details'];
+    for (const { pid, startedAt } of anchors.slice(0, 16)) {
+      if (Number.isInteger(pid) && pid > 0 && /^(?:0|[0-9]{1,19})$/.test(startedAt))
+        command.push(pid + ':' + startedAt);
+    }
+    const generation = this.generation;
+    this.pending = this.readWindows(this.root, this.pid, command.join(' '))
+      .catch(() => {
+        if (generation === this.generation) {
+          this.stop();
+          this.executable = null;
+          this.retryAt = this.now() + 15000;
+        }
+        return null;
+      })
+      .finally(() => {
+        this.pending = null;
+      });
+    return this.pending;
   }
 
   startWorker(pid, root) {
@@ -51,7 +78,7 @@ export class ProcessLoadSampler {
     return child;
   }
 
-  request(child) {
+  request(child, command) {
     return new Promise((resolve, reject) => {
       let response = '';
       const settle = (error, data) => {
@@ -67,7 +94,7 @@ export class ProcessLoadSampler {
       const cancel = () => settle(new Error('Process monitoring paused'));
       const receive = (chunk) => {
         response += chunk;
-        if (response.length > 65536) return settle(new Error('Process sample too large'));
+        if (response.length > 256 * 1024) return settle(new Error('Process sample too large'));
         const end = response.indexOf('\n');
         if (end < 0) return;
         try {
@@ -81,7 +108,7 @@ export class ProcessLoadSampler {
       child.stdout.on('data', receive);
       child.once('close', closed);
       child.once('error', settle);
-      child.stdin.write('sample\n', (error) => {
+      child.stdin.write(command + '\n', (error) => {
         if (error) settle(error);
       });
     });
@@ -117,7 +144,7 @@ export class ProcessLoadSampler {
     )
       return executable;
     await mkdir(folder, { recursive: true });
-    const temporary = path.join(folder, 'build-' + process.pid + '.exe');
+    const temporary = path.join(folder, 'build-' + randomUUID() + '.exe');
     const compiler = path.join(
       process.env.SystemRoot ?? 'C:\\Windows',
       'Microsoft.NET/Framework64/v4.0.30319/csc.exe',
@@ -136,7 +163,15 @@ export class ProcessLoadSampler {
         ],
         { windowsHide: true, timeout: 10000, maxBuffer: 65536 },
       );
-      await rename(temporary, executable);
+      await rename(temporary, executable).catch(async (error) => {
+        if (
+          !(await access(executable).then(
+            () => true,
+            () => false,
+          ))
+        )
+          throw error;
+      });
       return executable;
     } finally {
       await unlink(temporary).catch(() => {});

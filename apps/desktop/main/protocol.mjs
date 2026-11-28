@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { artKeyFromUrl, isAvatarArt } from '../renderer/avatar-colors.mjs';
 export const DESKTOP_CSP =
   "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
 const AVATAR_CSP = DESKTOP_CSP.replace(
   'connect-src ',
   'connect-src capri://desktop/capri-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json ',
 );
-export function resourceResponse(request, resources, { attachments } = {}) {
+export function resourceResponse(request, resources, { attachments, avatarRecolor } = {}) {
   const url = new URL(request.url);
+  const artKey = avatarRecolor && isAvatarArt(url.pathname) ? artKeyFromUrl(url.href) : '';
   const trusted =
     url.protocol === 'capri:' &&
     url.hostname === 'desktop' &&
     request.method === 'GET' &&
-    !url.search &&
+    (!url.search || (artKey && url.search === '?c=' + artKey)) &&
     !url.hash &&
     !url.username &&
     !url.password &&
@@ -36,10 +38,10 @@ export function resourceResponse(request, resources, { attachments } = {}) {
   }
   const entry = trusted ? resources.get(url.pathname) : null;
   if (!entry) return new Response('Not found', { status: 404 });
-  const respond = (bytes) =>
+  const respond = (bytes, type = entry.type) =>
     new Response(bytes, {
       headers: {
-        'content-type': entry.type,
+        'content-type': type,
         'content-security-policy':
           url.pathname === '/settings.html'
             ? AVATAR_CSP.replace(
@@ -57,6 +59,11 @@ export function resourceResponse(request, resources, { attachments } = {}) {
     if (error.code === 'ENOENT') return new Response('Not found', { status: 404 });
     throw error;
   };
+  if (artKey)
+    return avatarRecolor.image(entry.file, url.pathname, artKey).then(
+      (bytes) => respond(bytes, 'image/png'),
+      () => new Response('Avatar artwork unavailable', { status: 503 }),
+    );
   if (entry.asyncRead) return readFile(entry.file).then(respond, fail);
   try {
     return respond(readFileSync(entry.file));

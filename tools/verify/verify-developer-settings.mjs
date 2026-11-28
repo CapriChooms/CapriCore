@@ -120,7 +120,19 @@ try {
   report.checks.push('Diagnostic IPC is restricted to Settings');
   const view = await settingsView(application, 'developer');
   await view.waitForFunction(() => document.getElementById('developer-turn').options.length > 0);
-  assert.equal(await view.locator('#developer-metrics strong').count(), 4);
+  const refreshHelp = view.locator(
+    '#developer-refresh-card .developer-toolbar [data-settings-info]',
+  );
+  await refreshHelp.click();
+  await view.locator('#developer-refresh-card[data-settings-guide-highlight]').waitFor();
+  await view.keyboard.press('Escape');
+  await view.locator('dialog.settings-guide').waitFor({ state: 'hidden' });
+  report.checks.push('Refresh help opens from inside the toolbar and highlights the whole card');
+  assert.equal(await view.locator('#developer-metrics strong').count(), 5);
+  assert.equal(
+    await view.locator('#developer-metrics').getByText('Longest measured stage').count(),
+    1,
+  );
   assert.equal(await view.locator('.developer-call').count(), 1);
   assert((await view.locator('#developer-metrics').innerText()).includes('1,710'));
   assert((await view.locator('.developer-call').innerText()).includes('64'));
@@ -189,6 +201,21 @@ try {
       assert.equal(
         await view.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
+      );
+      assert.equal(
+        await refreshHelp.evaluate((button) => {
+          const help = button.getBoundingClientRect();
+          const toolbar = button.closest('.developer-toolbar').getBoundingClientRect();
+          return (
+            help.width > 0 &&
+            help.left >= toolbar.left &&
+            help.right <= toolbar.right &&
+            help.top >= toolbar.top &&
+            help.bottom <= toolbar.bottom
+          );
+        }),
+        true,
+        `Refresh help fits inside the toolbar at ${width}px (${locale})`,
       );
       await view.screenshot({ path: path.join(folder, locale + '-' + width + '-timings.png') });
       await view.locator('#developer-logs-title').scrollIntoViewIfNeeded();

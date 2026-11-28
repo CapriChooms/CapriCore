@@ -15,6 +15,12 @@ import {
   validateInterfaceTheme,
 } from './interface-theme.mjs';
 import {
+  AVATAR_COLOR_DEFAULTS,
+  avatarArtKey,
+  validateAvatarColors,
+  withArtKey,
+} from './avatar-colors.mjs';
+import {
   DEFAULT_RESOURCE_GRAPHS,
   DEFAULT_RESOURCE_METERS,
   MAX_RESOURCE_METRICS,
@@ -30,7 +36,11 @@ import {
   TELEPORT_LIGHTNING_RANGES,
   TELEPORT_TRAVEL_RANGE,
 } from './teleport-effects.mjs';
-import { drawSandevistan, prepareSandevistan, sandevistanStamps } from './sandevistan-motion.mjs';
+import {
+  drawSandevistan,
+  prepareSandevistan,
+  sandevistanStamps,
+} from './sandevistan-motion.mjs';
 import { playWakeChime, playWakeSample } from './wake-feedback.mjs';
 const resourceDisplays = [
   {
@@ -253,6 +263,17 @@ export class CompanionPanel {
               })
               .join('')}
           </div>
+          </section>
+          <section class="settings-card" data-companion-group="Capri colors">
+          <h3>Capri colors</h3>
+          <p class="settings-help">Recolor Capri herself. Each part keeps its shading, outlines and stars.</p>
+          <label class="general-toggle"><input id="avatar-colors-enabled" type="checkbox" role="switch"><span>Custom colors</span><span class="general-switch-track" aria-hidden="true"></span></label>
+          <div class="teleport-color-control">
+            <label class="drag-lightning-control" for="avatar-color-hair"><span>Hair</span><input id="avatar-color-hair" type="color" value="${AVATAR_COLOR_DEFAULTS.hair}"></label>
+            <label class="drag-lightning-control" for="avatar-color-green"><span>Body 1</span><input id="avatar-color-green" type="color" value="${AVATAR_COLOR_DEFAULTS.greenBody}"></label>
+            <label class="drag-lightning-control" for="avatar-color-red"><span>Body 2</span><input id="avatar-color-red" type="color" value="${AVATAR_COLOR_DEFAULTS.redBody}"></label>
+          </div>
+          <div class="settings-actions"><button type="button" id="avatar-colors-reset">Original colors</button></div>
           </section>
           <section class="settings-card" data-companion-group="System resource usage">
           <h3>System resource usage</h3>
@@ -486,6 +507,21 @@ export class CompanionPanel {
       applyInterfaceTheme(theme);
     };
     this.previewTheme = previewTheme;
+    // Capri colors: the pickers follow the switch.
+    this.avatarColorControls = () => {
+      const enabled = this.get('avatar-colors-enabled').checked;
+      for (const id of ['avatar-color-green', 'avatar-color-red', 'avatar-color-hair'])
+        this.get(id).disabled = !enabled;
+    };
+    this.get('avatar-colors-enabled').addEventListener('change', this.avatarColorControls);
+    this.get('avatar-colors-reset').addEventListener('click', () => {
+      this.get('avatar-colors-enabled').checked = false;
+      this.get('avatar-color-green').value = AVATAR_COLOR_DEFAULTS.greenBody;
+      this.get('avatar-color-red').value = AVATAR_COLOR_DEFAULTS.redBody;
+      this.get('avatar-color-hair').value = AVATAR_COLOR_DEFAULTS.hair;
+      this.avatarColorControls();
+      this.get('avatar-colors-enabled').dispatchEvent(new Event('input', { bubbles: true }));
+    });
     this.get('theme-preset').addEventListener('input', previewTheme);
     this.get('theme-panel-linked').addEventListener('input', previewTheme);
     this.get('theme-background-brightness').addEventListener('input', previewTheme);
@@ -695,7 +731,7 @@ export class CompanionPanel {
       this.get(id).oninput = this.glitchLabels;
     const teleportCanvas = this.get('teleport-preview');
     let teleportPreviewFrame = 0;
-    let previewSprite;
+    let previewSprite, previewSource;
     let previewStamps, previewPalette;
     this.previewTeleport = (animate = false) => {
       cancelAnimationFrame(teleportPreviewFrame);
@@ -718,10 +754,15 @@ export class CompanionPanel {
       const effects = this.teleportDraft();
       const reducedFlash = matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (effects.teleportStyle === 'sandevistan') {
-        if (!previewSprite) {
-          previewSprite = new Image();
-          previewSprite.onload = () => this.previewTeleport(animate);
-          previewSprite.src = '/sprite.png';
+        const source = withArtKey('/sprite.png', avatarArtKey(this.avatarColorsDraft()));
+        if (previewSource !== source) {
+          previewSource = source;
+          const image = (previewSprite = new Image());
+          previewPalette = undefined;
+          image.onload = () => {
+            if (previewSprite === image) this.previewTeleport(animate);
+          };
+          image.src = source;
         }
         context.clearRect(0, 0, width, height);
         if (!previewSprite.naturalWidth) return;
@@ -790,6 +831,8 @@ export class CompanionPanel {
       teleportPreviewFrame = requestAnimationFrame(step);
     };
     new ResizeObserver(() => this.previewTeleport()).observe(teleportCanvas);
+    for (const id of ['avatar-colors-enabled', 'avatar-color-green', 'avatar-color-red', 'avatar-color-hair'])
+      this.get(id).addEventListener('input', () => this.previewTeleport());
     this.get('teleport-preview-play').onclick = () => this.previewTeleport(true);
     this.get('teleport-style').onchange = () => {
       this.showTeleportStyle();
@@ -896,6 +939,7 @@ export class CompanionPanel {
       avatarSnapRadius: this.get('avatar-snap-radius').valueAsNumber,
       avatarTapGapSeconds: this.get('avatar-tap-gap').valueAsNumber,
       interfaceTheme: this.themeDraft(),
+      avatarColors: this.avatarColorsDraft(),
     });
     this.save = async (prepareWake = true) => {
       const settings = await api.setCompanionSettings(this.readSettings());
@@ -938,15 +982,18 @@ export class CompanionPanel {
       const unavailable = 'Prank preview is unavailable right now.';
       try {
         const { moved, code } = await api.previewCursorPrank();
-        if (!moved)
+        if (moved) status.textContent = '';
+        else if (code === 'CAPRI_IDLE_CURSOR_CANCELLED')
+          status.textContent = this.ui.text('Cancelled.');
+        else if (code === 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED')
           status.textContent = this.ui.text(
-            code === 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED'
-              ? 'Cursor pranks require Full computer access. Press Esc to stop.'
-              : unavailable,
+            'Cursor pranks require Full computer access. Press Esc to stop.',
           );
+        else status.textContent = this.ui.text(unavailable);
       } catch {
         status.textContent = this.ui.text(unavailable);
       } finally {
+        delete status.dataset.active;
         button.disabled = false;
       }
     };
@@ -1026,6 +1073,14 @@ export class CompanionPanel {
       )
         this.loadPersonality().catch((error) => onError(error.message));
     });
+  }
+  showPrankProgress(seconds) {
+    if (!this.get('wild-pranks-preview').disabled) return;
+    const status = this.get('wild-pranks-preview-status');
+    status.dataset.active = '';
+    status.textContent = seconds
+      ? this.ui.text('{label} ({seconds} s)', { label: this.ui.text('Preview a prank'), seconds })
+      : this.ui.text('Cursor teleport — press Escape to stop');
   }
   result(text) {
     this.get('companion-result').textContent = this.ui.text(text);
@@ -1172,6 +1227,12 @@ export class CompanionPanel {
     this.get('avatar-snap-radius').value = value.avatarSnapRadius ?? 36;
     this.get('avatar-tap-gap').value = value.avatarTapGapSeconds ?? 10;
     this.avatarEffectControls();
+    const avatarColors = validateAvatarColors(value.avatarColors);
+    this.get('avatar-colors-enabled').checked = avatarColors.enabled;
+    this.get('avatar-color-green').value = avatarColors.greenBody;
+    this.get('avatar-color-red').value = avatarColors.redBody;
+    this.get('avatar-color-hair').value = avatarColors.hair;
+    this.avatarColorControls();
     const theme = validateInterfaceTheme(value.interfaceTheme);
     this.get('theme-preset').value = theme.preset;
     this.get('theme-background-brightness').value = theme.backgroundBrightness;
@@ -1188,6 +1249,14 @@ export class CompanionPanel {
     }
     this.previewTheme();
     this.savedSettings = this.settingsDraft();
+  }
+  avatarColorsDraft() {
+    return validateAvatarColors({
+      enabled: this.get('avatar-colors-enabled').checked,
+      greenBody: this.get('avatar-color-green').value,
+      redBody: this.get('avatar-color-red').value,
+      hair: this.get('avatar-color-hair').value,
+    });
   }
   themeDraft() {
     const theme = {
@@ -1342,17 +1411,14 @@ export class CompanionPanel {
     }
     this.supportFrame?.setVisible(visible);
   }
-  async open(open, tab = 'settings') {
-    if ((await this.onOpen(open)) === false) return false;
-    this.panel.hidden = !open;
-    this.showSupportFrame(open && tab === 'support');
-    if (!open || tab !== 'settings') {
+  showTab(tab) {
+    this.showSupportFrame(tab === 'support');
+    if (tab !== 'settings') {
       this.stopWakePreview();
       this.savedMemory.close();
     }
     this.get('companion-result').textContent = '';
     this.get('companion-result').hidden = tab === 'support';
-    if (!open) return;
     this.tab = tab;
     this.panel.dataset.tab = tab;
     this.panel.querySelectorAll('[data-companion-tab]').forEach((section) => {
@@ -1365,7 +1431,19 @@ export class CompanionPanel {
           ? 'Report a bug'
           : 'Companion settings',
     );
-    this.ui.apply(this.ui.language);
+  }
+  async open(open, tab = 'settings') {
+    if ((await this.onOpen(open)) === false) return false;
+    this.panel.hidden = !open;
+    if (!open) {
+      this.showSupportFrame(false);
+      this.stopWakePreview();
+      this.savedMemory.close();
+      this.get('companion-result').textContent = '';
+      return;
+    }
+    this.showTab(tab);
+    this.ui.apply(this.ui.language, this.panel);
     if (tab === 'settings' && !this.deferDrafts) {
       try {
         await this.loadPersonality();

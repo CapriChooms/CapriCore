@@ -7,10 +7,12 @@ import { randomUUID, createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { probeHardware } from '../../../packages/runtime/src/hardware/probe.mjs';
+import { readSystemRam } from '../../../packages/runtime/src/hardware/memory.mjs';
 import { redactor } from './redact.mjs';
 import { diagnosticZip } from './archive.mjs';
 import { ACTIVE_AVATAR_CATALOG } from '../avatar-catalog.mjs';
 import { loadBreezeProfile } from '../breeze-voice.mjs';
+import { linuxSystemVoiceExecutable } from '../linux-system-voice.mjs';
 import {
   selectedVoiceModel,
   voiceDataPath,
@@ -26,6 +28,7 @@ const run = promisify(execFile),
   KB = 1024;
 const categories = ['voice', 'recognition', 'model', 'startup', 'interface', 'installer', 'other'];
 const chessLogs = new Set(['chess.jsonl', 'chess.jsonl.1']);
+const gatewayStartupLog = 'gateway-startup.jsonl';
 export function validateReport(input) {
   if (typeof input === 'string') input = { description: input };
   if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -116,6 +119,7 @@ const chatterboxEngines = new Set(['turbo', 'multilingual-v3', 'tts-pt-br']);
 const localVoiceEngines = new Set([
   ...chatterboxEngines,
   'breeze-tts',
+  'espeak-ng',
   'qwen3-tts',
   'qwen3-tts-ru-lora',
 ]);
@@ -241,6 +245,8 @@ export async function createDiagnosticReport({
   const { engine, model } = reportVoiceSelection(root, snapshot, voiceConfig, healthInfo);
   const turbo = engine === 'turbo';
   const usesChatterbox = chatterboxEngines.has(engine);
+  const systemVoice =
+    engine === 'espeak-ng' ? { available: Boolean(linuxSystemVoiceExecutable()) } : null;
   const breeze =
     engine === 'breeze-tts'
       ? {
@@ -390,7 +396,7 @@ export async function createDiagnosticReport({
     cpu: os.cpus()[0]?.model ?? 'Unknown',
     cpuThreads: os.availableParallelism(),
     ramBytes: os.totalmem(),
-    availableRamBytes: os.freemem(),
+    availableRamBytes: (await readSystemRam())?.freeBytes ?? null,
     ...hardwareInfo,
     osVersion: os.version(),
     runtimeArchitecture: process.arch,
@@ -426,6 +432,7 @@ export async function createDiagnosticReport({
     adapterChecksum,
     python,
     ...(breeze ? { breeze } : {}),
+    ...(systemVoice ? { systemVoice } : {}),
     health: diagnosticState(healthInfo),
   };
   if (problem.includeLogs) {
@@ -454,7 +461,9 @@ export async function createDiagnosticReport({
             candidates.push({
               name: item.name,
               modified: info.mtimeMs,
-              pinned: label === 'runtime' && chessLogs.has(item.name),
+              pinned:
+                label === 'runtime' &&
+                (chessLogs.has(item.name) || item.name === gatewayStartupLog),
             });
           }
         candidates.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified);
@@ -520,6 +529,33 @@ export async function createDiagnosticReport({
     }
   }
   const findings = [];
+  const gatewayLog = files.find(({ name }) => name === `logs/${gatewayStartupLog}`);
+  if (gatewayLog?.bytes.length) {
+    const records = gatewayLog.bytes
+      .toString('utf8')
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const attempt = records.slice(
+      Math.max(
+        0,
+        records.findLastIndex(({ stage }) => stage === 'gateway-child-start'),
+      ),
+    );
+    const exit = attempt.findLast(({ stage }) => stage === 'gateway-child-exit');
+    if (exit?.requestedStop === false && (exit.exitCode !== 0 || exit.exitSignal)) {
+      const outcome = exit.exitSignal ?? `exit code ${exit.exitCode ?? 'unknown'}`;
+      const codes = [
+        ...new Set(
+          attempt
+            .filter(({ code, stage }) => code && stage !== 'gateway-child-exit')
+            .map(({ code }) => code),
+        ),
+      ];
+      findings.push(
+        `OpenClaw exited unexpectedly (${outcome}).${codes.length ? ` Startup log codes: ${codes.join(', ')}.` : ''} See logs/${gatewayStartupLog}.`,
+      );
+    }
+  }
   const computerOutcome = snapshot.computerTask?.lastOutcome;
   if (
     computerOutcome &&
@@ -535,8 +571,14 @@ export async function createDiagnosticReport({
   }
   if (snapshot.response?.lastFailure) {
     const last = snapshot.response.lastFailure;
+    const stage = isDiagnosticControlValue('replyStage', last.replyStage)
+      ? ` Last model response stage: ${last.replyStage}.`
+      : '';
+    const deadline = isDiagnosticControlValue('replyDeadlineKind', last.replyDeadlineKind)
+      ? ` Deadline: ${last.replyDeadlineKind}${Number.isSafeInteger(last.replyDeadlineMs) ? ` (${last.replyDeadlineMs} ms)` : ''}.`
+      : '';
     findings.push(
-      `The last reply failed during ${last.phase ?? 'unknown'} after ${last.elapsedMs ?? 'unknown'} ms (${last.errorName ?? 'Error'}); see session.json for response budgets.`,
+      `The last reply failed during ${last.phase ?? 'unknown'} after ${last.elapsedMs ?? 'unknown'} ms (${last.errorName ?? 'Error'}).${stage}${deadline}`,
     );
   }
   const watchStartCode = snapshot.screenCapture?.lastWatchStart?.code;
@@ -560,12 +602,18 @@ export async function createDiagnosticReport({
     findings.push('The selected local model is resident on CPU. See resources.json.');
   if (selectedResidency?.offload === 'partial')
     findings.push('The selected local model reports partial GPU offload. See resources.json.');
-  if (system.ramBytes > 0 && system.availableRamBytes / system.ramBytes <= 0.1)
+  if (
+    system.ramBytes > 0 &&
+    system.availableRamBytes !== null &&
+    system.availableRamBytes / system.ramBytes <= 0.1
+  )
     findings.push(
       'System RAM is nearly full across all processes. This does not attribute all memory use to Capri. Compare resources.json with system.json.',
     );
   for (const item of voice.files.filter((f) => !f.exists))
     findings.push('Missing voice component: ' + item.file);
+  if (systemVoice?.available === false)
+    findings.push('The eSpeak NG executable is unavailable to Capri.');
   if (breeze && !(healthInfo?.activeEngine === 'breeze-tts' && healthInfo.ready === true)) {
     if (!breeze.runtimeInstalled)
       findings.push('The Breeze TTS runtime or model files are missing or invalid.');
@@ -582,8 +630,25 @@ export async function createDiagnosticReport({
     findings.push('The installed Chatterbox Turbo Python module is missing.');
   if (adapterChecksum === 'MISMATCH')
     findings.push('The voice adapter checksum differs from its profile.');
-  if (snapshot.lastVoiceFailure)
-    findings.push('The last voice startup attempt failed; see session.json and voice stderr logs.');
+  if (snapshot.lastVoiceFailure) {
+    const { startupStage, code } = snapshot.lastVoiceFailure;
+    const stage = isDiagnosticControlValue('startupStage', startupStage)
+      ? ` during ${startupStage}`
+      : '';
+    const cause =
+      typeof code === 'string' && /^CAPRI_VOICE_[A-Z_]+$/.test(code) ? ` (${code})` : '';
+    findings.push(
+      `The last voice startup attempt failed${stage}${cause}. See session.json and voice stderr logs.`,
+    );
+  }
+  for (const [label, exit] of [
+    ['GPU process', snapshot.windowGraphics?.lastGpuExit],
+    ['Companion renderer', snapshot.windowGraphics?.lastRendererExit],
+  ])
+    if (isDiagnosticControlValue('processReason', exit?.processReason))
+      findings.push(
+        `${label} stopped (${exit.processReason}${Number.isInteger(exit.exitCode) ? `, exit code ${exit.exitCode}` : ''}). See session.json.`,
+      );
   if (snapshot.voice?.lastFailure?.code === 'CAPRI_VOICE_LANGUAGE_MISMATCH')
     findings.push(
       'The local English voice skipped text in an unsupported script before synthesis.',

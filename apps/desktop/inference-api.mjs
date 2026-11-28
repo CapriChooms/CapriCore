@@ -29,6 +29,8 @@ const DEFAULT = {
 };
 const LEGACY_PROFILE = 'legacy';
 const MAX_PROFILES = 20;
+const STREAM_TRAILER_GRACE_MS = 1000;
+const STREAM_TRAILER_LIMIT = 64 * 1024;
 const OPENROUTER_ORIGIN = 'https://openrouter.ai';
 const GROQ_ORIGIN = 'https://api.groq.com';
 const ANTHROPIC_ORIGIN = 'https://api.anthropic.com';
@@ -55,7 +57,7 @@ const API_FAILURE_CODES = new Set([
   'CAPRI_API_REQUEST_FAILED',
 ]);
 const NETWORK_CODE =
-  /^(?:UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_TLS_CERT_ALTNAME_INVALID|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/u;
+  /^(?:UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_TLS_CERT_ALTNAME_INVALID|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/u;
 function failureNetworkCode(error) {
   return [
     error.networkCode,
@@ -548,6 +550,17 @@ function eventData(frame) {
     .trim();
 }
 
+function terminalEventEnd(events) {
+  if (!events.includes('[DONE]')) return 0;
+  let start = 0;
+  for (const separator of events.matchAll(/\r?\n\r?\n/gu)) {
+    const end = separator.index + separator[0].length;
+    if (eventData(events.slice(start, separator.index)) === '[DONE]') return end;
+    start = end;
+  }
+  return 0;
+}
+
 function streamHasReply(body) {
   let replied = false,
     complete = false;
@@ -662,27 +675,54 @@ async function* completionStream(response, { key, signal, limit = 16 * 1024 * 10
       throw invalidCompletion();
     }
     const event = withoutPrivateReasoning(completionEvent(packet));
-    yield redact('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', true);
+    yield {
+      data: redact('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', true),
+      complete: true,
+    };
     return;
   }
-  let tail = '',
-    total = 0;
+  let tail = '';
+  let total = 0;
+  let trailerBytes = 0;
+  let complete = false;
+  let drainTimer;
   const decoder = new TextDecoder();
-  for await (const bytes of responseBytes(response.body, signal)) {
-    total += bytes.length;
-    if (total > limit) throw completionLimit();
-    tail += decoder.decode(bytes, { stream: true });
-    const lf = tail.lastIndexOf('\n\n');
-    const crlf = tail.lastIndexOf('\n\r\n');
-    const end = crlf > lf ? crlf + 3 : lf >= 0 ? lf + 2 : 0;
-    if (end) {
-      const safe = redact(privateReasoningFreeSse(tail.slice(0, end)));
-      if (safe) yield safe;
-      tail = tail.slice(end);
+  const drain = new AbortController();
+  const readSignal = signal ? AbortSignal.any([signal, drain.signal]) : drain.signal;
+  try {
+    for await (const bytes of responseBytes(response.body, readSignal)) {
+      if (complete) {
+        trailerBytes += bytes.length;
+        if (trailerBytes > STREAM_TRAILER_LIMIT) return;
+        continue;
+      }
+      total += bytes.length;
+      if (total > limit) throw completionLimit();
+      tail += decoder.decode(bytes, { stream: true });
+      const lf = tail.lastIndexOf('\n\n');
+      const crlf = tail.lastIndexOf('\n\r\n');
+      const end = crlf > lf ? crlf + 3 : lf >= 0 ? lf + 2 : 0;
+      if (!end) continue;
+      const terminal = terminalEventEnd(tail.slice(0, end));
+      const safe = redact(
+        privateReasoningFreeSse(tail.slice(0, terminal || end)),
+        Boolean(terminal),
+      );
+      complete = Boolean(terminal);
+      tail = complete ? '' : tail.slice(end);
+      // Let the provider finish HTTP framing without holding up the completed reply.
+      if (complete) drainTimer = setTimeout(() => drain.abort(), STREAM_TRAILER_GRACE_MS).unref();
+      if (safe) yield { data: safe, complete };
     }
+    if (!complete) {
+      const safe = redact(privateReasoningFreeSse(tail + decoder.decode()), true);
+      if (safe) yield { data: safe, complete: false };
+    }
+  } catch (error) {
+    if (!complete) throw error;
+  } finally {
+    clearTimeout(drainTimer);
   }
-  const safe = redact(privateReasoningFreeSse(tail + decoder.decode()), true);
-  if (safe) yield safe;
 }
 
 // Withhold frames that could begin a credential echoed over separate SSE deltas.
@@ -1052,8 +1092,12 @@ export class InferenceApi {
       try {
         let body = '';
         if (stream) {
-          for await (const events of completionStream(response, { key, signal, limit: 64 * 1024 }))
-            body += events;
+          for await (const { data } of completionStream(response, {
+            key,
+            signal,
+            limit: 64 * 1024,
+          }))
+            body += data;
         } else body = await bounded(response.body, 64 * 1024, signal);
         packet = stream ? null : JSON.parse(body);
         replied = stream
@@ -1257,11 +1301,14 @@ export class InferenceApi {
       const startedAt = performance.now();
       let stage = 'request',
         streaming = false;
+      let streamComplete = false;
       const timedOut = () =>
         controller.abort(new DOMException('API request cancelled or timed out.', 'TimeoutError'));
       let timeout = setTimeout(timedOut, 180000);
       this.controllers.add(controller);
-      res.on('close', () => controller.abort());
+      res.on('close', () => {
+        if (!streamComplete && !res.writableFinished) controller.abort();
+      });
       try {
         if (!equal(req.headers.authorization, 'Bearer ' + this.proxyToken)) {
           res.writeHead(401).end();
@@ -1447,20 +1494,26 @@ export class InferenceApi {
               .end(JSON.stringify(value) + '\n');
           } else res.writeHead(200, { 'content-type': 'application/json' }).end(raw);
         } else {
-          for await (const safe of completionStream(response, { key, signal: controller.signal })) {
+          for await (const { data, complete } of completionStream(response, {
+            key,
+            signal: controller.signal,
+          })) {
             if (!res.headersSent)
               res.writeHead(200, {
                 'content-type': 'text/event-stream',
                 'cache-control': 'no-store',
               });
-            res.write(safe);
+            if (complete) {
+              streamComplete = true;
+              res.end(data);
+            } else res.write(data);
           }
           if (!res.headersSent)
             res.writeHead(200, {
               'content-type': 'text/event-stream',
               'cache-control': 'no-store',
             });
-          res.end();
+          if (!streamComplete) res.end();
         }
       } catch (error) {
         // Never include provider response bodies, fetch causes or credentials.

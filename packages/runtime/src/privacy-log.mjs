@@ -22,6 +22,9 @@ const ERROR_CODES = new Set([
   'EBUSY',
   'EPIPE',
   'EINVAL',
+  'EADDRINUSE',
+  'SQLITE_CORRUPT',
+  'SQLITE_BUSY',
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
@@ -34,6 +37,9 @@ const ERROR_CODES = new Set([
   'MODULE_NOT_FOUND',
   'ERR_DLOPEN_FAILED',
   'CAPRI_VOICE_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
   'CAPRI_VOICE_PYTHON_VERSION',
   'CAPRI_VOICE_REFERENCE_MISSING',
   'CAPRI_VOICE_DEPENDENCIES',
@@ -84,6 +90,9 @@ const STAGES = new Set([
   'python',
   'node',
   'extracting',
+  'gateway-child-start',
+  'gateway-child-output',
+  'gateway-child-exit',
 ]);
 const EVENTS = new Set([
   'started',
@@ -93,6 +102,19 @@ const EVENTS = new Set([
   'progress',
   'failure',
   'activity',
+  'gateway-startup',
+]);
+const EXIT_SIGNALS = new Set([
+  'SIGINT',
+  'SIGTERM',
+  'SIGKILL',
+  'SIGABRT',
+  'SIGSEGV',
+  'SIGBUS',
+  'SIGILL',
+  'SIGTRAP',
+  'SIGHUP',
+  'SIGQUIT',
 ]);
 
 export function privateLogRecord(input, { service, stream, stage } = {}) {
@@ -161,6 +183,14 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     parsed.exitCode <= 4294967295
   )
     record.exitCode = parsed.exitCode;
+  if (['exited', 'gateway-startup'].includes(record.event) && EXIT_SIGNALS.has(parsed?.exitSignal))
+    record.exitSignal = parsed.exitSignal;
+  if (
+    record.event === 'gateway-startup' &&
+    record.stage === 'gateway-child-exit' &&
+    typeof parsed?.requestedStop === 'boolean'
+  )
+    record.requestedStop = parsed.requestedStop;
   for (const field of ['elapsedMs', 'received', 'total'])
     if (
       Number.isSafeInteger(parsed?.[field]) &&

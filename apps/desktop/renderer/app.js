@@ -4,7 +4,7 @@ import { HistoryAttachments } from './history-attachments.mjs';
 import { VoicePlayer } from './voice-player.mjs';
 import { bindAudioOutput, createAudioOutputContext } from './local-audio-output.mjs';
 import { ReplyVisibility } from './reply-visibility.mjs';
-import { REPLY_SPACE, MIN_COMPACT_HEIGHT } from './reply-geometry.mjs';
+import { REPLY_SPACE, MIN_COMPACT_HEIGHT, replySpaceFor } from './reply-geometry.mjs';
 import { VoiceEffectsPanel } from './voice-effects-panel.mjs';
 import { InterfaceLanguage, languageName } from './language-settings.mjs';
 import { prepareInterfaceLocale } from './interface-translations.mjs';
@@ -41,7 +41,7 @@ import { MusicAnimation, MusicPoseLayer, MusicNotesLayer } from './music-animati
 import { syncSleepBreathing } from './music-beat-motion.mjs';
 import { musicAnimationReady, musicBreathingTempo } from './music-listening-settings.mjs';
 import { SpeechPanel } from './speech-panel.mjs';
-import { dimmingFeatherWidth, validateDimming, shadeBounds } from './dimming-settings.mjs';
+import { dimmingFeatherRatio, validateDimming, shadeBounds } from './dimming-settings.mjs';
 import { DimmingMask } from './dimming-mask.mjs';
 import { OverflowTicker } from './overflow-ticker.mjs';
 import { isClipCommand } from './clip-command.mjs';
@@ -54,6 +54,7 @@ import { StopwatchHUD } from './stopwatch-hud.mjs';
 import { MemoryHUD } from './memory-hud.mjs';
 import { AnimationDirector, SpriteImages } from './animation-director.mjs';
 import { AvatarWave } from './avatar-wave.mjs';
+import { artKeyFromUrl, avatarArtKey, withArtKey } from './avatar-colors.mjs';
 import { AvatarHeadpat } from './avatar-headpat.mjs';
 import { playAvatarObservation } from './avatar-observation.mjs';
 import { showAvatarTapEffect } from './avatar-tap-effect.mjs';
@@ -326,6 +327,7 @@ const companionPanel = new CompanionPanel({
   onOpen: (open) => preferencesOpened('companion-settings', open),
   onChange: (value) => {
     companionSettings = value;
+    applyAvatarPalette(value.avatarColors);
     replyVisibility?.configure(value);
     presence.expandOnReply = value.expandOnReply !== false;
     memoryHUD.configure(value);
@@ -477,7 +479,8 @@ const packetOriginLabel = document.querySelector('#packet-context > span');
 let packetOrigin = 'YOU';
 let packetPrompt = 'Connection established.';
 const avatars = new Map();
-const decodedImages = new Map();
+let decodedImages;
+let avatarPalette = '';
 let director = null,
   frameImages = null,
   renderedFrame = null,
@@ -1088,28 +1091,35 @@ const voiceVolumeMenu = new VoiceVolumeMenu({
   onError: notice,
   onLayout: scheduleRegions,
 });
+function renderVoiceButton() {
+  const active = skillState['capri.voice-output']?.enabled === true;
+  const { enabled, language, error, ready, idle } = voiceSettings;
+  voiceButton.setAttribute('aria-pressed', String(active && enabled));
+  const label = ui.text(
+    !active
+      ? 'Spoken replies'
+      : language === 'off'
+        ? 'Text replies only'
+        : error
+          ? 'Retry voice'
+          : enabled
+            ? 'Mute Capri'
+            : 'Unmute Capri',
+  );
+  // The inactive skill's button opens Settings even if no spoken language is selected.
+  voiceButton.disabled = active && language === 'off';
+  voiceButton.setAttribute('aria-label', label);
+  voiceButton.title =
+    active && !error && enabled && !ready && !idle && language !== 'off'
+      ? ui.text('Capri’s voice is loading…')
+      : label;
+}
 function showVoiceSettings(value) {
   const changedLanguage = value.language !== voiceSettings.language;
   voiceSettings = value;
   if (changedLanguage && companionSettings.wakeSound === 'voice')
     wakeFeedback.configure(companionSettings, () => api.wakeAudio());
-  const button = voiceButton;
-  button.setAttribute('aria-pressed', String(value.enabled));
-  const label = ui.text(
-    value.language === 'off'
-      ? 'Text replies only'
-      : value.error
-        ? 'Retry voice'
-        : value.enabled
-          ? 'Mute Capri'
-          : 'Unmute Capri',
-  );
-  button.disabled = value.language === 'off';
-  button.setAttribute('aria-label', label);
-  button.title =
-    !value.error && value.enabled && !value.ready && !value.idle && value.language !== 'off'
-      ? ui.text('Capri’s voice is loading…')
-      : label;
+  renderVoiceButton();
   if (!value.enabled || value.error || value.language === 'off') voicePlayer.stop();
   voiceVolumeMenu.show(value);
 }
@@ -1717,9 +1727,10 @@ function refreshDimmingLabels() {
     style: 'percent',
     maximumFractionDigits: 0,
   }).format(level / 100);
-  const softnessText = ui.text('{value} px', {
-    value: new Intl.NumberFormat(ui.language).format(dimmingFeatherWidth(Number(softness.value))),
-  });
+  const softnessText = new Intl.NumberFormat(ui.language, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  }).format(dimmingFeatherRatio(Number(softness.value)));
   document.getElementById('dimming-softness-value').textContent = softnessText;
   softness.setAttribute('aria-valuetext', softnessText);
 }
@@ -1796,14 +1807,14 @@ async function showAvatar(selection) {
     return;
   avatarRevision = selection.revision;
   try {
-    if (frameImages) await frameImages.get(sprite.frameId);
-    else await decodedImages.get(sprite.id);
+    if (frameImages) await frameImages.get(sprite.frameId, avatarPalette);
+    else await decodedImages.get(sprite.id, avatarPalette);
     if (selection.revision !== avatarRevision) return;
     if (!(await api.avatarReady({ id: sprite.id, revision: selection.revision }))) return;
     if (selection.revision !== avatarRevision) return;
     // Every PNG uses the same full canvas and ground anchor. Never fit to its
     // visible bounds: future body poses must retain their natural placement.
-    if (!director) elements.sprite.src = sprite.url;
+    if (!director) elements.sprite.src = withArtKey(sprite.url, avatarPalette);
     if (!director) {
       elements.sprite.dataset.avatar = sprite.id;
       elements.sprite.dataset.pose = sprite.pose;
@@ -1814,8 +1825,8 @@ async function showAvatar(selection) {
     if (director) {
       director.select(sprite.id, selection.revision, performance.now());
       const animation = director.sequence;
-      for (const frame of animation?.frames ?? []) frameImages.get(frame.id).catch(() => {});
-      if (animation?.effect) frameImages.get(animation.effect.id).catch(() => {});
+      for (const frame of animation?.frames ?? []) frameImages.get(frame.id, avatarPalette).catch(() => {});
+      if (animation?.effect) frameImages.get(animation.effect.id, avatarPalette).catch(() => {});
       wantedFrame = '';
       frameTicket++;
       animateCharacter(
@@ -1835,11 +1846,33 @@ async function showAvatar(selection) {
   }
 }
 
+function applyAvatarPalette(colors) {
+  const next = avatarArtKey(colors);
+  if (next === avatarPalette) return;
+  avatarPalette = next;
+  if (!catalogReady) return;
+  portraitWave.stop();
+  if (startupIntro?.active) startupIntro.cancel();
+  wantedFrame = '';
+  const ticket = ++frameTicket;
+  if (director) {
+    animateCharacter(performance.now(), presence.snapshot(), false);
+  } else {
+    const id = elements.sprite.dataset.avatar;
+    void decodedImages.get(id, next).then((image) => {
+      if (ticket !== frameTicket || elements.sprite.dataset.avatar !== id) return;
+      elements.sprite.src = image.src;
+      redrawAvatar();
+    }).catch(() => {});
+  }
+}
+
 let poseSettle;
 const avatarVisemes = new AvatarVisemes();
 const portraitMouth = new AvatarMouthLayer(elements.sprite);
 const portraitWave = new AvatarWave(elements['sprite-region'], {
   canPlay: () => avatarDetachPhase === 'attached' && !presence.sleeping && !spriteDrag,
+  getArtKey: () => artKeyFromUrl(elements.sprite.currentSrc),
   onChange: () => {
     if (portraitWave.image) presence.reveal();
     redrawAvatar();
@@ -1866,7 +1899,7 @@ window.addEventListener('pagehide', () => cameraPublisher.stop(), { once: true }
 let mouthShape = 'closed',
   desktopMouth,
   reportedAvatarFace;
-function animateCharacter(now, snapshot, reduced) {
+function animateCharacter(now, snapshot, reduced, retryPalette = true) {
   if (
     avatarDetachPhase !== 'attached' &&
     companionSettings?.detachedStyle === 'dialogue' &&
@@ -2003,11 +2036,12 @@ function animateCharacter(now, snapshot, reduced) {
   wantedRevision = state.revision;
   const ticket = ++frameTicket,
     sequence = ++frameSequence,
-    frame = frameCatalog.get(state.frameId);
+    frame = frameCatalog.get(state.frameId),
+    palette = avatarPalette;
   if (!frame || frame.kind === 'effect') return;
   frameImages
-    .get(frame.id)
-    .then(async () => {
+    .get(frame.id, palette)
+    .then(async (image) => {
       if (ticket !== frameTicket || state.revision !== avatarRevision) return;
       if (!(await api.avatarFrameReady({ id: frame.id, revision: state.revision, sequence })))
         return;
@@ -2052,7 +2086,7 @@ function animateCharacter(now, snapshot, reduced) {
           previousFace.y - nextFace.y,
         );
       }
-      elements.sprite.src = frame.url;
+      elements.sprite.src = image.src;
       elements.sprite.dataset.avatar = state.choiceId;
       elements.sprite.dataset.pose = avatars.get(state.choiceId)?.pose ?? frame.pose;
       elements.sprite.dataset.expression =
@@ -2083,10 +2117,17 @@ function animateCharacter(now, snapshot, reduced) {
       } else if (poseChanged && !reviewedTransition) presence.burst();
     })
     .catch(() => {
-      if (ticket === frameTicket) {
-        wantedFrame = renderedFrame?.id ?? '';
-        notice('An animation frame could not be loaded. Keeping the current pose.');
+      if (ticket !== frameTicket) return;
+      if (retryPalette && palette !== artKeyFromUrl(elements.sprite.currentSrc)) {
+        setTimeout(() => {
+          if (ticket !== frameTicket) return;
+          wantedFrame = '';
+          animateCharacter(performance.now(), presence.snapshot(), reduced, false);
+        }, 250);
+        return;
       }
+      wantedFrame = renderedFrame?.id ?? '';
+      notice('An animation frame could not be loaded. Keeping the current pose.');
     });
 }
 
@@ -2551,6 +2592,7 @@ function onEvent(event) {
     if (event.changed === 'capri.attachment-viewer' && !skillState[event.changed]?.enabled)
       attachmentComposer.clear();
     skillButtons.render(event.settings);
+    renderVoiceButton();
     voiceVolumeMenu.position();
     publishAvatarComposer();
     return;
@@ -2776,6 +2818,7 @@ function onEvent(event) {
   }
   if (event.type === 'companion.settings') {
     companionSettings = event.settings;
+    applyAvatarPalette(event.settings.avatarColors);
     applyWindowLayout(event.settings);
     replyVisibility.configure(event.settings);
     presence.expandOnReply = event.settings.expandOnReply !== false;
@@ -3377,11 +3420,15 @@ function publishRegions() {
     redrawAvatar();
   }
   const replyCollapsed = verticalPortrait && replyHidden && !modal;
-  // Include both margins around the frame so the tail cannot touch the portrait.
+  const subtitle = subtitleController.state;
   const replySpace =
     verticalPortrait && !replyHidden && !modal
-      ? Math.min(REPLY_SPACE, replyFrame.scrollHeight + 22)
+      ? replySpaceFor(replyFrame.scrollHeight, {
+          streaming: subtitle.status === 'streaming',
+          pageCount: subtitle.cues.length,
+        })
       : undefined;
+  replySlot.toggleAttribute('data-reserved', replySpace === REPLY_SPACE);
   replyFrame.toggleAttribute(
     'data-hit-region',
     homePortrait && !replyHidden && replyFrame.scrollHeight > replyFrame.clientHeight + 1,
@@ -3494,6 +3541,7 @@ function scheduleRegions() {
       publishRegions();
     } finally {
       regionsFrame = null;
+      if (replyFade && dimmingMask.active) scheduleRegions();
     }
   });
 }
@@ -3810,6 +3858,7 @@ const skillButtons = skillToolbar({
 });
 const unsubscribe = api.onEvent(onEvent);
 startupIntro = new StartupIntro({
+  getArtKey: () => avatarPalette,
   canvas: document.getElementById('startup-intro'),
   api,
   eligible: () =>
@@ -3917,6 +3966,7 @@ try {
   updateNotification.show(updateStatus);
   startupPanel.update(snapshot.startup);
   companionSettings = snapshot.companion;
+  applyAvatarPalette(snapshot.companion.avatarColors);
   applyWindowLayout(snapshot.companion);
   replyVisibility.configure(snapshot.companion);
   presence.expandOnReply = snapshot.companion.expandOnReply !== false;
@@ -3933,6 +3983,7 @@ try {
   showVoiceSettings(snapshot.voice);
   showPower(snapshot.power);
   voiceEffectsPanel.show(snapshot.voiceEffects);
+  languagePanel.platform = snapshot.speechPlatform ?? 'win32';
   languagePanel.installed(snapshot.recognitionAvailability, snapshot.speechAvailability);
   languagePanel.installStatus(snapshot.speechInstallation ?? { phase: 'idle' });
   languagePanel.show(snapshot.languages);
@@ -3958,13 +4009,6 @@ try {
   avatarPlacement = validateAvatarLayout(snapshot.avatarLayout);
   for (const sprite of snapshot.avatars) {
     avatars.set(sprite.id, sprite);
-    if (!snapshot.animation) {
-      const image = new Image();
-      image.src = sprite.url;
-      const decoded = image.decode().then(() => image);
-      decoded.catch(() => {});
-      decodedImages.set(sprite.id, decoded);
-    }
   }
   if (snapshot.animation) {
     const animationFrames = [
@@ -3982,7 +4026,7 @@ try {
     renderedFrame = frameCatalog.get('neutral');
     presence.autonomous = snapshot.animation.autonomy.enabled;
     if (snapshot.animation.autonomy.startExpanded) presence.reveal();
-  }
+  } else decodedImages = new SpriteImages(snapshot.avatars);
   placementReady = true;
   if (director) avatarPlacement = centeredHomePlacement();
   redrawAvatar();

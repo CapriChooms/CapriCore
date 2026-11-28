@@ -412,20 +412,23 @@ export class ModelsPanel {
     this.panel.hidden = !open;
     if (!open) void this.voices.stopPreview();
     if (open) {
-      if (this.api.inferenceApiStatus) {
-        try {
-          this.setupRequired = (await this.api.inferenceApiStatus()).setupRequired === true;
-        } catch (error) {
-          this.onError(error.message);
-        }
-      }
-      this.show(await this.api.refreshModels());
-      void this.devices.refresh();
-      void this.npu.refresh();
-      if (this.api.huggingFaceStatus) await this.hub.refresh();
-      if (this.api.voiceCatalog) await this.voices.refresh(this.conversationLanguage);
-      this.ui.apply(this.ui.language);
+      await this.refresh();
+      this.ui.apply(this.ui.language, this.panel);
     }
     return true;
+  }
+  async refresh({ voice = true } = {}) {
+    if (this.api.inferenceApiStatus) {
+      try {
+        this.setupRequired = (await this.api.inferenceApiStatus()).setupRequired === true;
+      } catch (error) {
+        this.onError(error.message);
+      }
+    }
+    this.show(await this.api.refreshModels());
+    void this.devices.refresh();
+    void this.npu.refresh();
+    if (this.api.huggingFaceStatus) await this.hub.refresh();
+    if (voice && this.api.voiceCatalog) await this.voices.refresh(this.conversationLanguage);
   }
 }

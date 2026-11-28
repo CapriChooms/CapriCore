@@ -27,10 +27,7 @@ import {
   teleportViewport,
   transitStart,
 } from '../apps/desktop/renderer/avatar-teleport-motion.mjs';
-import {
-  DRAG_LIGHTNING_COLOR,
-  TELEPORT_LIGHTNING_DEFAULTS,
-} from '../apps/desktop/renderer/teleport-effects.mjs';
+import { DRAG_LIGHTNING_COLOR, TELEPORT_LIGHTNING_DEFAULTS } from '../apps/desktop/renderer/teleport-effects.mjs';
 
 const area = { x: -1600, y: -180, width: 1600, height: 900 };
 const geometry = {
@@ -76,8 +73,7 @@ function fixture({
       this.webContents.executeJavaScript = (source) => {
         if (/^globalThis\.capriAvatarDetach\.play\(\d*\)$/.test(source)) return play(source);
         const tetherCall = /^globalThis\.capriAvatarTether\((.*)\)$/.exec(source);
-        if (tetherCall)
-          return Promise.resolve(parked('setTether', JSON.parse(tetherCall[1]), this));
+        if (tetherCall) return Promise.resolve(parked('setTether', JSON.parse(tetherCall[1]), this));
         if (source.startsWith('globalThis.capriAvatarDetach.headpat(')) {
           this.headpat = JSON.parse(
             source.slice('globalThis.capriAvatarDetach.headpat('.length, -1),
@@ -173,33 +169,37 @@ test('leave frame accepts DPI rounding of one logical pixel but rejects a mispos
   assert.equal(clipped.controller.phase, 'attached');
 });
 
-test('surface performance waits for the end of teleport and rechecks the lease before playback', async () => {
+test('surface performance starts during the teleport tail and still respects lease changes', async () => {
   const actions = [];
-  let settlement;
+  const tail = Promise.withResolvers();
+  let playback;
   const { controller } = fixture({
     parked(method, value) {
-      if (method === 'whenSettled' && settlement) return settlement.promise;
-      if (method === 'playSurface') actions.push(value);
+      if (method === 'whenSettled') return tail.promise;
+      if (method === 'playSurface' || method === 'stopSurface') actions.push([method, value]);
+      if (method === 'playSurface' && playback) return playback.promise;
       return true;
     },
   });
   try {
     assert.equal(await controller.leave(geometry, sprite, canvas), true);
-    settlement = Promise.withResolvers();
-    const next = controller.playSurface('hang-pullup', 'left');
-    assert.deepEqual(actions, []);
-    settlement.resolve(true);
-    assert.equal(await next, true);
-    assert.deepEqual(actions, [{ action: 'hang-pullup', side: 'left' }]);
+    assert.equal(await controller.playSurface('hang-pullup', 'left'), true);
+    assert.deepEqual(actions, [['playSurface', { action: 'hang-pullup', side: 'left' }]]);
+    assert.equal(await controller.playSurface('hang-catch', 'left', () => false), false);
+    assert.equal(actions.length, 1);
 
-    settlement = Promise.withResolvers();
+    playback = Promise.withResolvers();
     let allowed = true;
     const cancelled = controller.playSurface('hang-catch', 'left', () => allowed);
     allowed = false;
-    settlement.resolve(true);
+    playback.resolve(true);
     assert.equal(await cancelled, false);
-    assert.equal(actions.length, 1);
+    assert.deepEqual(actions.slice(1), [
+      ['playSurface', { action: 'hang-catch', side: 'left' }],
+      ['stopSurface', null],
+    ]);
   } finally {
+    tail.resolve(true);
     controller.reset();
   }
 });

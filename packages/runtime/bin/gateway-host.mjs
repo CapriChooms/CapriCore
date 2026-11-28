@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root, resourceRoot } from '../src/host/paths.mjs';
+import { gatewayDiagnostics } from '../src/host/gateway-diagnostics.mjs';
 
 // Closing the supported stdin host lifeline asks OpenClaw to drain and release
 // SQLite ownership cleanly. SIGTERM alone force-kills Node on Windows.
@@ -11,6 +12,7 @@ if (!name || !/^[a-z0-9-]+$/i.test(name)) throw new Error('Invalid Gateway host 
 const stopFile = path.join(root, 'data/run', `${name}.stop`);
 // The launcher cleared the previous instance's stop request before spawning us.
 if (existsSync(stopFile)) process.exit(0);
+const diagnostics = gatewayDiagnostics(path.join(root, 'logs/gateway-startup.jsonl'));
 const child = spawn(
   process.execPath,
   [
@@ -39,9 +41,12 @@ const child = spawn(
         root !== resourceRoot && { OPENCLAW_DISABLE_BONJOUR: '1' }),
     },
     windowsHide: true,
-    stdio: ['pipe', 'inherit', 'inherit'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   },
 );
+diagnostics.observe(child.stdout);
+diagnostics.observe(child.stderr);
+child.once('spawn', () => diagnostics.record('gateway-child-start'));
 let stopping = false;
 function stop() {
   if (stopping) return;
@@ -55,10 +60,27 @@ process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 child.on('error', (error) => {
   clearInterval(timer);
-  console.error(error.message);
+  diagnostics.record('gateway-child-start', { code: error.code });
   process.exitCode = 1;
 });
-child.on('exit', (code) => {
+let drainTimer;
+child.once('exit', () => {
   clearInterval(timer);
+  // A descendant may also hold an output pipe. Never wait for it to exit.
+  drainTimer = setTimeout(() => {
+    child.stdout.destroy();
+    child.stderr.destroy();
+  }, 250).unref();
+});
+// Close follows EOF on both pipes, including a final line without a newline.
+child.once('close', (code, signal) => {
+  clearInterval(timer);
+  clearTimeout(drainTimer);
+  diagnostics.record('gateway-child-exit', {
+    exitCode: code,
+    exitSignal: signal,
+    requestedStop: stopping,
+  });
+  void diagnostics.flush();
   process.exitCode = code ?? 1;
 });

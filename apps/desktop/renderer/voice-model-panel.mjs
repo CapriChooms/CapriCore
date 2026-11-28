@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { LANGUAGE_PACKS } from './language-settings.mjs';
+import {
+  LANGUAGE_PACKS,
+  NON_WINDOWS_SPEECH_SETUP,
+  canRecoverVoiceOnCpu,
+} from './language-settings.mjs';
 import {
   audioOutputDevice,
   bindAudioOutput,
@@ -49,7 +53,7 @@ export class VoiceModelPanel {
     this.panel = document.createElement('section');
     this.panel.className = 'settings-card';
     this.panel.innerHTML = `
-      <h3>Voice models · Hugging Face</h3>
+      <h3 id="voice-model-heading">Voice models · Hugging Face</h3>
       <label for="voice-model-language">Voice language</label><select id="voice-model-language"></select>
       <label for="voice-model-choice">Voice model</label><select id="voice-model-choice"></select>
       <p id="voice-model-details" class="settings-help"></p>
@@ -95,17 +99,7 @@ export class VoiceModelPanel {
     this.get('language').onchange = () => this.choices();
     this.get('choice').onchange = () => this.details();
     this.get('breeze-accept').onchange = () => this.details();
-    this.get('cpu-alternative').onclick = () => {
-      const model = this.value.models.find(
-        (item) =>
-          item.backend === 'qwen3-tts' &&
-          item.devices.includes('cpu') &&
-          item.languages.includes(this.get('language').value),
-      );
-      if (!model) return;
-      this.get('choice').value = model.id;
-      this.details();
-    };
+    this.get('cpu-alternative').onclick = () => this.openCpuVoice(this.get('language').value);
     const action = (name, work) =>
       (this.get(name).onclick = async () => {
         this.get(name).disabled = true;
@@ -143,6 +137,7 @@ export class VoiceModelPanel {
     action('install', async () => {
       const requested = selection();
       const model = this.value.models.find((item) => item.id === requested.modelId);
+      if (model?.backend === 'espeak-ng' || !this.canInstall) return;
       if (usesVoiceCatalogInstaller(model)) {
         if (model.backend === 'breeze-tts') {
           if (!this.get('breeze-accept').checked) return;
@@ -316,34 +311,63 @@ export class VoiceModelPanel {
     this.value = value;
     this.choices(previousChoice);
   }
+  get canInstall() {
+    return (this.value?.platform ?? 'win32') === 'win32';
+  }
+  cpuVoice(language) {
+    if (!this.canInstall) return undefined;
+    return this.value?.models.find(
+      (model) =>
+        model.backend === 'qwen3-tts' &&
+        model.devices.includes('cpu') &&
+        model.languages.includes(language),
+    );
+  }
+  openCpuVoice(language) {
+    const model = this.cpuVoice(language);
+    if (!model) return false;
+    this.get('language').value = language;
+    this.choices(model.id);
+    this.panel.scrollIntoView({ block: 'nearest' });
+    this.get(model.installed ? 'select' : 'install').focus({ preventScroll: true });
+    return true;
+  }
   choices(previousChoice) {
     if (!this.value) return;
     const language = this.get('language').value;
-    this.get('choice').replaceChildren(
-      ...this.value.models
-        .filter((model) => model.languages.includes(language))
-        .map((model) => {
-          const option = new Option(model.name ?? model.id, model.id);
-          option.dataset.untranslated = '';
-          return option;
-        }),
+    const choices = this.value.models.filter(
+      (model) =>
+        model.languages.includes(language) &&
+        (this.canInstall || model.backend === 'espeak-ng' || model.installed),
     );
-    this.get('choice').value =
-      (previousChoice &&
-      this.value.models.some((m) => m.id === previousChoice && m.languages.includes(language))
-        ? previousChoice
-        : null) ??
+    this.get('choice').replaceChildren(
+      ...choices.map((model) => {
+        const label = model.backend === 'espeak-ng' ? this.ui.text(model.name) : model.name;
+        const option = new Option(label ?? model.id, model.id);
+        option.dataset.untranslated = '';
+        return option;
+      }),
+    );
+    const desired =
+      (choices.some(({ id }) => id === previousChoice) ? previousChoice : null) ??
       this.value.selections[language] ??
       this.value.defaults[language] ??
       this.value.defaults.multilingual;
+    this.get('choice').value = choices.find(({ id }) => id === desired)?.id ?? choices[0]?.id ?? '';
     this.details();
   }
   details() {
     if (!this.value) return;
+    this.get('heading').textContent = this.ui.text(
+      this.canInstall ? 'Voice models · Hugging Face' : 'Voice models',
+    );
     for (const option of this.get('language').options)
       option.textContent = this.ui.languageName(option.value);
     const model = this.value.models.find((item) => item.id === this.get('choice').value);
     const language = this.get('language').value;
+    const system = model?.backend === 'espeak-ng';
+    const requiresGpuToInstall = model?.backend.startsWith('chatterbox-') && !model.installed;
+    const blocked = requiresGpuToInstall && this.value.chatterboxInstallBlock;
     const breeze = model?.backend === 'breeze-tts';
     const breezeUnavailable = breeze && this.value.breezeSupported === false;
     const installing = this.value.phase === 'installing' || this.speech?.phase === 'installing';
@@ -361,12 +385,13 @@ export class VoiceModelPanel {
       busy ||
       !model ||
       model.installed ||
+      Boolean(blocked) ||
       breezeUnavailable ||
       (breeze && !this.get('breeze-accept').checked);
-    this.get('install').hidden = Boolean(model?.installed);
+    this.get('install').hidden = Boolean(model?.installed || blocked) || !this.canInstall;
     this.get('install-cancel').hidden = !installing;
     this.get('breeze').hidden = !breeze;
-    this.get('training').hidden = breeze;
+    this.get('training').hidden = breeze || !this.canInstall;
     this.get('breeze-terms').hidden = Boolean(model?.installed);
     this.get('breeze-accept').disabled = busy || breezeUnavailable;
     this.get('breeze-import').disabled = busy || breezeUnavailable;
@@ -383,7 +408,7 @@ export class VoiceModelPanel {
     const accelerated = russianVoiceInstalled && this.value.russianQwenCudaReady;
     const qwen = model?.backend === 'qwen3-tts';
     const rocmInstalled = qwen && this.value.qwenRocmReady;
-    const rocmOffered = qwen && this.value.qwenRocmSupported;
+    const rocmOffered = qwen && this.canInstall && this.value.qwenRocmSupported;
     this.get('rocm-actions').hidden = !model?.installed || !rocmOffered || rocmInstalled;
     this.get('rocm').disabled = busy;
     this.get('rocm-help').hidden = !rocmInstalled && !rocmOffered;
@@ -405,7 +430,9 @@ export class VoiceModelPanel {
       ? ['CPU', ...(accelerated ? ['NVIDIA CUDA'] : []), ...(rocmInstalled ? ['AMD ROCm'] : [])]
       : breeze
         ? ['Vulkan', 'CPU']
-        : model?.devices;
+        : requiresGpuToInstall
+          ? model.devices.filter((device) => device !== 'cpu')
+          : model?.devices;
     const identity = breeze
       ? ''
       : ' · ' +
@@ -414,9 +441,17 @@ export class VoiceModelPanel {
           : model?.voiceIdentity === 'trained-capri-adapter'
             ? 'LoRA'
             : this.ui.text('Capri reference voice'));
-    this.get('details').textContent = model
-      ? `${model.repository} · ${this.ui.text(model.installed ? 'Installed' : 'Not installed')}${identity} · ${devices.join(' / ')}${model.downloadBytes ? ` · ${this.ui.text('Model weights')} ≈ ${(model.downloadBytes / 1e9).toFixed(2)} GB` : ''}${model.minimumFreeBytes ? ` · ${this.ui.text('Required free space')} ≈ ${(model.minimumFreeBytes / 1e9).toFixed(1)} GB` : ''}${qwen && !accelerated && !rocmInstalled ? '. ' + this.ui.text('CPU speech is experimental and can be slower than real time.') : ''}`
-      : '';
+    this.get('details').textContent = system
+      ? this.ui.text(
+          model.installed
+            ? 'eSpeak NG is available. This system voice runs locally on your CPU.'
+            : 'Install eSpeak NG with your Linux package manager, then reopen Spoken replies.',
+        )
+      : model
+        ? `${model.repository} · ${this.ui.text(model.installed ? 'Installed' : 'Not installed')}${identity} · ${devices.join(' / ')}${model.downloadBytes ? ` · ${this.ui.text('Model weights')} ≈ ${(model.downloadBytes / 1e9).toFixed(2)} GB` : ''}${model.minimumFreeBytes ? ` · ${this.ui.text('Required free space')} ≈ ${(model.minimumFreeBytes / 1e9).toFixed(1)} GB` : ''}${qwen && !accelerated && !rocmInstalled ? '. ' + this.ui.text('CPU speech is experimental and can be slower than real time.') : ''}`
+        : this.canInstall
+          ? ''
+          : this.ui.text(NON_WINDOWS_SPEECH_SETUP);
     const trainable = model?.id === 'chatterbox-turbo' && language === 'en';
     this.get('approve-train').hidden = !trainable;
     this.updateReviewButtons(busy);
@@ -432,7 +467,9 @@ export class VoiceModelPanel {
     this.get('apply').hidden = this.training?.phase !== 'review';
     this.get('preview').disabled = busy;
     this.get('apply').disabled = busy;
-    const install = voiceModelInstallState(this.value, this.speech, model, language);
+    const install = this.canInstall
+      ? voiceModelInstallState(this.value, this.speech, model, language)
+      : { phase: 'idle' };
     const stages = {
       checking: 'Checking speech components…',
       python: 'Preparing speech installer…',
@@ -460,6 +497,7 @@ export class VoiceModelPanel {
     };
     this.get('install-status').textContent = this.ui.text(
       install.error ??
+        blocked?.message ??
         (install.phase === 'installing'
           ? (stages[install.stage] ?? 'Downloading voice model…')
           : install.phase === 'ready'
@@ -490,14 +528,7 @@ export class VoiceModelPanel {
       'CPU speech is experimental and can be slower than real time.',
     );
     this.get('cpu-alternative').hidden =
-      busy ||
-      install.errorCode !== 'CAPRI_VOICE_GPU_UNSUPPORTED' ||
-      !this.value.models.some(
-        (item) =>
-          item.backend === 'qwen3-tts' &&
-          item.devices.includes('cpu') &&
-          item.languages.includes(language),
-      );
+      busy || !canRecoverVoiceOnCpu(install.errorCode ?? blocked?.code) || !this.cpuVoice(language);
   }
   speechStatus(value) {
     this.speech = value;

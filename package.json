@@ -1,6 +1,6 @@
 {
   "name": "capri",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Local Windows backend for Capri, powered by OpenClaw and llama.cpp",
   "type": "module",
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
+    "@napi-rs/canvas": "1.1.0",
     "@scoriiu/fenshot": "0.1.5",
     "chess.js": "1.4.0",
     "mathjs": "15.2.0",

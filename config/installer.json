@@ -50,6 +50,9 @@
     "git": {
       "version": "2.56.0.4",
       "url": "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/MinGit-2.56.0.4-64-bit.zip",
+      "mirrors": [
+        "https://gh-proxy.org/https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/MinGit-2.56.0.4-64-bit.zip"
+      ],
       "sha256": "e3bf78351fe777fba47ddee5950082f8a98bb0f02604fdc7ba3ee2cb68ffa877",
       "bytes": 39846926,
       "directory": "git"

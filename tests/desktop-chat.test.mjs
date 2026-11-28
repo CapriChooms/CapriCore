@@ -1542,6 +1542,29 @@ test('compaction failures report context recovery guidance without replaying use
   assert.equal(service.diagnostics().lastFailure.receivedText, false);
 });
 
+test('a gateway context limit gives context size guidance and does not replay the request', async () => {
+  let calls = 0;
+  const events = [];
+  const service = client({
+    fetchImpl: async () => {
+      calls++;
+      const error = {
+        message: 'Context window exceeded: estimated input 17089 leaves only 0 output tokens',
+      };
+      return new Response('data: ' + JSON.stringify({ error }) + '\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'Hello Capri' }, (event) => events.push(event));
+  assert.equal(calls, 1);
+  assert.match(
+    events.find((event) => event.type === 'turn.failed').message,
+    /context window.*context size/,
+  );
+  assert.equal(service.diagnostics().lastFailure.code, 'CAPRI_CONTEXT_WINDOW_EXCEEDED');
+});
+
 test('chat waits for current screen context and never silently substitutes a stale summary', async () => {
   let prepared = false,
     received;
@@ -2030,6 +2053,40 @@ test('upstream failures never become assistant text and partial output is marked
   }
 });
 
+test('one-shot gateway reasoning stays compatible with the final desktop tool scope', async () => {
+  const requests = [];
+  const service = client({
+    interfaceState: () => ({ fullComputerAccess: true, reasoningEffort: 'high' }),
+    computerTask: () => assert.fail('The model has not requested an action'),
+    fetchImpl: async (_url, { headers }) => {
+      const scope = headers['x-capri-tools-once'];
+      const effort = headers['x-capri-thinking-once'];
+      requests.push({ scope, effort });
+      // The patched OpenClaw endpoint rejects thinking on action/tool scopes.
+      if (effort !== 'off' && !['conversation', 'dialogue'].includes(scope))
+        return Response.json(
+          {
+            error: {
+              type: 'invalid_request_error',
+              message: 'Invalid Capri one-shot thinking mode',
+            },
+          },
+          { status: 400 },
+        );
+      return response('Okay.');
+    },
+  });
+  for (const text of ['Switch to the next tab.', 'How does a rainbow form?']) {
+    const events = [];
+    await service.send({ id: randomUUID(), text, thinking: true }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+  }
+  assert.deepEqual(requests, [
+    { scope: undefined, effort: 'off' },
+    { scope: 'conversation', effort: 'high' },
+  ]);
+});
+
 test('response diagnostics distinguish gateway HTTP, framing, events, EOF and empty answers without private detail', async () => {
   const cases = [
     [
@@ -2066,6 +2123,8 @@ test('response diagnostics distinguish gateway HTTP, framing, events, EOF and em
     assert.equal(events.at(-1).type, 'turn.failed');
     assert.equal(failure.code, code);
     assert.equal(failure.httpStatus, httpStatus);
+    assert.equal(failure.gatewayToolScope, 'dialogue');
+    assert.equal(failure.gatewayReasoningEffort, 'off');
     assert.equal(typeof failure.receivedText, 'boolean');
     assert.doesNotMatch(JSON.stringify({ failure, events }), /private-[a-z-]+-canary/);
     assert.equal(calls, 1, 'A failed turn must not be replayed.');
@@ -2215,6 +2274,9 @@ test('silent SSE keepalives and avatar markers cannot keep a turn waiting indefi
     assert.equal(service.active, null);
     assert.equal(service.diagnostics().lastFailure.phase, 'model');
     assert.equal(service.diagnostics().lastFailure.errorName, 'TimeoutError');
+    assert.equal(service.diagnostics().lastFailure.replyStage, prefix ? 'delta' : 'headers');
+    assert.equal(service.diagnostics().lastFailure.replyDeadlineKind, 'first-text');
+    assert.equal(service.diagnostics().lastFailure.replyDeadlineMs, 35);
     assert.ok(!JSON.stringify(service.diagnostics()).includes('Wait silently.'));
     service.fetchImpl = async () => response('Recovered.');
     await service.send({ id: randomUUID(), text: 'Continue.' }, (event) => events.push(event));

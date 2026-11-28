@@ -485,6 +485,31 @@ test('generic settings opening resumes the renderer on first load and after hidi
   host.destroy();
 });
 
+test('Restart brings back hidden Settings to resolve pending edits', async () => {
+  const { host } = fixture();
+  assert.equal(await host.resolveDraftsBeforeRestart(), false);
+  const opening = host.open();
+  const view = host.window;
+  const events = [];
+  let dirty = false;
+  view.webContents.isCrashed = () => false;
+  view.webContents.executeJavaScript = async () => dirty;
+  view.webContents.send = (_channel, event) => events.push(event.type);
+  host.loaded();
+  view.emit('ready-to-show');
+  host.rendered();
+  await host.surfacePending;
+  view.resolve();
+  await opening;
+  host.hide();
+  assert.equal(await host.resolveDraftsBeforeRestart(), false);
+  dirty = true;
+  assert.equal(await host.resolveDraftsBeforeRestart(), true);
+  assert.equal(view.isVisible(), true);
+  assert.equal(events.at(-1), 'settings.close-request');
+  host.destroy();
+});
+
 test('latest settings intent is sent once when opening before the renderer loads', async () => {
   const { host } = fixture();
   const opening = host.open('models', 'context');

@@ -10,6 +10,8 @@ import {
   linkSync,
   unlinkSync,
   realpathSync,
+  chmodSync,
+  symlinkSync,
 } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +21,8 @@ import {
   CodingService,
   editorArguments,
   editorProjectArguments,
+  isExecutableFile,
+  isTaskShell,
 } from '../apps/desktop/coding-service.mjs';
 import { CodingAgent } from '../apps/desktop/coding-agent.mjs';
 import { validateInput } from '../apps/desktop/chat-service.mjs';
@@ -90,6 +94,116 @@ test('IDE adapters open exact files and line locations as arguments, never shell
     );
   assert.throws(() => editorArguments('shell', file));
 });
+
+test('POSIX executable policy requires a regular file with an execute bit', () => {
+  const file = (mode, regular = true) => ({ mode, isFile: () => regular });
+  for (const platform of ['linux', 'darwin']) {
+    for (const mode of [0o700, 0o010, 0o001])
+      assert.equal(isExecutableFile(file(mode), platform), true);
+    assert.equal(isExecutableFile(file(0o666), platform), false);
+    assert.equal(isExecutableFile(file(0o755, false), platform), false);
+  }
+  assert.equal(isExecutableFile(file(0o666), 'win32'), true);
+  assert.equal(isExecutableFile(file(0o755, false), 'win32'), false);
+});
+
+test('approved project tasks still reject direct shells on Windows and POSIX', () => {
+  for (const name of ['cmd.exe', 'PowerShell.EXE', 'pwsh.exe', 'wscript.exe'])
+    for (const platform of ['win32', 'linux', 'darwin'])
+      assert.equal(isTaskShell(path.join('bin', name), platform), true);
+  for (const name of [
+    'sh',
+    'ash',
+    'bash',
+    'dash',
+    'zsh',
+    'ksh',
+    'fish',
+    'csh',
+    'tcsh',
+    'pwsh',
+    'osascript',
+    'BASH',
+    'Zsh',
+  ])
+    for (const platform of ['linux', 'darwin'])
+      assert.equal(isTaskShell(path.join('bin', name), platform), true);
+  for (const name of ['node', 'python3', 'clang', 'code', 'fish-test', 'mybash'])
+    assert.equal(isTaskShell(path.join('bin', name), 'linux'), false);
+});
+
+test(
+  'Windows retains exe-only editor and task selection',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const { parent, workspace, service } = fixture(t);
+    for (const name of ['code', 'code.cmd', 'build.bat']) {
+      const executable = path.join(parent, name);
+      writeFileSync(executable, 'fixture');
+      assert.throws(() =>
+        service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [] }),
+      );
+      assert.throws(() =>
+        service.save({ workspace, editor: null, tasks: [{ id: 'Build', executable, args: [] }] }),
+      );
+    }
+  },
+);
+
+test(
+  'POSIX coding dispatches only approved regular executable files without a shell',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const calls = [];
+    const { parent, workspace, service } = fixture(t, {
+      runImpl: async (executable, args, options) => {
+        calls.push({ executable, args, options });
+        return { stdout: 'verified', stderr: '' };
+      },
+      spawnImpl: (executable, args, options) => {
+        calls.push({ executable, args, options });
+        const child = new EventEmitter();
+        child.unref = () => {};
+        queueMicrotask(() => child.emit('spawn'));
+        return child;
+      },
+    });
+    const executable = path.join(parent, 'approved-build');
+    writeFileSync(executable, 'fixture', { mode: 0o755 });
+    const task = { id: 'Build', executable, args: ['--check', 'argument with spaces'] };
+    service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [task] });
+    assert.equal((await service.openProject()).opened, true);
+    assert.equal((await service.task('Build')).exitCode, 0);
+    assert.equal(calls[1].executable, executable);
+    assert.deepEqual(calls[1].args, task.args);
+    assert.equal(calls[1].options.shell, false);
+    await assert.rejects(service.task('Unapproved'), /explicitly approved/);
+    assert.equal(calls.length, 2);
+    chmodSync(executable, 0o644);
+    assert.throws(
+      () => service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [] }),
+      /executable/,
+    );
+    assert.throws(() => service.save({ workspace, editor: null, tasks: [task] }), /executable/);
+    chmodSync(executable, 0o755);
+    const linked = path.join(parent, 'linked-build');
+    symlinkSync(executable, linked);
+    assert.throws(
+      () => service.save({ workspace, editor: null, tasks: [{ ...task, executable: linked }] }),
+      /links/,
+    );
+    assert.throws(
+      () => service.save({ workspace, editor: { kind: 'vscode', executable: parent }, tasks: [] }),
+      /executable/,
+    );
+    const shell = path.join(parent, 'bash');
+    writeFileSync(shell, 'fixture', { mode: 0o755 });
+    assert.throws(
+      () => service.save({ workspace, editor: null, tasks: [{ ...task, executable: shell }] }),
+      /command shell/,
+    );
+  },
+);
 test('coding agent completes a read/edit/test chain and uses no desktop actions', async (t) => {
   const { workspace, service } = fixture(t);
   writeFileSync(path.join(workspace, 'function.js'), 'wrong');
@@ -254,7 +368,7 @@ test('opens the approved project as a Notepad++ workspace with a spaced path', a
   const executable = path.join(parent, 'Notepad++ editor.exe');
   const project = path.join(workspace, 'project with spaces');
   mkdirSync(project);
-  writeFileSync(executable, 'fixture');
+  writeFileSync(executable, 'fixture', { mode: 0o755 });
   service.save({ workspace: project, editor: { kind: 'notepad++', executable }, tasks: [] });
   assert.deepEqual(await service.openProject(), { opened: true, editor: 'notepad++' });
   assert.equal(called.executable, executable);
@@ -277,7 +391,7 @@ test('live editor context is optional and never exposes a file outside the appro
     },
   });
   const executable = path.join(parent, 'code.exe');
-  writeFileSync(executable, 'fixture');
+  writeFileSync(executable, 'fixture', { mode: 0o755 });
   mkdirSync(path.join(workspace, 'src'));
   writeFileSync(path.join(workspace, 'src/code.js'), 'code');
   service.save({

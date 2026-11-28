@@ -85,8 +85,10 @@ test(
       else process.env.CAPRI_LAUNCH_NONCE = previous;
     });
     const { startDesktop } = await f.launcher();
-    const result = await startDesktop();
+    const started = [];
+    const result = await startDesktop({ wait: true, onStarted: (value) => started.push(value) });
     assert.deepEqual(result, { ...marker, alreadyRunning: true });
+    assert.deepEqual(started, [result]);
     assert.deepEqual(f.snapshot(), before);
     assert.equal(existsSync(path.join(f.folder, 'data/workspace/PERSONALITY.md')), false);
     assert.deepEqual(

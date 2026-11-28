@@ -24,13 +24,21 @@ export async function waitForVoiceReady({
     if (status?.ready === true) return status;
     if (now() >= nextProcessCheck) {
       if (!(await isRunning()))
-        throw new Error(
-          'The local voice process stopped during startup. See logs/companion-voice.stderr.log.',
+        throw Object.assign(
+          new Error(
+            'The local voice process stopped during startup. See logs/companion-voice.stderr.log.',
+          ),
+          { code: 'CAPRI_VOICE_PROCESS_EXITED' },
         );
       nextProcessCheck = now() + 5000;
     }
     if (now() >= deadline)
-      throw new Error('Voice model loading timed out. See logs/companion-voice.stderr.log.');
+      throw Object.assign(
+        new Error('Voice model loading timed out. See logs/companion-voice.stderr.log.'),
+        {
+          code: 'CAPRI_VOICE_STARTUP_TIMEOUT',
+        },
+      );
     await sleep(Math.min(interval, deadline - now()));
   }
 }

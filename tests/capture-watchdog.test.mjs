@@ -173,7 +173,7 @@ test('by default it measures time with performance.now', () => {
   assert.equal(dog.check(), 'ok');
 });
 
-test('a microphone that starts listening arms the watchdog and checks it every second', async () => {
+async function withStartedMicrophone(deviceId, check) {
   const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const realAudioContext = globalThis.AudioContext;
   const realWorkletNode = globalThis.AudioWorkletNode;
@@ -203,21 +203,26 @@ test('a microphone that starts listening arms the watchdog and checks it every s
       Object.assign(this, node());
     }
   };
+  const tracks = [];
+  const constraints = [];
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: {
       mediaDevices: {
-        getUserMedia: async () => ({
-          getTracks: () => [],
-          getAudioTracks: () => [{ addEventListener() {}, label: 'Test mic' }],
-        }),
+        getUserMedia: async (options) => {
+          constraints.push(options);
+          const track = Object.assign(new EventTarget(), { label: 'Test mic', stop() {} });
+          tracks.push(track);
+          return { getTracks: () => [track], getAudioTracks: () => [track] };
+        },
       },
     },
   });
   const calls = [];
+  let sessionNumber = 0;
   const client = new MicrophoneClient({
     api: {
-      startMicrophone: async () => ({ sessionId: 'session-1', deviceId: 'device-1' }),
+      startMicrophone: async () => ({ sessionId: `session-${++sessionNumber}`, deviceId }),
       microphoneReady: async () => {},
       microphonePlayback: async () => {},
       stopMicrophone: async (id, keepModelWarm) => calls.push(['stop', id, keepModelWarm]),
@@ -231,16 +236,68 @@ test('a microphone that starts listening arms the watchdog and checks it every s
   client.state = { ...client.state, available: true };
   try {
     await client.start();
+    await check({ client, calls, tracks, constraints });
+  } finally {
+    client.stop(false);
+    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
+    else delete globalThis.navigator;
+    globalThis.AudioContext = realAudioContext;
+    globalThis.AudioWorkletNode = realWorkletNode;
+  }
+}
+
+test('a microphone that starts listening arms the watchdog and checks it every second', async () => {
+  await withStartedMicrophone('device-1', ({ client, calls }) => {
     assert.deepEqual(calls, []);
     assert.equal(client.state.status, 'listening');
     assert.equal(client.run.id, 'session-1');
     assert.ok(client.run.watch, 'a watch interval is running');
     client.stop(false);
     assert.equal(client.run, null);
-  } finally {
-    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
-    else delete globalThis.navigator;
-    globalThis.AudioContext = realAudioContext;
-    globalThis.AudioWorkletNode = realWorkletNode;
-  }
+  });
+});
+
+test('an ended default microphone capture reopens the system default with a bounded retry', async () => {
+  await withStartedMicrophone('', async ({ client, calls, tracks, constraints }) => {
+    for (let i = 0; i < MAX_RESTARTS; i++) {
+      tracks[i].dispatchEvent(new Event('ended'));
+      await new Promise(setImmediate);
+      assert.equal(client.state.status, 'listening');
+      assert.equal(client.run.id, `session-${i + 2}`);
+      assert.deepEqual(calls[i], ['stop', `session-${i + 1}`, true]);
+    }
+    assert.ok(constraints.every(({ audio }) => !Object.hasOwn(audio, 'deviceId')));
+    tracks[0].dispatchEvent(new Event('ended')); // delayed event from the old capture
+    assert.equal(calls.length, MAX_RESTARTS);
+    tracks[MAX_RESTARTS].dispatchEvent(new Event('ended'));
+    await new Promise(setImmediate);
+    assert.equal(client.state.status, 'off');
+    assert.equal(tracks.length, MAX_RESTARTS + 1);
+    assert.match(calls.at(-1)[1], /microphone disconnected/);
+  });
+});
+
+test('an ended explicitly chosen microphone capture stays off without changing devices', async () => {
+  await withStartedMicrophone('device-1', async ({ client, calls, tracks, constraints }) => {
+    tracks[0].dispatchEvent(new Event('ended'));
+    await new Promise(setImmediate);
+    assert.equal(client.state.status, 'off');
+    assert.deepEqual(
+      constraints.map(({ audio }) => audio.deviceId),
+      [{ exact: 'device-1' }],
+    );
+    assert.deepEqual(calls[0], ['stop', 'session-1', false]);
+    assert.match(calls[1][1], /microphone disconnected/);
+  });
+});
+
+test('an ended event after the user stopped the microphone does not reopen capture', async () => {
+  await withStartedMicrophone('', async ({ client, calls, tracks }) => {
+    client.stop();
+    tracks[0].dispatchEvent(new Event('ended'));
+    await new Promise(setImmediate);
+    assert.equal(client.state.status, 'off');
+    assert.equal(tracks.length, 1);
+    assert.deepEqual(calls, [['stop', 'session-1', false]]);
+  });
 });

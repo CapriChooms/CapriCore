@@ -433,22 +433,27 @@
           <div id="resource-monitor">
             <div id="process-graphs-hud" data-hit-region data-untranslated hidden></div>
             <div id="memory-hud" data-hit-region data-untranslated hidden></div>
-            <button
-              id="monitor-display"
-              type="button"
-              data-hit-region
-              data-untranslated
-              aria-controls="process-graphs-hud memory-hud"
-              aria-keyshortcuts="ArrowDown Shift+F10"
-              aria-pressed="false"
-              aria-haspopup="menu"
-              hidden
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M3.5 4v12h13M5.5 12.5l3.2-3.2 3.2 1.7 4.2-5" />
-              </svg>
-              <span data-monitor-menu aria-hidden="true">▾</span>
-            </button>
+            <div id="monitor-display" data-hit-region hidden>
+              <button
+                type="button"
+                data-monitor-open
+                data-untranslated
+                aria-keyshortcuts="ArrowDown Shift+F10"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M9 3a7 7 0 1 0 8 8H9zM11 2.5V9h6.5A7 7 0 0 0 11 2.5Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                data-monitor-menu
+                data-untranslated
+                aria-haspopup="menu"
+                aria-controls="process-graphs-hud memory-hud"
+              >
+                <span aria-hidden="true">▾</span>
+              </button>
+            </div>
           </div>
         </div>
         <div id="call-audio-dock" data-hit-region hidden>
@@ -597,7 +602,7 @@
           >
           <input id="dimming-level" type="range" min="0" max="85" step="1" value="35" />
           <label class="dimming-label" for="dimming-softness"
-            >Soft edges <output id="dimming-softness-value">14 px</output></label
+            >Soft edges <output id="dimming-softness-value">14%</output></label
           >
           <input id="dimming-softness" type="range" min="0" max="320" step="5" value="140" />
         </div>
@@ -739,6 +744,9 @@
             <p id="language-status" class="settings-help" role="status" data-untranslated></p>
             <div class="settings-actions">
               <button id="language-install-speech" type="button" hidden>Install and enable</button>
+              <button id="language-voice-cpu-alternative" type="button" hidden>
+                Choose a CPU voice
+              </button>
             </div>
             <details id="language-install-details" class="settings-disclosure settings-help" hidden>
               <summary>Download details</summary>

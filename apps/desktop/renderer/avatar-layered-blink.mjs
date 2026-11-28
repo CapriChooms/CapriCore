@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { PART, recolorInk } from './avatar-colors.mjs';
 const size = 1254;
 export const blinkEyeArea = { x: 551, y: 332, width: 156, height: 103 };
 export const blinkPalette = { green: '#00f54c', ink: '#050409', blue: '#066bea', white: '#ffffff' };
@@ -250,7 +251,7 @@ function paintLashes(context, eye, closure, lift, thickness) {
 }
 
 // Draw the socket and eyeball independently. The socket keeps gaze within its silhouette.
-function paintEye(context, eye, shape, gaze) {
+function paintEye(context, eye, shape, gaze, palette = blinkPalette) {
   context.save();
   context.fillStyle = blinkPalette.ink;
   context.fill(shape);
@@ -266,7 +267,7 @@ function paintEye(context, eye, shape, gaze) {
   ]) {
     context.beginPath();
     context.arc(0, 0, radius, 0, 2 * Math.PI);
-    context.fillStyle = blinkPalette[color];
+    context.fillStyle = palette[color];
     context.fill();
   }
   context.restore();
@@ -300,7 +301,7 @@ function paintSmile(context, smile) {
   context.fill(mouth);
 }
 
-export function prepareLayeredBlink(poseLayer, eyesLayer) {
+export function prepareLayeredBlink(poseLayer, eyesLayer, colors) {
   const { x, y, width, height } = blinkEyeArea;
   if (
     poseLayer.width !== size ||
@@ -311,6 +312,7 @@ export function prepareLayeredBlink(poseLayer, eyesLayer) {
     throw new Error('Layered blink needs the registered standing pose and eye layers.');
 
   const open = registered.map((eye) => outline(eye, 0));
+  const palette = { ...blinkPalette, green: recolorInk(blinkPalette.green, PART.green, colors) };
   return (context, outputSize, state, layer, registration) => {
     context.save();
     context.scale(outputSize / size, outputSize / size);
@@ -347,7 +349,7 @@ export function prepareLayeredBlink(poseLayer, eyesLayer) {
             );
           } else {
             if (closure > 0) context.clip(aperture);
-            paintEye(context, eye, open[index], gaze);
+            paintEye(context, eye, open[index], gaze, palette);
           }
           context.restore();
         }

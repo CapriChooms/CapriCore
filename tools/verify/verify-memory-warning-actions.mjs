@@ -92,28 +92,51 @@ try {
   const ramWarning = page.locator('[data-warning-device="RAM"]');
   await vramWarning.waitFor();
   await ramWarning.waitFor();
-  for (const warning of [ramWarning, vramWarning]) {
-    assert.equal(await warning.locator('.resource-warning-actions button').count(), 3);
-    const fits = await warning.evaluate((row) => {
-      const bounds = row.getBoundingClientRect();
-      return [...row.querySelectorAll('button')].every((button) => {
-        const box = button.getBoundingClientRect();
-        return box.left >= bounds.left && box.right <= bounds.right && box.bottom <= bounds.bottom;
-      });
+  const warningList = page.locator('#resource-warnings');
+  const actionLayout = (warning) =>
+    warning.evaluate((row) => {
+      const group = row.querySelector('.resource-warning-actions');
+      const bounds = group.getBoundingClientRect();
+      const boxes = [...group.querySelectorAll('button')].map((button) =>
+        button.getBoundingClientRect(),
+      );
+      return {
+        rows: new Set(boxes.map(({ top }) => top)).size,
+        height: Math.max(...boxes.map(({ height }) => height)),
+        fits: boxes.every(
+          ({ left, right, bottom }) =>
+            left >= bounds.left && right <= bounds.right + 1 && bottom <= bounds.bottom,
+        ),
+      };
     });
-    assert(fits, 'All warning buttons fit inside the card');
+  for (const warning of [ramWarning, vramWarning]) {
+    assert.equal(await warning.locator('.resource-warning-actions button').count(), 4);
+    const layout = await actionLayout(warning);
+    assert.equal(layout.rows, 1, 'Actions fit on one line at the default width');
+    assert.ok(layout.height <= 24 && layout.fits, JSON.stringify(layout));
   }
   await page.screenshot({ path: path.join(folder, 'memory-warning-actions.png') });
-  for (const [shortcut, section, selector] of [
-    ['local-model', 'models', '#models-choice'],
-    ['model-devices', 'models', '#model-device-language'],
-    ['api', 'api', '#inference-panel'],
+  await warningList.evaluate((node) => (node.style.inlineSize = '240px'));
+  for (const warning of [ramWarning, vramWarning]) {
+    const layout = await actionLayout(warning);
+    assert.ok(layout.rows > 1 && layout.fits, JSON.stringify(layout));
+  }
+  await page.screenshot({ path: path.join(folder, 'memory-warning-actions-narrow.png') });
+  await warningList.evaluate((node) => node.style.removeProperty('inline-size'));
+  for (const [warning, shortcut, section, selector] of [
+    [ramWarning, 'resources', 'resources', '#resource-monitor-title'],
+    [vramWarning, 'resources', 'resources', '#resource-monitor-title'],
+    [vramWarning, 'local-model', 'models', '#models-choice'],
+    [vramWarning, 'model-devices', 'models', '#model-device-language'],
+    [vramWarning, 'api', 'api', '#inference-panel'],
   ]) {
     const opened = application.windows().find((view) => view.url().endsWith('/settings.html'));
     const opening = opened
       ? Promise.resolve(opened)
       : application.waitForEvent('window', { timeout: 15000 });
-    await vramWarning.locator('[data-resource-action="' + shortcut + '"]').click();
+    const action = warning.locator('[data-resource-action="' + shortcut + '"]');
+    if (shortcut === 'resources') assert.equal(await action.textContent(), 'Resource monitoring');
+    await action.click();
     const settings = await opening;
     await settings.waitForURL('**/settings.html');
     await settings.locator('[data-section="' + section + '"][aria-current="page"]').waitFor();
@@ -123,10 +146,10 @@ try {
     }, selector);
     await settings.screenshot({ path: path.join(folder, shortcut + '-shortcut.png') });
     await settings.locator('#settings-window-close').click();
-    assert.equal(await vramWarning.isVisible(), true, 'Navigation does not dismiss the warning');
+    assert.equal(await warning.isVisible(), true, 'Navigation does not dismiss the warning');
   }
   report.checks.push(
-    'All three actions open the intended Settings section and scroll to its control.',
+    'RAM and VRAM warnings both open Resource monitoring. The model, device and API links still open the intended controls.',
   );
   await vramWarning.locator('.resource-warning-dismiss').click();
   await vramWarning.waitFor({ state: 'detached' });
@@ -134,7 +157,7 @@ try {
   await ramWarning.locator('.resource-warning-dismiss').click();
   await ramWarning.waitFor({ state: 'detached' });
   report.checks.push(
-    'RAM and VRAM retain independent dismiss controls; buttons fit inside their warning cards.',
+    'RAM and VRAM retain independent dismiss controls. Compact buttons fit on one line by default and wrap within narrow warning cards.',
   );
   assert.deepEqual(report.errors, []);
 } finally {

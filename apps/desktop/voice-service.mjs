@@ -181,10 +181,11 @@ export class VoiceService {
     const requestId = `prepare:${language}:${Date.now()}`;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]);
     this.setReady(false);
+    let adapter;
     try {
-      const adapter = this.external?.config.enabled ? this.external : this.native?.(language);
+      adapter = this.external?.config.enabled ? this.external : this.native?.(language);
       if (adapter) {
-        await adapter.prepare();
+        await adapter.prepare({ signal });
         if (this.prepareController === controller && this.language === language && !signal.aborted)
           this.setReady(true);
         return;
@@ -220,11 +221,12 @@ export class VoiceService {
         this.emit({ type: 'voice.settings', ...this.snapshot() });
         this.emit({
           type: 'voice.error',
-          message: this.external?.config.enabled
-            ? error.message
-            : error.message.includes('Multilingual voice')
+          message:
+            this.external?.config.enabled || adapter?.backend === 'espeak-ng'
               ? error.message
-              : 'The selected voice could not start. Text replies remain available. Check setup-multilingual.cmd.',
+              : error.message.includes('Multilingual voice')
+                ? error.message
+                : 'The selected voice could not start. Text replies remain available. Check setup-multilingual.cmd.',
         });
       }
     } finally {

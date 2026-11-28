@@ -34,8 +34,8 @@
     },
     {
       "path": ".github/dependabot.yml",
-      "bytes": 376,
-      "sha256": "46e401729ad7ca0a2402459e9bb95944ba07d10608e7cc1a178f19d0a7bba90d"
+      "bytes": 393,
+      "sha256": "2e0a6d900baff59ad95d156b399ff0c76834ceea42acc34fa884280feb5e9307"
     },
     {
       "path": ".github/pull_request_template.md",
@@ -64,8 +64,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "bytes": 3271,
-      "sha256": "995766b19970ab6efe358cd2a5b74a7bd57a49614027e695e0c55af30aab1825"
+      "bytes": 3327,
+      "sha256": "15918c885d7a200bb19968ccddf69d6988c43b96086564e7ab333d641285e807"
     },
     {
       "path": ".github/workflows/dependency-audit.yml",
@@ -124,13 +124,13 @@
     },
     {
       "path": "LINUX-PREVIEW.md",
-      "bytes": 1842,
-      "sha256": "c4abfccff02dc419ded7c15b2a0bb60aa1bd1f50d70bdd2a9542d895870e2949"
+      "bytes": 3896,
+      "sha256": "a1e99d8efacd5cc6bbe04031d1d33a44d7424a901339b64adec833b230ee2406"
     },
     {
       "path": "README.md",
-      "bytes": 21983,
-      "sha256": "eb0772e4ad43ae2b94267dd802387d4525d814961da2fe5d38f7fc2ab94b0a0d"
+      "bytes": 21968,
+      "sha256": "a2b923803286f4b9d53424342ca6c4cebff7200ea193b26ca4e64f605c7d2b15"
     },
     {
       "path": "ROADMAP.md",
@@ -149,8 +149,8 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
-      "bytes": 11334,
-      "sha256": "95f491f1d33027eee8dfc69f3fc03a14fc1569e8e9c290b61bbbbb2280d43a04"
+      "bytes": 11034,
+      "sha256": "d39da6960a17b16b6b1cd1921a8a1617304eab0762430c5e30d0c62e0356c7bb"
     },
     {
       "path": "apps/desktop/action-broker.mjs",
@@ -180,7 +180,7 @@
     {
       "path": "apps/desktop/asr-worker.mjs",
       "bytes": 14582,
-      "sha256": "e817438b6539e4603e368a31fb90cb65d4074c5322a15657956bbe00a6c4bacf"
+      "sha256": "9edcf227fd18c92c8bb06c05a8261c518503eb6d365a3f088ce7872d31aea7da"
     },
     {
       "path": "apps/desktop/attachment-history.mjs",
@@ -219,8 +219,8 @@
     },
     {
       "path": "apps/desktop/avatar-catalog.mjs",
-      "bytes": 16450,
-      "sha256": "324c7362590f12a62abca244cec7fcd4cee543048de082973c3f7989d80290d3"
+      "bytes": 16459,
+      "sha256": "8c217aab44dbba51ae489b40277492a58f811af844f5c49598362746cacd54b7"
     },
     {
       "path": "apps/desktop/avatar-click-reactions.mjs",
@@ -329,8 +329,8 @@
     },
     {
       "path": "apps/desktop/chat-service.mjs",
-      "bytes": 89421,
-      "sha256": "dd940b1b4dca4a123a9ed7738df87c6af0de782e848f56f6639412e827e09bd8"
+      "bytes": 91097,
+      "sha256": "4f8269e9f6359d1df3d8b78ba365c2103bb4752d3343910d9efa29460ab1fe01"
     },
     {
       "path": "apps/desktop/chatgpt-plan-auth.mjs",
@@ -444,8 +444,8 @@
     },
     {
       "path": "apps/desktop/coding-service.mjs",
-      "bytes": 23144,
-      "sha256": "6f8e2c61825545fc355ac124dbd1ddc2d7435841a8b42a89ea90e3769c6f7835"
+      "bytes": 23734,
+      "sha256": "b519ab6bfd0b8b8cfca93b095392ef5ab3edd1f5c0fa8865e6992655f1221bee"
     },
     {
       "path": "apps/desktop/community-links.mjs",
@@ -459,8 +459,8 @@
     },
     {
       "path": "apps/desktop/companion-settings.mjs",
-      "bytes": 6107,
-      "sha256": "fb9b698359214ff15234475e47e0b169ed74d8f7e43b18c0bbe6e7dfe175692c"
+      "bytes": 6301,
+      "sha256": "4632a094763f707e9a02342a87120f295929b2701302f5e8361a586e5a4c5963"
     },
     {
       "path": "apps/desktop/computer-agent.mjs",
@@ -474,8 +474,8 @@
     },
     {
       "path": "apps/desktop/computer-control.mjs",
-      "bytes": 46169,
-      "sha256": "b047f87d96243aa84370ad914462d2020cb07b0c7e7d36cceae4e29abfc7632a"
+      "bytes": 47055,
+      "sha256": "f767d793b8fc10752779e89d58cc5f1bc7eba620a7b93e6159819abae0e32e64"
     },
     {
       "path": "apps/desktop/computer-mode-request.mjs",
@@ -519,8 +519,8 @@
     },
     {
       "path": "apps/desktop/context-usage.mjs",
-      "bytes": 3512,
-      "sha256": "e9554690a3483b5feea6397dfeb132d35f90b4440f0170ecbd430563daa550e3"
+      "bytes": 4507,
+      "sha256": "98909039fad4a533142c33741b96903d07b724a7d2ea7becb4b3d21e12e4f5fb"
     },
     {
       "path": "apps/desktop/conversation-budget.mjs",
@@ -579,8 +579,8 @@
     },
     {
       "path": "apps/desktop/diagnostics/report.mjs",
-      "bytes": 27520,
-      "sha256": "aa2bb710655c9a96b5c54daec4f9921fdc001a74705f8bb6dcd7bc7fe12df2a0"
+      "bytes": 30293,
+      "sha256": "bf589af74a844ae0f8468e2b2ca794a68c223966063810efbfc09ccf33bd533a"
     },
     {
       "path": "apps/desktop/diagnostics/resources.mjs",
@@ -594,8 +594,8 @@
     },
     {
       "path": "apps/desktop/diagnostics/state.mjs",
-      "bytes": 7714,
-      "sha256": "80bfde6a2f2fb3ca8cc651e73202eb832c2e42c429da8959928300ff24502ecd"
+      "bytes": 9091,
+      "sha256": "bd8dd1074340d0d31783697746ef37181a3e7b470ba4a2e1e659ef118b5190b4"
     },
     {
       "path": "apps/desktop/dialogue-style.mjs",
@@ -649,8 +649,8 @@
     },
     {
       "path": "apps/desktop/geometry.mjs",
-      "bytes": 8843,
-      "sha256": "4e8de4781b994c82c3d2fe58518dffef3e0bc47b4980cb3abf8262819a2a8b5a"
+      "bytes": 8819,
+      "sha256": "f644aba10e9f66e5f71d8beb9cd66ca9696f8de916632b8e676b851a7d5c1c0b"
     },
     {
       "path": "apps/desktop/github-access.mjs",
@@ -914,13 +914,13 @@
     },
     {
       "path": "apps/desktop/idle-keep-warm.mjs",
-      "bytes": 4969,
-      "sha256": "71f15d6d297be8a508362321054a65d453c9dbbe17f0c0e0ba0489e893e137a1"
+      "bytes": 4390,
+      "sha256": "1b186e0d6bd9e389d4dba314559911a9580b32ca059073417b72e837268f7c21"
     },
     {
       "path": "apps/desktop/inference-api.mjs",
-      "bytes": 59515,
-      "sha256": "6facee5ed63130383d7d5acbd67cf61c3ce747760e883610c31e76b6a78ff01e"
+      "bytes": 61202,
+      "sha256": "04605d36d211eb323a407338b9dc85bbb36d1a65fbddd3c7a8338852151360b9"
     },
     {
       "path": "apps/desktop/inference-startup.mjs",
@@ -964,8 +964,8 @@
     },
     {
       "path": "apps/desktop/language-models.mjs",
-      "bytes": 5635,
-      "sha256": "ef6d635cbd8bcd26a7f52edb03630ed65ae8e1f634ce075de052dae62c2076af"
+      "bytes": 5826,
+      "sha256": "472fc37f40d869b3d51e704d5ce0ba0e82adfb32b48bda7ddf415364eb95a3c6"
     },
     {
       "path": "apps/desktop/legacy-private-storage.mjs",
@@ -974,8 +974,13 @@
     },
     {
       "path": "apps/desktop/lemonade-dialogue.mjs",
-      "bytes": 5773,
-      "sha256": "2247ea1e1c1fe3447083691b527202d6a14c5b2330e500c32afb59ca80215c9c"
+      "bytes": 5746,
+      "sha256": "56018b231af06b4b5f48359b9afd1f691a167882479811fd7487ea643f49ef46"
+    },
+    {
+      "path": "apps/desktop/linux-system-voice.mjs",
+      "bytes": 6416,
+      "sha256": "f93b31c63f52834042b0ec6263d6a6944d4e9f4628209993848b514b41bd103f"
     },
     {
       "path": "apps/desktop/local-model-folder.mjs",
@@ -1004,263 +1009,263 @@
     },
     {
       "path": "apps/desktop/locales/af.json",
-      "bytes": 233832,
-      "sha256": "38807e5f00b2552d3fa84dd11c6f9cb4ede9c4713613a4f9c6b14d43bc9fe868"
+      "bytes": 242544,
+      "sha256": "7c127f8f00b62211fe3bd24a18581b6fc3327a79a9867228e8fc473a2cc07cc4"
     },
     {
       "path": "apps/desktop/locales/ar.json",
-      "bytes": 286414,
-      "sha256": "3970624893dcd863d6462095f6d0261dcb03af0b1deadbe6bc883b13eb228f55"
+      "bytes": 297233,
+      "sha256": "f037df138025068c9cb623dff74533e994868ca3b27a1bf424a5a6c6bef6bb7d"
     },
     {
       "path": "apps/desktop/locales/bg.json",
-      "bytes": 333537,
-      "sha256": "5e037c2f1ffdcdee94856cff358a6dbd797b2d1a846cfc607ed868a613a0628d"
+      "bytes": 346001,
+      "sha256": "0819cd478006c78dc11ac28eb7737f5544c52d23ee7d4c43a44bc0219164b3ac"
     },
     {
       "path": "apps/desktop/locales/bn.json",
-      "bytes": 400015,
-      "sha256": "4538fa79e4db68703a7c51a0a64ed7ba8d456dbddfa38b1dc797f855c0f1271d"
+      "bytes": 414693,
+      "sha256": "f2465a6b087e6ea6e890e2678a49709016b3dda296586ff0152702f168f5c63d"
     },
     {
       "path": "apps/desktop/locales/ca.json",
-      "bytes": 248079,
-      "sha256": "3b1723b66098d507cd512db33dad85dc350b1894b1155d0c6ef6d204ad34b502"
+      "bytes": 257266,
+      "sha256": "7045d77f2cb195f3a13c4f448746f4f709d30dd45f9fcb1b48fd2bb2fa5445b4"
     },
     {
       "path": "apps/desktop/locales/cs.json",
-      "bytes": 240549,
-      "sha256": "089edd6520cd9b131b7486b5b7b810a95b769d52efefefd0c9ae28e5993f1d8a"
+      "bytes": 249563,
+      "sha256": "9d838b230c25dbcc536e3b28308154c874ca304b1105553902ab630f9d05f330"
     },
     {
       "path": "apps/desktop/locales/da.json",
-      "bytes": 231414,
-      "sha256": "813678cfd2b63e89bbd34a14f3bbd7ab04d2196ccd2b367d81d62b7508ac68c2"
+      "bytes": 240135,
+      "sha256": "67d0bf65a4b011580959238c4285df8d161a96f7cdff86b898956e40406e3b82"
     },
     {
       "path": "apps/desktop/locales/de.json",
-      "bytes": 251088,
-      "sha256": "56110d0bf6ffe3928dd3b16a575276ac9c8fd8c7b2f543efe99f176f441396e5"
+      "bytes": 260282,
+      "sha256": "46a03d554554248109b1f730b79a41d15b585cac44d41869d0598d3aed48a6dd"
     },
     {
       "path": "apps/desktop/locales/el.json",
-      "bytes": 349340,
-      "sha256": "9cb6e9c3f61415a9e4fc008d1aa111c4e6ea0e7e48ea5520598dccf8c83ca245"
+      "bytes": 362942,
+      "sha256": "06c9a980e3c2827c91c6303f059ae74492ac8391ffe28743915735fe59bd354d"
     },
     {
       "path": "apps/desktop/locales/en.json",
-      "bytes": 222086,
-      "sha256": "e07e67d5408cb6397cbd14dcd3f737bea42511596dde7f41f9df8dfbcd8b57ac"
+      "bytes": 230004,
+      "sha256": "0c8b06702781383ef4d2c46104e9c67b247702b0284551b2a743021c7c24e97d"
     },
     {
       "path": "apps/desktop/locales/es.json",
-      "bytes": 249069,
-      "sha256": "2df442084d452e6288856c13f0fa53dc965af2e735ad30a3b27798e45a312cba"
+      "bytes": 258110,
+      "sha256": "3bf0fc465842d6e33bba6dccb357bbfdcb426e9b3f81e0993c529b5a398cb571"
     },
     {
       "path": "apps/desktop/locales/et.json",
-      "bytes": 232925,
-      "sha256": "e50a6560aa8c6d4be675d927a91265cfd34ece0d780da8ca2376cdfbd120c6fd"
+      "bytes": 241496,
+      "sha256": "2bfcb517ee7097e45974341faa13669c3ae472a38dd0e741a4cd9a8761a41a8a"
     },
     {
       "path": "apps/desktop/locales/fa.json",
-      "bytes": 302053,
-      "sha256": "d3b7736a5df29ae896bc92190d0aaebcf53d21300abfa600d080077b2a154029"
+      "bytes": 313786,
+      "sha256": "f41a2be0bd89a3aaef607509d64b2de9a36306046a8810e7cbe18dc1314745f3"
     },
     {
       "path": "apps/desktop/locales/fi.json",
-      "bytes": 240079,
-      "sha256": "3750975869b6eeb5dfd7ed59069ce1c468ba7052990abc2ff1e37ba568885481"
+      "bytes": 249078,
+      "sha256": "0615964e51cbca7a0a517fe5888674d1685024b66342dd11440fe5628717d057"
     },
     {
       "path": "apps/desktop/locales/fr.json",
-      "bytes": 256790,
-      "sha256": "948130c04dcefda266d5634e8e8fff07ab86b49205743a44ad6bb9fa4d48b567"
+      "bytes": 268668,
+      "sha256": "6f38a78fe765e5d16d06439d42681b29493479f8f9d68a17985b809fd2201053"
     },
     {
       "path": "apps/desktop/locales/gu.json",
-      "bytes": 380648,
-      "sha256": "79025c84561221bb9cd1e6c23a95aa3a228741f76e61ffa88a159a12c1f074b8"
+      "bytes": 395160,
+      "sha256": "4a97489eb87d87b6e9547aa868e977bd69b8821c9e4f265c37b6b31c1c352caf"
     },
     {
       "path": "apps/desktop/locales/he.json",
-      "bytes": 266594,
-      "sha256": "91120b0f7a7394f80c47d1a270123e72e6ec83e228e0cf8bda692769f3155ff2"
+      "bytes": 276802,
+      "sha256": "93655dbfed49049f2cc1e59d0ced3962a946ae09ddb412c6e854f74c9c3f00f7"
     },
     {
       "path": "apps/desktop/locales/hi.json",
-      "bytes": 390107,
-      "sha256": "691b663df5f56c953eb83e1dc176eb17954bbadc597c0d059770e297a1ec36ac"
+      "bytes": 405223,
+      "sha256": "b8f0e5e587c6f052d749cfb63b830b008ea4da2528211e3f008ff523628c52cb"
     },
     {
       "path": "apps/desktop/locales/hr.json",
-      "bytes": 235714,
-      "sha256": "b1e898c8216042bbb37d39d026d3bc461d604fd933b4bfba883f2b6950b4dac4"
+      "bytes": 244582,
+      "sha256": "3e12caabc3451285fa9e4f6791cb285a123e3fb4fef03f0b2f639b062d6c2816"
     },
     {
       "path": "apps/desktop/locales/hu.json",
-      "bytes": 252385,
-      "sha256": "c1e9115ce3eb12e6999c43aec507060e1c0dea1213b0526bd6db6ce1c24c1f78"
+      "bytes": 261916,
+      "sha256": "84114a0c6246fd3b88d1e26ca8bf66362b0bc3b4c07fb9bf20bf18a1c164ccff"
     },
     {
       "path": "apps/desktop/locales/id.json",
-      "bytes": 233118,
-      "sha256": "c8bb0d6069fa7aecbae1f447f6f34f4871f4178adfc36bbc4c80ac675701c172"
+      "bytes": 241764,
+      "sha256": "8ed6c330e90c00f62c6ab14722725616e62ab32ee5dcdbcf8642f9a7f5dfe6d2"
     },
     {
       "path": "apps/desktop/locales/is.json",
-      "bytes": 236304,
-      "sha256": "d695e92bca32aeaa6218fe0054a2c71c8aeabe00fc1e17c6d4a09974ef009901"
+      "bytes": 245038,
+      "sha256": "1467430dc0b80fd69e3e5544cd7dbcd8da5d96263bd283ae2380825a275d3e2a"
     },
     {
       "path": "apps/desktop/locales/it.json",
-      "bytes": 247154,
-      "sha256": "4ee7f6445fdb4066c2ca6aea9e2f19d959dd53c139258835edc0d7fb0be3104e"
+      "bytes": 256175,
+      "sha256": "9ab1fe2a28da34521baaffa6cac2ac11aaeb05f22797d319c9da3c6e69b78952"
     },
     {
       "path": "apps/desktop/locales/ja.json",
-      "bytes": 280306,
-      "sha256": "13cb80011800bbb3c2041983c7d2fb3348e16dee531b9e9bfb53b01da8697ea7"
+      "bytes": 290566,
+      "sha256": "3223e490813cf26f9aa2964f876f81eeb6d08afe775fc32b5fdc864ff4c99d58"
     },
     {
       "path": "apps/desktop/locales/ko.json",
-      "bytes": 256156,
-      "sha256": "1c971b67bdb68d12a10a34c638c5a505d8f36a812ad7a92e469e5d313498770a"
+      "bytes": 265591,
+      "sha256": "0b93972a0d7aa786430c6c90b2a3c0f944c0ee1e3027d5ad1c233eae4d34c9d4"
     },
     {
       "path": "apps/desktop/locales/lt.json",
-      "bytes": 242527,
-      "sha256": "45babd61278a82148263a628139cd9d2521b0dd4cc11c0ba6b91fd004019ba08"
+      "bytes": 251625,
+      "sha256": "449c2f3d1cbb287447f01a46393966ee02fca5e1372b1b4cf997672248371aa5"
     },
     {
       "path": "apps/desktop/locales/lv.json",
-      "bytes": 243800,
-      "sha256": "cdcfa0349ddef6dbfd8f016548d31b30f7f138a12fdc3ab37cc5b476fad62d99"
+      "bytes": 252765,
+      "sha256": "c9c5664aeb77ae6bb02452c2c855c609ca5f684c9bba6962a7164a5ec6888729"
     },
     {
       "path": "apps/desktop/locales/mr.json",
-      "bytes": 383684,
-      "sha256": "5b38ac7b6abe7da05c7219b5e9bfd5dd25e3ac7fada9621d2cb925ffd7b010e6"
+      "bytes": 398241,
+      "sha256": "ec70031fc27e68ada4fe4b938b9859d893a6643687897052d959b4d00becb744"
     },
     {
       "path": "apps/desktop/locales/ms.json",
-      "bytes": 234619,
-      "sha256": "02a50b8a0f98410265ae7fd676932fe9755ed2187c7f3a46a382a69341e6b80a"
+      "bytes": 243341,
+      "sha256": "0547b6ba87c94858b1657f314ab545073f1d2f3560b3b8696e00e848011ab917"
     },
     {
       "path": "apps/desktop/locales/nl.json",
-      "bytes": 240371,
-      "sha256": "09abc943c1b7b57859d1536fd5ac055b1319e4b650e674237606f0f28af66ec8"
+      "bytes": 249288,
+      "sha256": "90b470baddd0106aec0b858811a8766a183ed81edfce79071ce12d5d513027e3"
     },
     {
       "path": "apps/desktop/locales/no.json",
-      "bytes": 230582,
-      "sha256": "49c18d9341591c65cc01e43b9fdab0f844e7f7732df14f0406b138cd03747ce6"
+      "bytes": 239117,
+      "sha256": "b662928ad70ed88b423e1c313c141e22f024af28ddc9f91d8f491ac594a21a9d"
     },
     {
       "path": "apps/desktop/locales/pa.json",
-      "bytes": 384310,
-      "sha256": "bb2f92ab32d5318283616992d5be02571e7ef65a5d57a8d3d8fc27c01767a083"
+      "bytes": 398922,
+      "sha256": "dff157e3bd06442c9e9156cb2a81d64b061fc7462db6287dd69f2726f76d37da"
     },
     {
       "path": "apps/desktop/locales/pl.json",
-      "bytes": 243914,
-      "sha256": "5d734cc66d7cbf930ea12c8291858b8baec0f95daddfedb3a654266f9045f07e"
+      "bytes": 252960,
+      "sha256": "de1afa37ca43869130c095f9e3ee43f1bf4cdea9603e0a9b6e1f9fdf9930407c"
     },
     {
       "path": "apps/desktop/locales/pt-BR.json",
-      "bytes": 254866,
-      "sha256": "92bbf25adffb917dd56d2daa3b482366f1bab670347e7a1c2d68ddec955de8f7"
+      "bytes": 263801,
+      "sha256": "197b5a8672115632e52d1e0d61a7c1e998c81ea54545414e4da5c09d27807527"
     },
     {
       "path": "apps/desktop/locales/pt.json",
-      "bytes": 244482,
-      "sha256": "6edf8fddf00b1fa89573979319521e36ba6b1b344179a7a887c6db7b24f04729"
+      "bytes": 253623,
+      "sha256": "c18ea093cb32fb4b1e76e69704b053b594b4d0eefbe416fa79d99293fc2ec479"
     },
     {
       "path": "apps/desktop/locales/ro.json",
-      "bytes": 247175,
-      "sha256": "755a3315a3b14ee083d48416fd5a9cdf5caeec98adb04368198754debe8df70f"
+      "bytes": 256407,
+      "sha256": "9b7ce328bfa8855eb7d20cb1049a663a0108b4951c75388b9f46d4941e660965"
     },
     {
       "path": "apps/desktop/locales/ru.json",
-      "bytes": 325071,
-      "sha256": "45f9fb47e38769550295a125967228602957f1ae5cb980b65739ddfd30a3b123"
+      "bytes": 339686,
+      "sha256": "36a49226bd4e012780d2c442ccfb5a76398b43c15f988fb3e8da99ee8e3dbd60"
     },
     {
       "path": "apps/desktop/locales/sk.json",
-      "bytes": 241056,
-      "sha256": "a36b20025da5130267ba4de60876fe820b481e6ca9e0130868231810fde2ee50"
+      "bytes": 250099,
+      "sha256": "ad7435774f9a9d221ada631ec5211b9991642f87236931787d9a63be91ef2c9e"
     },
     {
       "path": "apps/desktop/locales/sl.json",
-      "bytes": 234683,
-      "sha256": "0017f5779cb55074a1acf6c218ab544c3430856b188e70a560fd449b4867db5e"
+      "bytes": 243578,
+      "sha256": "6a7820b6a57dafc1d1c4dd0a2251ad639ef88a6d5ffe318d68e25e1d4c9caad1"
     },
     {
       "path": "apps/desktop/locales/sr.json",
-      "bytes": 274363,
-      "sha256": "686af1c8b12933c342c437574e1a47931a0416556b72c60ec7007d0dff815158"
+      "bytes": 286523,
+      "sha256": "11a7e49dd73b932468686387f412557de19cd7f75761645f8ed3a11881bb6789"
     },
     {
       "path": "apps/desktop/locales/sv.json",
-      "bytes": 234592,
-      "sha256": "2bf599905c7cb2b5a3e06d30c6bdb8afc22fa681474e41cef20cd1594e171fac"
+      "bytes": 243380,
+      "sha256": "af626c42b0d0ea4904cf13a87877c4352215b35b2ece9e3987b842acf20786e5"
     },
     {
       "path": "apps/desktop/locales/sw.json",
-      "bytes": 238285,
-      "sha256": "d090374adbc5b4f88ac9a5f889bbb1c7fc63608fbd06581ab7f330d94ecd2445"
+      "bytes": 247313,
+      "sha256": "ab362499ef8a407bebb98f7e0ed85df3928dfc4e3705110b848e12325b25926f"
     },
     {
       "path": "apps/desktop/locales/ta.json",
-      "bytes": 454341,
-      "sha256": "6d6565db55a3d4e10c41488b2dd2b507ad9b79470701a0512d7ba37588c7a8f5"
+      "bytes": 471399,
+      "sha256": "a7d5880dd0ff5cf83d56a93dca3fd8d2687d1b3f5a5b8e40a3b85144a29501f2"
     },
     {
       "path": "apps/desktop/locales/te.json",
-      "bytes": 426810,
-      "sha256": "e430271611f13c0907d027b3a3878e7f60135e1ab0420f34034375ebe8a29ebe"
+      "bytes": 442833,
+      "sha256": "8120a080c6b6d5f422bfa4287c20b048bacbc66dbf34d4b8d74ab8985043b579"
     },
     {
       "path": "apps/desktop/locales/th.json",
-      "bytes": 388339,
-      "sha256": "281fe9b36040ace0b0d8c25a3b724ae8ba0c2bf1e33fb5ec07c0ea7b6a64dad9"
+      "bytes": 403160,
+      "sha256": "27355e6d7186617704a60220d2e5f7454c4c5f0352773dd2f111ecef0a44b579"
     },
     {
       "path": "apps/desktop/locales/tl.json",
-      "bytes": 253015,
-      "sha256": "da96fc3e3d5ab564681af3befcd964802ed894335643b66226d0251ad3bd3c20"
+      "bytes": 262500,
+      "sha256": "d2f4b01de0da7aa77272b7993013b6f4b9b9060d99975930f4b40d3d90920e73"
     },
     {
       "path": "apps/desktop/locales/tr.json",
-      "bytes": 240088,
-      "sha256": "9fcf387c5661782525ae283a0b6687cc8cac6cc3ebb0c83a0b4a30566fc3524e"
+      "bytes": 249216,
+      "sha256": "be69aaffe6d8afd9c517995a4a875e0f5c2a7b9fabf3317f69f537ff8bf48333"
     },
     {
       "path": "apps/desktop/locales/uk.json",
-      "bytes": 325729,
-      "sha256": "7065ebe620e112fb6e886b46adb28b30365fc2c33165baa50e1f64b1cb08aace"
+      "bytes": 338099,
+      "sha256": "a1b9914fdd1e8d4cc0a9224a3767fe39193ff84e232929538af8a297f6860339"
     },
     {
       "path": "apps/desktop/locales/ur.json",
-      "bytes": 306705,
-      "sha256": "e4faa8b90adc0f907d42821818a61bcb3f44281bffd977275e3c425f8d31fd88"
+      "bytes": 318345,
+      "sha256": "217116ca029aceb27d64f72ed855de034a982b3186128da830478e24974cb1e6"
     },
     {
       "path": "apps/desktop/locales/vi.json",
-      "bytes": 269426,
-      "sha256": "2b0f2fc6438b961f75067f003a8da91561ae23470e781a887536bcaf3ebb440c"
+      "bytes": 279503,
+      "sha256": "a83e3dcc33a36284720256621de131f16d0ffd3edf90bf072cf72d6618a7cdf2"
     },
     {
       "path": "apps/desktop/locales/zh.json",
-      "bytes": 216541,
-      "sha256": "3e5e96f40a591842087bdc80c55a0299cd8f2490e17c3b237c82938f6beff21e"
+      "bytes": 224454,
+      "sha256": "f0b81a0728f45b20bfaecdb62283899031760ee7b57c2b121d95136539a8e108"
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 423449,
-      "sha256": "f3309461e92699f7a781bda92d04e361e33f0ba8825162bb7c1401767b9bb581"
+      "bytes": 429277,
+      "sha256": "875443054da35fb34c18433a55f63aea97a9a66c7f9f8489832b58e13cb25354"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -1284,8 +1289,18 @@
     },
     {
       "path": "apps/desktop/main/avatar-detach.mjs",
-      "bytes": 59885,
-      "sha256": "0686c931fcdf05aea3c952ae5cde54c59fd389510c60eac10a3bb15bf0b9d5dc"
+      "bytes": 60050,
+      "sha256": "82f9ba3d84216e5ae6a259111777251b93ad8a53b9c396b189f63c4dcb206dc7"
+    },
+    {
+      "path": "apps/desktop/main/avatar-recolor-worker.mjs",
+      "bytes": 2799,
+      "sha256": "af5da25e15f6effa737fa325be3e07172f6352b5b3fca2fd7966e0cb33aa0363"
+    },
+    {
+      "path": "apps/desktop/main/avatar-recolor.mjs",
+      "bytes": 2553,
+      "sha256": "8e9fa7853d1194e271eb4b1bf4c0f3ebda747d4a0cad9babbae79411d7def516"
     },
     {
       "path": "apps/desktop/main/avatar-screen-targets.mjs",
@@ -1359,8 +1374,8 @@
     },
     {
       "path": "apps/desktop/main/desktop-teleport-menu.mjs",
-      "bytes": 7352,
-      "sha256": "44331e4a3232a084b24858fa5fd1c4c82ce1dd8c4375f60469bdc089e55c32d4"
+      "bytes": 7337,
+      "sha256": "1b40431385381c24b941fd2959a469de3aa02b8a871e4138a18a7508df5f559c"
     },
     {
       "path": "apps/desktop/main/donation-window.mjs",
@@ -1376,6 +1391,11 @@
       "path": "apps/desktop/main/localized-dialog.mjs",
       "bytes": 964,
       "sha256": "036df4077f77722fe3187ce576f5661b43ffdbe07ae9893e84887046969188eb"
+    },
+    {
+      "path": "apps/desktop/main/login-startup.mjs",
+      "bytes": 1818,
+      "sha256": "dd9f69025d6e34510377b81aae85911934444fb7ce59ad879468f90f5d5e3644"
     },
     {
       "path": "apps/desktop/main/macos-models.mjs",
@@ -1404,13 +1424,13 @@
     },
     {
       "path": "apps/desktop/main/protocol.mjs",
-      "bytes": 2609,
-      "sha256": "d3461cd4f6dc2751f77fd893f3b46a467e864781e50f7479318a05ebb02e75ce"
+      "bytes": 3063,
+      "sha256": "cf08b3afc889cbc297dabd57dc6fd10c8acb643ace0cae7098ed66da87989a4d"
     },
     {
       "path": "apps/desktop/main/resources.mjs",
-      "bytes": 9988,
-      "sha256": "b124f43fc244ac8b1456884db27b1e24d229c2d0b331e5c5d27a9976c6d6750f"
+      "bytes": 10097,
+      "sha256": "003bb49f09f2eb7a72302f40cb5e810776877fc6bbe7d30ca8254a22a9d00d15"
     },
     {
       "path": "apps/desktop/main/screen-form-state.mjs",
@@ -1429,13 +1449,13 @@
     },
     {
       "path": "apps/desktop/main/settings-channels.mjs",
-      "bytes": 3823,
-      "sha256": "9c7ca3018eb53a06b4f8556f209466dcc2378b94a01f065782f56d879f698499"
+      "bytes": 3871,
+      "sha256": "46ec57df002543905b81afd1ac32ada4ba35cac1baa56bd14608e802eae4537a"
     },
     {
       "path": "apps/desktop/main/settings-window.mjs",
-      "bytes": 21734,
-      "sha256": "eb83fd424354af0afe8451affb8ee12e5b689f44172ba08de1297e59a0939a69"
+      "bytes": 22161,
+      "sha256": "123c1236c2646c5e97a14f2223338f39620a4dc51ea200461f19b33f0d3a215c"
     },
     {
       "path": "apps/desktop/main/skill-settings.mjs",
@@ -1453,6 +1473,11 @@
       "sha256": "fb378fcb90a13bd45054e647cdf34d0c7b9beac3357579efa8e280e90264cae5"
     },
     {
+      "path": "apps/desktop/main/tray-menu.mjs",
+      "bytes": 733,
+      "sha256": "76aa17aa64e11f8d0f5452148e3f2becde76dac7b0ee454049879d7a75894370"
+    },
+    {
       "path": "apps/desktop/main/tray-only-windows.mjs",
       "bytes": 696,
       "sha256": "3ad039a02dd9fee5095fe350b13256c49f0231738ea6c55f40d131fdca2d426a"
@@ -1464,8 +1489,8 @@
     },
     {
       "path": "apps/desktop/main/wild-pranks.mjs",
-      "bytes": 3899,
-      "sha256": "86f387c786249b303f6d638044b14b94b7a0667e634f618eb4f468adc08d2430"
+      "bytes": 4090,
+      "sha256": "de598ee1e36c6745321233988ce04ab32ff36224e0e89444643a8f295b83dab8"
     },
     {
       "path": "apps/desktop/main/window-graphics.mjs",
@@ -1564,8 +1589,8 @@
     },
     {
       "path": "apps/desktop/native/CapriProcessLoad.cs",
-      "bytes": 9083,
-      "sha256": "04c7b55aa4255cb4c62f16aa66072d6224029d2c9174181a3bac8384cbb516b7"
+      "bytes": 13079,
+      "sha256": "eaae58b20eed3cb17456be85b8f61309c7d6cff07bcee9d023537d1ee76afdb5"
     },
     {
       "path": "apps/desktop/native/audio-endpoints.cs",
@@ -1620,7 +1645,7 @@
     {
       "path": "apps/desktop/package.json",
       "bytes": 318,
-      "sha256": "ff75e20d54b05f0b137e82675f6b37717a045ec8072c91f7c1daf77849957bb9"
+      "sha256": "67d443fd0b3e2458a71d18c2120d58892de2cdffbb10bb734ebf6b4db575cfc1"
     },
     {
       "path": "apps/desktop/patch-notes.mjs",
@@ -1639,8 +1664,8 @@
     },
     {
       "path": "apps/desktop/preload.cjs",
-      "bytes": 21341,
-      "sha256": "b8b41e1056e863c93d70598aba994e65dcd7833eca9843dd812b811836a27f6c"
+      "bytes": 21506,
+      "sha256": "e0f6a8160847fc9ad1534f1967645fc1f51bcfa6c4ae94da2f2cb2b6aad99802"
     },
     {
       "path": "apps/desktop/private-dialogue.mjs",
@@ -1654,8 +1679,8 @@
     },
     {
       "path": "apps/desktop/process-load.mjs",
-      "bytes": 6432,
-      "sha256": "f6b85ba587d24add28f58fe931e33ef3e9d79df819619910cb12632f1779a011"
+      "bytes": 7625,
+      "sha256": "3cbc3494229df4ee971a41f464c2f7bcce8b263b4ab7d3c83abb12a7fdb9f6d6"
     },
     {
       "path": "apps/desktop/recording-indicator-preload.cjs",
@@ -1674,8 +1699,8 @@
     },
     {
       "path": "apps/desktop/renderer/animation-director.mjs",
-      "bytes": 8895,
-      "sha256": "caa596fe2c3f3d66d48646f23b352b577e90a01c6ade0ba07a249fa27486a1fc"
+      "bytes": 9008,
+      "sha256": "58dd2985c771b91f968d813a7c58e1424c4c78a8a123a85a3485ab204c2e0560"
     },
     {
       "path": "apps/desktop/renderer/api-key.mjs",
@@ -1684,13 +1709,13 @@
     },
     {
       "path": "apps/desktop/renderer/app.js",
-      "bytes": 143010,
-      "sha256": "5d5fa0c01e16a1bab71439711d863d2f2b345d4f1f58fc0c22064f083f1c4c15"
+      "bytes": 144903,
+      "sha256": "fc0b59d5153316170f478d30fd1127dd8bafa2b72c4b4219abbd6b7b2ee4f495"
     },
     {
       "path": "apps/desktop/renderer/applications-panel.mjs",
-      "bytes": 16161,
-      "sha256": "67a27d718e9296f2fee1658a489d304b1e7388ef2b2a3ec8ea15af7616665ead"
+      "bytes": 16381,
+      "sha256": "92d6f1abc8eb71771b8fc9a1f44340fb5cf825e76fe2bf52b68590fde4848560"
     },
     {
       "path": "apps/desktop/renderer/attachment-composer.mjs",
@@ -1716,6 +1741,11 @@
       "path": "apps/desktop/renderer/audio-routing-panel.mjs",
       "bytes": 8335,
       "sha256": "fd6be9f1f154360b90901c882542ef688a6840e374bd0f7370063b4b5048fd18"
+    },
+    {
+      "path": "apps/desktop/renderer/avatar-colors.mjs",
+      "bytes": 14228,
+      "sha256": "77e98a9661924cfa9e535c2035d46f9f366090370480aef2ea2e3f31a0a1acc3"
     },
     {
       "path": "apps/desktop/renderer/avatar-composer.css",
@@ -1744,8 +1774,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-detach.mjs",
-      "bytes": 48372,
-      "sha256": "10adcc198876471ef91bf30cc5bd8d23f30da719a691ade1aaed9ecbf8389b2d"
+      "bytes": 51719,
+      "sha256": "d994a88a1c8ebac2adc1e7531c2541afe00af26855ec8268b0262a0d4cce8838"
     },
     {
       "path": "apps/desktop/renderer/avatar-drag-tether.mjs",
@@ -1759,18 +1789,18 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-face-rig.mjs",
-      "bytes": 29801,
-      "sha256": "7da0731800389f1114f248053c3e7a927d570af9fd02f4be2b98bdbfa335da99"
+      "bytes": 30347,
+      "sha256": "32b7e745d5dda327b1cca2c0dfb41cdc00f65c4d92a0278df4ad051b895e20f6"
     },
     {
       "path": "apps/desktop/renderer/avatar-gallery.css",
-      "bytes": 3458,
-      "sha256": "df66d466c8ee0935f3da3a7694dcdef3f5a76df776b91c3fd8c027f7cf1f475e"
+      "bytes": 3603,
+      "sha256": "f99dba4180442ef75bbae731390c243968482dae65c13782ddf2c052de5fc3de"
     },
     {
       "path": "apps/desktop/renderer/avatar-gallery.mjs",
-      "bytes": 25839,
-      "sha256": "fa1fee701bd6e7f81bc7da292d4cdb454df8cf642cba6f945f2622ded7beb593"
+      "bytes": 26419,
+      "sha256": "d328431d640eb2f1db76fe05058a9ad0dd9bac265f06fd79abfe59b40079fe38"
     },
     {
       "path": "apps/desktop/renderer/avatar-headpat.css",
@@ -1784,13 +1814,13 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-layered-blink.mjs",
-      "bytes": 14725,
-      "sha256": "b955bc53a9ddd89b60f131f7ba06edf9e3732f92feacb5d974e9c203d6211fc6"
+      "bytes": 14915,
+      "sha256": "ca97034e534e328671adf2a78c055e60dda15045080a78d29d59c1fdd47a56f3"
     },
     {
       "path": "apps/desktop/renderer/avatar-mouth.mjs",
-      "bytes": 6284,
-      "sha256": "2a2135832caaabf4acefea83fe70ad51ae3b9e7933a14e3a6cd76b20392fa786"
+      "bytes": 6731,
+      "sha256": "c6776ac7ac263ad6535e4c603cfdcd1ede2894194c80aa96c23dc962d371d480"
     },
     {
       "path": "apps/desktop/renderer/avatar-observation.css",
@@ -1809,8 +1839,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-surface-performance.mjs",
-      "bytes": 3391,
-      "sha256": "44db7ffe65870610b92bb015423bd5a44ebd22e25699853d48eb8017e3028ead"
+      "bytes": 3659,
+      "sha256": "d7405309132740120e1befda5503d8ebf74bfeed09c36c16c042c3c4e4e1eab9"
     },
     {
       "path": "apps/desktop/renderer/avatar-tap-effect.mjs",
@@ -1819,8 +1849,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-teleport-motion.mjs",
-      "bytes": 25265,
-      "sha256": "c973f38ed9ed852fd27e3a24dfdcfce38db63077cc278f1f7203c358101de4b4"
+      "bytes": 25317,
+      "sha256": "9e77abe0ea814c75f52157e2fb9ffc61eee138e3e9b860531459e24b55434117"
     },
     {
       "path": "apps/desktop/renderer/avatar-teleport-sound.mjs",
@@ -1838,14 +1868,19 @@
       "sha256": "8581e2f8092f017989b137d1e49618183a8f51eaf3513a4d67af6e7bf69183ba"
     },
     {
+      "path": "apps/desktop/renderer/avatar-wave-color-worker.mjs",
+      "bytes": 801,
+      "sha256": "d0587e56d2b8380259f380df7d994280c2d1852800cd32b234c0ea35d7085c69"
+    },
+    {
       "path": "apps/desktop/renderer/avatar-wave.mjs",
-      "bytes": 3997,
-      "sha256": "c78bcc20ed2d6ffb9d7b550e24e9c0fefc478eaeb86cff722852b43543456af7"
+      "bytes": 5503,
+      "sha256": "988121f17f58eea4642cbc8455b3c8f9600703d1b3b8dbb246f764ae9e05c84b"
     },
     {
       "path": "apps/desktop/renderer/button-feedback.mjs",
-      "bytes": 2494,
-      "sha256": "03673efac4d328fb3c5588c42263728b55c8fc3798430429d703fbbbfa55a4be"
+      "bytes": 2574,
+      "sha256": "693f297212e6a2319f672f96156cfd5a5114986b6079024a978c39b2c6c1902e"
     },
     {
       "path": "apps/desktop/renderer/call-audio-route.mjs",
@@ -1869,8 +1904,8 @@
     },
     {
       "path": "apps/desktop/renderer/capture-watchdog.mjs",
-      "bytes": 1862,
-      "sha256": "4ee739c2de57cc39fc69a93b3ad2922addba0d36a6bc121da4b97b84fe49f589"
+      "bytes": 1896,
+      "sha256": "5ff90c09232db67973676dbf7bc01b5a27fbe4ba33b13d09b4524f69fe62a720"
     },
     {
       "path": "apps/desktop/renderer/chess-arrow-configurator.css",
@@ -1949,13 +1984,13 @@
     },
     {
       "path": "apps/desktop/renderer/coding-panel.mjs",
-      "bytes": 19406,
-      "sha256": "27bc607b0c01cf2412b22912e8225624f3c5ed2140ff77b61c0e161e83b44125"
+      "bytes": 19418,
+      "sha256": "464536cd3f3f72c501e9e8bc2bf6cafd9788ef337f1178788c1122c9eaa57012"
     },
     {
       "path": "apps/desktop/renderer/companion-panel.mjs",
-      "bytes": 72088,
-      "sha256": "6eb73b683860a890cf291492559c545e74580130fb308aaf87c24fe39ff05226"
+      "bytes": 76176,
+      "sha256": "52fa8c0d86505f37229a305e26c31aaee6a0df24b17e80571d16fbb4b57671c8"
     },
     {
       "path": "apps/desktop/renderer/computer-appearance-panel.mjs",
@@ -2014,8 +2049,8 @@
     },
     {
       "path": "apps/desktop/renderer/cyberpunk.css",
-      "bytes": 98665,
-      "sha256": "760e8a0f6fd8fd01c0d1a2b94f8ad27f7a112aa8dae24f4c784dd252e1bbed91"
+      "bytes": 99764,
+      "sha256": "4eac34b43b37d783200df0cfe524b5c0baa7d309ff05c72890bc002574ffa70f"
     },
     {
       "path": "apps/desktop/renderer/desktop-ai-panel.mjs",
@@ -2029,8 +2064,8 @@
     },
     {
       "path": "apps/desktop/renderer/developer-panel.css",
-      "bytes": 3223,
-      "sha256": "8cc66354e84a86b4a5db89641e103fe9a6f3794f8c023f9de2a17e6a0805ad2b"
+      "bytes": 3306,
+      "sha256": "4e7b5a5dc52cde51ce3fd567ef0e9f8d3620a5b1d73a3cf5615396b6a545e87a"
     },
     {
       "path": "apps/desktop/renderer/developer-panel.mjs",
@@ -2039,13 +2074,13 @@
     },
     {
       "path": "apps/desktop/renderer/dimming-mask.mjs",
-      "bytes": 5610,
-      "sha256": "424be512ac3051730915d16b6187e69b4bee9719407db9a3e63545facc3f6b8d"
+      "bytes": 5281,
+      "sha256": "b169cc75180409bdb8ee3df919fcdb19a8d43901f49d3e629ccd35c4cb2e04a0"
     },
     {
       "path": "apps/desktop/renderer/dimming-settings.mjs",
-      "bytes": 1668,
-      "sha256": "1b16e50b93a4d9a00d5c556df5e0355275b224dfb4d18e37d371a0fa7e99cbb5"
+      "bytes": 1666,
+      "sha256": "6cd1d37d374f262c6e72d7db8f72580786c983198fa8ef4a111b7eb353267232"
     },
     {
       "path": "apps/desktop/renderer/discord-panel.mjs",
@@ -2094,8 +2129,8 @@
     },
     {
       "path": "apps/desktop/renderer/hanging-cels.mjs",
-      "bytes": 6486,
-      "sha256": "d5511d5d2e946a99aae00e71b0295f3b1730d25763f6df046e3aa76013dcca90"
+      "bytes": 6842,
+      "sha256": "7cdebe99425059e3eb325b0df04cfc1e06ff576bfe8a5325f88798bf82106d17"
     },
     {
       "path": "apps/desktop/renderer/history-attachments.mjs",
@@ -2109,13 +2144,13 @@
     },
     {
       "path": "apps/desktop/renderer/idle-gesture-rig.mjs",
-      "bytes": 27913,
-      "sha256": "78850fa101d8555b3915ad90697640547eb1373c5524e91221fee158fba7e614"
+      "bytes": 27838,
+      "sha256": "1704edac3f1c39fa555f33575172ef000ae519b6e9338d55fdab41977bff0bda"
     },
     {
       "path": "apps/desktop/renderer/index.html",
-      "bytes": 57862,
-      "sha256": "83aaecc7af20e5378417f03a7e5437b42d152c185de757cbc95df5f46864b6ad"
+      "bytes": 58168,
+      "sha256": "f5b79c9cc15b8e4c403ab998b984096be3b9000cc7878c30141e45f164815fd9"
     },
     {
       "path": "apps/desktop/renderer/inference-endpoint.mjs",
@@ -2149,8 +2184,8 @@
     },
     {
       "path": "apps/desktop/renderer/interface-translations.mjs",
-      "bytes": 7890,
-      "sha256": "d231b99a2e32642ff904a6f597095a1ef52b6ea088b3f84f9f9e71fbbb35cefe"
+      "bytes": 8003,
+      "sha256": "fb7cc6b921a7ecc6022f956761d070971c5e629fc9ab3b41e3aa949170bff345"
     },
     {
       "path": "apps/desktop/renderer/internet-mode.mjs",
@@ -2164,13 +2199,13 @@
     },
     {
       "path": "apps/desktop/renderer/language-panel.mjs",
-      "bytes": 17077,
-      "sha256": "e4150ace3be4dbdf281e8079375a05bbe8e7632364c65f9fb4e3de3f71be23b2"
+      "bytes": 19514,
+      "sha256": "086c6218579cf7ee3e3aec7537a153f8dcde4f638060fc63a345d63677c80d41"
     },
     {
       "path": "apps/desktop/renderer/language-settings.mjs",
-      "bytes": 3478,
-      "sha256": "d10b0c7065a88e5dab5f7ad288784687906416fd6f85ec623699018009bece20"
+      "bytes": 4168,
+      "sha256": "6723fd6b93480503e3a505580477502d66309b48f6f078c6873eec967cbaf965"
     },
     {
       "path": "apps/desktop/renderer/local-audio-output.mjs",
@@ -2184,8 +2219,8 @@
     },
     {
       "path": "apps/desktop/renderer/memory-hud.mjs",
-      "bytes": 24447,
-      "sha256": "4d20105ea00397b6bf60067da0a26532b3653585e168904b5292bc0701067b1e"
+      "bytes": 24245,
+      "sha256": "da230274a38cd0e26736b652248731a63fb944f801a61ab16a70696d95dbd671"
     },
     {
       "path": "apps/desktop/renderer/microphone-button.mjs",
@@ -2199,8 +2234,8 @@
     },
     {
       "path": "apps/desktop/renderer/microphone.mjs",
-      "bytes": 16565,
-      "sha256": "7af66661341859f4a559d53d66d76d7353d6083a40434c86eeb0f0a835705c55"
+      "bytes": 16875,
+      "sha256": "24927302efec733a5782885ed4e99b6b9cf13ca3951362ba816a21bc5d20a1c8"
     },
     {
       "path": "apps/desktop/renderer/minimized-chip.css",
@@ -2224,8 +2259,8 @@
     },
     {
       "path": "apps/desktop/renderer/models-panel.mjs",
-      "bytes": 19569,
-      "sha256": "152169dfaf4ffb9a7ddd911cf98839f0e6c41f4d14b29bc498d0aae43f91724a"
+      "bytes": 19639,
+      "sha256": "30bbcdfe3d7cee26afb5d6b66993542254603cd190bb6cdfbbaf69d632397214"
     },
     {
       "path": "apps/desktop/renderer/motion-settings.mjs",
@@ -2234,8 +2269,8 @@
     },
     {
       "path": "apps/desktop/renderer/music-animation.mjs",
-      "bytes": 17495,
-      "sha256": "901148d6ffbe9b84ea32e654cdef7a958017b6d794f2e59ac523756b2992a73a"
+      "bytes": 17463,
+      "sha256": "93260d11cf1973b433d33990aeb355e8eee9c309c6e4952822ca0ce39f3b1376"
     },
     {
       "path": "apps/desktop/renderer/music-beat-motion.mjs",
@@ -2249,8 +2284,8 @@
     },
     {
       "path": "apps/desktop/renderer/music-grip-motion.mjs",
-      "bytes": 5662,
-      "sha256": "c972e390cede885bdecd52b11ff93ce9616e36ee2f1c409e43c3af2a9e08497a"
+      "bytes": 5854,
+      "sha256": "7f88fd1f71485601393d28df9ca48162210ba394ddc9faeef250277fc3eee822"
     },
     {
       "path": "apps/desktop/renderer/music-listening-panel.mjs",
@@ -2274,8 +2309,8 @@
     },
     {
       "path": "apps/desktop/renderer/panel-frames.mjs",
-      "bytes": 2055,
-      "sha256": "054afdcceffdb21910a0c88f38018a3d9032a17f3a97e8681fa0cfe7785e54ce"
+      "bytes": 2059,
+      "sha256": "ec0ab181f4e4b5b00519b90508926bf3e8731c7575233e00fd38aeb4d934eaca"
     },
     {
       "path": "apps/desktop/renderer/presence-model.mjs",
@@ -2309,8 +2344,8 @@
     },
     {
       "path": "apps/desktop/renderer/reply-geometry.mjs",
-      "bytes": 378,
-      "sha256": "b4cd61e4d62778bc83256e2e15a64d55785157715bfb7a94715b837d4c7d12ec"
+      "bytes": 715,
+      "sha256": "d226448dec3106e13ac1f7691e2ed45ce9f26abdf8420344d03828de34bf9643"
     },
     {
       "path": "apps/desktop/renderer/reply-pages.mjs",
@@ -2326,6 +2361,16 @@
       "path": "apps/desktop/renderer/resource-metrics.mjs",
       "bytes": 1687,
       "sha256": "23812f6a8c1d34931ab0ec1309d8a476121151b79b846b971826cc724cc2445c"
+    },
+    {
+      "path": "apps/desktop/renderer/resource-monitor.css",
+      "bytes": 10766,
+      "sha256": "1af4b863c1711b3b4ed2d4e757d7fddc1fd9840d6bebb3a5cead90b14c035e4b"
+    },
+    {
+      "path": "apps/desktop/renderer/resource-monitor.mjs",
+      "bytes": 23372,
+      "sha256": "d04c09514cbc17fe4d6402ee7f7b039a81dad49f287fb9c0a21673f7cb561173"
     },
     {
       "path": "apps/desktop/renderer/sandevistan-motion.mjs",
@@ -2349,8 +2394,8 @@
     },
     {
       "path": "apps/desktop/renderer/screen-interaction-motion.mjs",
-      "bytes": 30903,
-      "sha256": "fb963bb786ff45d3d803317b829ad1e2aa5d5a6c3757b0d8e1614a3859b67b86"
+      "bytes": 31744,
+      "sha256": "e4930e181f106078108c7709fb14f63abe2e7e940f3de1fbad01c4f03965fbd3"
     },
     {
       "path": "apps/desktop/renderer/screen-mosaic.mjs",
@@ -2374,8 +2419,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-app.mjs",
-      "bytes": 101636,
-      "sha256": "c75b0adb8dad2db398c18993ccd6719c0677a0ae8ec8f997df8bd8c0dab9e9d4"
+      "bytes": 106148,
+      "sha256": "d83d7b2c1b92ec2e4e653bf3dde54188eb4d2a27949aad974651dde5c5efe200"
     },
     {
       "path": "apps/desktop/renderer/settings-divider.mjs",
@@ -2384,13 +2429,13 @@
     },
     {
       "path": "apps/desktop/renderer/settings-guide-advanced.mjs",
-      "bytes": 48191,
-      "sha256": "89e97800c181b0449302f9e9395c8269c12c2e545bd7ba85c9550669526c71c8"
+      "bytes": 48166,
+      "sha256": "fb395e9be4807cc9e8f6c35ec7ad262a648dde1b552b45640ad1e9ccad233122"
     },
     {
       "path": "apps/desktop/renderer/settings-guide-core.mjs",
-      "bytes": 84349,
-      "sha256": "844d3b2be35fed1967dd4d2809265d7b51df07227726b7bb657bf3df986357a6"
+      "bytes": 87352,
+      "sha256": "fd69de8ec40436565607b06c13300cbb8d8c611f52312b5862ab30061229fc08"
     },
     {
       "path": "apps/desktop/renderer/settings-guide-skills.mjs",
@@ -2399,8 +2444,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-guide.mjs",
-      "bytes": 23676,
-      "sha256": "87d3015f9ef20cfe5eceea4016fcf1888d340e607a791f638390aa91480ee07b"
+      "bytes": 23698,
+      "sha256": "987666bb235e630913bb9c44e59412115024d2cf147b982edc9d55a76d41bf1e"
     },
     {
       "path": "apps/desktop/renderer/settings-help.css",
@@ -2419,8 +2464,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-loading.mjs",
-      "bytes": 789,
-      "sha256": "f8f4f86331f548f000e68e4ee190a4bf2632d12b356827df1a369f18ab9cda19"
+      "bytes": 1012,
+      "sha256": "6629144faeb853c66341f9c5b42273ddffda033970a222ef1427ffa79717066f"
     },
     {
       "path": "apps/desktop/renderer/settings-location.mjs",
@@ -2429,8 +2474,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-registry.mjs",
-      "bytes": 2980,
-      "sha256": "898c05fead9537effc6e4f23796716975214fdbe6f394960bbe8f3744d83ba10"
+      "bytes": 3050,
+      "sha256": "8d1310e592ed018bfead9642547a76817d9bc75e9928d33094bf14789d0612a3"
     },
     {
       "path": "apps/desktop/renderer/settings-search.mjs",
@@ -2439,13 +2484,13 @@
     },
     {
       "path": "apps/desktop/renderer/settings.css",
-      "bytes": 54004,
-      "sha256": "d24692f4782a4bfdcc234697cd9ffec33177093ee442a1bd3983441db6b6514d"
+      "bytes": 56490,
+      "sha256": "68202c627179dec53d8007ad23b580628a755b1be113c19a9d5a1f8d75d2ef97"
     },
     {
       "path": "apps/desktop/renderer/settings.html",
-      "bytes": 18300,
-      "sha256": "ee0300622ffe18ad7c1140ae832df1c872ae3efbd8188664368184fac5f0a0f0"
+      "bytes": 19480,
+      "sha256": "e7b27636f306238299504bda3672e5ef5dd905d3150480565ba7a0285966aaeb"
     },
     {
       "path": "apps/desktop/renderer/signal-fx.mjs",
@@ -2484,8 +2529,8 @@
     },
     {
       "path": "apps/desktop/renderer/startup-intro.mjs",
-      "bytes": 6878,
-      "sha256": "3a5dc84d3bd324996c9ff23856e9172439a526c94b140968837fccda4a4fc473"
+      "bytes": 6967,
+      "sha256": "806533330a32c6dba2d5b715480ee674d546b594f507bbb323157ff2972c1314"
     },
     {
       "path": "apps/desktop/renderer/startup-panel.mjs",
@@ -2549,8 +2594,8 @@
     },
     {
       "path": "apps/desktop/renderer/update-notification.css",
-      "bytes": 4461,
-      "sha256": "b9d1a96882b3faa8fc48aac9c1a966853c43badabe9c6507d294264c51197c1c"
+      "bytes": 4704,
+      "sha256": "0e66cd4337757ada30320ededb5c152841792b186dc1e2f34d97f4fb9d4b4d8d"
     },
     {
       "path": "apps/desktop/renderer/update-notification.mjs",
@@ -2559,8 +2604,8 @@
     },
     {
       "path": "apps/desktop/renderer/updates-panel.mjs",
-      "bytes": 16001,
-      "sha256": "5c06b6edf5dfa66c34495fbc182c762e728fdb1917cf66e4bc4150bf1aa87f5c"
+      "bytes": 16036,
+      "sha256": "f07f8e8ef7d42fb9120b8d4a84581aba7694e5c9399ccde9be0c6249e0ce00b1"
     },
     {
       "path": "apps/desktop/renderer/user-tools-panel.mjs",
@@ -2584,8 +2629,8 @@
     },
     {
       "path": "apps/desktop/renderer/voice-model-panel.mjs",
-      "bytes": 24357,
-      "sha256": "e8019bd027f98da6999b6e58d880533443e42d6c2d6d6795c280be168e38c344"
+      "bytes": 25910,
+      "sha256": "022e4c0858065e268ed791de8dbda96cb4084db3fc7b8f8c3f7181c84506abc9"
     },
     {
       "path": "apps/desktop/renderer/voice-player.mjs",
@@ -2619,8 +2664,8 @@
     },
     {
       "path": "apps/desktop/renderer/wild-prank.mjs",
-      "bytes": 609,
-      "sha256": "903e9f82b985ad6d5764a98230d4e9a550e760dbec000dd022fb3c13498a24d9"
+      "bytes": 830,
+      "sha256": "71430aed7425a80c63c387e9e9c87763f93677dabb6936a6a47c4d3469da2443"
     },
     {
       "path": "apps/desktop/renderer/workflows-panel.mjs",
@@ -2631,6 +2676,16 @@
       "path": "apps/desktop/request-router.mjs",
       "bytes": 6326,
       "sha256": "67766b0b1b47960283c28fc49cb387cfbc2c262b64c1db62f9a13770b5a5ab69"
+    },
+    {
+      "path": "apps/desktop/resource-monitor.mjs",
+      "bytes": 10701,
+      "sha256": "df59dfb8773395722d6962b5956cb31c6b849513f4ac84edbdbcef72666bc319"
+    },
+    {
+      "path": "apps/desktop/resource-processes.mjs",
+      "bytes": 7547,
+      "sha256": "57265ba31faaa77b12f4c42b4b44dedd1fbbc60f7fce42e7d80b04ca6152b018"
     },
     {
       "path": "apps/desktop/saved-memory.mjs",
@@ -2679,8 +2734,8 @@
     },
     {
       "path": "apps/desktop/speech-install-service.mjs",
-      "bytes": 7054,
-      "sha256": "c098eacf7f2206a2e128a3c3fe6d43f6ffb5ecc4447422ac91c7fe058d451573"
+      "bytes": 7295,
+      "sha256": "178a033a1b36ed78ed5058d24719ef5656ac0aa7528daf5fbbf9b87b1f13ba33"
     },
     {
       "path": "apps/desktop/spotify-planner.mjs",
@@ -2689,8 +2744,8 @@
     },
     {
       "path": "apps/desktop/spotify-settings.mjs",
-      "bytes": 4394,
-      "sha256": "0a7c92b35a2af23f80fa2e3a2edb082e19274cb1e7ed6872d406f4e16a049d3f"
+      "bytes": 5249,
+      "sha256": "85b3bb5f389c780e019fbdef5cff89fc674a0205f860af5a3e0d5c222f82ed4c"
     },
     {
       "path": "apps/desktop/startup-intro-assets.mjs",
@@ -2699,8 +2754,8 @@
     },
     {
       "path": "apps/desktop/startup-progress.mjs",
-      "bytes": 3628,
-      "sha256": "260270cbddbee80414fa2dd48ea720fd4286b620cd7f016470c0bf57f6e4d1ff"
+      "bytes": 3763,
+      "sha256": "695aac49a654f304931053d1f712c4d3b7a82bf046b8a768072767aaa291aaf6"
     },
     {
       "path": "apps/desktop/steam-game-launch.mjs",
@@ -2809,8 +2864,8 @@
     },
     {
       "path": "apps/desktop/voice-catalog-service.mjs",
-      "bytes": 23080,
-      "sha256": "eac943922f321b3fb76bcb1b7cd9926bcabe088cb2eeaa6289cb1367d6e3b5a0"
+      "bytes": 24898,
+      "sha256": "c3b058dad7a2b0a46ac534b8a29b7eb905f196452dff727189d640f514f5d0af"
     },
     {
       "path": "apps/desktop/voice-follow-up.mjs",
@@ -2819,13 +2874,13 @@
     },
     {
       "path": "apps/desktop/voice-residency.mjs",
-      "bytes": 2422,
-      "sha256": "086a38cc4204845bf54759ee2a5404f89ab9d3cac4393e866904d54708820b98"
+      "bytes": 2393,
+      "sha256": "fd7911bd70b0a3f17522e0f956e9f5c9477be50636d386e329c72bdb06ab8774"
     },
     {
       "path": "apps/desktop/voice-service.mjs",
-      "bytes": 20903,
-      "sha256": "551fb98ad7c5767a66081f78703cd804a738122360797a294b93e703a038ddb7"
+      "bytes": 20980,
+      "sha256": "34ad908661109290ba5c9664ff1f841dd6b19c9923aec9500c14418c2ff63df6"
     },
     {
       "path": "apps/desktop/voice-training-service.mjs",
@@ -2839,8 +2894,8 @@
     },
     {
       "path": "apps/desktop/web-page-reader.mjs",
-      "bytes": 7054,
-      "sha256": "6bfbd9ea815947cb2959f15e1dc2b1a1be5b5d7d8600357a95dbe33f285db270"
+      "bytes": 7001,
+      "sha256": "4d603f37415d5c537d5550a7cc57b8f3612842e15eedc822a13c97c278f5bec9"
     },
     {
       "path": "apps/desktop/web-search.mjs",
@@ -3169,8 +3224,8 @@
     },
     {
       "path": "assets/default/capri-face-gestures.json",
-      "bytes": 6337,
-      "sha256": "ec50da4b21087f5d25026f8aeecb1299e42d66b1d9981d99bc2887bb5024051b"
+      "bytes": 9921,
+      "sha256": "d04af40069e8878076d08f9d05818dc12bb27284860e655cb65a3d07c249cfd6"
     },
     {
       "path": "assets/default/capri-face-gestures.png",
@@ -3179,8 +3234,8 @@
     },
     {
       "path": "assets/default/capri-face-poses.json",
-      "bytes": 357,
-      "sha256": "e4d9ba98766ef6efe6c5f6b8f1bd55c64d47b48d10dd04803a443bbc2b90c46c"
+      "bytes": 553,
+      "sha256": "bf97a31f30c872982b81c0c98530a7a5d86649ef969cc6b5d80f37e5cdd25739"
     },
     {
       "path": "assets/default/capri-face-poses.png",
@@ -3249,8 +3304,8 @@
     },
     {
       "path": "assets/default/hanging-cels/geometry.json",
-      "bytes": 360,
-      "sha256": "21d03900183561f9db0ea5bf422b460697204e91093db37784f9b14ca328d9c3"
+      "bytes": 386,
+      "sha256": "1e9b5d88b021f5ba709175f978eea27bef95695a3f25276fc4be902809e379c9"
     },
     {
       "path": "assets/default/hanging-cels/hang-catch-breakdowns.webp",
@@ -3454,18 +3509,18 @@
     },
     {
       "path": "config/installer-survey-text.json",
-      "bytes": 38153,
-      "sha256": "f2e0c74d8ff4937a3f977ce956dfdd088137ac45ccfdf525ab45de80737f9e48"
+      "bytes": 39005,
+      "sha256": "ffeec8179fbe9d2b2aef6ff335af3b836d36948758dc9b896f2abe41ce5f82d5"
     },
     {
       "path": "config/installer-text.json",
-      "bytes": 1225375,
-      "sha256": "512361a3a58328adf536890e39ad7cb4bdd288d66c24840f950a939f427069b4"
+      "bytes": 1225591,
+      "sha256": "d8b1f2c1a07dddb76f33d65b9c66b98b5fa946c604e2d7fdfb67325fbdc98ce1"
     },
     {
       "path": "config/installer.json",
-      "bytes": 3569,
-      "sha256": "8ecf419247a68b3a868fc11c9a5845946e7d2331d2c6fde69e216fb968b24cd8"
+      "bytes": 3730,
+      "sha256": "d7f97cb8ca35927556b6a6f15252d6a90115f8dfab42ac4df6759abca089056b"
     },
     {
       "path": "config/interface-glossary.json",
@@ -3494,8 +3549,8 @@
     },
     {
       "path": "config/memory-estimates.json",
-      "bytes": 1789,
-      "sha256": "7e48f9d83d69d5c1e9d6a5ccf8a87f9f2cfe6af56f70dff0bc3c7a24743bd14e"
+      "bytes": 1837,
+      "sha256": "7d58bcbdc7c3db3d8d00539c2f23fe4fbc47511e5f29f691c9f1d4116d3680cd"
     },
     {
       "path": "config/multilingual-candidates.json",
@@ -3545,7 +3600,7 @@
     {
       "path": "config/release.json",
       "bytes": 85,
-      "sha256": "0ac16b84a2d5fbdae5185708671ad3bae90e8a910721a4bc973ed923f1fd0dc0"
+      "sha256": "8e2af8f9358513b5315313a640a97b5e8d981a99b7f0bf09dcb5c1d3ef61b6aa"
     },
     {
       "path": "config/request-router-corpus.json",
@@ -3709,8 +3764,8 @@
     },
     {
       "path": "docs/amd-voice.md",
-      "bytes": 4667,
-      "sha256": "409ead087aad79a4abea02c92cbcf455f13aa2488997589572e7db138945d3af"
+      "bytes": 5316,
+      "sha256": "c5c79bdba3a0dfb594b011c9f4f5555a118300e8edfd4e7104e7d27d04352af7"
     },
     {
       "path": "docs/application-actions.md",
@@ -3724,8 +3779,8 @@
     },
     {
       "path": "docs/audit/npm-sbom.cdx.json",
-      "bytes": 517336,
-      "sha256": "276f68b4c02b39fcc3368ea5e13bf593c088d3447df3dc46dc40c8a9b698af1b"
+      "bytes": 520728,
+      "sha256": "0d183779f09f8c23a67130b905d6abc8aabcc6a0ee1131b5b8bf56c8e455aa79"
     },
     {
       "path": "docs/branding.md",
@@ -3894,8 +3949,8 @@
     },
     {
       "path": "docs/external-api.md",
-      "bytes": 5372,
-      "sha256": "6d233afff7a9967aa6ba981ee5f36f4b8d93a2cc8e29790d91ae995c5747465a"
+      "bytes": 6172,
+      "sha256": "c84fbb8ba25ad27022789a2d2df948f49b7336aaed228d84d96959eff2b9fbba"
     },
     {
       "path": "docs/external-tts.md",
@@ -3929,8 +3984,8 @@
     },
     {
       "path": "docs/installation-wizard.md",
-      "bytes": 35317,
-      "sha256": "a33a1b8ed71cf32228ae050e2346bcb15da0d242ca7c4ce1dce8c902a39f2e81"
+      "bytes": 35300,
+      "sha256": "bd395bd79ff7cdbc1fe8e49f6d4de07cbfd06bc76ab76483031bb1afce1ae2ee"
     },
     {
       "path": "docs/installation.md",
@@ -4029,13 +4084,13 @@
     },
     {
       "path": "docs/localization.md",
-      "bytes": 7021,
-      "sha256": "f3adf0bc636dce1d0b697d0befd0772d59a85763466cb509a703238977437d4f"
+      "bytes": 7041,
+      "sha256": "308c868d922a9691b0989d286267bbf203151c96a1e0b66bcc00a82e1e3bbe3c"
     },
     {
       "path": "docs/macos.md",
-      "bytes": 3076,
-      "sha256": "3eb637c2889db0b53063d052004fb2cdec26ef29d08fd3ea37f5ce4623caa445"
+      "bytes": 3090,
+      "sha256": "397dccabbf1f8899c5142607d9e937227c278932b1a0a6397a55bf9033336cc1"
     },
     {
       "path": "docs/model-devices.md",
@@ -4309,8 +4364,13 @@
     },
     {
       "path": "docs/releases/v1.3.0.md",
-      "bytes": 1851,
-      "sha256": "5d4c953ea344f458ed7f4a17030e9b360ebac2f005282bc89518f1d0cb471337"
+      "bytes": 1721,
+      "sha256": "b199a3c811e782276e1a6ddcc1b394f24228bead7b96cecaeadd1a4a1c349bab"
+    },
+    {
+      "path": "docs/releases/v1.3.1.md",
+      "bytes": 4032,
+      "sha256": "8ba1be5164342a58e0683a8cd9fb0d31bdcac273ea6eb8b768831da1c4aa14df"
     },
     {
       "path": "docs/request-router.md",
@@ -4354,8 +4414,8 @@
     },
     {
       "path": "docs/spotify.md",
-      "bytes": 17335,
-      "sha256": "12db235b8e5e19dc5e070b4d155ba7d83a53adb113bd86cf8f6f4b76c3d2450f"
+      "bytes": 17397,
+      "sha256": "ecbfa6247b070b4dab913a87225e3b81f10891132e47f1eab6a7f6662031fa5c"
     },
     {
       "path": "docs/support-payments.md",
@@ -4435,7 +4495,7 @@
     {
       "path": "integrations/asr_runtime/bootstrap.py",
       "bytes": 889,
-      "sha256": "e364991f9d449796e99b6fc71247f0a963c9e4c265b1e4e896c2213845883b52"
+      "sha256": "88a9a188bce6fffe28431e77b6fcfecab02c43413310b1cb0ba77dd02cf4660b"
     },
     {
       "path": "integrations/asr_runtime/model.py",
@@ -4559,8 +4619,8 @@
     },
     {
       "path": "integrations/desktop-actions/service.mjs",
-      "bytes": 13820,
-      "sha256": "9503eb6495da6c24f5ff611c72908f8f7356175517621eb8b5356d6a365c088f"
+      "bytes": 13780,
+      "sha256": "10efdc876285d5e4d9b27d87d687de1b94a808c090531685cd2382c7ee6818fd"
     },
     {
       "path": "integrations/desktop-actions/settings.mjs",
@@ -4584,8 +4644,8 @@
     },
     {
       "path": "integrations/filesystem/permissions.mjs",
-      "bytes": 8568,
-      "sha256": "23dc08ce44285ef76d5708f3ee090b57d6996a4dd1a828dbe18c82b579e7f2ba"
+      "bytes": 8517,
+      "sha256": "ceda32d6ceaafeca1a07d5fde2257e51a8074b0e0e9a92f7524abed96dbcd24d"
     },
     {
       "path": "integrations/filesystem/service.mjs",
@@ -4639,13 +4699,13 @@
     },
     {
       "path": "integrations/openclaw-compat/README.md",
-      "bytes": 6761,
-      "sha256": "217fd2422cd21dc1571ce5f1bedad6c9644632e17bf2f23f715191f6eeb0e01f"
+      "bytes": 6755,
+      "sha256": "3c5bf95edda7e9b75cdb980e4a86ae9e125ace9c8301bd54a55cb546e63df4a8"
     },
     {
       "path": "integrations/openclaw-compat/patches.json",
-      "bytes": 34106,
-      "sha256": "8d8bb434b850d600d37c4a2cade47c31c49877de699ec958443320c3e0e3f02e"
+      "bytes": 38258,
+      "sha256": "37b8907231fd6a40150bfc8dd0e17700b4f3f7143b62d9c2d9bbfb9eacb05d37"
     },
     {
       "path": "integrations/perception/context-service.mjs",
@@ -4719,8 +4779,8 @@
     },
     {
       "path": "integrations/spotify/configuration.mjs",
-      "bytes": 1711,
-      "sha256": "5820a43146e5e0e26417f2c2cee83cff32b211bc59359eeafd7014dee1b5c794"
+      "bytes": 1706,
+      "sha256": "56e48f4687d2ebf9a3069668f3ed9e6ac1bf46bf8b802c6301b086d7eccb3f2b"
     },
     {
       "path": "integrations/spotify/index.mjs",
@@ -4819,8 +4879,8 @@
     },
     {
       "path": "integrations/voice_runtime/host.mjs",
-      "bytes": 6388,
-      "sha256": "a1334e0759105359654922bc376d369dd47cbb2ac0c45fc9dd5618a259842e91"
+      "bytes": 7284,
+      "sha256": "8def36bc59e732369404d6f5cb3fc8e0d1ca01294b257ebabc28d2a18fde1914"
     },
     {
       "path": "integrations/voice_runtime/inference.py",
@@ -4869,8 +4929,8 @@
     },
     {
       "path": "integrations/voice_runtime/readiness.mjs",
-      "bytes": 1100,
-      "sha256": "7a4ae379404d719958f6f68930811a9f23c8f6c817484cdc94e28949657a9e71"
+      "bytes": 1290,
+      "sha256": "400feaaa33a3006ceba60f6e36a4813dba1e0aa726f98e4000ddfe254ac06eb9"
     },
     {
       "path": "integrations/voice_runtime/reference_memory.py",
@@ -4884,18 +4944,18 @@
     },
     {
       "path": "integrations/voice_runtime/server.py",
-      "bytes": 12370,
-      "sha256": "598d0280b477640766aa7cdd3d97fcb248b06714e9323db06c49627c7e3f21d5"
+      "bytes": 12982,
+      "sha256": "931d67f12a76b82841f019a11ed8e750bb557daad40b2d6a2023d3cdbb33c469"
     },
     {
       "path": "integrations/voice_runtime/startup-error.mjs",
-      "bytes": 686,
-      "sha256": "cec902d8edc52231910c0b5c0c002b772dbfb36a1b0f0c181a491d5b5052f5da"
+      "bytes": 2348,
+      "sha256": "4e80478055259b05a9f6b941da7f92b0226918bf4e2d7134650a2f59be6cc35d"
     },
     {
       "path": "integrations/voice_runtime/startup_failure.py",
-      "bytes": 1137,
-      "sha256": "08d7d46b9282b9a6bed2c886c0ebb1c32f6d89135bb880810a3b5c8649c70d18"
+      "bytes": 2901,
+      "sha256": "978a88c551997194bbd233d56701a0abae0a3834c8f9859656e2d0ae0219df8e"
     },
     {
       "path": "integrations/voice_runtime/text.py",
@@ -5024,18 +5084,18 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 284978,
-      "sha256": "f16ae9aa087e23967f53f3a7764f6cdb8ab0f87946e30b9efbce08edf5d3cc55"
+      "bytes": 284990,
+      "sha256": "e60c2ba5c6643a7079fae6b63a9259d70114e6f8012451fd26af14371ab8d7b5"
     },
     {
       "path": "package.json",
-      "bytes": 5494,
-      "sha256": "ce5988f848fc527469fc678f527e2f1347961c45b39e7b352158b94a9b8b2407"
+      "bytes": 5526,
+      "sha256": "3b91cb47a24a1a8a83c8b2c784b1855cd9068022ecaee12e7fa1f7fc40f19067"
     },
     {
       "path": "packages/core/package.json",
       "bytes": 198,
-      "sha256": "21184bcd39cd7277e4e41a508a0232412753b7db27f77f66271712a4450063a8"
+      "sha256": "8c33f93484fb6cc5bc8ca7fb800b80b33b3a5ebe7fb823dc4ed51f02ca55818d"
     },
     {
       "path": "packages/core/src/index.mjs",
@@ -5079,8 +5139,8 @@
     },
     {
       "path": "packages/installer/src/engine.mjs",
-      "bytes": 36032,
-      "sha256": "7a35bce6912b8055d7eefc268d5fd7403244e940dcb2e88032c9bf1874b24960"
+      "bytes": 36260,
+      "sha256": "b1138d67816caf2f47be312d4fb17d4bcf5e607d9251d0625057cbbe8fc7d2ff"
     },
     {
       "path": "packages/installer/src/lock.mjs",
@@ -5114,8 +5174,8 @@
     },
     {
       "path": "packages/installer/src/policy.mjs",
-      "bytes": 11436,
-      "sha256": "5197864546bfc18f4f95418a349edcddc560988e3c4a2afae34cc718b6003b4d"
+      "bytes": 11350,
+      "sha256": "ecafcc499f6ecd2625a2d79a99296d6896e5c6573758876fc5885bc7f6a5e5e5"
     },
     {
       "path": "packages/installer/src/ports.mjs",
@@ -5134,8 +5194,8 @@
     },
     {
       "path": "packages/installer/src/speech-components.mjs",
-      "bytes": 12374,
-      "sha256": "9c98a923d974d761665a846b1c9ffda48c543a879679dd92b2a73bbe963c688a"
+      "bytes": 12523,
+      "sha256": "5d213dfc179db7f428f78c33733ed840a4cbf2fc11ed4739c7f909c11b0ddc5b"
     },
     {
       "path": "packages/installer/src/storage-estimate.mjs",
@@ -5144,8 +5204,8 @@
     },
     {
       "path": "packages/installer/src/uv-runtime.mjs",
-      "bytes": 3787,
-      "sha256": "4671917610c34c544f0b754edadc28fede8c2dad33dc268ffd29089130787324"
+      "bytes": 4151,
+      "sha256": "cf4af2b3dc87b0b77703e97b679dacd1389f11401a6d9a3166ea8231293e9cec"
     },
     {
       "path": "packages/installer/src/voice-catalog-prepare.mjs",
@@ -5254,8 +5314,8 @@
     },
     {
       "path": "packages/installer/windows/launcher.cs",
-      "bytes": 13619,
-      "sha256": "971c873791975b24e2110af6378e0acb07144fb7d309023c772873bf09196493"
+      "bytes": 13805,
+      "sha256": "6f24df33e4c2c619c19d4b6c84c3c5087e1aac9b7634c22ec873627d9cecb5d9"
     },
     {
       "path": "packages/installer/windows/launcher.manifest",
@@ -5339,13 +5399,13 @@
     },
     {
       "path": "packages/installer/windows/uninstall.ps1",
-      "bytes": 34941,
-      "sha256": "e9a9ba227c618c93bfd255ab17272047104e7de0cff95a665e95bace0aa72f74"
+      "bytes": 36343,
+      "sha256": "c85151deff852f70b6fece7ad1bedfd61a6e6b4566d310b571cf24fa83ab3fdf"
     },
     {
       "path": "packages/installer/windows/wizard-ui.ps1",
-      "bytes": 146656,
-      "sha256": "662c38c7b9db8e59ba760f1f8a6456b8f8d19471d6164bb6b6813f29f78263c4"
+      "bytes": 146853,
+      "sha256": "d21256f4c4546d1854a112111fb29b1ee94e9e771d6e707417b5e8de9d0567bb"
     },
     {
       "path": "packages/installer/windows/wizard.ps1",
@@ -5359,8 +5419,8 @@
     },
     {
       "path": "packages/runtime/bin/capri.mjs",
-      "bytes": 4752,
-      "sha256": "86b7be504ba068c0c96c761e86621a40e98e0033fe880e06b545cb23154d19db"
+      "bytes": 4808,
+      "sha256": "58e320262223b74fe8fb709808203debb41e70d78141442dba0486f5bd564a25"
     },
     {
       "path": "packages/runtime/bin/core.mjs",
@@ -5369,8 +5429,8 @@
     },
     {
       "path": "packages/runtime/bin/gateway-host.mjs",
-      "bytes": 2037,
-      "sha256": "0d0de8bfff9805c161103c32987170b375a89f44538a055b971b9bffdfd16bd6"
+      "bytes": 2891,
+      "sha256": "674438be79ddd103fc059bceb97cb085d31dee92cbbee4569db2f27acba0e5f2"
     },
     {
       "path": "packages/runtime/bin/llama-host.mjs",
@@ -5405,7 +5465,7 @@
     {
       "path": "packages/runtime/package.json",
       "bytes": 294,
-      "sha256": "87fc995932cd6c1a2ed5a8b70ccc7efe0f1605a868213d0aa5ae35a194d3d019"
+      "sha256": "3458bc06606cd032b1a706beb6c7df5c47b40036d74338b467c0e05fe4ef2095"
     },
     {
       "path": "packages/runtime/src/atomic-json.mjs",
@@ -5429,13 +5489,13 @@
     },
     {
       "path": "packages/runtime/src/config/context-policy.mjs",
-      "bytes": 4796,
-      "sha256": "343fa9d0500e4e4d273ab32edfe46c4f94bf1cc5080bd24a80e95bf2d7a3f722"
+      "bytes": 5898,
+      "sha256": "d90cd035d8c18c32c15110f822e68bb4abebb07e9e9da9295a7b193efc3b08b8"
     },
     {
       "path": "packages/runtime/src/config/inference-profile.mjs",
-      "bytes": 2005,
-      "sha256": "c1f1e82f824b2261eddf154175684865baf1be11aa3a65c1bfbe6237e24b2037"
+      "bytes": 2794,
+      "sha256": "52cc69a6f28f835fbd4af3265765c61da8b2c1eff05f0d8f0b0b9413ef6596d2"
     },
     {
       "path": "packages/runtime/src/config/inference.mjs",
@@ -5459,8 +5519,8 @@
     },
     {
       "path": "packages/runtime/src/context.mjs",
-      "bytes": 13800,
-      "sha256": "22ec7bc0ade2575f308acfc29e9cdd2d2ed34c858ae134d05e2a81457f619596"
+      "bytes": 13771,
+      "sha256": "7fcd3608fc0d28580e8d86913c49eb47e47a0097148c4bdc24ccabf5c376df05"
     },
     {
       "path": "packages/runtime/src/default-avatar.mjs",
@@ -5469,8 +5529,8 @@
     },
     {
       "path": "packages/runtime/src/desktop-launcher.mjs",
-      "bytes": 3614,
-      "sha256": "30d3119e41be81bbb964b3afba4fcced8e676e27ae74b44551ef1fa49bc21e94"
+      "bytes": 3923,
+      "sha256": "99d797dca36f915f2d612f0cfc1d2bea832f6db741849af3283d62fa5ca51be1"
     },
     {
       "path": "packages/runtime/src/diagnostic-log.mjs",
@@ -5509,8 +5569,8 @@
     },
     {
       "path": "packages/runtime/src/hardware/memory.mjs",
-      "bytes": 4232,
-      "sha256": "437b95ae04350f2c223af0b292391b8745cab69e5a5e7710a0e1f3d8298141da"
+      "bytes": 5832,
+      "sha256": "2220ab696ad72216576dbb6140d5facd246afab1e5dd2d366f1cbde379a7cf74"
     },
     {
       "path": "packages/runtime/src/hardware/model-catalog.mjs",
@@ -5529,8 +5589,8 @@
     },
     {
       "path": "packages/runtime/src/hardware/model-profile.mjs",
-      "bytes": 4060,
-      "sha256": "4c6067cb72e1051837e2dfbfefb610b5c88ed58467c476ffb0edb852f44fba3d"
+      "bytes": 4049,
+      "sha256": "8cc5457b93feeae4a264a73452e1373fa18ab569d1a51d6f1e92b62ffad0b5a6"
     },
     {
       "path": "packages/runtime/src/hardware/model-recommendations.mjs",
@@ -5554,8 +5614,8 @@
     },
     {
       "path": "packages/runtime/src/hardware/voice-gpu.mjs",
-      "bytes": 917,
-      "sha256": "4db389e2e87c64f9754ff7188cc2bd98e3970e03a071c9481156367ccd78a06c"
+      "bytes": 2238,
+      "sha256": "6dad91fd26b9741dbacb1dcb269e8fbd96142bfea81f37bc6545e9b3c227d670"
     },
     {
       "path": "packages/runtime/src/hardware/windows-gpu.cs",
@@ -5588,6 +5648,11 @@
       "sha256": "12a4b79de14b2dade936e1e23f9ab6de61defd5f858afc6ac081f4e99b4c7b5e"
     },
     {
+      "path": "packages/runtime/src/host/gateway-diagnostics.mjs",
+      "bytes": 1938,
+      "sha256": "942cba34df7aebe6780b5a2f39392e3f9018f7afce97dcf199b7dd39d58d21e1"
+    },
+    {
       "path": "packages/runtime/src/host/launch-receipt.mjs",
       "bytes": 1066,
       "sha256": "c768c9f9e2017ac29357592c60b5c3448d4c7cf15cc2d7c46ae5cf88b74cc47c"
@@ -5609,8 +5674,8 @@
     },
     {
       "path": "packages/runtime/src/host/processes.mjs",
-      "bytes": 10597,
-      "sha256": "0bed0ef96e427741afcc54e19da24d1538810ed1c9befdfbaac2da86e668a06c"
+      "bytes": 10833,
+      "sha256": "eda0fde831ce8204220b644e8db13a33dc24eb38b643931811e42b6c066d44b9"
     },
     {
       "path": "packages/runtime/src/host/readiness.mjs",
@@ -5684,8 +5749,8 @@
     },
     {
       "path": "packages/runtime/src/privacy-log.mjs",
-      "bytes": 8336,
-      "sha256": "10353e66373739c0bedd7e89b1174510c34be25a5cadf6720b5dd90583bf7901"
+      "bytes": 9110,
+      "sha256": "08a28ef6a01467510c4f3d5dcae8f2e12e339a52672b6b0c05745c2629440b30"
     },
     {
       "path": "packages/runtime/src/providers/core.mjs",
@@ -5719,8 +5784,8 @@
     },
     {
       "path": "packages/runtime/src/providers/llama-bridge.mjs",
-      "bytes": 18350,
-      "sha256": "b18afac94ace01b8db590cf3b516e06ad03e985a92ccd2939b342c77c4a00fec"
+      "bytes": 18136,
+      "sha256": "0a3f8fa9e1f7979455f1126bda2a2d65600775f98d54c910a33de7626285440a"
     },
     {
       "path": "packages/runtime/src/providers/llama-model-store.mjs",
@@ -5789,8 +5854,8 @@
     },
     {
       "path": "packages/runtime/src/providers/services.mjs",
-      "bytes": 8743,
-      "sha256": "1dd7fb47693893b962b648b104293a0189b2732e3028fd6b0b30d2d4b7263712"
+      "bytes": 9671,
+      "sha256": "9ab130889a7752e3740589a5e2b7b3e4e2cae4251bf84793eb8b01458f3fe9ab"
     },
     {
       "path": "packages/runtime/src/response-probe.mjs",
@@ -5835,7 +5900,7 @@
     {
       "path": "packages/skill-sdk/package.json",
       "bytes": 203,
-      "sha256": "aa32022314fe445a94f232e93a7b882c4e384b5277c3a0e7c63a6a3eb65795ab"
+      "sha256": "42ad6e79c103227261e5e3a570dc5fe250c9046c03b05a9cbcc8a4df9ece79f5"
     },
     {
       "path": "packages/skill-sdk/src/index.mjs",
@@ -5845,7 +5910,7 @@
     {
       "path": "packages/skills/package.json",
       "bytes": 200,
-      "sha256": "8753725ad2ef9371858face4df1efe4f5110773060349f160e78cfa399867309"
+      "sha256": "ba1e25ed1cddeb659c8bf3aa0026f02d408df98e0b1b4ec77b89f27c599552e3"
     },
     {
       "path": "packages/skills/src/action-tools.mjs",
@@ -5859,8 +5924,8 @@
     },
     {
       "path": "packages/skills/src/avatar/commands.mjs",
-      "bytes": 5884,
-      "sha256": "e01e737e6d6c35f24d2f191d38629243e3c0fdd1825833b8f8e2cdb38e8685c8"
+      "bytes": 5928,
+      "sha256": "25d0780a796c80fec6f12952b10d743669bd28216453c58d835a4f2b28d40132"
     },
     {
       "path": "packages/skills/src/avatar/index.mjs",
@@ -6019,8 +6084,8 @@
     },
     {
       "path": "packages/updater/src/transaction.mjs",
-      "bytes": 18199,
-      "sha256": "cda04ce4152385896b5c4def95e4b118dd7556b6195decf3256da209e0321e35"
+      "bytes": 18689,
+      "sha256": "ca2d0c84af536d2953077250a64ca8ddea0f22d2edbf9aa1eb8c8606dab968bf"
     },
     {
       "path": "packages/updater/windows/update-host.cs",
@@ -6539,8 +6604,8 @@
     },
     {
       "path": "tests/api-model-startup.test.mjs",
-      "bytes": 16618,
-      "sha256": "6c75c628ec19b0a417ed5340d1c48c2a1a2471fdf9ffc14cf1676189fb7b6c1d"
+      "bytes": 16599,
+      "sha256": "6130561bfae760449b5ac15367feb6a3f8bb70d8adf865db7afbc941032b6bb0"
     },
     {
       "path": "tests/application-access.test.mjs",
@@ -6564,8 +6629,13 @@
     },
     {
       "path": "tests/asr-startup.test.mjs",
-      "bytes": 14726,
-      "sha256": "fe28dc5294422bdda91a78ae58b6ed69e8d4d304636123fd960ebee130d410ba"
+      "bytes": 15956,
+      "sha256": "1050e2533e0519145febe7023d1cabd74d4a9313ac78d1497f1638b8a14f93c6"
+    },
+    {
+      "path": "tests/asr_bootstrap_test.py",
+      "bytes": 2220,
+      "sha256": "d9a6ec5284fa06a715caa1264a7525cf6389884dcef4a0e37d1370ee3f78320f"
     },
     {
       "path": "tests/asr_languages_test.py",
@@ -6623,6 +6693,11 @@
       "sha256": "b37a54f6b97f20111330cc9d9c13f0cad8d8454478273d00fd4068fcc0f4c6da"
     },
     {
+      "path": "tests/avatar-colors.test.mjs",
+      "bytes": 15401,
+      "sha256": "3803e96953467b81109029868e950a2ca045f1a135bf74cdcdb165f5e9359461"
+    },
+    {
       "path": "tests/avatar-composer-bridge.test.mjs",
       "bytes": 11926,
       "sha256": "e80530eae36c106341cf0b4e250fd90b0d77c077150900ce422ee2db02f44362"
@@ -6646,6 +6721,11 @@
       "path": "tests/avatar-overlay-stacking.test.mjs",
       "bytes": 3592,
       "sha256": "84b9f20b9d1e8a5e6ef56427bdea4f902427a22dafc0b7459a1781f22bfbe953"
+    },
+    {
+      "path": "tests/avatar-recolor.test.mjs",
+      "bytes": 2854,
+      "sha256": "bfe182e860c4070258be25b8334be3d0d78c43a64de754772f0fe56dfbdd7510"
     },
     {
       "path": "tests/avatar-roaming.test.mjs",
@@ -6739,8 +6819,8 @@
     },
     {
       "path": "tests/capture-watchdog.test.mjs",
-      "bytes": 8227,
-      "sha256": "e2b0dae9a5e41c49574efa178b641fc1265978757e83ddbf216a1c7f8451922e"
+      "bytes": 10649,
+      "sha256": "db59a73a622e6d6820643b7cda2139d904daea15fdc82f1d251bc264aa264612"
     },
     {
       "path": "tests/chatgpt-plan.test.mjs",
@@ -6784,8 +6864,8 @@
     },
     {
       "path": "tests/coding-mode.test.mjs",
-      "bytes": 12868,
-      "sha256": "3bafe7a57d982d129147fb886de055680f58bd16d7e55ac09c812cc358bc9f67"
+      "bytes": 17185,
+      "sha256": "a5737e11bc221cec2ac652062b16fa8fd098857efafda8b937dc60b14d11db45"
     },
     {
       "path": "tests/coding-revisions.test.mjs",
@@ -6794,8 +6874,8 @@
     },
     {
       "path": "tests/community-links.test.mjs",
-      "bytes": 7336,
-      "sha256": "22b6888b10fde2b804e4a151de7dfde0abb10359c4a4b1f202e9cc013f615bc6"
+      "bytes": 7315,
+      "sha256": "34153395632b7e9a7194abd3c9781882c00075a0a731e674cdd70c9ba423980b"
     },
     {
       "path": "tests/compact-motion.test.mjs",
@@ -6839,8 +6919,8 @@
     },
     {
       "path": "tests/computer-control.test.mjs",
-      "bytes": 49538,
-      "sha256": "201156e5bb880bc020a3ce86fdfecaae7bc1cd246f99580faf819d43f0ed47e6"
+      "bytes": 50373,
+      "sha256": "3f8d62d0a3c0902469081a2d38073a3065afec5b8fd9edc9f6c929726c6c0350"
     },
     {
       "path": "tests/computer-steam-task.test.mjs",
@@ -6859,18 +6939,18 @@
     },
     {
       "path": "tests/context-maintenance.test.mjs",
-      "bytes": 3725,
-      "sha256": "e1e8d8f2e562dd3df0ac2754c9a04add03bdd8d8443b8849dd70cf765f7901f6"
+      "bytes": 6036,
+      "sha256": "0eac04e49c4268d8db123a638c75d4cc577058352f274d840b70a23b506ee1e5"
     },
     {
       "path": "tests/context-output-budget.test.mjs",
-      "bytes": 8411,
-      "sha256": "e69f05adc9e47a2f6706aa229c68bf3814d678bebaaa616a28bc6387176c5363"
+      "bytes": 10998,
+      "sha256": "025d25fce5c78938b712581af78c4cb370ce82419e3fadff1964cd992b706739"
     },
     {
       "path": "tests/context-policy.test.mjs",
-      "bytes": 7610,
-      "sha256": "f6021c96900484ed309bf130cea4342ec9835f9d3d8eb47b6e73dcaa4f10d4c0"
+      "bytes": 7603,
+      "sha256": "b79b1e5ff34252aa1beb35615176c055e6e31753b9db06a8094c9c961931b31c"
     },
     {
       "path": "tests/control-overlay.test.mjs",
@@ -6889,8 +6969,8 @@
     },
     {
       "path": "tests/conversation-performance.test.mjs",
-      "bytes": 4988,
-      "sha256": "4d17e0cf99f40f57c30e52ddb055626960748ea62fc9800367ce6512b6a555d3"
+      "bytes": 5505,
+      "sha256": "fd4eec9b7a08c2e18b08ae4f26be1534fd31c2931a33b117147db9ef5f024cb6"
     },
     {
       "path": "tests/conversation-route.test.mjs",
@@ -6929,13 +7009,13 @@
     },
     {
       "path": "tests/desktop-avatar-commands.test.mjs",
-      "bytes": 3215,
-      "sha256": "6be455eebc92344b38339efde6aa717f2a352571eb1586cd8b450f3cd6def429"
+      "bytes": 3486,
+      "sha256": "d1c0561fdaa0d08abc4694e4cc370c6be14454f313ff1fa034aadb7a7911c974"
     },
     {
       "path": "tests/desktop-avatar-detach.test.mjs",
-      "bytes": 83919,
-      "sha256": "cece20d1da2b4f2ed340fdf598eecb062837eb04c4d118a51a9ebd8ce11c51ab"
+      "bytes": 84167,
+      "sha256": "713f08a7349869186a8c67cfacf16b374cb20d5c2944706c5fea2d11123664a9"
     },
     {
       "path": "tests/desktop-avatar-layout.test.mjs",
@@ -6959,8 +7039,8 @@
     },
     {
       "path": "tests/desktop-chat.test.mjs",
-      "bytes": 100324,
-      "sha256": "057e861e80b8ecc3ce25aa13ec1137a247ce525bc455262e01c59a3a5ddf127f"
+      "bytes": 102858,
+      "sha256": "f7050d7e288476b92f4ccb9dddf83f3349868ac3ae702594b8223fc711192b81"
     },
     {
       "path": "tests/desktop-identity.test.mjs",
@@ -6969,8 +7049,8 @@
     },
     {
       "path": "tests/desktop-launcher.test.mjs",
-      "bytes": 5402,
-      "sha256": "bb77a68831df4b5a0cabe51a82d9bc4c9bfb36247dbea4bf5783f944c724d3fd"
+      "bytes": 5524,
+      "sha256": "6a2ca7408be84cf8d8b216ee5f06693c46d4cd7f837618a70aa3151dd6f2c922"
     },
     {
       "path": "tests/desktop-polish.test.mjs",
@@ -7004,8 +7084,8 @@
     },
     {
       "path": "tests/desktop-teleport-rust.test.mjs",
-      "bytes": 4349,
-      "sha256": "970bbafb0961bbaf0cad0fd06e2f782159dcd63f4ea730bd1d58303eb9aec674"
+      "bytes": 4276,
+      "sha256": "b4287da1cc643647133ceef8fa32b3944c6d625a6139ad3cc82b7128fb926bc4"
     },
     {
       "path": "tests/desktop-teleport-watch.test.mjs",
@@ -7019,8 +7099,8 @@
     },
     {
       "path": "tests/desktop-window.test.mjs",
-      "bytes": 5120,
-      "sha256": "83cb7a4a03fb08ca64af1df2223024da9f47e68ba9711798ce6535185523d717"
+      "bytes": 5704,
+      "sha256": "9a7fd84c4b40e1460991a187fd77c40063e914acadc6e57307f59dfa20b66dd0"
     },
     {
       "path": "tests/detached-reply-layout.test.mjs",
@@ -7034,8 +7114,8 @@
     },
     {
       "path": "tests/diagnostic-report.test.mjs",
-      "bytes": 31608,
-      "sha256": "2c1615bbb9a2a9187ec2d67ad66cd07b4365ad6540e326905ca10651057e1661"
+      "bytes": 33920,
+      "sha256": "621e18f91e0a3931d3b21347a916679c19157bf10bf643b732747afed6c41f2a"
     },
     {
       "path": "tests/diagnostic-resources.test.mjs",
@@ -7049,8 +7129,8 @@
     },
     {
       "path": "tests/dimming-mask.test.mjs",
-      "bytes": 806,
-      "sha256": "02c3e23c21628f77a843578f4c0b6ca265be74c8134a7098b99d05b603ba94bd"
+      "bytes": 850,
+      "sha256": "4190199354e2d8b449ba910b4a15fb4dd77fea90b7d23e1bea1327a8c1c49092"
     },
     {
       "path": "tests/dimming-settings.test.mjs",
@@ -7119,8 +7199,8 @@
     },
     {
       "path": "tests/filesystem.test.mjs",
-      "bytes": 12744,
-      "sha256": "5c419c43d4da88d2b2a8220a5287a9c3bf3bd4e894f3b9313044fa4fd88d7c0c"
+      "bytes": 12684,
+      "sha256": "be4a507d46074b19d42a6fcfca52f729b2bf14d1316443639dd207abc6df84ff"
     },
     {
       "path": "tests/fixtures/DesktopEditor.cs",
@@ -7139,8 +7219,8 @@
     },
     {
       "path": "tests/fixtures/installer-launcher-harness.cs",
-      "bytes": 5581,
-      "sha256": "22e06193077f1793be4445023b1b7908f96e72186410f68c582d1eaf56a3d32b"
+      "bytes": 5593,
+      "sha256": "2111de722ebb00a492392b434b8bd3b5c41598cf2001ff9f8ac5e65890371a42"
     },
     {
       "path": "tests/fixtures/installer-session-harness.cs",
@@ -7159,8 +7239,8 @@
     },
     {
       "path": "tests/fresh-context.test.mjs",
-      "bytes": 4838,
-      "sha256": "a06f32aa68bbfbd910833869d9a93db6da8fedf2477121fc2952d9f58f390f13"
+      "bytes": 4825,
+      "sha256": "73de89203f69c493024448bd7b3bd9c34c8c1fe8746891c41f155661d1418fd3"
     },
     {
       "path": "tests/full-computer-access.test.mjs",
@@ -7214,13 +7294,13 @@
     },
     {
       "path": "tests/idle-keep-warm.test.mjs",
-      "bytes": 7302,
-      "sha256": "0f599a0387ce11d7dac5ae4269349977fc5546ce5af6a1f16f410d39c76717da"
+      "bytes": 6536,
+      "sha256": "3d923247ebe880b86f8c2d7f39182e5c006c3e08589bf18d357204e1b7d346de"
     },
     {
       "path": "tests/inference-api.test.mjs",
-      "bytes": 84489,
-      "sha256": "aa6d0177602f5c76497db080ac0b20aacdbff043a0cc1aa48e142a16b680415b"
+      "bytes": 88790,
+      "sha256": "6312a6d7ff5483119c4836f9db598ec5ae9bfef4ab3d396a05e6a888de1ae65a"
     },
     {
       "path": "tests/inference-key-format.test.mjs",
@@ -7244,8 +7324,8 @@
     },
     {
       "path": "tests/installation-access.test.mjs",
-      "bytes": 6233,
-      "sha256": "4ce6360f2944ee32f102fa81f141540d773f213fc7aa69b4bc823e530b69167e"
+      "bytes": 6246,
+      "sha256": "95145d65c82210591ce43a7032509a94f2ccbfa70b053246ed746915a42980eb"
     },
     {
       "path": "tests/installed-app-picker.test.mjs",
@@ -7324,18 +7404,18 @@
     },
     {
       "path": "tests/installer-windows.test.mjs",
-      "bytes": 56400,
-      "sha256": "5d3c7964fc0c74c88756319a049c0362ed7de9f9d235d43da7408820322e3413"
+      "bytes": 57514,
+      "sha256": "bf0e66f262bf7e90fd1733cbeda23625322d7d91ba2201837592580ca12ab916"
     },
     {
       "path": "tests/installer.test.mjs",
-      "bytes": 59475,
-      "sha256": "6712d78d67c57d3818011f629344386ffa3d623f8faba66391ead704081b3bdf"
+      "bytes": 59891,
+      "sha256": "8e31d25ebc193d85c3df93e0034a1d8d53b63e60733aa247a9b9d4a7fc2d81e2"
     },
     {
       "path": "tests/interface-locales.test.mjs",
-      "bytes": 15942,
-      "sha256": "dda6567a99eff0f00f97cb9bb22bc86326675fae9e3ac34f84e2b66dad22588b"
+      "bytes": 16020,
+      "sha256": "bfeec92bcde53da3d806bec8868d36de6738686e1d893d21b2f6c538af15a787"
     },
     {
       "path": "tests/interface-theme.test.mjs",
@@ -7354,8 +7434,8 @@
     },
     {
       "path": "tests/language-settings.test.mjs",
-      "bytes": 8873,
-      "sha256": "499ceddfbb8f3fc2a14c1a84b8aecf2461e3373e9f652e319ccaa87657ecff2d"
+      "bytes": 9833,
+      "sha256": "3f98563464f22d45a5234bcd38c882c4968b717e301a559c18609486023498b1"
     },
     {
       "path": "tests/legacy-private-storage.test.mjs",
@@ -7363,9 +7443,14 @@
       "sha256": "50840f08394d159893d59b06ce5b9d12f7d146458ab9758cbc491ef6576e2eea"
     },
     {
+      "path": "tests/linux-system-voice.test.mjs",
+      "bytes": 4717,
+      "sha256": "02c70bd04c7247f91401ddd50d5c10126fd2c44dd06f1b67783f1e421e21c0ae"
+    },
+    {
       "path": "tests/llama-backend.test.mjs",
-      "bytes": 20302,
-      "sha256": "3ec387045ffc5fbfdc75e061edafcfd10d94a8da32d6632b62e7953c5db82963"
+      "bytes": 20250,
+      "sha256": "6e182a091d09959471d31f121f8da9661719c741eb981dda43a9cb2871d24c11"
     },
     {
       "path": "tests/local-model-folder.test.mjs",
@@ -7393,6 +7478,11 @@
       "sha256": "c1f7eb9f7b59a0350fd3381209d71948c82c9e74d5c5f3d589be6fcfde78f172"
     },
     {
+      "path": "tests/login-startup.test.mjs",
+      "bytes": 3676,
+      "sha256": "e7b9236ced194a76b71b67637e6bcd933e718c9d157ae7f2a0b430509cda32ee"
+    },
+    {
       "path": "tests/macos-llama-runtime.test.mjs",
       "bytes": 3070,
       "sha256": "be6e30db1ae9dfff67bd026f902d69ff8e111e2a5d1bea9e0de867d55cf8516d"
@@ -7404,8 +7494,8 @@
     },
     {
       "path": "tests/managed-shutdown.test.mjs",
-      "bytes": 9013,
-      "sha256": "ba2658459a0bdbb001e22953ae5f72bd1925e4170b8af07cba68556ee72fb7f4"
+      "bytes": 11126,
+      "sha256": "a2264fc6ee8c04c0d73302fd39c4c68c697383b1bcb466ab9716d676fb70fb7c"
     },
     {
       "path": "tests/memory-budget.test.mjs",
@@ -7414,8 +7504,8 @@
     },
     {
       "path": "tests/memory-monitor.test.mjs",
-      "bytes": 19359,
-      "sha256": "eff731fd90bc81cc6c1056ed85e6d78c1afbe3eac19bc328f646446362a32143"
+      "bytes": 20139,
+      "sha256": "d7fb0007d3cb45d51a02caf151656fb69f6cf8e0d63a28565c34fafca1717e1a"
     },
     {
       "path": "tests/microphone-button.test.mjs",
@@ -7425,7 +7515,7 @@
     {
       "path": "tests/microphone-on-start.test.mjs",
       "bytes": 2243,
-      "sha256": "043d8fab6de4827b585afc254140e770506fb5de58904ca9f9b2678891c2e66e"
+      "sha256": "cc34619929343347d63fe3900e2ade53b801429fb6c6d9abde48ff5b739323de"
     },
     {
       "path": "tests/microphone.test.mjs",
@@ -7574,8 +7664,8 @@
     },
     {
       "path": "tests/openclaw-compat.test.mjs",
-      "bytes": 7176,
-      "sha256": "edf273901759104e9c3ef543d7b7b7adef2437fd0a607c3906b208cf3b7065dc"
+      "bytes": 12113,
+      "sha256": "890187a12cd46c50008a20cf4624ecdba610f2e49b68b9fa65f94ad8652a08a1"
     },
     {
       "path": "tests/openclaw-continuation.test.mjs",
@@ -7609,8 +7699,8 @@
     },
     {
       "path": "tests/platform-updates.test.mjs",
-      "bytes": 3249,
-      "sha256": "2de4b304ba739edd203adbe6000ff33a1c6270b27995be256a7c2df1da94787b"
+      "bytes": 3238,
+      "sha256": "633cd79c990ea46386ce39ffc624f432fba44507565939b73f85473927b56346"
     },
     {
       "path": "tests/polish14.test.mjs",
@@ -7688,6 +7778,11 @@
       "sha256": "20de95e8e40cf760a7b1a1b8619bf9eb9d987a50d7d1e711a463d238d5afd206"
     },
     {
+      "path": "tests/resource-monitor.test.mjs",
+      "bytes": 5715,
+      "sha256": "78a7141a933ce5f6e94ecef7514e7ba7623710f94b5f9c2842dc7e497f28f3ee"
+    },
+    {
       "path": "tests/response-timing.test.mjs",
       "bytes": 13133,
       "sha256": "0913d02b688da3ec46de48316c426d09fc649dae70ea25e67f02707c01c58b97"
@@ -7704,13 +7799,13 @@
     },
     {
       "path": "tests/runtime-macos.test.mjs",
-      "bytes": 7571,
-      "sha256": "5498adb173d42d95bd19b38d1ace8c81e93c50b818972d18be11ef310c03d429"
+      "bytes": 7684,
+      "sha256": "c58bb44e20e7358e8fa2be83db3ba458bcc06495e05da0fb1527187ae4259f9c"
     },
     {
       "path": "tests/sandevistan-motion.test.mjs",
-      "bytes": 4362,
-      "sha256": "aef886710ebe111259160bd781dc9f0de1b2af07898315964ef060dcb77e7942"
+      "bytes": 4330,
+      "sha256": "203c673f3da6e590cda11d6705211416591c61b0d554aa35a089a2369e787f79"
     },
     {
       "path": "tests/saved-memory.test.mjs",
@@ -7749,8 +7844,8 @@
     },
     {
       "path": "tests/service-readiness.test.mjs",
-      "bytes": 2515,
-      "sha256": "4b0e568b58b3bbdd5c07d67ff2aefeb6a6eec1ae8422f24151d933eeefa284ed"
+      "bytes": 3425,
+      "sha256": "869e8a0a75187c41ad97bfb9adeb2cd2b4dae78669c044a4969d38094de1b74e"
     },
     {
       "path": "tests/settings-confirmations.test.mjs",
@@ -7764,8 +7859,8 @@
     },
     {
       "path": "tests/settings-window.test.mjs",
-      "bytes": 18502,
-      "sha256": "030c25462a5f2a6acaf771b72b4201128bac1ebc78e24bc497fd93e540431c4d"
+      "bytes": 19362,
+      "sha256": "c51f75a2c7f295f60736038dcaa8aa8ddf03d8d58df48fc9c2abf6e022f706c6"
     },
     {
       "path": "tests/skill-conversation-adapters.test.mjs",
@@ -7814,8 +7909,8 @@
     },
     {
       "path": "tests/speech-install.test.mjs",
-      "bytes": 24935,
-      "sha256": "48dbd033ae047c93faf0e890a7031715e19f421f972fb7e47f9f10a91a885a71"
+      "bytes": 27214,
+      "sha256": "48558f030b1f7b6912cd5484ae22268489975c6d890699e51646f6eb6c21b62d"
     },
     {
       "path": "tests/speech-settings.test.mjs",
@@ -7844,8 +7939,8 @@
     },
     {
       "path": "tests/spotify-settings.test.mjs",
-      "bytes": 7071,
-      "sha256": "1750fa7cd92133a6b7ad48def4616e2135724d975bd2886a7cb0507de9c70ccc"
+      "bytes": 8712,
+      "sha256": "90970c8aa885736e82db854534b2fe36f800dfb7b991e5065c6664d592dd903e"
     },
     {
       "path": "tests/spotify.test.mjs",
@@ -7854,8 +7949,8 @@
     },
     {
       "path": "tests/stable-bounds.test.mjs",
-      "bytes": 8220,
-      "sha256": "cb070cfac628641a6d2f731ef3f5764367e28c4e31773dcdd6ac0360417be9a5"
+      "bytes": 8022,
+      "sha256": "2bc44385ae1ca980b9318edddb7c12dbef8384bc5ea0693dcf4491aa6af79234"
     },
     {
       "path": "tests/startup-intro-assets.test.mjs",
@@ -7943,6 +8038,11 @@
       "sha256": "38f4518cd8354bd8c029669992248d5502cdd69cf3f7c9e72456f2e4ff644444"
     },
     {
+      "path": "tests/tray-menu.test.mjs",
+      "bytes": 1768,
+      "sha256": "e73b16b4eac837b298a193952b2d6b4122b8cf6dfdc8ffbcfbf0022371f742b5"
+    },
+    {
       "path": "tests/tray-only-windows.test.mjs",
       "bytes": 1327,
       "sha256": "fc283f25405bf5bae3796060a6f6d332f8ec6a831b801c41f0506da8dd2eca31"
@@ -7959,8 +8059,8 @@
     },
     {
       "path": "tests/uninstall-progress.test.mjs",
-      "bytes": 21758,
-      "sha256": "afc58c17c289f01ae2b3129d8887f05498b86030aafe64fd41a770c4f4eb1b69"
+      "bytes": 22174,
+      "sha256": "4fc4be3d80808c88612cbc8fd1c0a02c27418b69c1e459615e4345524410798c"
     },
     {
       "path": "tests/update-notification.test.mjs",
@@ -8014,8 +8114,8 @@
     },
     {
       "path": "tests/uv-bootstrap.test.mjs",
-      "bytes": 8386,
-      "sha256": "22af28e58a63192ee34efb6681dd4ef1407113c9377376c5f548143176a6afb4"
+      "bytes": 9120,
+      "sha256": "cf015c9a4b121bf7d0b0a22c01140fe75e655a4e41f05fdbd1461874423cdc5f"
     },
     {
       "path": "tests/uv-runtime.test.mjs",
@@ -8039,8 +8139,8 @@
     },
     {
       "path": "tests/v037-reports.test.mjs",
-      "bytes": 2372,
-      "sha256": "bf84de04133f4259a553e87e738c844cc61743f7077f9bbb779246adfddf7995"
+      "bytes": 3355,
+      "sha256": "64f6ac78047e8744f93fbe29323e9994a4f5874c6562ddebd2770aa3215c7f36"
     },
     {
       "path": "tests/visual-context.test.mjs",
@@ -8079,8 +8179,8 @@
     },
     {
       "path": "tests/voice-library.test.mjs",
-      "bytes": 28220,
-      "sha256": "9d6b8b81a66e19056e23941150360e1621283a4801471146bd119dcb46cc3973"
+      "bytes": 28742,
+      "sha256": "1a122206ae10be1036b6f74fb6d32d9e8bd608d0f351e3fdc746a495eb8519ed"
     },
     {
       "path": "tests/voice-model-panel.test.mjs",
@@ -8094,8 +8194,8 @@
     },
     {
       "path": "tests/voice-runtime-environment.test.mjs",
-      "bytes": 2376,
-      "sha256": "cf7eef791f381d5d3cbd3a464a5da07951da8ff28c2dc26b6401037d50b61634"
+      "bytes": 2328,
+      "sha256": "150c291e9a3f6eaca3511939294310d860f3a5bb08cc251adfcd7a720038b2dd"
     },
     {
       "path": "tests/voice-startup.test.mjs",
@@ -8149,8 +8249,8 @@
     },
     {
       "path": "tests/voice_startup_failure_test.py",
-      "bytes": 2114,
-      "sha256": "49756947052b576e28b1b7d9dd0ab7a8853a7050e63b8a84ee782661970c0274"
+      "bytes": 3008,
+      "sha256": "fc2e894ecfc49a3141c6a41566bdd850fc74ae19a4a7bba917213e188672766c"
     },
     {
       "path": "tests/voice_startup_test.py",
@@ -8469,8 +8569,8 @@
     },
     {
       "path": "tools/preview/music-beat-poses.html",
-      "bytes": 11169,
-      "sha256": "9cbab8dda43f86305311a52303926e45896013939a2b65b065e5dc6c8e1715a0"
+      "bytes": 8465,
+      "sha256": "80be7e2509ee00680db8c6bfa5fc54eaeca0a0d60ad3f59095a9f97f7a2b23c2"
     },
     {
       "path": "tools/preview/music-beat-poses.mjs",
@@ -8484,13 +8584,13 @@
     },
     {
       "path": "tools/release/build-installer.mjs",
-      "bytes": 5899,
-      "sha256": "2b02a943a8e9c3616aa6d112a75cda1f01dc4d8263848f3a468c3e26a211783e"
+      "bytes": 6221,
+      "sha256": "237bf50936c7beba837a8547d97ec38223679c1b0dbd30ff3bd74c21f887b148"
     },
     {
       "path": "tools/release/build-installer.ps1",
-      "bytes": 9006,
-      "sha256": "cd91cd3d8cfd2d4b6e88f600999b282ca59107340ffba40148ca25610f3f8c6f"
+      "bytes": 10065,
+      "sha256": "2f0dc2b648ce37ca057d23fabca92e58f9d4dbb4694d09f4e4bd1df20e01bc8e"
     },
     {
       "path": "tools/release/build-macos.mjs",
@@ -8729,8 +8829,8 @@
     },
     {
       "path": "tools/verify/settings-view.mjs",
-      "bytes": 1971,
-      "sha256": "16c879be388dfd9555e84d0acc33772a7f9ff3519f89fd803c75d8cab3068587"
+      "bytes": 2161,
+      "sha256": "498ca973d18b879f61381783c8343fd27e86445ff2dd190804eb8403a2eac802"
     },
     {
       "path": "tools/verify/verify-062-basics.mjs",
@@ -8744,13 +8844,13 @@
     },
     {
       "path": "tools/verify/verify-063-ui.mjs",
-      "bytes": 19629,
-      "sha256": "00cce9e5a12832edfe077b02d47ec8ace2407ce2e16b3c39f789d81ee5450b2b"
+      "bytes": 19528,
+      "sha256": "432bf99cd3fd9b8ca90b71de8e1c9ddef38f9dbca4a92c4e017666236989334f"
     },
     {
       "path": "tools/verify/verify-all-monitor-capture.mjs",
-      "bytes": 14771,
-      "sha256": "5c847ba61cac713bf20ae6e7c3a55843c0c56c1df1091d06ba83d0b3ec242aca"
+      "bytes": 14705,
+      "sha256": "f17d12d5fda8b2b82fed7b40118481c5b7f3b6b09db9c83636c8cd7b57084899"
     },
     {
       "path": "tools/verify/verify-amd-installer.mjs",
@@ -8944,8 +9044,8 @@
     },
     {
       "path": "tools/verify/verify-companion-settings.mjs",
-      "bytes": 28453,
-      "sha256": "d1e3cdd8786555a92cf69a96215bff493ffa7c108a9822e06a4f44c263b7edd2"
+      "bytes": 29115,
+      "sha256": "48f2fe9738322ec49f10b80486d7baa3e8105cb31a645867733203cbf2fa11d9"
     },
     {
       "path": "tools/verify/verify-companion-tools.mjs",
@@ -9034,8 +9134,8 @@
     },
     {
       "path": "tools/verify/verify-credits.mjs",
-      "bytes": 16472,
-      "sha256": "8d9cd7d57cfb4ff0a7007f1860a8c79c07ce953350f186a65c132b0c6c44be6d"
+      "bytes": 16443,
+      "sha256": "db0d8d7c779dee7247d4c03340dc044a2f3183cfa5c70cda3cdefbf59579b3b6"
     },
     {
       "path": "tools/verify/verify-desktop-ai-providers.mjs",
@@ -9049,13 +9149,18 @@
     },
     {
       "path": "tools/verify/verify-desktop.mjs",
-      "bytes": 40159,
-      "sha256": "d8f76c8dfc810ed3fb1b8af175eecb2e4228f902ca27b898eb3def046ededd83"
+      "bytes": 40121,
+      "sha256": "1a98aca779f3ff45c3ce4a9512d947755547171f203f93be05e4d69e8b85caa3"
+    },
+    {
+      "path": "tools/verify/verify-detached-limb-reset.mjs",
+      "bytes": 6900,
+      "sha256": "4e3212fcfce8ba94a83bc7cefa3306fc3eeee3f107ee6268ece0dea85fff1fff"
     },
     {
       "path": "tools/verify/verify-developer-settings.mjs",
-      "bytes": 8491,
-      "sha256": "db4a471e86597214e949966172d4a60ea7e63862f889d4705ddadb6b683072b6"
+      "bytes": 9601,
+      "sha256": "d31024498df653d0d8e89c6b390f8583799ba28dbe5ab93bb0c3f4c5bc6e53b3"
     },
     {
       "path": "tools/verify/verify-dialogue-style.mjs",
@@ -9069,8 +9174,8 @@
     },
     {
       "path": "tools/verify/verify-donation.mjs",
-      "bytes": 5155,
-      "sha256": "70681cb399eeada488365c356fbcd9a46fae16a71fc27e8129bbdc4bc3f0fc9f"
+      "bytes": 5134,
+      "sha256": "365f3f18c635a95cd470532334dee974bbcd0b8bdf1111f0e63b50edb688fd57"
     },
     {
       "path": "tools/verify/verify-duplicate-launch.mjs",
@@ -9094,8 +9199,8 @@
     },
     {
       "path": "tools/verify/verify-file-access.mjs",
-      "bytes": 7698,
-      "sha256": "321aa86644c6b9cef265be8d18b79a6e0e41426cbb740cc296988d96fb84d776"
+      "bytes": 7683,
+      "sha256": "527826dcea4aea5730f29530ee6686e4f2c963152db4e5421de771cb04c4d6b4"
     },
     {
       "path": "tools/verify/verify-filesystem-model.mjs",
@@ -9159,8 +9264,8 @@
     },
     {
       "path": "tools/verify/verify-interface-locales.mjs",
-      "bytes": 15963,
-      "sha256": "c75b1e4c54954566af9f2ef2e75f932f350a446309661649c1ad7f111f5f6f05"
+      "bytes": 16186,
+      "sha256": "e5e7201e9825d59b2cd15234c9ca7fb38141ee2a53ced376fdf390bc85677c55"
     },
     {
       "path": "tools/verify/verify-internet-mode.mjs",
@@ -9174,8 +9279,8 @@
     },
     {
       "path": "tools/verify/verify-languages.mjs",
-      "bytes": 15839,
-      "sha256": "7f3da767ded9dfaf609be8f429cebfc0b819b49a0289fe5eaaea2b5f6d8dc6d1"
+      "bytes": 18606,
+      "sha256": "ff04e6e622549de88bebf68e02dbf8f37b4e94cbe374f867b7e2e0980fa8ea54"
     },
     {
       "path": "tools/verify/verify-local-model-load-real.mjs",
@@ -9194,13 +9299,13 @@
     },
     {
       "path": "tools/verify/verify-memory-monitor.mjs",
-      "bytes": 18273,
-      "sha256": "f0ae7a1f610aa1f91402da3f82e7692ce64dd2c3ec5c620f752c2ddef1d42a99"
+      "bytes": 19505,
+      "sha256": "916ab1c5cdd68fc5a9952db0a71e16191d61072a7efe1ee23f684a2d2f540934"
     },
     {
       "path": "tools/verify/verify-memory-warning-actions.mjs",
-      "bytes": 6623,
-      "sha256": "10c0caa121fe2a26755e34c6d140c6e8a8c1adf8aa795e2b0d99bbf9bb5c28f7"
+      "bytes": 7928,
+      "sha256": "a7a2a2a5aa996ca7d791335a09ca0acf2f23ea08a5c9e3b825c91475ef97aa1a"
     },
     {
       "path": "tools/verify/verify-microphone-buttons.mjs",
@@ -9333,6 +9438,11 @@
       "sha256": "6e274e52751b574bce8b1a3e1e9901dd7a5b3ba694c0fcdf9d4572d26f3222dd"
     },
     {
+      "path": "tools/verify/verify-reply-window-stability.mjs",
+      "bytes": 6140,
+      "sha256": "5349434bc53620cb3bbc1ee125fc8c33f22dbdcb6200f6485114552d8e9bf0aa"
+    },
+    {
       "path": "tools/verify/verify-request-router.py",
       "bytes": 2263,
       "sha256": "3ff5faeb406202521c75edf740f0494885387c2258e3de7ee5100e1d7ecf8248"
@@ -9346,6 +9456,11 @@
       "path": "tools/verify/verify-resolve-assembly.mjs",
       "bytes": 7105,
       "sha256": "c4c67bac2b9b300536d9f77a5cb7387bc3ed33879c0be18e11f8f98a6c7ed9fe"
+    },
+    {
+      "path": "tools/verify/verify-resource-monitor-layout.mjs",
+      "bytes": 20070,
+      "sha256": "12d48be9c7cfb215a5af49591c16b86db1004968b515c73ed2d3b9424b745283"
     },
     {
       "path": "tools/verify/verify-restart.mjs",
@@ -9379,13 +9494,13 @@
     },
     {
       "path": "tools/verify/verify-settings-first-open.mjs",
-      "bytes": 9870,
-      "sha256": "6b3843d9b4d89e80f61c4380a9809dd95268b23f95282314022d24d2f4570b2a"
+      "bytes": 9941,
+      "sha256": "2279705fa3d224a1c6b3fd30fc01dcf73c070004852bd1c4cb6e23e45c7fa495"
     },
     {
       "path": "tools/verify/verify-settings-guide.mjs",
-      "bytes": 22709,
-      "sha256": "2e0e8127806ca428a56fcd85a9a58fd03f749b08b8c44e01af7715b88ea91454"
+      "bytes": 26617,
+      "sha256": "52eb1b18565d818ce9fc941bc807cb847b40c3e1c2b9841d90b3933e270aa8a5"
     },
     {
       "path": "tools/verify/verify-settings-layout.mjs",
@@ -9398,14 +9513,19 @@
       "sha256": "24585680cb3c6f95eb30b88fd91ae04f6b6fae423664f8359fa6030b304a0b9e"
     },
     {
+      "path": "tools/verify/verify-settings-navigation.mjs",
+      "bytes": 6055,
+      "sha256": "4645e0916bc438ef7162bc155fa550b77645bac80329f63db03dcce10000cc42"
+    },
+    {
       "path": "tools/verify/verify-settings-reset.mjs",
       "bytes": 8058,
       "sha256": "6a0e7de96a8eeee1bbbab498cbee1d925a5f9aec176b68b05a5e6a1c070a7d46"
     },
     {
       "path": "tools/verify/verify-settings.mjs",
-      "bytes": 50103,
-      "sha256": "b01eaeee7831d0215b5ead9eb3c6512d868e49b21618be64152d753e969aac90"
+      "bytes": 51583,
+      "sha256": "a88b55a5d868e027c7da09e40133d4e3eaf199285c49efa4bda17f270eb9fa36"
     },
     {
       "path": "tools/verify/verify-sleep-clicks.mjs",
@@ -9429,8 +9549,8 @@
     },
     {
       "path": "tools/verify/verify-spotify-settings.mjs",
-      "bytes": 8374,
-      "sha256": "1573c3a87197f367135d879dde756428852712c679450e9d5f8d0fdde77d4e82"
+      "bytes": 9486,
+      "sha256": "0752cf3d851a2d1f44bacfd9de21ea6673c040bcdb1a93a6837e32f923204406"
     },
     {
       "path": "tools/verify/verify-spotify-timeouts.mjs",
@@ -9449,8 +9569,8 @@
     },
     {
       "path": "tools/verify/verify-startup-updates.mjs",
-      "bytes": 16311,
-      "sha256": "6693bbec094b76ee0a0b26fc220239e543bd76071966054ca46675efc97fbe6c"
+      "bytes": 16302,
+      "sha256": "4781c9252977e6803281dd99fad66898fe08a02e6cdc70bfa76e6818f8bc0178"
     },
     {
       "path": "tools/verify/verify-system-audio.mjs",
@@ -9459,8 +9579,8 @@
     },
     {
       "path": "tools/verify/verify-teleport-arrival.mjs",
-      "bytes": 8129,
-      "sha256": "bec5c57ea4a22c243d6a8ecdc8d9c854e8b2e79d73114397162e62b72bceade7"
+      "bytes": 9569,
+      "sha256": "97701d59ccb563accc8a56d8107dbb872cfb455829ba936b31da2e00f9ac3a21"
     },
     {
       "path": "tools/verify/verify-text-selection.mjs",
@@ -9479,8 +9599,8 @@
     },
     {
       "path": "tools/verify/verify-updates.mjs",
-      "bytes": 9839,
-      "sha256": "bbb6a23b862567bf9d4920bcca668631bad558c4c8711f8bf27a828944a5d3e2"
+      "bytes": 10291,
+      "sha256": "a541216c66b6ea394e265998d09cd009eab621b23b66d2b7f8a9ba6a3a74a127"
     },
     {
       "path": "tools/verify/verify-v036.mjs",
@@ -9524,13 +9644,13 @@
     },
     {
       "path": "tools/verify/verify-window-dimming.mjs",
-      "bytes": 19081,
-      "sha256": "79b067607cbcb081515d6f4dc3a1c993035b7f58cdb796de27c822f7d499e91b"
+      "bytes": 35754,
+      "sha256": "1f69d6a2242e9c54530db53704df4f3b1e6985aaa2b35cab86ca8d5a9e17aea0"
     },
     {
       "path": "tools/verify/verify-window-resize.mjs",
-      "bytes": 9445,
-      "sha256": "ad66210a9355e3e25eb52f9c4f2d0a424b61344e6168faae089ec118c7a3e8a4"
+      "bytes": 9437,
+      "sha256": "9be4c78a02561b623df86fdfcb1718bcd3a87a9c2aee89cb8f2598ec3a8d0fde"
     },
     {
       "path": "tools/verify/verify-workflow-lifecycle.mjs",

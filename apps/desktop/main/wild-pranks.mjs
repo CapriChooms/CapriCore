@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { avatarArtKey } from '../renderer/avatar-colors.mjs';
 
 const duration = 1150;
 const prankDelay = (random) => (120 + 120 * random()) * 1000;
@@ -27,8 +28,8 @@ export function prankGeometry(point, display) {
 
 /** Plays a short, click-through effect using the existing desktop tick. */
 export class WildPranks {
-  constructor({ BrowserWindow, screen, now = Date.now, random = Math.random }) {
-    Object.assign(this, { BrowserWindow, screen, now, random });
+  constructor({ BrowserWindow, screen, getColors = () => undefined, now = Date.now, random = Math.random }) {
+    Object.assign(this, { BrowserWindow, screen, getColors, now, random });
   }
 
   tick(enabled, eligible) {
@@ -104,7 +105,12 @@ export class WildPranks {
       }
       view.showInactive();
       const rendered = await view.webContents.executeJavaScript(
-        `globalThis.playWildPrank(${JSON.stringify({ ...position, variant, duration })})`,
+        `globalThis.playWildPrank(${JSON.stringify({
+          ...position,
+          variant,
+          duration,
+          artKey: avatarArtKey(this.getColors()),
+        })})`,
       );
       if (this.run !== run) return false;
       if (rendered !== true) {

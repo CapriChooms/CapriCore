@@ -48,15 +48,21 @@ test('Settings window names resolve across conversation and interface languages 
 test('a direct request to wave is a local avatar command', () => {
   for (const text of [
     'Wave!',
+    'Can you wave?',
     'Capri, could you wave at me, please?',
+    'Hey Capri, can you please wave your hand?',
+    'Would you, please, wave hi for me?',
     'Капри, помаши мне рукой.',
     'Можешь помахать рукой?',
+    'Капри, можешь, пожалуйста, помахать рукой?',
     'Capri, fais-moi coucou !',
     'Acena para mim.',
   ])
     assert.deepEqual(desktopAvatarCommand(text), { action: 'wave' }, text);
   for (const text of [
     'What is a wave?',
+    'Can you explain what a wave is?',
+    'Hey Capri, can you not wave?',
     'Не маши рукой.',
     'Скажи «помаши рукой»',
     'Wave goodbye to the dog.',

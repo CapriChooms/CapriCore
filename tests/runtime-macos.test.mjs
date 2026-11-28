@@ -132,9 +132,10 @@ test(
     write(
       support,
       'node_modules/openclaw/openclaw.mjs',
-      'console.log(process.env.OPENCLAW_DISABLE_BONJOUR)',
+      `import { writeFileSync } from 'node:fs';
+       writeFileSync('bonjour-flag.txt', process.env.OPENCLAW_DISABLE_BONJOUR ?? '');`,
     );
-    const flag = execFileSync(
+    execFileSync(
       process.execPath,
       [path.join(resourceRoot, 'packages/runtime/bin/gateway-host.mjs'), 'fixture'],
       {
@@ -148,7 +149,7 @@ test(
         timeout: 10000,
       },
     );
-    assert.equal(flag.trim(), '1');
+    assert.equal(readFileSync(path.join(support, 'bonjour-flag.txt'), 'utf8'), '1');
   },
 );
 

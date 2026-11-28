@@ -1,4 +1,5 @@
 import { faceAnimations, faceFrames } from './avatar-face-expressions.mjs';
+import { withArtKey } from './avatar-colors.mjs';
 
 const faceReactions = { surprised: 'surprise', sleepy: 'sleepy' };
 const idleExpressions = ['attentive', 'thinking', 'smirk', 'happy', 'skeptical', 'sleepy'];
@@ -226,20 +227,21 @@ export class SpriteImages {
     this.cache = new Map();
     this.limit = limit;
   }
-  get(id) {
+  get(id, palette = '') {
     if (!this.frames.has(id)) return Promise.reject(new Error('Unknown frame'));
-    if (this.cache.has(id)) {
-      const value = this.cache.get(id);
-      this.cache.delete(id);
-      this.cache.set(id, value);
+    const url = withArtKey(this.frames.get(id).url, palette);
+    if (this.cache.has(url)) {
+      const value = this.cache.get(url);
+      this.cache.delete(url);
+      this.cache.set(url, value);
       return value;
     }
     const image = new Image();
-    image.src = this.frames.get(id).url;
+    image.src = url;
     const value = image.decode().then(() => image);
-    this.cache.set(id, value);
+    this.cache.set(url, value);
     value.catch(() => {
-      if (this.cache.get(id) === value) this.cache.delete(id);
+      if (this.cache.get(url) === value) this.cache.delete(url);
     });
     while (this.cache.size > this.limit) this.cache.delete(this.cache.keys().next().value);
     return value;

@@ -938,12 +938,17 @@ export class CompanionPanel {
       const unavailable = 'Prank preview is unavailable right now.';
       try {
         const { moved, code } = await api.previewCursorPrank();
-        if (!moved)
-          status.textContent = this.ui.text(
-            code === 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED'
-              ? 'Cursor pranks require Full computer access. Press Esc to stop.'
-              : unavailable,
-          );
+        status.textContent = this.ui.text(
+          moved === true
+            ? 'Cursor prank finished.'
+            : code === 'CAPRI_IDLE_CURSOR_ABORTED'
+              ? 'Cursor prank stopped.'
+              : code === 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED'
+                ? 'Cursor pranks require Full computer access. Press Esc to stop.'
+                : code === 'CAPRI_IDLE_CURSOR_INPUT_IN_USE'
+                  ? 'Hold the mouse and keyboard still to preview the prank.'
+                  : unavailable,
+        );
       } catch {
         status.textContent = this.ui.text(unavailable);
       } finally {
@@ -1029,6 +1034,15 @@ export class CompanionPanel {
   }
   result(text) {
     this.get('companion-result').textContent = this.ui.text(text);
+  }
+  showCursorPrankPreviewStatus(value) {
+    const status = this.get('wild-pranks-preview-status');
+    if (!status) return;
+    if (typeof value?.seconds === 'number' && value.seconds > 0)
+      status.textContent = this.ui.text('Cursor prank in {seconds} s — press Esc to cancel', {
+        seconds: value.seconds,
+      });
+    else if (value?.seconds === 0) status.textContent = this.ui.text('Moving cursor…');
   }
   showTeleportLevel(id) {
     const unit = allTeleportSliders.find((item) => item.id === id)?.unit ?? '%';

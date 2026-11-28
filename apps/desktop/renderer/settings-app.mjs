@@ -2403,6 +2403,10 @@ function event(value) {
     companion.showWildPrankPreviewStatus(value);
     return;
   }
+  if (value.type === 'cursor-prank.preview-status') {
+    companion.showCursorPrankPreviewStatus(value);
+    return;
+  }
   if (value.type === 'initiative.status') {
     initiative.status(value.settings);
     return;

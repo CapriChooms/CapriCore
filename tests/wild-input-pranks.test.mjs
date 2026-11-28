@@ -158,7 +158,14 @@ test('classifyWildTarget distinguishes game vs desktop modes and button/key perm
       { processName: 'indie.exe', untrustedTitle: 'Indie Arena', editableFocus: true },
       { visionKind: 'game' },
     ),
-    { blocked: false, mode: 'game', allowButtons: true, allowKeys: true },
+    {
+      blocked: false,
+      mode: 'game',
+      allowButtons: true,
+      allowKeys: true,
+      activity: 'gaming',
+      detectedGames: [],
+    },
   );
 
   // Game via known install paths
@@ -182,19 +189,23 @@ test('classifyWildTarget distinguishes game vs desktop modes and button/key perm
   // Fullscreen unknown app -> game
   assert.deepEqual(
     classifyWildTarget({ processName: 'eldenring.exe', fullscreen: true, editableFocus: false }),
-    { blocked: false, mode: 'game', allowButtons: true, allowKeys: true },
+    {
+      blocked: false,
+      mode: 'game',
+      allowButtons: true,
+      allowKeys: true,
+      activity: 'gaming',
+      detectedGames: [],
+    },
   );
 
-  // Fullscreen non-game apps -> desktop
+  // Fullscreen non-game, non-work apps -> desktop
   for (const proc of [
     'chrome.exe',
     'msedge.exe',
     'firefox.exe',
     'vlc.exe',
-    'code.exe',
     'discord.exe',
-    'obs64.exe',
-    'resolve.exe',
     'spotify.exe',
   ]) {
     const res = classifyWildTarget({ processName: proc, fullscreen: true, editableFocus: false });
@@ -204,10 +215,194 @@ test('classifyWildTarget distinguishes game vs desktop modes and button/key perm
     assert.equal(res.allowKeys, true);
   }
 
+  // Fullscreen work/creative apps are blocked when !preview, and stay desktop in preview mode
+  for (const proc of ['code.exe', 'obs64.exe', 'resolve.exe']) {
+    assert.deepEqual(
+      classifyWildTarget({ processName: proc, fullscreen: true, editableFocus: false }),
+      { blocked: true, reason: 'homework_or_work', activity: 'homework' },
+    );
+    const previewRes = classifyWildTarget(
+      { processName: proc, fullscreen: true, editableFocus: false },
+      { preview: true },
+    );
+    assert.equal(previewRes.blocked, false);
+    assert.equal(previewRes.mode, 'desktop');
+  }
+
   // Desktop editable focus disables keys
   assert.deepEqual(
     classifyWildTarget({ processName: 'notepad.exe', fullscreen: false, editableFocus: true }),
-    { blocked: false, mode: 'desktop', allowButtons: false, allowKeys: false },
+    {
+      blocked: false,
+      mode: 'desktop',
+      allowButtons: false,
+      allowKeys: false,
+      activity: 'desktop',
+      detectedGames: [],
+    },
+  );
+});
+
+test('classifyWildTarget enforces OS-idle, homework/work protection, and process awareness', () => {
+  // OS-idle enforcement blocks active desktop and active game when processAwareness is off
+  assert.deepEqual(
+    classifyWildTarget(
+      { processName: 'notepad.exe', untrustedTitle: 'Scratch', systemIdleMs: 5_000 },
+      { processAwareness: false, minSystemIdleMs: 30_000 },
+    ),
+    { blocked: true, reason: 'user_active_in_app', activity: 'desktop_active' },
+  );
+  assert.deepEqual(
+    classifyWildTarget(
+      { processName: 'notepad.exe', untrustedTitle: 'Scratch', systemIdleMs: 30_000 },
+      { processAwareness: false, minSystemIdleMs: 30_000 },
+    ),
+    {
+      blocked: false,
+      mode: 'desktop',
+      allowButtons: false,
+      allowKeys: true,
+      activity: 'desktop_idle',
+      detectedGames: [],
+    },
+  );
+  assert.deepEqual(
+    classifyWildTarget(
+      { processName: 'cs2.exe', untrustedTitle: 'Counter-Strike 2', systemIdleMs: 2_000 },
+      { processAwareness: false, minSystemIdleMs: 30_000 },
+    ),
+    { blocked: true, reason: 'user_active_in_app', activity: 'active' },
+  );
+  // Preview bypasses OS-idle and homework checks
+  assert.equal(
+    classifyWildTarget(
+      { processName: 'winword.exe', untrustedTitle: 'Essay.docx', systemIdleMs: 100 },
+      { processAwareness: false, preview: true },
+    ).blocked,
+    false,
+  );
+
+  // Process awareness allows actively playing a game even when systemIdleMs < minSystemIdleMs
+  assert.deepEqual(
+    classifyWildTarget(
+      {
+        processName: 'cs2.exe',
+        untrustedTitle: 'Counter-Strike 2',
+        systemIdleMs: 400,
+        runningProcesses: ['explorer.exe', 'cs2.exe', 'discord.exe'],
+        runningGameProcesses: ['cs2.exe'],
+      },
+      { processAwareness: true, triggerMode: 'games_only', minSystemIdleMs: 30_000 },
+    ),
+    {
+      blocked: false,
+      mode: 'game',
+      allowButtons: true,
+      allowKeys: true,
+      activity: 'gaming_ignoring_capri',
+      detectedGames: ['cs2'],
+    },
+  );
+
+  // Minecraft under javaw.exe is recognized as a game; unrelated Java apps are desktop
+  assert.equal(
+    classifyWildTarget(
+      { processName: 'javaw.exe', untrustedTitle: 'Minecraft 1.21.4', systemIdleMs: 200 },
+      { processAwareness: true },
+    ).activity,
+    'gaming_ignoring_capri',
+  );
+  assert.equal(
+    classifyWildTarget(
+      { processName: 'javaw.exe', untrustedTitle: 'Database Viewer', systemIdleMs: 40_000 },
+      { processAwareness: true, triggerMode: 'games_only' },
+    ).reason,
+    'not_gaming',
+  );
+
+  // runningGameProcesses matches custom foreground game when processAwareness is enabled
+  const viaRunning = classifyWildTarget(
+    {
+      processName: 'customindie.exe',
+      untrustedTitle: 'Custom Indie',
+      systemIdleMs: 100,
+      runningGameProcesses: ['customindie.exe'],
+    },
+    { processAwareness: true, triggerMode: 'games_only' },
+  );
+  assert.equal(viaRunning.blocked, false);
+  assert.equal(viaRunning.mode, 'game');
+  assert.equal(viaRunning.activity, 'gaming_ignoring_capri');
+  assert.deepEqual(viaRunning.detectedGames, ['customindie']);
+
+  // games_only blocks idle desktop; games_and_idle allows idle desktop
+  assert.deepEqual(
+    classifyWildTarget(
+      { processName: 'chrome.exe', untrustedTitle: 'YouTube', systemIdleMs: 45_000 },
+      { processAwareness: true, triggerMode: 'games_only' },
+    ),
+    { blocked: true, reason: 'not_gaming', activity: 'desktop' },
+  );
+  assert.equal(
+    classifyWildTarget(
+      { processName: 'chrome.exe', untrustedTitle: 'YouTube', systemIdleMs: 45_000 },
+      { processAwareness: true, triggerMode: 'games_and_idle' },
+    ).blocked,
+    false,
+  );
+
+  // Homework/work protection blocks work processes, custom workProcesses, and homework browser titles
+  for (const proc of ['winword.exe', 'excel.exe', 'notion.exe', 'obsidian.exe', 'zoom.exe']) {
+    assert.deepEqual(
+      classifyWildTarget({ processName: proc, untrustedTitle: 'Untitled', systemIdleMs: 60_000 }),
+      { blocked: true, reason: 'homework_or_work', activity: 'homework' },
+    );
+  }
+  assert.deepEqual(
+    classifyWildTarget(
+      { processName: 'figma.exe', untrustedTitle: 'Wireframes', systemIdleMs: 60_000 },
+      { workProcesses: ['figma.exe'] },
+    ),
+    { blocked: true, reason: 'homework_or_work', activity: 'homework' },
+  );
+  // Explicit gameProcesses override workProcesses
+  const overrideRes = classifyWildTarget(
+    { processName: 'code.exe', untrustedTitle: 'Sandbox', systemIdleMs: 100 },
+    { processAwareness: true, gameProcesses: ['code.exe'] },
+  );
+  assert.equal(overrideRes.blocked, false);
+  assert.equal(overrideRes.mode, 'game');
+  assert.equal(overrideRes.activity, 'gaming_ignoring_capri');
+
+  for (const title of [
+    'Calculus Homework - Google Docs',
+    'Budget - Google Sheets',
+    'Final Exam - Canvas',
+    'Lab Quiz - Gradescope',
+    'Thesis - Overleaf',
+    'lecture04.pdf - Chrome',
+    'report.docx',
+    'Jupyter Notebook',
+    'LeetCode - Two Sum',
+  ]) {
+    assert.deepEqual(
+      classifyWildTarget({
+        processName: 'chrome.exe',
+        untrustedTitle: title,
+        systemIdleMs: 60_000,
+      }),
+      { blocked: true, reason: 'homework_or_work', activity: 'homework' },
+      `expected homework block for title "${title}"`,
+    );
+  }
+  // Word-boundary check: "example" should not trigger exam\b
+  assert.equal(
+    classifyWildTarget({
+      processName: 'chrome.exe',
+      untrustedTitle: 'Example stream - Twitch',
+      systemIdleMs: 60_000,
+    }).blocked,
+    false,
   );
 });
 
@@ -589,14 +784,100 @@ test('wildPrankPlanner enforces local endpoint, structured /api/chat payload, by
   );
 });
 
-test('WildInputPranks schedules with neglect gating, eligibility retry, recent cap, and preview countdown', async (t) => {
+test('wildPrankPlanner strips screenshots for remoteProvider or allowImages:false and includes gaming context', async () => {
+  const captured = [];
+  const makeResponder = () =>
+    Response.json({
+      done: true,
+      message: {
+        content: JSON.stringify({
+          kind: 'game',
+          idea: 'Flick and strafe',
+          quip: 'Look at me instead of your match.',
+          expression: 'flirty',
+          steps: [{ type: 'mouse_flick', dx: 420, dy: -60, durationMs: 140 }],
+        }),
+      },
+    });
+
+  let remote = true;
+  const remotePlanner = wildPrankPlanner({
+    url: 'http://127.0.0.1:11434',
+    model: 'remote-vlm',
+    remoteProvider: () => remote,
+    fetchImpl: async (_endpoint, init) => {
+      captured.push(JSON.parse(init.body));
+      return makeResponder();
+    },
+  });
+
+  const png = Buffer.from('private-screen-png');
+  const remotePlan = await remotePlanner({
+    state: { processName: 'cs2.exe', untrustedTitle: 'Counter-Strike 2', fullscreen: true },
+    classification: {
+      mode: 'game',
+      activity: 'gaming_ignoring_capri',
+      detectedGames: ['cs2', 'eldenring'],
+    },
+    png,
+    neglectSeconds: 120,
+  });
+
+  assert.ok(remotePlan);
+  assert.equal('images' in captured[0].messages[1], false);
+  const remotePayload = JSON.parse(captured[0].messages[1].content);
+  assert.equal(remotePayload.activity, 'gaming_ignoring_capri');
+  assert.deepEqual(remotePayload.detectedGames, ['cs2', 'eldenring']);
+  assert.match(captured[0].messages[0].content, /actively gaming and ignoring you/i);
+
+  // Even when remoteProvider resolves false, allowImages: false strips images
+  remote = false;
+  await remotePlanner({
+    state: { processName: 'chrome.exe', untrustedTitle: 'Feed' },
+    classification: { mode: 'desktop', activity: 'desktop_idle', detectedGames: [] },
+    png,
+    allowImages: false,
+  });
+  assert.equal('images' in captured[1].messages[1], false);
+  const desktopPayload = JSON.parse(captured[1].messages[1].content);
+  assert.equal(desktopPayload.activity, 'desktop_idle');
+  assert.equal('detectedGames' in desktopPayload, false);
+  assert.doesNotMatch(captured[1].messages[0].content, /actively gaming and ignoring you/i);
+
+  // Static remoteProvider: true also strips images
+  const staticRemoteRequests = [];
+  const staticRemotePlanner = wildPrankPlanner({
+    url: 'http://127.0.0.1:11434',
+    model: 'remote-static',
+    remoteProvider: true,
+    fetchImpl: async (_endpoint, init) => {
+      staticRemoteRequests.push(JSON.parse(init.body));
+      return makeResponder();
+    },
+  });
+  await staticRemotePlanner({
+    state: { processName: 'cs2.exe', untrustedTitle: 'Counter-Strike 2' },
+    classification: { mode: 'game', activity: 'gaming_ignoring_capri', detectedGames: ['cs2'] },
+    png,
+  });
+  assert.equal('images' in staticRemoteRequests[0].messages[1], false);
+});
+
+test('WildInputPranks schedules with custom timers (30..7200), neglect gating, eligibility retry, recent cap, and preview countdown', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let clock = 100_000;
   const pranks = new WildInputPranks({ now: () => clock, random: () => 0.5 });
 
-  // delay formula: Math.max(60_000, intervalSeconds * 1000 * (0.85 + 0.3 * 0.5)) = intervalSeconds * 1000
+  // delay formula: Math.max(30_000, intervalSeconds * 1000 * (0.9 + 0.2 * random))
+  assert.equal(pranks.delay(30), 30_000);
   assert.equal(pranks.delay(300), 300_000);
-  assert.equal(pranks.delay(30), 60_000);
+  assert.equal(pranks.delay(7200), 7_200_000);
+  const lowJitter = new WildInputPranks({ now: () => clock, random: () => 0 });
+  const highJitter = new WildInputPranks({ now: () => clock, random: () => 1 });
+  assert.equal(lowJitter.delay(30), 30_000);
+  assert.equal(highJitter.delay(30), 33_000);
+  assert.equal(lowJitter.delay(300), 270_000);
+  assert.equal(highJitter.delay(300), 330_000);
 
   // record caps at 6 entries
   for (let i = 1; i <= 8; i++) pranks.record({ idea: `idea-${i}`, quip: `quip-${i}` });
@@ -615,23 +896,23 @@ test('WildInputPranks schedules with neglect gating, eligibility retry, recent c
   assert.equal(pranks.nextAt, 200_000);
   assert.equal(runs.length, 0);
 
-  // Attention right before nextAt postpones by minNeglectMs = min(60_000, 100*500) = 50_000
+  // Attention right before nextAt postpones by minNeglectMs = Math.max(30_000, 100 * 1000) = 100_000
   clock = 180_000;
   pranks.noteAttention();
   clock = 200_000;
   pranks.tick({ enabled: true, intervalSeconds: 100, eligible: () => true, run });
   assert.equal(runs.length, 0);
-  assert.equal(pranks.nextAt, 230_000);
+  assert.equal(pranks.nextAt, 280_000);
 
-  // At 230_000 neglected enough, but !eligible -> retries in 10_000ms
-  clock = 230_000;
+  // At 280_000 neglected enough, but !eligible -> retries in 10_000ms
+  clock = 280_000;
   pranks.tick({ enabled: true, intervalSeconds: 100, eligible: () => isEligible, run });
   assert.equal(runs.length, 0);
-  assert.equal(pranks.nextAt, 240_000);
+  assert.equal(pranks.nextAt, 290_000);
 
-  // At 240_000 eligible -> fires run with neglectSeconds = 60
+  // At 290_000 eligible -> fires run with neglectSeconds = 110
   isEligible = true;
-  clock = 240_000;
+  clock = 290_000;
   const pendingRun = Promise.withResolvers();
   let activeSignal;
   pranks.tick({
@@ -645,7 +926,7 @@ test('WildInputPranks schedules with neglect gating, eligibility retry, recent c
     },
   });
   assert.equal(pranks.running, true);
-  assert.equal(pranks.nextAt, 340_000);
+  assert.equal(pranks.nextAt, 390_000);
 
   // Overlapping preview returns BUSY
   assert.deepEqual(await pranks.preview({ countdownMs: 3000, allowed: () => true, run }), {
@@ -662,7 +943,7 @@ test('WildInputPranks schedules with neglect gating, eligibility retry, recent c
   await new Promise(setImmediate);
   assert.equal(pranks.running, false);
   assert.equal(runs[0].preview, false);
-  assert.equal(runs[0].neglectSeconds, 60);
+  assert.equal(runs[0].neglectSeconds, 110);
 
   // Preview countdown runs 3 -> 2 -> 1 -> 0 -> run
   const ticks = [];

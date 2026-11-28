@@ -167,10 +167,16 @@ remote provider, microphone or background screen observation automatically.
 In **Wild** communication style, **Companion settings → Conversation → Wild
 mouse and keyboard takeovers** lets Capri occasionally take brief (~10 second,
 step- and duration-bounded) mouse and
-keyboard control based on the current screen. Takeovers are gated strictly to
-the Wild style, require **Full computer access**, skip sensitive windows, and
-show the active computer-control stop indicator. Press **Escape** (or click
-**Stop computer control**) at any time to abort immediately.
+keyboard control based on the current screen. Enabling takeovers displays an
+explicit warning notice and requires a 3-second timed confirmation. Takeovers
+are gated strictly to the Wild style, require **Full computer access**, support
+a configurable neglect timer (30 seconds to 2 hours), and include local
+**process awareness** to detect games while skipping sensitive windows and
+homework or work apps (with customizable game and protected work process lists
+and a choice of triggering while gaming/idle or only while gaming). External
+APIs never receive prank screenshots, and the active computer-control stop
+indicator is shown throughout. Press **Escape** (or click **Stop computer
+control**) at any time to abort immediately.
 
 ## DaVinci Resolve assembly (BETA)
 

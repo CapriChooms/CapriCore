@@ -163,6 +163,7 @@ import { ChessPageAccess } from './chess/source.mjs';
 import { registerAccessIpc } from './main/access-ipc.mjs';
 import { registerCompanionIpc } from './main/companion-ipc.mjs';
 import { WildPranks } from './main/wild-pranks.mjs';
+import { CursorPrankPreview } from './main/cursor-prank-preview.mjs';
 import {
   WildInputPranks,
   classifyWildTarget,
@@ -1225,6 +1226,7 @@ async function initializeDesktop() {
     validateApplications,
   );
   const wildInputPranks = new WildInputPranks();
+  const cursorPrankPreview = new CursorPrankPreview();
   const applicationAccess = new ApplicationAccess({
     file: path.join(state, 'application-access.json'),
     changed: (settings) => emit({ type: 'application.access', settings }),
@@ -1233,6 +1235,7 @@ async function initializeDesktop() {
       companionActions.approvals.cancel();
       await spotifyService?.close();
       wildInputPranks.pause();
+      cursorPrankPreview.stop();
       if (computerAgent.running || computerControl.session) await emergencyComputerStop();
     },
   });
@@ -1265,6 +1268,7 @@ async function initializeDesktop() {
     onChange: (value) => {
       if (!value.enabled) {
         wildInputPranks.pause();
+        cursorPrankPreview.stop();
         void computerControl.stop();
       }
       chat.computerApproval(value.enabling);
@@ -3375,6 +3379,7 @@ async function initializeDesktop() {
     persona: livePersona,
     style: () => settingsPreview.style ?? readCommunicationStyle(rt.workspace),
     languages: liveLanguages,
+    remoteProvider: () => Boolean(rt.remote.enabled),
   });
   let prankStyle;
   function prankEnvironment() {
@@ -3480,11 +3485,17 @@ async function initializeDesktop() {
             ? 'CAPRI_WILD_PRANK_ACCESS_REQUIRED'
             : 'CAPRI_WILD_PRANK_ABORTED',
       };
+    const preferences = companionPreferences.value;
+    const processAwareness = preferences.wildInputProcessAwareness === true;
     let state;
     try {
       state = await callApplicationBridge(
         root,
-        { action: 'wild_prank_state', ignoreProcessId: String(process.pid) },
+        {
+          action: 'wild_prank_state',
+          ignoreProcessId: String(process.pid),
+          ...(processAwareness ? { includeProcesses: true } : {}),
+        },
         { signal },
       );
     } catch (error) {
@@ -3494,7 +3505,14 @@ async function initializeDesktop() {
     const excludedApps = initiativeSettings.value.appExclusionsEnabled
       ? initiativeSettings.value.excludedApps
       : [];
-    const classification = classifyWildTarget(state, { excludedApps });
+    const classification = classifyWildTarget(state, {
+      excludedApps,
+      processAwareness,
+      triggerMode: preferences.wildInputTriggerMode ?? 'games_and_idle',
+      gameProcesses: preferences.wildInputGameProcesses ?? [],
+      workProcesses: preferences.wildInputWorkProcesses,
+      preview,
+    });
     if (classification.blocked)
       return { ok: false, code: 'CAPRI_WILD_PRANK_BLOCKED', reason: classification.reason };
 
@@ -3502,51 +3520,6 @@ async function initializeDesktop() {
       window && !window.isDestroyed() && window.isVisible() && !window.isMinimized()
         ? screen.dipToScreenRect(window, window.getBounds())
         : undefined;
-
-    let png = null;
-    if (screenVisionAvailable && backendState.phase === 'ready') {
-      try {
-        const frame = await screenFrames.frame({
-          signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-          displayWindow: state.windowId,
-          limit: { width: 960, height: 540 },
-        });
-        png = frame?.png ?? null;
-      } catch {
-        if (signal?.aborted) return { ok: false, aborted: true, code: 'CAPRI_WILD_PRANK_ABORTED' };
-      }
-    }
-
-    let plan = null;
-    if (backendState.phase === 'ready') {
-      localInferenceTasks++;
-      const planSignal = AbortSignal.any([signal, AbortSignal.timeout(png ? 10_000 : 6_000)]);
-      try {
-        plan = await planWildPrank({
-          state,
-          classification,
-          png,
-          capriBounds,
-          neglectSeconds,
-          recent: wildInputPranks.recent,
-          signal: planSignal,
-        });
-      } catch {
-        if (signal?.aborted) return { ok: false, aborted: true, code: 'CAPRI_WILD_PRANK_ABORTED' };
-        plan = null;
-      } finally {
-        localInferenceTasks--;
-      }
-    }
-    if (!plan)
-      plan = fallbackWildPrank({
-        mode: classification.mode,
-        displayBounds: state.displayBounds,
-        capriBounds,
-        cursor: state.cursor,
-        editableFocus: state.editableFocus,
-      });
-    if (!plan) return { ok: false, code: 'CAPRI_WILD_PRANK_BLOCKED', reason: 'no_plan' };
 
     if (signal?.aborted || !wildInputPrankEligible(preview))
       return { ok: false, aborted: true, code: 'CAPRI_WILD_PRANK_ABORTED' };
@@ -3565,6 +3538,7 @@ async function initializeDesktop() {
           !focusMode &&
           sleepService.phase === 'awake'));
 
+    let chosenPlan = null;
     let result;
     try {
       result = await computerControl.runWildPrank({
@@ -3572,9 +3546,67 @@ async function initializeDesktop() {
         canFinish,
         preview,
         signal,
-        releaseKeys: () => plan.releaseKeys,
-        releaseButtons: () => plan.releaseButtons,
-        run: async ({ signal: sessionSignal, stillAllowed }) => {
+        run: async ({ signal: sessionSignal, stillAllowed, setRelease }) => {
+          let png = null;
+          if (!rt.remote.enabled && screenVisionAvailable && backendState.phase === 'ready') {
+            try {
+              const captureFrame = () =>
+                screenFrames.frame({
+                  signal: AbortSignal.any([sessionSignal, AbortSignal.timeout(3000)]),
+                  displayWindow: state.windowId,
+                  limit: { width: 960, height: 540 },
+                });
+              const frame = controlBorder
+                ? await controlBorder.captureWithoutOverlay(captureFrame)
+                : await captureFrame();
+              png = frame?.png ?? null;
+            } catch {
+              if (sessionSignal.aborted || !stillAllowed())
+                return { ok: false, aborted: true, reason: 'cancelled' };
+            }
+          }
+
+          let plan = null;
+          if (backendState.phase === 'ready') {
+            localInferenceTasks++;
+            const planSignal = AbortSignal.any([
+              sessionSignal,
+              AbortSignal.timeout(png ? 10_000 : 6_000),
+            ]);
+            try {
+              plan = await planWildPrank({
+                state,
+                classification,
+                png,
+                capriBounds,
+                neglectSeconds,
+                recent: wildInputPranks.recent,
+                allowImages: !rt.remote.enabled,
+                signal: planSignal,
+              });
+            } catch {
+              if (sessionSignal.aborted || !stillAllowed())
+                return { ok: false, aborted: true, reason: 'cancelled' };
+              plan = null;
+            } finally {
+              localInferenceTasks--;
+            }
+          }
+          if (!plan)
+            plan = fallbackWildPrank({
+              mode: classification.mode,
+              displayBounds: state.displayBounds,
+              capriBounds,
+              cursor: state.cursor,
+              editableFocus: state.editableFocus,
+            });
+          if (!plan) return { ok: false, code: 'CAPRI_WILD_PRANK_BLOCKED', reason: 'no_plan' };
+          if (sessionSignal.aborted || !stillAllowed())
+            return { ok: false, aborted: true, reason: 'cancelled' };
+
+          chosenPlan = plan;
+          setRelease?.({ keys: plan.releaseKeys, buttons: plan.releaseButtons });
+
           if (plan.quip) {
             emit({ type: 'wild-pranks.reaction', text: plan.quip, expression: plan.expression });
             const language = liveLanguages().conversation;
@@ -3611,22 +3643,24 @@ async function initializeDesktop() {
       console.warn('Wild input prank failed:', error?.code ?? error?.message ?? error);
       return { ok: false, aborted: true, code: 'CAPRI_WILD_PRANK_ABORTED' };
     }
+    if (result?.code === 'CAPRI_WILD_PRANK_BLOCKED')
+      return { ok: false, code: 'CAPRI_WILD_PRANK_BLOCKED', reason: result.reason ?? 'no_plan' };
     if (!result || result.ok !== true)
       return { ok: false, aborted: true, code: result?.code ?? 'CAPRI_WILD_PRANK_ABORTED' };
-    wildInputPranks.record(plan);
+    if (chosenPlan) wildInputPranks.record(chosenPlan);
     if (result.aborted)
       return {
         ok: false,
         aborted: true,
         code: 'CAPRI_WILD_PRANK_ABORTED',
         reason: result.reason,
-        quip: plan.quip,
+        quip: chosenPlan?.quip,
       };
     return {
       ok: true,
       mode: classification.mode,
-      idea: plan.idea,
-      quip: plan.quip,
+      idea: chosenPlan?.idea,
+      quip: chosenPlan?.quip,
       stepsExecuted: result.stepsExecuted,
     };
   }
@@ -3990,6 +4024,7 @@ async function initializeDesktop() {
         if (enabled) await applicationAccess.set(true);
         else {
           wildInputPranks.pause();
+          cursorPrankPreview.stop();
           if (computerAgent.running || computerControl.session) await emergencyComputerStop();
         }
         break;
@@ -4417,6 +4452,7 @@ async function initializeDesktop() {
     unload: async () => {
       workflows?.cancel();
       wildInputPranks.pause();
+      cursorPrankPreview.stop();
       privateMemory.lock();
       avatarClickReactions?.cancel();
       resetCallAudio();
@@ -4687,6 +4723,7 @@ async function initializeDesktop() {
   function stopHiddenCompanion() {
     wildPranks.pause();
     wildInputPranks.pause();
+    cursorPrankPreview.stop();
     if (avatarOnly) return;
     clearPerch();
     avatarClickReactions?.cancel();
@@ -5553,7 +5590,7 @@ async function initializeDesktop() {
     const canFinish = () =>
       owner === settingsHost?.window &&
       owner?.isDestroyed() === false &&
-      owner.isFocused() &&
+      owner.isVisible() &&
       idleCursorAccess() &&
       !sessionLocked &&
       !quitting &&
@@ -5562,21 +5599,64 @@ async function initializeDesktop() {
       !chat.active &&
       !avatarDesktopUpdate &&
       !chess?.watchRun;
-    if (idleCursorMoving || controlBorder || !canFinish()) return cancelled;
-    const origin = screen.getCursorScreenPoint();
-    const allowed = () => {
-      if (!canFinish()) return false;
-      const pointer = screen.getCursorScreenPoint();
-      return pointer.x === origin.x && pointer.y === origin.y;
-    };
-    idleCursorMoving = true;
-    try {
-      return await computerControl.runIdleCursor(allowed, undefined, canFinish, { preview: true });
-    } catch {
+    if (idleCursorMoving || controlBorder || cursorPrankPreview.running || !canFinish())
       return cancelled;
-    } finally {
-      idleCursorMoving = false;
-    }
+
+    let detachEscapeInput = null;
+    const outcome = await cursorPrankPreview.run({
+      allowed: canFinish,
+      registerEscape: (cancel) => {
+        try {
+          globalShortcut.register('Escape', cancel);
+        } catch {}
+        const contents = owner.webContents;
+        const onInput = (event, input) => {
+          if (input.type === 'keyDown' && input.key === 'Escape') {
+            event.preventDefault();
+            cancel();
+          }
+        };
+        contents.on('before-input-event', onInput);
+        detachEscapeInput = () => {
+          if (!owner.isDestroyed()) contents.removeListener('before-input-event', onInput);
+        };
+      },
+      unregisterEscape: () => {
+        try {
+          globalShortcut.unregister('Escape');
+        } catch {}
+        detachEscapeInput?.();
+        detachEscapeInput = null;
+      },
+      onCountdown: (seconds) =>
+        settingsHost?.send({ type: 'cursor-prank.preview-status', seconds }),
+      execute: async ({ signal }) => {
+        if (!canFinish()) return { moved: false, aborted: true, code: 'CAPRI_IDLE_CURSOR_ABORTED' };
+        const origin = screen.getCursorScreenPoint();
+        const allowed = () => {
+          if (!canFinish()) return false;
+          const pointer = screen.getCursorScreenPoint();
+          return pointer.x === origin.x && pointer.y === origin.y;
+        };
+        idleCursorMoving = true;
+        try {
+          return await computerControl.runIdleCursor(allowed, signal, canFinish, { preview: true });
+        } catch (error) {
+          if (
+            error?.code === 'COMPUTER_ESCAPE_UNAVAILABLE' ||
+            error?.code === 'COMPUTER_INDICATOR_TIMEOUT'
+          )
+            return { moved: false, code: 'CAPRI_IDLE_CURSOR_UNAVAILABLE' };
+          return { moved: false, aborted: true, code: 'CAPRI_IDLE_CURSOR_ABORTED' };
+        } finally {
+          idleCursorMoving = false;
+        }
+      },
+    });
+    if (outcome?.code === 'CAPRI_CURSOR_PRANK_ABORTED' || outcome?.aborted === true)
+      return { moved: false, aborted: true, code: 'CAPRI_IDLE_CURSOR_ABORTED' };
+    if (outcome?.code === 'CAPRI_CURSOR_PRANK_BUSY') return cancelled;
+    return outcome;
   }
 
   async function updateIdleCursor() {
@@ -5854,6 +5934,7 @@ async function initializeDesktop() {
     if (focusMode) return;
     focusMode = true;
     wildInputPranks.pause();
+    cursorPrankPreview.stop();
     settingsHost.hide();
     hideCompanionToTray();
     emit({ type: 'window.focus-mode', active: true });
@@ -7421,6 +7502,7 @@ async function initializeDesktop() {
       return true;
     });
     handle('capri:settings-close', (_value, { role }) => {
+      cursorPrankPreview.stop();
       settingsHost.hide({ releaseWhenIdle: role === 'settings' });
       return true;
     });
@@ -10694,7 +10776,10 @@ async function initializeDesktop() {
       quitting: () => shuttingDown || quitting,
       onBusy: (value) => {
         interfaceBusy = value;
-        if (!value) setCameraPreview(false);
+        if (!value) {
+          cursorPrankPreview.stop();
+          setCameraPreview(false);
+        }
         if (!value) microphoneMonitorGrant = undefined;
         if (!value) privateMemory.lock();
         if (!value && Object.keys(settingsPreview).length)
@@ -10873,6 +10958,7 @@ async function initializeDesktop() {
     screen.on('display-removed', () => {
       wildPranks.pause();
       wildInputPranks.pause();
+      cursorPrankPreview.stop();
       capturePolicy.displayTopologyChanged();
       pointer.cancel();
       resizeSurface?.cancel();
@@ -10884,6 +10970,7 @@ async function initializeDesktop() {
       if (metrics?.some((metric) => ['bounds', 'scaleFactor', 'rotation'].includes(metric))) {
         wildPranks.pause();
         wildInputPranks.pause();
+        cursorPrankPreview.stop();
         capturePolicy.displayTopologyChanged();
         pointer.cancel();
         resizeSurface?.cancel();
@@ -10906,6 +10993,7 @@ async function initializeDesktop() {
       if (quitting) return;
       wildPranks.pause();
       wildInputPranks.pause();
+      cursorPrankPreview.stop();
       void callCamera.stop();
       chess?.close();
       void chessDiagnostics.flush();
@@ -11139,6 +11227,7 @@ async function initializeDesktop() {
         powerMonitor.on('lock-screen', () => {
           wildPranks.pause();
           wildInputPranks.pause();
+          cursorPrankPreview.stop();
           pendingMemoryDecision?.abort();
           recordingIndicator?.hide();
           userTools.cancel();
@@ -11160,6 +11249,7 @@ async function initializeDesktop() {
         powerMonitor.on('suspend', () => {
           wildPranks.pause();
           wildInputPranks.pause();
+          cursorPrankPreview.stop();
           musicSuspended = true;
           void callCamera.stop();
           chess?.stop();

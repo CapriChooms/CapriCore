@@ -279,6 +279,12 @@ export class ComputerControl {
       !this.session && !this.stopping && !signal?.aborted && this.allowed() && permitted();
     if (!mayStart()) return cancelled;
     let dispatched = false;
+    let dynamicKeys = [],
+      dynamicButtons = [];
+    const setRelease = ({ keys = [], buttons = [] } = {}) => {
+      dynamicKeys = Array.isArray(keys) ? [...keys] : [];
+      dynamicButtons = Array.isArray(buttons) ? [...buttons] : [];
+    };
     const starting = this.#begin('Wild prank', {
       maxSteps: 1,
       signal,
@@ -293,7 +299,7 @@ export class ComputerControl {
       if (!stillAllowed()) return cancelled;
       dispatched = true;
       session.pending = Promise.resolve().then(() =>
-        run({ signal: session.controller.signal, stillAllowed }),
+        run({ signal: session.controller.signal, stillAllowed, setRelease }),
       );
       return await session.pending;
     } finally {
@@ -301,19 +307,33 @@ export class ComputerControl {
         let keys = [];
         let buttons = [];
         try {
+          const staticKeys = releaseKeys?.() ?? [];
           keys = [
-            ...new Set((releaseKeys?.() ?? []).filter((key) => typeof key === 'string' && key)),
-          ];
-        } catch {}
-        try {
-          buttons = [
             ...new Set(
-              (releaseButtons?.() ?? []).filter((button) =>
-                ['left', 'right', 'middle'].includes(button),
+              [...(Array.isArray(staticKeys) ? staticKeys : []), ...dynamicKeys].filter(
+                (key) => typeof key === 'string' && key,
               ),
             ),
           ];
-        } catch {}
+        } catch {
+          keys = [...new Set(dynamicKeys.filter((key) => typeof key === 'string' && key))];
+        }
+        try {
+          const staticButtons = releaseButtons?.() ?? [];
+          buttons = [
+            ...new Set(
+              [...(Array.isArray(staticButtons) ? staticButtons : []), ...dynamicButtons].filter(
+                (button) => ['left', 'right', 'middle'].includes(button),
+              ),
+            ),
+          ];
+        } catch {
+          buttons = [
+            ...new Set(
+              dynamicButtons.filter((button) => ['left', 'right', 'middle'].includes(button)),
+            ),
+          ];
+        }
         const releaseCommands = [];
         for (let i = 0; i < keys.length; i += 4)
           releaseCommands.push({ action: 'computer_release', keys: keys.slice(i, i + 4) });

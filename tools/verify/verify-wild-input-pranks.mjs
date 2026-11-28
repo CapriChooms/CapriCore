@@ -6,6 +6,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { callApplicationBridge } from '../../integrations/desktop-actions/service.mjs';
+import { validateCompanionSettings } from '../../apps/desktop/companion-settings.mjs';
+import { classifyWildTarget, wildPrankPlanner } from '../../apps/desktop/wild-input-pranks.mjs';
+import { CursorPrankPreview } from '../../apps/desktop/main/cursor-prank-preview.mjs';
 
 const parent = path.join(root, '.runtime/wild-prank-verification');
 mkdirSync(parent, { recursive: true });
@@ -234,6 +237,138 @@ try {
     'Fixture must log up:W after mid-hold AbortController cancellation.',
   );
 
+  // Wave B2 policy, custom timer, process awareness, remote screenshot stripping, and CursorPrankPreview checks.
+  assert.equal(
+    validateCompanionSettings({ wildInputPrankIntervalSeconds: 30 }).wildInputPrankIntervalSeconds,
+    30,
+  );
+  assert.equal(
+    validateCompanionSettings({ wildInputPrankIntervalSeconds: 7200 })
+      .wildInputPrankIntervalSeconds,
+    7200,
+  );
+  assert.throws(() => validateCompanionSettings({ wildInputPrankIntervalSeconds: 29 }));
+  assert.throws(() => validateCompanionSettings({ wildInputPrankIntervalSeconds: 7201 }));
+
+  const activeDesktopCheck = classifyWildTarget(
+    { processName: 'notepad.exe', untrustedTitle: 'Notes', systemIdleMs: 1_500 },
+    { processAwareness: false, minSystemIdleMs: 30_000 },
+  );
+  assert.equal(activeDesktopCheck.blocked, true);
+  assert.equal(activeDesktopCheck.reason, 'user_active_in_app');
+
+  const gamingAwareCheck = classifyWildTarget(
+    {
+      processName: 'cs2.exe',
+      untrustedTitle: 'Counter-Strike 2',
+      systemIdleMs: 250,
+      runningGameProcesses: ['cs2.exe'],
+    },
+    { processAwareness: true, triggerMode: 'games_only' },
+  );
+  assert.equal(gamingAwareCheck.blocked, false);
+  assert.equal(gamingAwareCheck.mode, 'game');
+  assert.equal(gamingAwareCheck.activity, 'gaming_ignoring_capri');
+  assert.deepEqual(gamingAwareCheck.detectedGames, ['cs2']);
+
+  const homeworkCheck = classifyWildTarget(
+    { processName: 'winword.exe', untrustedTitle: 'Essay.docx', systemIdleMs: 60_000 },
+    { processAwareness: true },
+  );
+  assert.equal(homeworkCheck.blocked, true);
+  assert.equal(homeworkCheck.reason, 'homework_or_work');
+
+  const gamesOnlyDesktopCheck = classifyWildTarget(
+    { processName: 'notepad.exe', untrustedTitle: 'Scratch', systemIdleMs: 60_000 },
+    { processAwareness: true, triggerMode: 'games_only' },
+  );
+  assert.equal(gamesOnlyDesktopCheck.blocked, true);
+  assert.equal(gamesOnlyDesktopCheck.reason, 'not_gaming');
+
+  let remoteRequestBody = null;
+  const remotePlanner = wildPrankPlanner({
+    url: 'http://127.0.0.1:11434',
+    model: 'remote-vlm',
+    remoteProvider: true,
+    fetchImpl: async (_endpoint, init) => {
+      remoteRequestBody = JSON.parse(init.body);
+      return Response.json({
+        done: true,
+        message: {
+          content: JSON.stringify({
+            kind: 'game',
+            idea: 'Camera flick tease',
+            quip: 'Eyes off the scoreboard.',
+            expression: 'smirk',
+            steps: [{ type: 'mouse_flick', dx: 300, dy: -40, durationMs: 120 }],
+          }),
+        },
+      });
+    },
+  });
+  const remotePlan = await remotePlanner({
+    state: { processName: 'cs2.exe', untrustedTitle: 'Counter-Strike 2', fullscreen: true },
+    classification: gamingAwareCheck,
+    png: Buffer.from('sensitive-screenshot-bytes'),
+    neglectSeconds: 90,
+  });
+  assert.ok(remotePlan);
+  assert.equal(
+    'images' in remoteRequestBody.messages[1],
+    false,
+    'Remote provider must strip screenshots even when png is supplied.',
+  );
+
+  const previewEvents = [];
+  const preview = new CursorPrankPreview({
+    countdownMs: 3000,
+    sleep: async (_ms, signal) => !signal.aborted,
+  });
+  const previewOutcome = await preview.run({
+    allowed: () => true,
+    registerEscape: () => previewEvents.push('registerEscape'),
+    unregisterEscape: () => previewEvents.push('unregisterEscape'),
+    onCountdown: (seconds) => previewEvents.push(`tick:${seconds}`),
+    execute: async () => {
+      previewEvents.push('execute');
+      return { ok: true };
+    },
+  });
+  assert.deepEqual(previewOutcome, { ok: true });
+  assert.deepEqual(previewEvents, [
+    'registerEscape',
+    'tick:3',
+    'tick:2',
+    'tick:1',
+    'tick:0',
+    'unregisterEscape',
+    'execute',
+  ]);
+
+  let escapeHandler;
+  const cancelEvents = [];
+  const cancelPreview = new CursorPrankPreview({
+    countdownMs: 3000,
+    sleep: (_ms, signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve(false), { once: true });
+      }),
+  });
+  const cancelRun = cancelPreview.run({
+    allowed: () => true,
+    registerEscape: (handler) => {
+      cancelEvents.push('registerEscape');
+      escapeHandler = handler;
+    },
+    unregisterEscape: () => cancelEvents.push('unregisterEscape'),
+    onCountdown: (seconds) => cancelEvents.push(`tick:${seconds}`),
+    execute: async () => assert.fail('Escape-cancelled preview must not execute.'),
+  });
+  escapeHandler();
+  const cancelOutcome = await cancelRun;
+  assert.equal(cancelOutcome.aborted, true);
+  assert.deepEqual(cancelEvents, ['registerEscape', 'tick:3', 'unregisterEscape']);
+
   report.abortElapsedMs = abortElapsedMs;
   report.checks = [
     'wild_prank_state reports matching PID, windowId, displayBounds, cursor, and editableFocus',
@@ -241,6 +376,10 @@ try {
     'editableFocus guard stops key_press cleanly when allowButtons is false',
     'multi-step wild_prank_run executes mouse_flick, mouse_move pull, key_press hold, mouse_scroll, and mouse_button with zero stuck keys',
     'mid-hold AbortController cancellation aborts promptly and releases W cleanly via stdin stop cleanup',
+    'custom timer validation admits 30..7200s and rejects out-of-range intervals',
+    'OS-idle enforcement blocks active apps with user_active_in_app while process awareness detects gaming_ignoring_capri, homework_or_work, and games_only',
+    'remoteProvider strips screenshots from planner requests even when png is supplied',
+    'CursorPrankPreview ticks 3..0, unregisters Escape before execute, and cancels cleanly on Escape',
   ];
   report.passed = true;
 } finally {

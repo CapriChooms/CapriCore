@@ -1561,3 +1561,73 @@ test('wild prank supervision enforces canFinish and cancels before dispatch with
   );
   assert.equal(active.state.visible || active.state.registered, false);
 });
+
+test('runWildPrank releases dynamically registered setRelease keys and buttons on normal completion and Escape abort', async () => {
+  // Normal completion: setRelease after stop indicator opens merges with static release lists
+  const { state, control } = fixture();
+  const completed = await control.runWildPrank({
+    permitted: () => true,
+    releaseKeys: () => ['W'],
+    releaseButtons: () => ['middle'],
+    run: async ({ signal, stillAllowed, setRelease }) => {
+      assert.equal(signal.aborted, false);
+      assert.equal(stillAllowed(), true);
+      assert.equal(state.visible && state.registered, true);
+      setRelease({
+        keys: ['W', 'E', 'Q', 'CTRL', 'SPACE'],
+        buttons: ['left', 'right', 'middle'],
+      });
+      return { ok: true, executed: 2 };
+    },
+  });
+  assert.deepEqual(completed, { ok: true, executed: 2 });
+  assert.equal(state.visible || state.registered || control.snapshot().active, false);
+
+  const completionReleases = state.calls.filter((call) => call.action === 'computer_release');
+  assert.equal(
+    completionReleases.every((call) => call.keys.length <= 4),
+    true,
+  );
+  const releasedKeys = completionReleases.flatMap((call) => call.keys);
+  assert.deepEqual(releasedKeys.sort(), ['CTRL', 'E', 'Q', 'SPACE', 'W']);
+  const releasedButtons = completionReleases
+    .map((call) => call.button)
+    .filter((button) => typeof button === 'string');
+  assert.deepEqual(releasedButtons.sort(), ['left', 'middle', 'right']);
+
+  // Escape abort: dynamically registered keys and buttons are still released
+  const aborted = fixture();
+  const entered = Promise.withResolvers();
+  const running = aborted.control.runWildPrank({
+    permitted: () => true,
+    releaseKeys: () => ['R'],
+    run: ({ signal, setRelease }) => {
+      assert.equal(aborted.state.visible && aborted.state.registered, true);
+      setRelease({ keys: ['A', 'D', 'SHIFT', 'A'], buttons: ['right', 'left', 'right'] });
+      entered.resolve();
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    },
+  });
+  const rejected = assert.rejects(running, /stopped/);
+  await entered.promise;
+  aborted.state.escape();
+  await rejected;
+  assert.equal(
+    aborted.state.visible || aborted.state.registered || aborted.control.snapshot().active,
+    false,
+  );
+
+  const abortReleases = aborted.state.calls.filter((call) => call.action === 'computer_release');
+  assert.equal(
+    abortReleases.every((call) => call.keys.length <= 4),
+    true,
+  );
+  const abortKeys = abortReleases.flatMap((call) => call.keys);
+  assert.deepEqual(abortKeys.sort(), ['A', 'D', 'R', 'SHIFT']);
+  const abortButtons = abortReleases
+    .map((call) => call.button)
+    .filter((button) => typeof button === 'string');
+  assert.deepEqual(abortButtons.sort(), ['left', 'right']);
+});

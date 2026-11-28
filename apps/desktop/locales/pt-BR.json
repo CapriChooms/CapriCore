@@ -2669,6 +2669,24 @@
     "Open a non-sensitive application or game before testing.": "Abra um aplicativo não sensível ou um jogo antes de testar.",
     "Wild takeover stopped.": "Tomada de controle selvagem interrompida.",
     "Wild takeover is unavailable right now.": "A tomada de controle selvagem está indisponível no momento.",
-    "Wild prank active — press Escape to stop": "Pegadinha selvagem ativa — pressione Escape para parar"
+    "Wild prank active — press Escape to stop": "Pegadinha selvagem ativa — pressione Escape para parar",
+    "Cursor prank in {seconds} s — press Esc to cancel": "Pegadinha do cursor em {seconds} s — pressione Esc para cancelar",
+    "Moving cursor…": "Movendo o cursor…",
+    "Cursor prank finished.": "Pegadinha do cursor concluída.",
+    "Cursor prank stopped.": "Pegadinha do cursor interrompida.",
+    "Hold the mouse and keyboard still to preview the prank.": "Mantenha o mouse e o teclado parados para visualizar a pegadinha.",
+    "Warning: Real mouse and keyboard takeover": "Aviso: controle real de mouse e teclado",
+    "Capri will physically move your pointer, scroll, and press movement or action keys for about 10 seconds. Sensitive windows and homework or work apps are skipped, external APIs never receive prank screenshots, and pressing Esc stops control immediately.": "A Capri moverá fisicamente o ponteiro, rolará a tela e pressionará teclas de movimento ou ação por cerca de 10 segundos. Janelas sensíveis e aplicativos de estudo ou trabalho são ignorados, APIs externas nunca recebem capturas de pegadinhas e pressionar Esc interrompe o controle imediatamente.",
+    "Enable Wild mouse and keyboard takeovers?": "Ativar tomadas de controle selvagens de mouse e teclado?",
+    "Capri will occasionally take real control of your mouse and keyboard for about 10 seconds in Wild mode. Sensitive windows and homework or work apps are skipped, and pressing Esc stops control immediately.": "A Capri assumirá ocasionalmente o controle real do seu mouse e teclado por cerca de 10 segundos no modo Selvagem. Janelas sensíveis e aplicativos de estudo ou trabalho são ignorados, e pressionar Esc interrompe o controle imediatamente.",
+    "Enable Wild takeovers": "Ativar tomadas de controle selvagens",
+    "Custom neglect timer (seconds)": "Temporizador personalizado de distração (segundos)",
+    "Detect games vs homework and work (process awareness)": "Detectar jogos vs. estudo e trabalho (ciência de processos)",
+    "Lets Capri check local process names so she notices when you are playing a game and ignoring her, while holding back during homework, coding, or office work.": "Permite que a Capri verifique nomes de processos locais para perceber quando você está jogando e a ignorando, enquanto se segura durante estudos, programação ou trabalho de escritório.",
+    "Takeover trigger condition": "Condição de disparo do controle",
+    "While gaming (ignoring Capri) or when PC is idle": "Enquanto joga (ignorando a Capri) ou quando o PC está ocioso",
+    "Only while playing a game and ignoring Capri": "Somente enquanto joga e ignora a Capri",
+    "Custom game processes (comma-separated)": "Processos de jogos personalizados (separados por vírgula)",
+    "Homework and work processes to never interrupt": "Processos de estudo e trabalho para nunca interromper"
   }
 }

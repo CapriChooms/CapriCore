@@ -2757,6 +2757,26 @@ body:not(.settings-window) #companion-settings[data-tab='support'] {
 .danger-action {
   border-color: #fc6b86 !important;
 }
+.wild-takeover-warning {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--pink, #ff3c68) 70%, transparent);
+  border-inline-start: 3px solid var(--pink, #ff3c68);
+  background: color-mix(in srgb, var(--pink, #ff3c68) 12%, var(--ui-surface, #0b1820));
+  color: var(--ui-text, #e8f4f6);
+}
+.wild-takeover-warning-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: color-mix(in srgb, var(--pink, #ff3c68) 78%, #ffffff);
+}
+.wild-takeover-warning .settings-help {
+  margin: 0;
+  color: var(--ui-text, #e0ecef);
+}
 @keyframes support-glow {
   50% {
     filter: drop-shadow(0 0 5px var(--toolbar-pulse-color, #ff4c92));

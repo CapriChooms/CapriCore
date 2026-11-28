@@ -2148,6 +2148,10 @@ class DesktopActions {
             return Editable(focused)||current.IsPassword;
         }catch{return false;}
     }
+    static bool WildPointerHitsTarget(PointerPoint point,IntPtr target){
+        IntPtr hit=ChessWindowAt(point);
+        return hit==target||OwnedMenu(hit,target);
+    }
     static object WildPrankState(Dictionary<string,object> q){
         IntPtr previous=DpiContext(new IntPtr(-4));
         try{
@@ -2172,7 +2176,41 @@ class DesktopActions {
                 string executable="";
                 try{executable=process.MainModule.FileName;}
                 catch(System.ComponentModel.Win32Exception){executable=ComputerProcessImage(pid)??"";}
-                return D("ok",true,"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"executable",Clean(executable,512),"processName",Clean(process.ProcessName,100),"untrustedTitle",WindowLabel(window),"fullscreen",Fullscreen(window,rect),"modal",modal,"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"cursor",D("x",cursor.x,"y",cursor.y),"editableFocus",editableFocus);
+                var lastInput=new LastInputInfo{size=(uint)Marshal.SizeOf(typeof(LastInputInfo))};
+                long systemIdleMs=GetLastInputInfo(ref lastInput)?(long)unchecked((uint)Environment.TickCount-lastInput.time):0L;
+                var result=D("ok",true,"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"executable",Clean(executable,512),"processName",Clean(process.ProcessName,100),"untrustedTitle",WindowLabel(window),"fullscreen",Fullscreen(window,rect),"modal",modal,"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"cursor",D("x",cursor.x,"y",cursor.y),"editableFocus",editableFocus,"systemIdleMs",systemIdleMs);
+                if(q.ContainsKey("includeProcesses")&&q["includeProcesses"] is bool&&(bool)q["includeProcesses"]){
+                    int currentSessionId;
+                    using(var currentProcess=Process.GetCurrentProcess())currentSessionId=currentProcess.SessionId;
+                    var runningProcesses=new List<string>();
+                    var seenProcesses=new HashSet<string>(StringComparer.Ordinal);
+                    var runningGameProcesses=new List<string>();
+                    var seenGameProcesses=new HashSet<string>(StringComparer.Ordinal);
+                    var gamePathRegex=new Regex(@"\\(steamapps\\common|epic games|riot games|xboxgames|battle\.net|gog galaxy\\games|ea games|ubisoft)\\",RegexOptions.IgnoreCase);
+                    foreach(var p in Process.GetProcesses())using(p){
+                        if(runningProcesses.Count>=120&&runningGameProcesses.Count>=40)continue;
+                        try{
+                            if(p.SessionId!=currentSessionId)continue;
+                            string name=Clean(p.ProcessName,100).ToLowerInvariant();
+                            if(String.IsNullOrEmpty(name))continue;
+                            bool hasWindow=p.MainWindowHandle!=IntPtr.Zero;
+                            string filePath="";
+                            try{
+                                var module=p.MainModule;
+                                filePath=module!=null?(module.FileName??""):"";
+                            }catch(System.ComponentModel.Win32Exception){
+                                filePath=ComputerProcessImage((uint)p.Id)??"";
+                            }catch(InvalidOperationException){}catch(ArgumentException){}
+                            bool isGamePath=!String.IsNullOrEmpty(filePath)&&gamePathRegex.IsMatch(filePath);
+                            if(!hasWindow&&!isGamePath)continue;
+                            if(runningProcesses.Count<120&&seenProcesses.Add(name))runningProcesses.Add(name);
+                            if(isGamePath&&runningGameProcesses.Count<40&&seenGameProcesses.Add(name))runningGameProcesses.Add(name);
+                        }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}catch(ArgumentException){}
+                    }
+                    result["runningProcesses"]=runningProcesses.ToArray();
+                    result["runningGameProcesses"]=runningGameProcesses.ToArray();
+                }
+                return result;
             }
         }finally{if(previous!=IntPtr.Zero)DpiContext(previous);}
     }
@@ -2183,23 +2221,25 @@ class DesktopActions {
         if(name=="CTRL")return chordLength==1;
         return false;
     }
-    static string WildPrankAbortReason(IntPtr target,long deadlineTicks){
+    static string WildPrankAbortReason(IntPtr target,uint targetPid,long deadlineTicks){
         if((GetAsyncKeyState(27)&0x8000)!=0)return "escape";
         if(WildPrankCancelled)return "cancelled";
         if(DateTime.UtcNow.Ticks>=deadlineTicks)return "timeout";
         if(GetForegroundWindow()!=target)return "foreground_changed";
+        uint currentPid;
+        if(GetWindowThreadProcessId(target,out currentPid)==0||currentPid!=targetPid)return "foreground_changed";
         return null;
     }
-    static string WildPrankSleep(IntPtr target,long deadlineTicks,int ms,int sliceMs){
+    static string WildPrankSleep(IntPtr target,uint targetPid,long deadlineTicks,int ms,int sliceMs){
         var timer=Stopwatch.StartNew();
         while(timer.ElapsedMilliseconds<ms){
-            string reason=WildPrankAbortReason(target,deadlineTicks);
+            string reason=WildPrankAbortReason(target,targetPid,deadlineTicks);
             if(reason!=null)return reason;
             int remaining=ms-(int)timer.ElapsedMilliseconds;
             if(remaining<=0)break;
             Thread.Sleep(Math.Min(sliceMs,remaining));
         }
-        return WildPrankAbortReason(target,deadlineTicks);
+        return WildPrankAbortReason(target,targetPid,deadlineTicks);
     }
     static bool TryWildInt(Dictionary<string,object> obj,string key,int min,int max,out int value){
         value=0;
@@ -2319,14 +2359,14 @@ class DesktopActions {
             string abortReason=null;
             try{
                 for(int s=0;s<steps.Count;s++){
-                    abortReason=WildPrankAbortReason(target,deadlineTicks);
+                    abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                     if(abortReason!=null)break;
                     var step=steps[s];
                     if(step.Type=="mouse_flick"){
                         double accX=0.0,accY=0.0,prevX=0.0,prevY=0.0;
                         var timer=Stopwatch.StartNew();
                         while(true){
-                            abortReason=WildPrankAbortReason(target,deadlineTicks);
+                            abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                             if(abortReason!=null)break;
                             double t=Math.Min(1.0,timer.Elapsed.TotalMilliseconds/step.DurationMs);
                             double ease=t*t*(3.0-2.0*t);
@@ -2358,7 +2398,7 @@ class DesktopActions {
                         if(!GetCursorPos(out start))throw new InvalidOperationException("Pointer position unavailable.");
                         var timer=Stopwatch.StartNew();
                         while(true){
-                            abortReason=WildPrankAbortReason(target,deadlineTicks);
+                            abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                             if(abortReason!=null)break;
                             double t=Math.Min(1.0,timer.Elapsed.TotalMilliseconds/step.DurationMs);
                             double ease=t*t*(3.0-2.0*t);
@@ -2377,14 +2417,19 @@ class DesktopActions {
                         int holdDuration=step.HoldMs>0?step.HoldMs:25;
                         for(int c=0;c<step.Count;c++){
                             if(c>0){
-                                abortReason=WildPrankSleep(target,deadlineTicks,35,15);
+                                abortReason=WildPrankSleep(target,targetPid,deadlineTicks,35,15);
                                 if(abortReason!=null)break;
                             }
-                            abortReason=WildPrankAbortReason(target,deadlineTicks);
+                            abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                             if(abortReason!=null)break;
+                            PointerPoint cursor;
+                            if(!GetCursorPos(out cursor)||!WildPointerHitsTarget(cursor,target)){
+                                abortReason="pointer_window_changed";
+                                break;
+                            }
                             Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=downFlag}}});
                             heldButtons.Add(upFlag);
-                            abortReason=WildPrankSleep(target,deadlineTicks,holdDuration,15);
+                            abortReason=WildPrankSleep(target,targetPid,deadlineTicks,holdDuration,15);
                             if(abortReason!=null)break;
                             Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=upFlag}}});
                             heldButtons.RemoveAt(heldButtons.Count-1);
@@ -2396,14 +2441,14 @@ class DesktopActions {
                         }
                         int keyStartIndex=heldKeys.Count;
                         for(int k=0;k<step.KeyCodes.Length;k++){
-                            abortReason=WildPrankAbortReason(target,deadlineTicks);
+                            abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                             if(abortReason!=null)break;
                             SendKey(step.KeyCodes[k],false);
                             heldKeys.Add(step.KeyCodes[k]);
                         }
                         if(abortReason!=null)break;
                         int holdDuration=step.HoldMs>0?step.HoldMs:35;
-                        abortReason=WildPrankSleep(target,deadlineTicks,holdDuration,15);
+                        abortReason=WildPrankSleep(target,targetPid,deadlineTicks,holdDuration,15);
                         if(abortReason!=null)break;
                         for(int k=heldKeys.Count-1;k>=keyStartIndex;k--){
                             SendKey(heldKeys[k],true);
@@ -2415,15 +2460,20 @@ class DesktopActions {
                         uint wheelData=unchecked((uint)(sign*120));
                         for(int i=0;i<count;i++){
                             if(i>0){
-                                abortReason=WildPrankSleep(target,deadlineTicks,35,15);
+                                abortReason=WildPrankSleep(target,targetPid,deadlineTicks,35,15);
                                 if(abortReason!=null)break;
                             }
-                            abortReason=WildPrankAbortReason(target,deadlineTicks);
+                            abortReason=WildPrankAbortReason(target,targetPid,deadlineTicks);
                             if(abortReason!=null)break;
+                            PointerPoint cursor;
+                            if(!GetCursorPos(out cursor)||!WildPointerHitsTarget(cursor,target)){
+                                abortReason="pointer_window_changed";
+                                break;
+                            }
                             Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=2048,data=wheelData}}});
                         }
                     }else if(step.Type=="wait"){
-                        abortReason=WildPrankSleep(target,deadlineTicks,step.Ms,15);
+                        abortReason=WildPrankSleep(target,targetPid,deadlineTicks,step.Ms,15);
                     }
                     if(abortReason!=null)break;
                     stepsExecuted++;

@@ -122,6 +122,41 @@ const dragLightningSliders = [
     unit: ' px',
   },
 ];
+const DEFAULT_WILD_WORK_PROCESSES = [
+  'winword',
+  'excel',
+  'powerpnt',
+  'onenote',
+  'acrobat',
+  'foxitreader',
+  'sumatrapdf',
+  'notion',
+  'obsidian',
+  'anki',
+  'code',
+  'devenv',
+  'idea64',
+  'pycharm64',
+  'webstorm64',
+  'clion64',
+  'rstudio',
+  'matlab',
+];
+const parseProcessList = (raw) => {
+  const seen = new Set();
+  const list = [];
+  for (const token of String(raw ?? '').split(/[\s,;]+/)) {
+    const cleaned = token
+      .trim()
+      .toLowerCase()
+      .replace(/\.exe$/i, '');
+    if (!cleaned || !/^[a-z0-9_.-]{1,60}$/i.test(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    list.push(cleaned);
+    if (list.length >= 40) break;
+  }
+  return list;
+};
 
 /** Private settings, community links and maintenance controls. Text is never HTML. */
 export class CompanionPanel {
@@ -417,6 +452,28 @@ export class CompanionPanel {
           <button type="button" id="wild-pranks-preview" aria-describedby="wild-pranks-preview-help">Preview a prank</button>
           <p class="settings-help" id="wild-pranks-preview-help">Cursor pranks require Full computer access. Press Esc to stop.</p>
           <p class="settings-help" id="wild-pranks-preview-status" role="status"></p>
+          <div id="wild-input-pranks-group" hidden>
+            <label id="wild-input-pranks-label"><input type="checkbox" id="wild-input-pranks">Wild mouse and keyboard takeovers</label>
+            <p class="settings-help" data-help-for="wild-input-pranks-label">In Wild mode, Capri occasionally takes brief control of your mouse and keyboard based on what is on screen. Requires Full computer access. Press Esc to stop.</p>
+            <div id="wild-input-pranks-warning" class="wild-takeover-warning" role="note">
+              <strong class="wild-takeover-warning-title">Warning: Real mouse and keyboard takeover</strong>
+              <p class="settings-help" data-inline-help>Capri will physically move your pointer, scroll, and press movement or action keys for about 10 seconds. Sensitive windows and homework or work apps are skipped, external APIs never receive prank screenshots, and pressing Esc stops control immediately.</p>
+            </div>
+            <label class="drag-lightning-control" for="wild-input-prank-interval"><span>Minimum time between takeovers</span><output id="wild-input-prank-interval-value" data-untranslated></output></label>
+            <input id="wild-input-prank-interval" type="range" min="30" max="1800" step="30" value="300">
+            <label for="wild-input-prank-custom-seconds">Custom neglect timer (seconds)</label>
+            <input id="wild-input-prank-custom-seconds" type="number" min="30" max="7200" step="1" value="300" required>
+            <label id="wild-input-process-awareness-label"><input type="checkbox" id="wild-input-process-awareness">Detect games vs homework and work (process awareness)</label>
+            <p class="settings-help" data-help-for="wild-input-process-awareness-label">Lets Capri check local process names so she notices when you are playing a game and ignoring her, while holding back during homework, coding, or office work.</p>
+            <label for="wild-input-trigger-mode">Takeover trigger condition</label>
+            <select id="wild-input-trigger-mode"><option value="games_and_idle">While gaming (ignoring Capri) or when PC is idle</option><option value="games_only">Only while playing a game and ignoring Capri</option></select>
+            <label for="wild-input-game-processes">Custom game processes (comma-separated)</label>
+            <input id="wild-input-game-processes" type="text" maxlength="600" placeholder="eldenring, valorant, cyberpunk2077" dir="ltr" spellcheck="false" data-untranslated>
+            <label for="wild-input-work-processes">Homework and work processes to never interrupt</label>
+            <input id="wild-input-work-processes" type="text" maxlength="800" placeholder="winword, excel, code, notion, obsidian, acrobat" dir="ltr" spellcheck="false" data-untranslated>
+            <button type="button" id="wild-input-prank-preview" aria-describedby="wild-input-prank-status">Test takeover (3 s)</button>
+            <p class="settings-help" id="wild-input-prank-status" role="status"></p>
+          </div>
           </section>
           <section class="settings-card" data-companion-group="Hands-free conversation">
           <label><input type="checkbox" id="companion-microphone-on-start">Turn on the microphone at launch</label>
@@ -562,6 +619,75 @@ export class CompanionPanel {
     };
     for (const id of ['avatar-roaming', 'avatar-roam-cursor-pranks', 'avatar-roam-interval'])
       this.get(id).addEventListener('input', this.roamingControls);
+    this.wildInputConfirmed = false;
+    this.wildInputPrankControls = () => {
+      this.get('wild-input-pranks-group').hidden = this.get('communication-style').value !== 'wild';
+      const enabled = this.get('wild-input-pranks').checked;
+      const processAwareness = this.get('wild-input-process-awareness').checked;
+      const slider = this.get('wild-input-prank-interval');
+      const custom = this.get('wild-input-prank-custom-seconds');
+      slider.disabled = !enabled;
+      custom.disabled = !enabled;
+      this.get('wild-input-process-awareness').disabled = !enabled;
+      this.get('wild-input-trigger-mode').disabled = !enabled || !processAwareness;
+      this.get('wild-input-game-processes').disabled = !enabled || !processAwareness;
+      this.get('wild-input-work-processes').disabled = !enabled;
+      const rawSeconds = Math.round(Number(custom.value));
+      const seconds = Number.isFinite(rawSeconds)
+        ? Math.max(30, Math.min(7200, rawSeconds))
+        : slider.valueAsNumber;
+      this.get('wild-input-prank-interval-value').textContent =
+        seconds < 60
+          ? `${seconds} s`
+          : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
+    };
+    const wildInputBox = this.get('wild-input-pranks');
+    wildInputBox.addEventListener('input', this.wildInputPrankControls);
+    wildInputBox.addEventListener('change', async () => {
+      if (!wildInputBox.checked) {
+        this.wildInputConfirmed = false;
+        this.wildInputPrankControls();
+        return;
+      }
+      if (this.wildInputConfirmed) return;
+      wildInputBox.checked = false;
+      this.wildInputPrankControls();
+      wildInputBox.dispatchEvent(new Event('input', { bubbles: true }));
+      const choice = await confirm.ask({
+        title: 'Enable Wild mouse and keyboard takeovers?',
+        detail:
+          'Capri will occasionally take real control of your mouse and keyboard for about 10 seconds in Wild mode. Sensitive windows and homework or work apps are skipped, and pressing Esc stops control immediately.',
+        confirmLabel: 'Enable Wild takeovers',
+        danger: true,
+        delayMs: 3000,
+      });
+      if (choice === 'confirm') {
+        this.wildInputConfirmed = true;
+        wildInputBox.checked = true;
+        this.wildInputPrankControls();
+        wildInputBox.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    this.get('wild-input-prank-interval').addEventListener('input', () => {
+      this.get('wild-input-prank-custom-seconds').value = String(
+        this.get('wild-input-prank-interval').valueAsNumber,
+      );
+      this.wildInputPrankControls();
+    });
+    this.get('wild-input-prank-custom-seconds').addEventListener('input', () => {
+      const raw = Math.round(Number(this.get('wild-input-prank-custom-seconds').value));
+      if (Number.isFinite(raw)) {
+        this.get('wild-input-prank-interval').value = String(Math.max(30, Math.min(1800, raw)));
+      }
+      this.wildInputPrankControls();
+    });
+    this.get('wild-input-process-awareness').addEventListener('input', this.wildInputPrankControls);
+    this.get('wild-input-process-awareness').addEventListener(
+      'change',
+      this.wildInputPrankControls,
+    );
+    this.get('communication-style').addEventListener('input', this.wildInputPrankControls);
+    this.get('communication-style').addEventListener('change', this.wildInputPrankControls);
     this.resourceMetricInputs = Object.fromEntries(
       resourceDisplays.map(({ field }) => [
         field,
@@ -863,6 +989,15 @@ export class CompanionPanel {
       followUpSeconds: Number(this.get('companion-follow-up-seconds').value),
       wildCloseAiTabs: this.get('wild-close-ai-tabs').checked,
       wildDesktopPranks: this.get('wild-desktop-pranks').checked,
+      wildInputPranks: this.get('wild-input-pranks').checked,
+      wildInputPrankIntervalSeconds: (() => {
+        const raw = Math.round(Number(this.get('wild-input-prank-custom-seconds').value));
+        return Number.isFinite(raw) ? Math.max(30, Math.min(7200, raw)) : 300;
+      })(),
+      wildInputProcessAwareness: this.get('wild-input-process-awareness').checked,
+      wildInputTriggerMode: this.get('wild-input-trigger-mode').value,
+      wildInputGameProcesses: parseProcessList(this.get('wild-input-game-processes').value),
+      wildInputWorkProcesses: parseProcessList(this.get('wild-input-work-processes').value),
       wakeOnReminder: this.get('companion-reminder-wake').checked,
       expandOnReply: this.get('companion-expand-reply').checked,
       replyAnimation: this.get('reply-animation').checked,
@@ -936,14 +1071,43 @@ export class CompanionPanel {
       button.disabled = true;
       status.textContent = '';
       const unavailable = 'Prank preview is unavailable right now.';
+      const errorMessages = {
+        CAPRI_IDLE_CURSOR_ABORTED: 'Cursor prank stopped.',
+        CAPRI_IDLE_CURSOR_ACCESS_REQUIRED:
+          'Cursor pranks require Full computer access. Press Esc to stop.',
+        CAPRI_IDLE_CURSOR_INPUT_IN_USE: 'Hold the mouse and keyboard still to preview the prank.',
+      };
       try {
         const { moved, code } = await api.previewCursorPrank();
-        if (!moved)
-          status.textContent = this.ui.text(
-            code === 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED'
-              ? 'Cursor pranks require Full computer access. Press Esc to stop.'
-              : unavailable,
-          );
+        status.textContent =
+          moved === true
+            ? this.ui.text('Cursor prank finished.')
+            : this.ui.text(errorMessages[code] ?? unavailable);
+      } catch {
+        status.textContent = this.ui.text(unavailable);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    this.get('wild-input-prank-preview').onclick = async (event) => {
+      if (!event.isTrusted) return;
+      const button = event.currentTarget;
+      const status = this.get('wild-input-prank-status');
+      button.disabled = true;
+      status.textContent = '';
+      const unavailable = 'Wild takeover is unavailable right now.';
+      const errorMessages = {
+        CAPRI_WILD_PRANK_STYLE_REQUIRED: 'Select the Wild communication style first.',
+        CAPRI_WILD_PRANK_ACCESS_REQUIRED:
+          'Wild takeovers require Full computer access. Press Esc to stop.',
+        CAPRI_WILD_PRANK_BLOCKED: 'Open a non-sensitive application or game before testing.',
+        CAPRI_WILD_PRANK_ABORTED: 'Wild takeover stopped.',
+      };
+      try {
+        const { ok, quip, code } = await api.previewWildInputPrank();
+        status.textContent = ok
+          ? quip || this.ui.text('Wild takeover finished.')
+          : this.ui.text(errorMessages[code] ?? unavailable);
       } catch {
         status.textContent = this.ui.text(unavailable);
       } finally {
@@ -1120,6 +1284,26 @@ export class CompanionPanel {
     this.get('companion-follow-up-seconds').value = value.followUpSeconds;
     this.get('wild-close-ai-tabs').checked = value.wildCloseAiTabs === true;
     this.get('wild-desktop-pranks').checked = value.wildDesktopPranks === true;
+    this.wildInputConfirmed = value.wildInputPranks === true;
+    this.get('wild-input-pranks').checked = value.wildInputPranks === true;
+    const wildInterval = Math.max(
+      30,
+      Math.min(7200, Math.round(Number(value.wildInputPrankIntervalSeconds ?? 300)) || 300),
+    );
+    this.get('wild-input-prank-interval').value = String(Math.min(1800, wildInterval));
+    this.get('wild-input-prank-custom-seconds').value = String(wildInterval);
+    this.get('wild-input-process-awareness').checked = value.wildInputProcessAwareness === true;
+    this.get('wild-input-trigger-mode').value =
+      value.wildInputTriggerMode === 'games_only' ? 'games_only' : 'games_and_idle';
+    this.get('wild-input-game-processes').value = Array.isArray(value.wildInputGameProcesses)
+      ? value.wildInputGameProcesses.join(', ')
+      : '';
+    this.get('wild-input-work-processes').value = (
+      Array.isArray(value.wildInputWorkProcesses)
+        ? value.wildInputWorkProcesses
+        : DEFAULT_WILD_WORK_PROCESSES
+    ).join(', ');
+    this.wildInputPrankControls();
     this.get('companion-reminder-wake').checked = value.wakeOnReminder !== false;
     this.get('companion-expand-reply').checked = value.expandOnReply !== false;
     this.get('reply-auto-hide').checked = value.replyAutoHide !== false;
@@ -1224,6 +1408,13 @@ export class CompanionPanel {
         'companion-follow-up-seconds',
         'wild-close-ai-tabs',
         'wild-desktop-pranks',
+        'wild-input-pranks',
+        'wild-input-prank-interval',
+        'wild-input-prank-custom-seconds',
+        'wild-input-process-awareness',
+        'wild-input-trigger-mode',
+        'wild-input-game-processes',
+        'wild-input-work-processes',
         'companion-reminder-wake',
         'companion-expand-reply',
         'reply-animation',
@@ -1307,10 +1498,29 @@ export class CompanionPanel {
     }
     return true;
   }
+  showWildPrankPreviewStatus(value) {
+    const status = this.get('wild-input-prank-status');
+    if (!status) return;
+    if (value.seconds > 0)
+      status.textContent = this.ui.text('Switch to a window or game… {seconds} s', {
+        seconds: value.seconds,
+      });
+    else if (value.seconds === 0) status.textContent = this.ui.text('Running Wild takeover…');
+  }
+  showCursorPrankPreviewStatus(value) {
+    const status = this.get('wild-pranks-preview-status');
+    if (!status) return;
+    if (value.seconds > 0)
+      status.textContent = this.ui.text('Cursor prank in {seconds} s — press Esc to cancel', {
+        seconds: value.seconds,
+      });
+    else if (value.seconds === 0) status.textContent = this.ui.text('Moving cursor…');
+  }
   async loadPersonality() {
     const value = await this.api.getPersonality();
     this.communicationStyle = value.communicationStyle ?? 'neutral';
     this.get('communication-style').value = this.communicationStyle;
+    this.wildInputPrankControls();
     this.get('personality-text').value = value.text;
     this.savedPersonality = this.get('personality-text').value;
     this.get('personality-text').placeholder = '';

@@ -13,6 +13,41 @@ import {
   RESOURCE_REFRESH_INTERVALS,
   validateResourceMetrics,
 } from './renderer/resource-metrics.mjs';
+export const DEFAULT_WILD_WORK_PROCESSES = Object.freeze([
+  'winword',
+  'excel',
+  'powerpnt',
+  'onenote',
+  'acrobat',
+  'foxitreader',
+  'sumatrapdf',
+  'notion',
+  'obsidian',
+  'anki',
+  'code',
+  'devenv',
+  'idea64',
+  'pycharm64',
+  'webstorm64',
+  'clion64',
+  'rstudio',
+  'matlab',
+]);
+
+function normalizeWildProcess(name) {
+  return name.toLowerCase().replace(/(.+)\.exe$/u, '$1');
+}
+
+function validateWildProcessList(list) {
+  if (
+    !Array.isArray(list) ||
+    list.length > 40 ||
+    !list.every((entry) => typeof entry === 'string' && /^[a-z0-9_.-]{1,60}$/i.test(entry))
+  )
+    throw new Error('Invalid companion settings');
+  return [...new Set(list.map(normalizeWildProcess))];
+}
+
 export const COMPANION_DEFAULTS = Object.freeze({
   ...GLITCH_DEFAULTS,
   ...MOTION_DEFAULTS,
@@ -37,6 +72,12 @@ export const COMPANION_DEFAULTS = Object.freeze({
   unrestrictedConversation: false,
   wildCloseAiTabs: false,
   wildDesktopPranks: false,
+  wildInputPranks: false,
+  wildInputPrankIntervalSeconds: 300,
+  wildInputProcessAwareness: false,
+  wildInputTriggerMode: 'games_and_idle',
+  wildInputGameProcesses: Object.freeze([]),
+  wildInputWorkProcesses: DEFAULT_WILD_WORK_PROCESSES,
   wakeOnReminder: true,
   memoryMonitor: true,
   processGraphs: true,
@@ -76,6 +117,8 @@ export function validateCompanionSettings(value) {
   next.interfaceTheme = validateInterfaceTheme(next.interfaceTheme);
   next.graphMetrics = validateResourceMetrics(next.graphMetrics);
   next.meterMetrics = validateResourceMetrics(next.meterMetrics);
+  next.wildInputGameProcesses = validateWildProcessList(next.wildInputGameProcesses);
+  next.wildInputWorkProcesses = validateWildProcessList(next.wildInputWorkProcesses);
   validateGlitchSettings(next);
   validateMotionSettings(next);
   if (
@@ -94,6 +137,12 @@ export function validateCompanionSettings(value) {
     typeof next.unrestrictedConversation !== 'boolean' ||
     typeof next.wildCloseAiTabs !== 'boolean' ||
     typeof next.wildDesktopPranks !== 'boolean' ||
+    typeof next.wildInputPranks !== 'boolean' ||
+    !Number.isInteger(next.wildInputPrankIntervalSeconds) ||
+    next.wildInputPrankIntervalSeconds < 30 ||
+    next.wildInputPrankIntervalSeconds > 7200 ||
+    typeof next.wildInputProcessAwareness !== 'boolean' ||
+    !['games_only', 'games_and_idle'].includes(next.wildInputTriggerMode) ||
     typeof next.wakeOnReminder !== 'boolean' ||
     typeof next.expandOnReply !== 'boolean' ||
     typeof next.replyAnimation !== 'boolean' ||

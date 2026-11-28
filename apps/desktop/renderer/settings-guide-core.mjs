@@ -353,6 +353,30 @@ export const coreGuides = {
       { interfaceCopy: true },
     ],
     [
+      '#wild-input-pranks',
+      [
+        'Wild mouse and keyboard takeovers',
+        'Capri will physically move your pointer, scroll, and press movement or action keys for about 10 seconds. Sensitive windows and homework or work apps are skipped, external APIs never receive prank screenshots, and pressing Esc stops control immediately.',
+      ],
+      [
+        'Перехваты мыши и клавиатуры в диком стиле',
+        'Capri будет физически двигать указатель, прокручивать экран и нажимать клавиши движения или действий примерно на 10 секунд. Чувствительные окна, а также программы для учёбы и работы пропускаются, внешние API никогда не получают скриншоты розыгрышей, а нажатие Esc немедленно останавливает управление.',
+      ],
+      { interfaceCopy: true },
+    ],
+    [
+      '#wild-input-process-awareness',
+      [
+        'Detect games vs homework and work (process awareness)',
+        'Lets Capri check local process names so she notices when you are playing a game and ignoring her, while holding back during homework, coding, or office work.',
+      ],
+      [
+        'Определять игры и программы для учёбы и работы (учёт процессов)',
+        'Позволяет Capri проверять локальные имена процессов, чтобы замечать, когда ты играешь и игнорируешь её, и сдерживаться во время учёбы, программирования или офисной работы.',
+      ],
+      { interfaceCopy: true },
+    ],
+    [
       '#companion-fresh-context',
       [
         'Start each question with fresh context',

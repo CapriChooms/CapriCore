@@ -1004,263 +1004,263 @@
     },
     {
       "path": "apps/desktop/locales/af.json",
-      "bytes": 233832,
-      "sha256": "38807e5f00b2552d3fa84dd11c6f9cb4ede9c4713613a4f9c6b14d43bc9fe868"
+      "bytes": 234227,
+      "sha256": "5e11c26d68a7ab28da65ab01174a6be3f06d08ac9ae2cbc3db75efe1785e1f35"
     },
     {
       "path": "apps/desktop/locales/ar.json",
-      "bytes": 286414,
-      "sha256": "3970624893dcd863d6462095f6d0261dcb03af0b1deadbe6bc883b13eb228f55"
+      "bytes": 286918,
+      "sha256": "74dce365355ed019224a1d7ae645e0083ab8f97186e3bf474be92b63b27d294b"
     },
     {
       "path": "apps/desktop/locales/bg.json",
-      "bytes": 333537,
-      "sha256": "5e037c2f1ffdcdee94856cff358a6dbd797b2d1a846cfc607ed868a613a0628d"
+      "bytes": 334127,
+      "sha256": "54fd02e6f3cbe718d5c573a6d9483ae2191ea534a3943af5ca4f3cb2a57a17d8"
     },
     {
       "path": "apps/desktop/locales/bn.json",
-      "bytes": 400015,
-      "sha256": "4538fa79e4db68703a7c51a0a64ed7ba8d456dbddfa38b1dc797f855c0f1271d"
+      "bytes": 400761,
+      "sha256": "922d1124ec382982a62fce015ce140079a2ad81b0c16240b8eda0d757f0efce5"
     },
     {
       "path": "apps/desktop/locales/ca.json",
-      "bytes": 248079,
-      "sha256": "3b1723b66098d507cd512db33dad85dc350b1894b1155d0c6ef6d204ad34b502"
+      "bytes": 248508,
+      "sha256": "dc8480e4ceb4dbefcae08725420c6fe4fdce92376adc4d40261c31da9abc5402"
     },
     {
       "path": "apps/desktop/locales/cs.json",
-      "bytes": 240549,
-      "sha256": "089edd6520cd9b131b7486b5b7b810a95b769d52efefefd0c9ae28e5993f1d8a"
+      "bytes": 240994,
+      "sha256": "137c40625d817a21817124e041ead92505d95873da0d27fdb327633a70962766"
     },
     {
       "path": "apps/desktop/locales/da.json",
-      "bytes": 231414,
-      "sha256": "813678cfd2b63e89bbd34a14f3bbd7ab04d2196ccd2b367d81d62b7508ac68c2"
+      "bytes": 231856,
+      "sha256": "8339763398d0567b038156e21353b1ed082b55bc37927ce4e2c7d0f7734290a2"
     },
     {
       "path": "apps/desktop/locales/de.json",
-      "bytes": 251088,
-      "sha256": "56110d0bf6ffe3928dd3b16a575276ac9c8fd8c7b2f543efe99f176f441396e5"
+      "bytes": 251500,
+      "sha256": "7d19dcca6d184a9a3df41bd507239dc1be12bceac9870f5e6664db005a14f03f"
     },
     {
       "path": "apps/desktop/locales/el.json",
-      "bytes": 349340,
-      "sha256": "9cb6e9c3f61415a9e4fc008d1aa111c4e6ea0e7e48ea5520598dccf8c83ca245"
+      "bytes": 349967,
+      "sha256": "c4d84932ce0773af57a76bcd0eedb20696202ed7aaf04623e5a503c658ec9f4d"
     },
     {
       "path": "apps/desktop/locales/en.json",
-      "bytes": 222086,
-      "sha256": "e07e67d5408cb6397cbd14dcd3f737bea42511596dde7f41f9df8dfbcd8b57ac"
+      "bytes": 222476,
+      "sha256": "29c2b87aa77b048249069c3027bc9e6e369c9b4fbe007bd92493ac198598c53e"
     },
     {
       "path": "apps/desktop/locales/es.json",
-      "bytes": 249069,
-      "sha256": "2df442084d452e6288856c13f0fa53dc965af2e735ad30a3b27798e45a312cba"
+      "bytes": 249508,
+      "sha256": "c13e0a7322c8dccd6cf7f354cacc568d0e4f63251057d5f5be943d03051d0e1e"
     },
     {
       "path": "apps/desktop/locales/et.json",
-      "bytes": 232925,
-      "sha256": "e50a6560aa8c6d4be675d927a91265cfd34ece0d780da8ca2376cdfbd120c6fd"
+      "bytes": 233330,
+      "sha256": "97906bff4d8a4956f86678f93dfa230ac6fc13858d059a174b256bd5bff757f2"
     },
     {
       "path": "apps/desktop/locales/fa.json",
-      "bytes": 302053,
-      "sha256": "d3b7736a5df29ae896bc92190d0aaebcf53d21300abfa600d080077b2a154029"
+      "bytes": 302627,
+      "sha256": "7188267a735617111bfde407729430794eba2e774d14d047179aa2a53bd06736"
     },
     {
       "path": "apps/desktop/locales/fi.json",
-      "bytes": 240079,
-      "sha256": "3750975869b6eeb5dfd7ed59069ce1c468ba7052990abc2ff1e37ba568885481"
+      "bytes": 240515,
+      "sha256": "651556b62765d21cb5446b4e1be6a159a69ce417e3c746e6b0e9acd09ff22e93"
     },
     {
       "path": "apps/desktop/locales/fr.json",
-      "bytes": 256790,
-      "sha256": "948130c04dcefda266d5634e8e8fff07ab86b49205743a44ad6bb9fa4d48b567"
+      "bytes": 257253,
+      "sha256": "04ace84b00c7a11d0d793b9b0f0fb0090481ccb55063f9e203792d25e24bb1e2"
     },
     {
       "path": "apps/desktop/locales/gu.json",
-      "bytes": 380648,
-      "sha256": "79025c84561221bb9cd1e6c23a95aa3a228741f76e61ffa88a159a12c1f074b8"
+      "bytes": 381320,
+      "sha256": "000a42979c019327a946c35394a62e8640011b7f966f10a3e5226f3ccd904c4f"
     },
     {
       "path": "apps/desktop/locales/he.json",
-      "bytes": 266594,
-      "sha256": "91120b0f7a7394f80c47d1a270123e72e6ec83e228e0cf8bda692769f3155ff2"
+      "bytes": 267124,
+      "sha256": "a6532a322257c3cf957936e34f6163ca994248c7b91e177c55b2c63d2ba80347"
     },
     {
       "path": "apps/desktop/locales/hi.json",
-      "bytes": 390107,
-      "sha256": "691b663df5f56c953eb83e1dc176eb17954bbadc597c0d059770e297a1ec36ac"
+      "bytes": 390824,
+      "sha256": "f29b905247bd96d18686626598b979e6ce4fff07cc110a0bc58c1b0c9fa8e88e"
     },
     {
       "path": "apps/desktop/locales/hr.json",
-      "bytes": 235714,
-      "sha256": "b1e898c8216042bbb37d39d026d3bc461d604fd933b4bfba883f2b6950b4dac4"
+      "bytes": 236154,
+      "sha256": "ba4bcf07e23a7ba0024adcf8156b68f939a081f2c60d4398576a81c72408e26d"
     },
     {
       "path": "apps/desktop/locales/hu.json",
-      "bytes": 252385,
-      "sha256": "c1e9115ce3eb12e6999c43aec507060e1c0dea1213b0526bd6db6ce1c24c1f78"
+      "bytes": 252845,
+      "sha256": "f4f2de1ce545e701686110c0102bed6a5722e744e52a76b001b9ffde7e4aafc2"
     },
     {
       "path": "apps/desktop/locales/id.json",
-      "bytes": 233118,
-      "sha256": "c8bb0d6069fa7aecbae1f447f6f34f4871f4178adfc36bbc4c80ac675701c172"
+      "bytes": 233566,
+      "sha256": "ad2b01443852ebaad4bd1d9e0fa4c9a702a6dc508d12c8bc128c0b5f6c7cadbf"
     },
     {
       "path": "apps/desktop/locales/is.json",
-      "bytes": 236304,
-      "sha256": "d695e92bca32aeaa6218fe0054a2c71c8aeabe00fc1e17c6d4a09974ef009901"
+      "bytes": 236760,
+      "sha256": "6fa6124bea5df1472505b6266a587bf2ee54b569458664430c592b2c2099398c"
     },
     {
       "path": "apps/desktop/locales/it.json",
-      "bytes": 247154,
-      "sha256": "4ee7f6445fdb4066c2ca6aea9e2f19d959dd53c139258835edc0d7fb0be3104e"
+      "bytes": 247614,
+      "sha256": "64f604744313314e33b0a39ce015ceca0a49d749276ba6c9a8a82af0aec0e077"
     },
     {
       "path": "apps/desktop/locales/ja.json",
-      "bytes": 280306,
-      "sha256": "13cb80011800bbb3c2041983c7d2fb3348e16dee531b9e9bfb53b01da8697ea7"
+      "bytes": 280875,
+      "sha256": "5b5a3d2116147a67f4e744bbe99903303a3a717fa09f5e80186baa340332422c"
     },
     {
       "path": "apps/desktop/locales/ko.json",
-      "bytes": 256156,
-      "sha256": "1c971b67bdb68d12a10a34c638c5a505d8f36a812ad7a92e469e5d313498770a"
+      "bytes": 256620,
+      "sha256": "08ee63b66688bd8bb7f007ffa707a581f8f110e7538ccca6e928536eca21d207"
     },
     {
       "path": "apps/desktop/locales/lt.json",
-      "bytes": 242527,
-      "sha256": "45babd61278a82148263a628139cd9d2521b0dd4cc11c0ba6b91fd004019ba08"
+      "bytes": 242979,
+      "sha256": "2cf3c1774f4802cb8e1ed02d76c8a65b29c55f8ecb59992179ed64ab981a6423"
     },
     {
       "path": "apps/desktop/locales/lv.json",
-      "bytes": 243800,
-      "sha256": "cdcfa0349ddef6dbfd8f016548d31b30f7f138a12fdc3ab37cc5b476fad62d99"
+      "bytes": 244228,
+      "sha256": "242b73b97d1bc804e1566b90aee3393394c096828c8858117c46c06ba3db4d7b"
     },
     {
       "path": "apps/desktop/locales/mr.json",
-      "bytes": 383684,
-      "sha256": "5b38ac7b6abe7da05c7219b5e9bfd5dd25e3ac7fada9621d2cb925ffd7b010e6"
+      "bytes": 384354,
+      "sha256": "f71438920faa81af5d0f99c5c2d3e7f2a47f67a0d5c46c13cd04dfaab93102eb"
     },
     {
       "path": "apps/desktop/locales/ms.json",
-      "bytes": 234619,
-      "sha256": "02a50b8a0f98410265ae7fd676932fe9755ed2187c7f3a46a382a69341e6b80a"
+      "bytes": 235046,
+      "sha256": "0b4d962a636ae71e89b6589e69f9612d152475dbb8e493316db29b776d31a1ea"
     },
     {
       "path": "apps/desktop/locales/nl.json",
-      "bytes": 240371,
-      "sha256": "09abc943c1b7b57859d1536fd5ac055b1319e4b650e674237606f0f28af66ec8"
+      "bytes": 240844,
+      "sha256": "9b8086b86c18d7cc617feaafb6787c518de6390e32317e93e6123db218eff1c0"
     },
     {
       "path": "apps/desktop/locales/no.json",
-      "bytes": 230582,
-      "sha256": "49c18d9341591c65cc01e43b9fdab0f844e7f7732df14f0406b138cd03747ce6"
+      "bytes": 231011,
+      "sha256": "de08180cbd57fd2ebde6d5124d4554d85e0d1b37bd72f14caaa22953ec8af42d"
     },
     {
       "path": "apps/desktop/locales/pa.json",
-      "bytes": 384310,
-      "sha256": "bb2f92ab32d5318283616992d5be02571e7ef65a5d57a8d3d8fc27c01767a083"
+      "bytes": 385010,
+      "sha256": "27bc1dfd01af68ba35870a9497746890ebeaa947186a21925b6b769beafba4fb"
     },
     {
       "path": "apps/desktop/locales/pl.json",
-      "bytes": 243914,
-      "sha256": "5d734cc66d7cbf930ea12c8291858b8baec0f95daddfedb3a654266f9045f07e"
+      "bytes": 244353,
+      "sha256": "fc3769298df70a9667508b3a73bfe2bf58260bb9888a42cb8593695a384dc8d6"
     },
     {
       "path": "apps/desktop/locales/pt-BR.json",
-      "bytes": 254866,
-      "sha256": "92bbf25adffb917dd56d2daa3b482366f1bab670347e7a1c2d68ddec955de8f7"
+      "bytes": 255327,
+      "sha256": "af07e9a8f9aeb08f5916d84e5c3359dc76e612d0482f92ed3dda435d2cdb254c"
     },
     {
       "path": "apps/desktop/locales/pt.json",
-      "bytes": 244482,
-      "sha256": "6edf8fddf00b1fa89573979319521e36ba6b1b344179a7a887c6db7b24f04729"
+      "bytes": 244923,
+      "sha256": "e7487e955aeaebcdbea84e94bc13c72cd6970f689fe175b93c2022362d516300"
     },
     {
       "path": "apps/desktop/locales/ro.json",
-      "bytes": 247175,
-      "sha256": "755a3315a3b14ee083d48416fd5a9cdf5caeec98adb04368198754debe8df70f"
+      "bytes": 247617,
+      "sha256": "47d4bd2ede28e33453c3c1bf53071eaf77dce285be9842b5e20e6505fe2a80e3"
     },
     {
       "path": "apps/desktop/locales/ru.json",
-      "bytes": 325071,
-      "sha256": "45f9fb47e38769550295a125967228602957f1ae5cb980b65739ddfd30a3b123"
+      "bytes": 325683,
+      "sha256": "106ec2362994de622e053da3d0a888b3d71c2165d1559706c72b0b384a4d42de"
     },
     {
       "path": "apps/desktop/locales/sk.json",
-      "bytes": 241056,
-      "sha256": "a36b20025da5130267ba4de60876fe820b481e6ca9e0130868231810fde2ee50"
+      "bytes": 241494,
+      "sha256": "9b470466d8a337b546070948fc731fa8869f4168f24ee856caa7a27cb201ba03"
     },
     {
       "path": "apps/desktop/locales/sl.json",
-      "bytes": 234683,
-      "sha256": "0017f5779cb55074a1acf6c218ab544c3430856b188e70a560fd449b4867db5e"
+      "bytes": 235114,
+      "sha256": "bc80624f61ca5737fc20585b94648aed47d82d242eab45fc58c94ce13a290c9b"
     },
     {
       "path": "apps/desktop/locales/sr.json",
-      "bytes": 274363,
-      "sha256": "686af1c8b12933c342c437574e1a47931a0416556b72c60ec7007d0dff815158"
+      "bytes": 274939,
+      "sha256": "5d21bebf7180b5e2ff513081b01d5fad38c7dc5e243e143317ff1127bec6502a"
     },
     {
       "path": "apps/desktop/locales/sv.json",
-      "bytes": 234592,
-      "sha256": "2bf599905c7cb2b5a3e06d30c6bdb8afc22fa681474e41cef20cd1594e171fac"
+      "bytes": 235001,
+      "sha256": "70f5d73a3595b9747c0a0e3c1dbe2af43432d91701268ddc48b34b309b898c40"
     },
     {
       "path": "apps/desktop/locales/sw.json",
-      "bytes": 238285,
-      "sha256": "d090374adbc5b4f88ac9a5f889bbb1c7fc63608fbd06581ab7f330d94ecd2445"
+      "bytes": 238728,
+      "sha256": "8c3d637dd4c76587c10381499357d8588d3bcc0c922f108b22988703b8cc64bd"
     },
     {
       "path": "apps/desktop/locales/ta.json",
-      "bytes": 454341,
-      "sha256": "6d6565db55a3d4e10c41488b2dd2b507ad9b79470701a0512d7ba37588c7a8f5"
+      "bytes": 455206,
+      "sha256": "852ea8c5d5a895d81e60a6de7e40c42c5885c0e78ae8fbf874098ecffcbf3296"
     },
     {
       "path": "apps/desktop/locales/te.json",
-      "bytes": 426810,
-      "sha256": "e430271611f13c0907d027b3a3878e7f60135e1ab0420f34034375ebe8a29ebe"
+      "bytes": 427575,
+      "sha256": "dd9b74dd1cb8dbb4a6e8f0a5895ed8cf9832c8bbef58ee01c6b3914368b3aab4"
     },
     {
       "path": "apps/desktop/locales/th.json",
-      "bytes": 388339,
-      "sha256": "281fe9b36040ace0b0d8c25a3b724ae8ba0c2bf1e33fb5ec07c0ea7b6a64dad9"
+      "bytes": 389086,
+      "sha256": "fa80b7bcbf81dc0c07dbef97ef8f5ac0282b754a6c57f8e47b608bb2b30433a8"
     },
     {
       "path": "apps/desktop/locales/tl.json",
-      "bytes": 253015,
-      "sha256": "da96fc3e3d5ab564681af3befcd964802ed894335643b66226d0251ad3bd3c20"
+      "bytes": 253507,
+      "sha256": "3f448680d403bd7e8e4658e413cabbc4e8a9ed0d46aaea4436034ed09bf50806"
     },
     {
       "path": "apps/desktop/locales/tr.json",
-      "bytes": 240088,
-      "sha256": "9fcf387c5661782525ae283a0b6687cc8cac6cc3ebb0c83a0b4a30566fc3524e"
+      "bytes": 240545,
+      "sha256": "b7245219391277e961f9a13aa656bd9cd9e4189822a0780b7de3bd469f15742a"
     },
     {
       "path": "apps/desktop/locales/uk.json",
-      "bytes": 325729,
-      "sha256": "7065ebe620e112fb6e886b46adb28b30365fc2c33165baa50e1f64b1cb08aace"
+      "bytes": 326361,
+      "sha256": "a14b90bf879e5e38d5cf1559592e9b46e446e7b6d8b34db49c1c73f1a95fb36b"
     },
     {
       "path": "apps/desktop/locales/ur.json",
-      "bytes": 306705,
-      "sha256": "e4faa8b90adc0f907d42821818a61bcb3f44281bffd977275e3c425f8d31fd88"
+      "bytes": 307307,
+      "sha256": "3265c468a18ef5c483399f6047995db4153c667eab37b502185e2eab16d8eb4a"
     },
     {
       "path": "apps/desktop/locales/vi.json",
-      "bytes": 269426,
-      "sha256": "2b0f2fc6438b961f75067f003a8da91561ae23470e781a887536bcaf3ebb440c"
+      "bytes": 269897,
+      "sha256": "435fb96bec0c3d87fdef714d18df1727b4aa57ceaf69b840c7caaecb3d9ceb28"
     },
     {
       "path": "apps/desktop/locales/zh.json",
-      "bytes": 216541,
-      "sha256": "3e5e96f40a591842087bdc80c55a0299cd8f2490e17c3b237c82938f6beff21e"
+      "bytes": 216948,
+      "sha256": "0f91bcc3b8b0ce05cb60d965c4ec128693aa851158a05002a4b5fc90bf3757ee"
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 423449,
-      "sha256": "f3309461e92699f7a781bda92d04e361e33f0ba8825162bb7c1401767b9bb581"
+      "bytes": 425172,
+      "sha256": "200ab07d7a0b602c9355236e49dc5ed47b8642cd6dd8557184677417955f5449"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -1356,6 +1356,11 @@
       "path": "apps/desktop/main/conversation-skills.mjs",
       "bytes": 5452,
       "sha256": "18c78d6dd12b5444c348a0d5d1b5a26c17938c664591971cbd6d7d77ee8d25f0"
+    },
+    {
+      "path": "apps/desktop/main/cursor-prank-preview.mjs",
+      "bytes": 2812,
+      "sha256": "aef74cb90bdc3f89edc136d5d2dc295ab00f987ef61591772b4d37b946e88ed2"
     },
     {
       "path": "apps/desktop/main/desktop-teleport-menu.mjs",
@@ -1954,8 +1959,8 @@
     },
     {
       "path": "apps/desktop/renderer/companion-panel.mjs",
-      "bytes": 72088,
-      "sha256": "6eb73b683860a890cf291492559c545e74580130fb308aaf87c24fe39ff05226"
+      "bytes": 72789,
+      "sha256": "70731b3e10dc93ca8aa56c7a0e4bd8362c984fb56f875839735f875036451e77"
     },
     {
       "path": "apps/desktop/renderer/computer-appearance-panel.mjs",
@@ -2374,8 +2379,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-app.mjs",
-      "bytes": 101636,
-      "sha256": "c75b0adb8dad2db398c18993ccd6719c0677a0ae8ec8f997df8bd8c0dab9e9d4"
+      "bytes": 101757,
+      "sha256": "d45b8b85242d8899c28ef3a72c80b44ad39ddcfd4acc762a542c1a985d57d927"
     },
     {
       "path": "apps/desktop/renderer/settings-divider.mjs",
@@ -8194,8 +8199,8 @@
     },
     {
       "path": "tests/wild-pranks.test.mjs",
-      "bytes": 4166,
-      "sha256": "c074be08aa28cc149609caa57b84dded6a7cc249cffcfea45189a17cd1fcd30b"
+      "bytes": 10131,
+      "sha256": "c00c4374dc57478fe1422d354a1b8bcb82a7c0c4a83d901f538bd9c0bdd29159"
     },
     {
       "path": "tests/wild-tabs.test.mjs",

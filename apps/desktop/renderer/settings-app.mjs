@@ -2186,6 +2186,10 @@ function event(value) {
     void companion.savedMemory.load();
     return;
   }
+  if (value.type === 'cursor-prank.preview-status') {
+    companion.showCursorPrankPreviewStatus(value);
+    return;
+  }
   if (value.type?.startsWith('coding.')) {
     coding.onEvent(value);
     return;

@@ -162,6 +162,7 @@ import {
 import { ChessPageAccess } from './chess/source.mjs';
 import { registerAccessIpc } from './main/access-ipc.mjs';
 import { registerCompanionIpc } from './main/companion-ipc.mjs';
+import { CursorPrankPreview } from './main/cursor-prank-preview.mjs';
 import { WildPranks } from './main/wild-pranks.mjs';
 import { UpdateService } from './update-service.mjs';
 import { GitHubAccess, githubTokenUrl, credentialStorage } from './github-access.mjs';
@@ -878,6 +879,7 @@ async function initializeDesktop() {
   }
   const avatarRoaming = new AvatarRoaming();
   const idleCursorRoaming = new AvatarRoaming({ enabledKey: 'avatarRoamCursorPranks' });
+  const cursorPrankPreview = new CursorPrankPreview();
   let settingsHost;
   let settingsPreview = {};
   const liveCompanionSettings = () => settingsPreview.companion ?? companionPreferences.value;
@@ -1255,7 +1257,10 @@ async function initializeDesktop() {
     discover: async () => (await callApplicationBridge(root, { action: 'catalog_drives' })).drives,
     confirm: (options) => confirmations.request(options),
     onChange: (value) => {
-      if (!value.enabled) void computerControl.stop();
+      if (!value.enabled) {
+        cursorPrankPreview.stop();
+        void computerControl.stop();
+      }
       chat.computerApproval(value.enabling);
       emit({ type: 'computer-access', settings: value });
     },
@@ -3728,7 +3733,10 @@ async function initializeDesktop() {
         break;
       case 'capri.computer':
         if (enabled) await applicationAccess.set(true);
-        else if (computerAgent.running || computerControl.session) await emergencyComputerStop();
+        else {
+          cursorPrankPreview.stop();
+          if (computerAgent.running || computerControl.session) await emergencyComputerStop();
+        }
         break;
       case 'capri.workflows':
         if (!enabled) workflows.cancel();
@@ -4414,6 +4422,7 @@ async function initializeDesktop() {
 
   function stopHiddenCompanion() {
     wildPranks.pause();
+    cursorPrankPreview.stop();
     if (avatarOnly) return;
     clearPerch();
     avatarClickReactions?.cancel();
@@ -5276,11 +5285,12 @@ async function initializeDesktop() {
     if (process.platform !== 'win32' || verification)
       return { moved: false, code: 'CAPRI_IDLE_CURSOR_UNAVAILABLE' };
     if (!idleCursorAccess()) return { moved: false, code: 'CAPRI_IDLE_CURSOR_ACCESS_REQUIRED' };
-    const cancelled = { moved: false, code: 'CAPRI_IDLE_CURSOR_CANCELLED' };
+    if (idleCursorMoving || controlBorder || cursorPrankPreview.running)
+      return { moved: false, code: 'CAPRI_IDLE_CURSOR_BUSY' };
     const canFinish = () =>
       owner === settingsHost?.window &&
       owner?.isDestroyed() === false &&
-      owner.isFocused() &&
+      owner.isVisible() &&
       idleCursorAccess() &&
       !sessionLocked &&
       !quitting &&
@@ -5289,27 +5299,58 @@ async function initializeDesktop() {
       !chat.active &&
       !avatarDesktopUpdate &&
       !chess?.watchRun;
-    if (idleCursorMoving || controlBorder || !canFinish()) return cancelled;
-    const origin = screen.getCursorScreenPoint();
-    const allowed = () => {
-      if (!canFinish()) return false;
-      const pointer = screen.getCursorScreenPoint();
-      return pointer.x === origin.x && pointer.y === origin.y;
-    };
-    idleCursorMoving = true;
-    try {
-      return await computerControl.runIdleCursor(allowed, undefined, canFinish, { preview: true });
-    } catch {
-      return cancelled;
-    } finally {
-      idleCursorMoving = false;
-    }
+    let beforeInput = null;
+    return cursorPrankPreview.run({
+      allowed: canFinish,
+      registerEscape: (cancel) => {
+        try {
+          globalShortcut.register('Escape', cancel);
+        } catch {}
+        if (owner && !owner.isDestroyed()) {
+          beforeInput = (event, input) => {
+            if (input.type === 'keyDown' && input.key === 'Escape') {
+              event.preventDefault();
+              cancel();
+            }
+          };
+          owner.webContents.on('before-input-event', beforeInput);
+        }
+      },
+      unregisterEscape: () => {
+        try {
+          globalShortcut.unregister('Escape');
+        } catch {}
+        if (beforeInput && owner && !owner.isDestroyed())
+          owner.webContents.removeListener('before-input-event', beforeInput);
+        beforeInput = null;
+      },
+      onCountdown: (seconds) =>
+        settingsHost?.send({ type: 'cursor-prank.preview-status', seconds }),
+      execute: async ({ signal }) => {
+        if (!canFinish() || idleCursorMoving || controlBorder)
+          return { moved: false, aborted: true, code: 'CAPRI_IDLE_CURSOR_ABORTED' };
+        const origin = screen.getCursorScreenPoint();
+        const allowed = () => {
+          if (!canFinish()) return false;
+          const pointer = screen.getCursorScreenPoint();
+          return pointer.x === origin.x && pointer.y === origin.y;
+        };
+        idleCursorMoving = true;
+        try {
+          return await computerControl.runIdleCursor(allowed, signal, canFinish, { preview: true });
+        } catch {
+          return { moved: false, aborted: true, code: 'CAPRI_IDLE_CURSOR_ABORTED' };
+        } finally {
+          idleCursorMoving = false;
+        }
+      },
+    });
   }
 
   async function updateIdleCursor() {
     const settings = companionPreferences.value;
     const permitted = !idleCursorBlockReason();
-    if (idleCursorMoving) return;
+    if (idleCursorMoving || cursorPrankPreview.running) return;
     const due = idleCursorRoaming.due(settings, {
       blocked: !permitted || Boolean(computerControl.session),
     });
@@ -7139,6 +7180,7 @@ async function initializeDesktop() {
       return true;
     });
     handle('capri:settings-close', (_value, { role }) => {
+      cursorPrankPreview.stop();
       settingsHost.hide({ releaseWhenIdle: role === 'settings' });
       return true;
     });
@@ -10388,6 +10430,7 @@ async function initializeDesktop() {
       quitting: () => shuttingDown || quitting,
       onBusy: (value) => {
         interfaceBusy = value;
+        if (!value) cursorPrankPreview.stop();
         if (!value) setCameraPreview(false);
         if (!value) microphoneMonitorGrant = undefined;
         if (!value) privateMemory.lock();
@@ -10597,6 +10640,7 @@ async function initializeDesktop() {
     app.on('before-quit', (event) => {
       if (quitting) return;
       wildPranks.pause();
+      cursorPrankPreview.stop();
       void callCamera.stop();
       chess?.close();
       void chessDiagnostics.flush();
@@ -10829,6 +10873,7 @@ async function initializeDesktop() {
         });
         powerMonitor.on('lock-screen', () => {
           wildPranks.pause();
+          cursorPrankPreview.stop();
           pendingMemoryDecision?.abort();
           recordingIndicator?.hide();
           userTools.cancel();
@@ -10849,6 +10894,7 @@ async function initializeDesktop() {
         });
         powerMonitor.on('suspend', () => {
           wildPranks.pause();
+          cursorPrankPreview.stop();
           musicSuspended = true;
           void callCamera.stop();
           chess?.stop();

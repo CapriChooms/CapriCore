@@ -242,27 +242,38 @@ async function responseText(response, signal) {
 /** Sends only the current, bounded query to fixed HTTPS search pages; never visits result URLs. */
 export class WebSearch {
   /**
-   * `keenableKey` (the KEENABLE_API_KEY environment variable) only matters when the owner chose the
-   * Keenable engine; without it that engine uses Keenable's keyless public endpoint.
+   * `keenableKey` (the KEENABLE_API_KEY environment variable) is only read when the owner chose the
+   * Keenable engine; without a usable key that engine uses Keenable's keyless public endpoint.
+   * A malformed key must not prevent constructing WebSearch or using DuckDuckGo or Wikipedia.
    */
   constructor({ fetchImpl = fetch, timeoutMs = 12000, keenableKey } = {}) {
-    const key = typeof keenableKey === 'string' ? keenableKey.trim() : '';
     if (
       typeof fetchImpl !== 'function' ||
       !Number.isInteger(timeoutMs) ||
       timeoutMs < 1 ||
-      timeoutMs > 30000 ||
-      (keenableKey !== undefined && typeof keenableKey !== 'string') ||
-      key.length > 512 ||
-      /[^\x21-\x7e]/u.test(key)
+      timeoutMs > 30000
     )
       throw new Error('Invalid web search configuration.');
-    Object.assign(this, { fetchImpl, timeoutMs, keenableKey: key });
+    Object.assign(this, { fetchImpl, timeoutMs, keenableKey });
+  }
+
+  /**
+   * Returns a usable key string, or null when the stored value is present but not a valid API key.
+   * Undefined, omitted and whitespace-only values mean "no key" and use the public endpoint.
+   */
+  resolvedKeenableKey() {
+    if (this.keenableKey === undefined) return '';
+    if (typeof this.keenableKey !== 'string') return null;
+    const key = this.keenableKey.trim();
+    if (key.length > 512 || /[^\x21-\x7e]/u.test(key)) return null;
+    return key;
   }
 
   async keenable(query, accepts, signal) {
+    const key = this.resolvedKeenableKey();
+    if (key === null) return { reason: 'key_rejected' };
     const response = await unlessAborted(
-      this.fetchImpl(this.keenableKey ? KEENABLE_KEYED : KEENABLE_PUBLIC, {
+      this.fetchImpl(key ? KEENABLE_KEYED : KEENABLE_PUBLIC, {
         method: 'POST',
         redirect: 'error',
         credentials: 'omit',
@@ -274,7 +285,7 @@ export class WebSearch {
           'content-type': 'application/json',
           // Only the application name; nothing about the owner or this computer.
           'x-keenable-title': 'CapriCore',
-          ...(this.keenableKey ? { 'x-api-key': this.keenableKey } : {}),
+          ...(key ? { 'x-api-key': key } : {}),
         },
         body: JSON.stringify({ query, max_results: 20, snippet_max_length: 600 }),
       }),

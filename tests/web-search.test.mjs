@@ -588,9 +588,52 @@ test('Keenable errors, bad bodies and network failures are unavailable', async (
     assert.equal((await run(fetchImpl)).status, 'unavailable');
 });
 
-test('a malformed Keenable key is rejected before any request', () => {
-  assert.throws(() => new WebSearch({ keenableKey: 'bad key\n' }), /Invalid web search/u);
-  assert.throws(() => new WebSearch({ keenableKey: 42 }), /Invalid web search/u);
+test('a malformed Keenable key is rejected only when the Keenable engine is used', async () => {
+  const calls = [];
+  const search = new WebSearch({
+    keenableKey: 'bad key\n',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return json({ error: 'should not be called' }, { status: 500 });
+    },
+  });
+  const result = await search.search('broken key', { settings: { engine: 'keenable' } });
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.reason, 'key_rejected');
+  assert.deepEqual(result.sources, []);
+  assert.deepEqual(calls, []);
+  const alsoInvalid = new WebSearch({
+    keenableKey: 42,
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return json({ error: 'should not be called' }, { status: 500 });
+    },
+  });
+  const rejected = await alsoInvalid.search('broken key', { settings: { engine: 'keenable' } });
+  assert.equal(rejected.status, 'unavailable');
+  assert.equal(rejected.reason, 'key_rejected');
+  assert.deepEqual(calls, []);
+});
+
+test('DuckDuckGo still runs when a malformed Keenable key is present', async () => {
+  const calls = [];
+  const search = new WebSearch({
+    keenableKey: 'bad key\n',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return response(link('https://example.com/ok'));
+    },
+  });
+  const result = await search.search('public question');
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(
+    result.sources.map(({ url }) => url),
+    ['https://example.com/ok'],
+  );
+  assert.deepEqual(
+    calls.map((url) => new URL(url).origin),
+    ['https://html.duckduckgo.com'],
+  );
 });
 
 test('Keenable failure reasons give the owner something to do in the progress message', async () => {

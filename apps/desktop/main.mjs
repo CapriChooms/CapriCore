@@ -45,7 +45,7 @@ import { LocalModelLoad } from './local-model-load.mjs';
 import { openLocalModelFolder } from './local-model-folder.mjs';
 import { isLemonadeNpuEndpoint, isLocalApiEndpoint } from './renderer/inference-endpoint.mjs';
 import { ComputerControl } from './computer-control.mjs';
-import { WebSearch } from './web-search.mjs';
+import { WebSearch, takeKeenableKey } from './web-search.mjs';
 import { prepareFreshTurn } from './fresh-context.mjs';
 import { appendKeepWarmLog, modelPing, startKeepWarm, voicePing } from './idle-keep-warm.mjs';
 import { webSources } from './web-sources.mjs';
@@ -449,6 +449,9 @@ import {
 } from '../../integrations/voice_runtime/host.mjs';
 import { OncePerLaunch } from './microphone-on-start.mjs';
 
+// Read KEENABLE_API_KEY once and drop it from process.env before any child process starts,
+// so only the web search client in this process holds it.
+const keenableKey = takeKeenableKey();
 const callAudioDiagnostics = new CallAudioDiagnostics();
 // The microphone is offered once per launch, not on every window reload.
 const microphoneLaunch = new OncePerLaunch();
@@ -1386,7 +1389,7 @@ async function initializeDesktop() {
   });
   const responseTiming = responsiveness({ ...settings, availableRamBytes: freemem() });
   const emulatedX64 = windowsX64Emulation();
-  const internetSearch = new WebSearch({ readPages: true });
+  const internetSearch = new WebSearch({ readPages: true, keenableKey });
   const coding = new CodingService({
     root: verification ? verificationFolder : root,
     onProjectChange: (monitor) => emit({ type: 'coding.project', monitor }),

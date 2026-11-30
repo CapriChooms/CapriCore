@@ -307,7 +307,7 @@
   "Low, Medium and High set how much effort a supported model spends thinking. Higher effort may take longer and use more API tokens.": "低、中、高は、サポートされるモデルが思考にかける努力の量を設定します。高い努力は、より長い時間がかかり、より多くのAPIトークンを使用する場合があります。",
   "The switch beside the tab name turns the skill on or off. “Show button in Capri’s toolbar” controls its shortcut at the top of the main window. Hiding the shortcut leaves the skill enabled. Show button in the message bar independently controls the shortcut beside the field where you type.": "タブ名の隣にあるスイッチは、スキルをオンまたはオフにします。「Capriのツールバーにボタンを表示」はメインウィンドウの上部にあるショートカットを制御します。ショートカットを非表示にしてもスキルは有効のままです。メッセージバーにボタンを表示は、入力フィールドの隣のショートカットを独立して制御します。",
   "Choose the search engine": "検索エンジンを選択",
-  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. The search service receives the query.": "DuckDuckGoはより広範なウェブを検索します。Wikipediaは百科事典の記事を検索します。検索サービスはクエリを受け取ります。",
+  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. Keenable is optional and searches the web through its own service. The search service receives the query. Keenable logs queries under its default data policy, with or without an API key; only an Enterprise zero-data-retention agreement differs.": "DuckDuckGo は、より広範囲の Web を検索します。ウィキペディアは百科事典の記事を検索します。 Keenable はオプションで、独自のサービスを通じて Web を検索します。検索サービスはクエリを受け取ります。 Keenable は、API キーの有無にかかわらず、デフォルトのデータ ポリシーに基づいてクエリをログに記録します。エンタープライズゼロデータ保持契約のみが異なります。",
   "Choose the result order": "結果の順序を選択",
   "Relevance puts likely matches first. Title (A–Z) sorts result titles alphabetically.": "関連順は可能性の高い一致を最初に表示します。タイトル（A–Z）は結果のタイトルをアルファベット順に並べます。",
   "Filter the sites in search results": "検索結果のサイトをフィルター",

@@ -7,8 +7,11 @@ import { runtime, headers } from '../context.mjs';
 
 export function environment(rt = runtime()) {
   const directories = [nodePath].filter(Boolean).map((file) => path.dirname(file));
+  // The Keenable key belongs to the desktop web search client only; services never need it.
+  const inherited = { ...process.env };
+  delete inherited.KEENABLE_API_KEY;
   return {
-    ...process.env,
+    ...inherited,
     PATH: [...directories, process.env.PATH ?? process.env.Path ?? ''].join(path.delimiter),
     CAPRI_NODE_PATH: nodePath ?? '',
     OPENCLAW_STATE_DIR: rt.stateDir,

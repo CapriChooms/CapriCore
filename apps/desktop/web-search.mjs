@@ -21,6 +21,15 @@ const PROVIDERS = [
     snippetClass: 'result-snippet',
   },
 ];
+// Opt-in engine, chosen in Settings. DuckDuckGo stays the default.
+const KEENABLE_KEYED = 'https://api.keenable.ai/v1/search';
+const KEENABLE_PUBLIC = 'https://api.keenable.ai/v1/search/public';
+const KEENABLE_FAILURES = new Map([
+  [429, 'rate_limited'],
+  [401, 'key_rejected'],
+  [403, 'key_rejected'],
+  [402, 'credits_exhausted'],
+]);
 const MAX_QUERY = 500;
 const MAX_RESPONSE = 256 * 1024;
 const entities = {
@@ -64,7 +73,7 @@ function plainText(value, maximum) {
 
 function sensitiveQuery(value) {
   return (
-    /\b(?:sk-[a-z\d_-]{8,}|hf_[a-z\d]{16,}|gsk_[a-z\d]{16,}|gh[pousr]_[a-z\d]{12,}|github_pat_[a-z\d_]{12,}|xox[baprs]-[a-z\d-]{10,}|AIza[a-z\d_-]{20,}|(?:AKIA|ASIA)[A-Z\d]{12,}|eyJ[a-z\d_-]{8,}\.[a-z\d_-]{8,}\.[a-z\d_-]{8,})\b/iu.test(
+    /\b(?:sk-[a-z\d_-]{8,}|keen_[a-z\d_-]{8,}|hf_[a-z\d]{16,}|gsk_[a-z\d]{16,}|gh[pousr]_[a-z\d]{12,}|github_pat_[a-z\d_]{12,}|xox[baprs]-[a-z\d-]{10,}|AIza[a-z\d_-]{20,}|(?:AKIA|ASIA)[A-Z\d]{12,}|eyJ[a-z\d_-]{8,}\.[a-z\d_-]{8,}\.[a-z\d_-]{8,})\b/iu.test(
       value,
     ) ||
     /\b(?:Bearer|Basic)\s+[a-z\d+/_=.-]{8,}/iu.test(value) ||
@@ -74,6 +83,36 @@ function sensitiveQuery(value) {
     ) ||
     /https?:\/\/[^\s/@]+:[^\s/@]+@/iu.test(value)
   );
+}
+
+/**
+ * Returns KEENABLE_API_KEY and removes it from `env`, so child processes started later
+ * (gateway, voice, tools) do not inherit it. Only WebSearch keeps the value.
+ */
+export function takeKeenableKey(env = process.env) {
+  const key = env.KEENABLE_API_KEY;
+  delete env.KEENABLE_API_KEY;
+  return key;
+}
+
+function keenableResults(body, accepts) {
+  const value = JSON.parse(body);
+  if (!Array.isArray(value?.results)) return null;
+  return value.results
+    .flatMap(({ title, url: href, snippet }) => {
+      const url = typeof href === 'string' ? sourceUrl(href) : null;
+      if (!url || typeof title !== 'string' || !accepts(url)) return [];
+      return [
+        {
+          title: referenceText(title, 180),
+          url,
+          // `description` is always empty in Keenable's response; the page text is `snippet`.
+          snippet: plainText(typeof snippet === 'string' ? snippet : '', 600),
+        },
+      ];
+    })
+    .filter((source) => source.title)
+    .slice(0, MAX_SOURCES);
 }
 
 function attribute(attributes, name) {
@@ -215,7 +254,16 @@ async function responseText(response, signal) {
 export class WebSearch {
   // With readPages the first few result pages are opened and the
   // passage matching the question replaces the search snippet.
-  constructor({ fetchImpl = fetch, timeoutMs = 12000, readPages = false, resolve } = {}) {
+  // `keenableKey` (KEENABLE_API_KEY, read once at startup) is only used when the owner chose the
+  // Keenable engine; without a key that engine uses Keenable's keyless public endpoint.
+  // A malformed key must not prevent constructing WebSearch or using DuckDuckGo or Wikipedia.
+  constructor({
+    fetchImpl = fetch,
+    timeoutMs = 12000,
+    readPages = false,
+    resolve,
+    keenableKey,
+  } = {}) {
     if (
       typeof fetchImpl !== 'function' ||
       !Number.isInteger(timeoutMs) ||
@@ -223,7 +271,61 @@ export class WebSearch {
       timeoutMs > 30000
     )
       throw new Error('Invalid web search configuration.');
-    Object.assign(this, { fetchImpl, timeoutMs, readPages: readPages === true, resolve });
+    Object.assign(this, {
+      fetchImpl,
+      timeoutMs,
+      readPages: readPages === true,
+      resolve,
+      keenableKey,
+    });
+  }
+
+  /**
+   * Returns a usable key string, or null when the stored value is present but not a valid API key.
+   * Undefined, omitted and whitespace-only values mean "no key" and use the public endpoint.
+   */
+  resolvedKeenableKey() {
+    if (this.keenableKey === undefined) return '';
+    if (typeof this.keenableKey !== 'string') return null;
+    const key = this.keenableKey.trim();
+    if (key.length > 512 || /[^\x21-\x7e]/u.test(key)) return null;
+    return key;
+  }
+
+  async keenable(query, accepts, signal) {
+    const key = this.resolvedKeenableKey();
+    if (key === null) return { reason: 'key_rejected' };
+    const response = await unlessAborted(
+      this.fetchImpl(key ? KEENABLE_KEYED : KEENABLE_PUBLIC, {
+        method: 'POST',
+        redirect: 'error',
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal,
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          // Only the application name; nothing about the owner or this computer.
+          'x-keenable-title': 'CapriCore',
+          ...(key ? { 'x-api-key': key } : {}),
+        },
+        body: JSON.stringify({ query, max_results: 20, snippet_max_length: 600 }),
+      }),
+      signal,
+    );
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => {});
+      return { reason: KEENABLE_FAILURES.get(response.status) ?? 'unavailable' };
+    }
+    if (
+      response.redirected ||
+      !/^application\/json(?:;|$)/iu.test(response.headers.get('content-type') ?? '')
+    ) {
+      void response.body?.cancel().catch(() => {});
+      return { reason: 'unavailable' };
+    }
+    return { sources: keenableResults(await responseText(response, signal), accepts) };
   }
 
   async search(value, { signal, language, settings } = {}) {
@@ -263,6 +365,24 @@ export class WebSearch {
         reason: signal?.aborted ? 'cancelled' : timeout.aborted ? 'timeout' : 'unavailable',
       });
       if (combined.aborted) return unavailable();
+      if (config.engine === 'keenable') {
+        try {
+          const { sources, reason } = await this.keenable(query, accepts, combined);
+          if (sources) {
+            if (config.sort === 'title')
+              sources.sort((left, right) => left.title.localeCompare(right.title));
+            return {
+              status: sources.length ? 'ok' : 'empty',
+              query,
+              sources,
+              searchedAt: new Date().toISOString(),
+            };
+          }
+          return { ...unavailable(), reason };
+        } catch {
+          return unavailable();
+        }
+      }
       for (const provider of providers) {
         try {
           combined.throwIfAborted();

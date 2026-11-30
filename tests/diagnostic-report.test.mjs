@@ -343,7 +343,7 @@ test('reports redact credentials, structured dialogue and personal paths without
     secrets: ['private-bare-token-12345'],
   });
   const source =
-    'C:\\Users\\Alice\\Capri\\logs\\voice.log\nAuthorization: Basic auth-header-canary\nCookie: session=cookie-value-canary\npassword="a secret with spaces"\nhttps://name:credential@example.org/model?token=QUERY\nprivate-bare-token-12345';
+    'C:\\Users\\Alice\\Capri\\logs\\voice.log\nAuthorization: Basic auth-header-canary\nCookie: session=cookie-value-canary\npassword="a secret with spaces"\nhttps://name:credential@example.org/model?token=QUERY\nprivate-bare-token-12345\nsearch failed for keen_keenable-key-canary';
   const text = clean.text(source);
   assert.equal(
     clean.text('speech_start_token = self.hp.start * torch.ones_like(text_tokens)'),
@@ -357,6 +357,7 @@ test('reports redact credentials, structured dialogue and personal paths without
     'credential',
     'QUERY',
     'private-bare',
+    'keenable-key-canary',
   ])
     assert.ok(!text.includes(secret), secret);
   const json = JSON.parse(

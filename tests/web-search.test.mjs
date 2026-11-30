@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { WebSearch, formatWebSearchContext } from '../apps/desktop/web-search.mjs';
+import { WebSearch, formatWebSearchContext, takeKeenableKey } from '../apps/desktop/web-search.mjs';
 import { prepareInternetSearch } from '../packages/skills/src/web-search/index.mjs';
 
 const response = (html, options = {}) =>
@@ -243,6 +243,7 @@ test('web search refuses credentials anywhere in the original input before trunc
     'ghp_1234567890abcdefgh',
     'hf_1234567890abcdefgh',
     'gsk_1234567890abcdefgh',
+    'keen_1234567890abcdefgh',
     'Authorization: Bearer opaque-credential-value',
     'api_key="opaque-credential-value"',
     'password=private-value',
@@ -634,6 +635,13 @@ test('DuckDuckGo still runs when a malformed Keenable key is present', async () 
     calls.map((url) => new URL(url).origin),
     ['https://html.duckduckgo.com'],
   );
+});
+
+test('KEENABLE_API_KEY is taken out of the environment before child processes start', () => {
+  const env = { PATH: '/bin', KEENABLE_API_KEY: 'keen_example' };
+  assert.equal(takeKeenableKey(env), 'keen_example');
+  assert.deepEqual(env, { PATH: '/bin' });
+  assert.equal(takeKeenableKey(env), undefined);
 });
 
 test('Keenable failure reasons give the owner something to do in the progress message', async () => {

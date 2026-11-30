@@ -7,6 +7,7 @@ import {
 } from '../../packages/skills/src/web-search/context.mjs';
 import { webSearchSettings } from '../../packages/skills/src/web-search/settings.mjs';
 export { formatWebSearchContext } from '../../packages/skills/src/web-search/context.mjs';
+import { withPagePassages } from './web-page-reader.mjs';
 
 const PROVIDERS = [
   {
@@ -72,7 +73,7 @@ function plainText(value, maximum) {
 
 function sensitiveQuery(value) {
   return (
-    /\b(?:sk-[a-z\d_-]{8,}|hf_[a-z\d]{16,}|gsk_[a-z\d]{16,}|gh[pousr]_[a-z\d]{12,}|github_pat_[a-z\d_]{12,}|xox[baprs]-[a-z\d-]{10,}|AIza[a-z\d_-]{20,}|(?:AKIA|ASIA)[A-Z\d]{12,}|eyJ[a-z\d_-]{8,}\.[a-z\d_-]{8,}\.[a-z\d_-]{8,})\b/iu.test(
+    /\b(?:sk-[a-z\d_-]{8,}|keen_[a-z\d_-]{8,}|hf_[a-z\d]{16,}|gsk_[a-z\d]{16,}|gh[pousr]_[a-z\d]{12,}|github_pat_[a-z\d_]{12,}|xox[baprs]-[a-z\d-]{10,}|AIza[a-z\d_-]{20,}|(?:AKIA|ASIA)[A-Z\d]{12,}|eyJ[a-z\d_-]{8,}\.[a-z\d_-]{8,}\.[a-z\d_-]{8,})\b/iu.test(
       value,
     ) ||
     /\b(?:Bearer|Basic)\s+[a-z\d+/_=.-]{8,}/iu.test(value) ||
@@ -82,6 +83,16 @@ function sensitiveQuery(value) {
     ) ||
     /https?:\/\/[^\s/@]+:[^\s/@]+@/iu.test(value)
   );
+}
+
+/**
+ * Returns KEENABLE_API_KEY and removes it from `env`, so child processes started later
+ * (gateway, voice, tools) do not inherit it. Only WebSearch keeps the value.
+ */
+export function takeKeenableKey(env = process.env) {
+  const key = env.KEENABLE_API_KEY;
+  delete env.KEENABLE_API_KEY;
+  return key;
 }
 
 function keenableResults(body, accepts) {
@@ -239,14 +250,20 @@ async function responseText(response, signal) {
   }
 }
 
-/** Sends only the current, bounded query to fixed HTTPS search pages; never visits result URLs. */
+/** Searches fixed HTTPS providers and optionally reads public result pages. */
 export class WebSearch {
-  /**
-   * `keenableKey` (the KEENABLE_API_KEY environment variable) is only read when the owner chose the
-   * Keenable engine; without a usable key that engine uses Keenable's keyless public endpoint.
-   * A malformed key must not prevent constructing WebSearch or using DuckDuckGo or Wikipedia.
-   */
-  constructor({ fetchImpl = fetch, timeoutMs = 12000, keenableKey } = {}) {
+  // With readPages the first few result pages are opened and the
+  // passage matching the question replaces the search snippet.
+  // `keenableKey` (KEENABLE_API_KEY, read once at startup) is only used when the owner chose the
+  // Keenable engine; without a key that engine uses Keenable's keyless public endpoint.
+  // A malformed key must not prevent constructing WebSearch or using DuckDuckGo or Wikipedia.
+  constructor({
+    fetchImpl = fetch,
+    timeoutMs = 12000,
+    readPages = false,
+    resolve,
+    keenableKey,
+  } = {}) {
     if (
       typeof fetchImpl !== 'function' ||
       !Number.isInteger(timeoutMs) ||
@@ -254,7 +271,13 @@ export class WebSearch {
       timeoutMs > 30000
     )
       throw new Error('Invalid web search configuration.');
-    Object.assign(this, { fetchImpl, timeoutMs, keenableKey });
+    Object.assign(this, {
+      fetchImpl,
+      timeoutMs,
+      readPages: readPages === true,
+      resolve,
+      keenableKey,
+    });
   }
 
   /**
@@ -408,7 +431,16 @@ export class WebSearch {
             return {
               status: sources.length ? 'ok' : 'empty',
               query,
-              sources,
+              sources:
+                this.readPages && !wiki && sources.length
+                  ? await withPagePassages(sources, query, {
+                      fetchImpl: this.fetchImpl === fetch ? undefined : this.fetchImpl,
+                      signal: combined,
+                      language,
+                      // undefined keeps the default DNS lookup in the page reader.
+                      resolve: this.resolve,
+                    })
+                  : sources,
               searchedAt: new Date().toISOString(),
             };
         } catch {

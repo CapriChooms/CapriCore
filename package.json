@@ -1,8 +1,8 @@
 {
   "name": "capri",
-  "version": "1.0.2",
+  "version": "1.2.2",
   "private": true,
-  "description": "Local Windows backend for Capri, powered by OpenClaw and Ollama",
+  "description": "Local Windows backend for Capri, powered by OpenClaw and llama.cpp",
   "type": "module",
   "allowScripts": {
     "openclaw": true,
@@ -17,7 +17,10 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
+    "@scoriiu/fenshot": "0.1.5",
+    "chess.js": "1.4.0",
     "mathjs": "15.2.0",
+    "onnxruntime-web": "1.31.1",
     "openclaw": "2026.10.6",
     "pdfjs-dist": "6.5.438"
   },
@@ -35,6 +38,7 @@
     "test": "node tools/checks/test.mjs",
     "verify": "node tools/verify/verify.mjs",
     "desktop": "node packages/runtime/bin/capri.mjs desktop",
+    "build:camera": "node tools/release/build-camera.mjs",
     "verify:desktop": "node tools/verify/verify-desktop.mjs",
     "verify:settings": "node tools/verify/verify-settings.mjs",
     "verify:desktop:real": "node tools/verify/verify-desktop.mjs --real",
@@ -80,6 +84,7 @@
     "setup": "node packages/runtime/bin/capri.mjs setup",
     "models:pull": "node packages/runtime/bin/capri.mjs models",
     "check": "node tools/checks/source.mjs",
+    "dev:graphify": "node tools/dev/graphify.mjs",
     "test:assets": "node --test tests/desktop-avatar.test.mjs tests/desktop-animation.test.mjs",
     "release:source": "node tools/release/source-export.mjs",
     "release:check": "node tools/release/source-export.mjs --check",
@@ -90,13 +95,16 @@
     "verify:installer": "node tools/verify/verify-installer.mjs"
   },
   "devDependencies": {
-    "electron": "45.0.0",
+    "electron": "45.3.1",
     "playwright-core": "1.63.0",
     "prettier": "3.6.2"
   },
   "license": "GPL-3.0-only",
   "workspaces": [
     "packages/runtime",
-    "apps/desktop"
+    "apps/desktop",
+    "packages/skill-sdk",
+    "packages/core",
+    "packages/skills"
   ]
 }

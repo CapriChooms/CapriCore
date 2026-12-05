@@ -12,7 +12,10 @@ test('ordinary words and OpenClaw explanations stream immediately, and a new-lin
   const failure = new CoreFailureStream();
   assert.equal(failure.push('A useful partial reply.\n'), 'A useful partial reply.\n');
   assert.equal(failure.push('OpenClaw stopped this '), '');
-  assert.throws(() => failure.push('run'), { code: 'CAPRI_TOOL_LOOP' });
+  assert.throws(() => failure.push('run'), {
+    code: 'CAPRI_TOOL_LOOP',
+    failureCode: 'CAPRI_TOOL_LOOP_GATEWAY',
+  });
 });
 
 test('unchanged discovery is bounded but real progress, changed results and a fresh turn reset the budget', () => {
@@ -25,8 +28,47 @@ test('unchanged discovery is bounded but real progress, changed results and a fr
   read();
   read();
   read([{ name: 'New app' }]);
-  assert.throws(() => read(), { code: 'CAPRI_TOOL_LOOP' });
+  assert.throws(() => read(), {
+    code: 'CAPRI_TOOL_LOOP',
+    failureCode: 'CAPRI_TOOL_LOOP_UNCHANGED_RESULT',
+  });
   assert.doesNotThrow(() =>
     new ToolProgressGuard().record('desktop_control', { action: 'apps' }, { ok: true, apps: [] }),
   );
+});
+
+test('generated Spotify tool syntax never leaks through text, even in one-character deltas', () => {
+  for (const text of [
+    '[spotify_control{action:play}]',
+    '**[spotify_control{action:play}]**',
+    'spotify_control(action=play)',
+  ]) {
+    const stream = new CoreFailureStream();
+    let visible = '';
+    assert.throws(
+      () => {
+        for (const char of text) visible += stream.push(char);
+      },
+      { code: 'CAPRI_TOOL_ENCODING' },
+    );
+    assert.equal(visible, '');
+  }
+  assert.equal(new CoreFailureStream().push('Spotify is ready.'), 'Spotify is ready.');
+});
+
+test('Qwen markup from the desktop report is intercepted before any reply text', () => {
+  for (const text of [
+    '<tool_call> <function=desktop_control> <parameter=action> find_app </parameter>',
+    '<function=desktop_control>',
+  ]) {
+    const stream = new CoreFailureStream();
+    let visible = '';
+    assert.throws(
+      () => {
+        for (const char of text) visible += stream.push(char);
+      },
+      { code: 'CAPRI_TOOL_ENCODING' },
+    );
+    assert.equal(visible, '');
+  }
 });

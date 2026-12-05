@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { diagnosticModelId, privateLogRecord } from '../../../packages/runtime/src/privacy-log.mjs';
+import { rendererCrashReasons } from '../main/crash-report.mjs';
 
 const PRIVATE_FIELD =
   /(?:prompt|transcript|utterance|messages|history|personality|content|goal|query|parameters|arguments|clipboard|windowTitle|caption|fileName|filePath|executable|url|token|secret|password|headers|environment|recording|screenshot|image|audioData|text)/i;
@@ -12,6 +13,8 @@ const STATES = new Set([
   'observing',
   'acting',
   'planning',
+  'spotify-planning',
+  'spotify',
   'recovering',
   'directory-inheritance',
   'contents',
@@ -52,6 +55,14 @@ const STATES = new Set([
   'pending',
   'waiting',
   'checking',
+  'dependencies',
+  'python',
+  'cuda-prepare',
+  'cuda-connect',
+  'cuda-download',
+  'cuda-retry',
+  'breeze-download',
+  'verify',
   'preparing',
   'downloading',
   'installing',
@@ -108,6 +119,8 @@ const STATES = new Set([
   'chatterbox-turbo',
   'chatterbox-multilingual',
   'qwen3-tts',
+  'qwen3-tts-ru-lora',
+  'breeze-tts',
   'native',
   'wgc',
   'dxgi',
@@ -128,9 +141,60 @@ const ERRORS = new Set([
   'TimeoutError',
   'AbortError',
 ]);
+const screenStartupFailure =
+  /^Capri screen startup failed: \{"stage":"(selection|capture|first-frame)","name":"(NotAllowedError|NotReadableError|AbortError|InvalidStateError|NotFoundError|TypeError|Error)"\}$/;
+const settingsRendererFailure =
+  /^Settings renderer stopped: (clean-exit|abnormal-exit|killed|crashed|oom|launch-failed|integrity-failure|memory-eviction)(?: \(exit code (-?\d{1,10}|unknown)\))?$/;
+const portraitGraphicsPrefix = 'Capri portrait graphics: ';
+const portraitGraphicsEvents = new Set([
+  'context-lost',
+  'context-restored',
+  'initialization-failed',
+  'texture-upload-failed',
+  'draw-failed',
+  'sprite-image-missing',
+  'gpu-process-exit-fallback',
+]);
+function portraitGraphicsRecord(message) {
+  if (!message.startsWith(portraitGraphicsPrefix)) return;
+  try {
+    const { event, timeMs, width, height, glError } = JSON.parse(
+      message.slice(portraitGraphicsPrefix.length),
+    );
+    if (
+      portraitGraphicsEvents.has(event) &&
+      Number.isSafeInteger(timeMs) &&
+      timeMs >= 0 &&
+      [width, height].every((size) => Number.isInteger(size) && size >= 0 && size <= 32768)
+    )
+      return {
+        event,
+        timeMs,
+        width,
+        height,
+        ...(Number.isInteger(glError) && glError > 0 && glError <= 65535 ? { glError } : {}),
+      };
+  } catch {
+    // Malformed renderer diagnostics contain no trusted measurements.
+  }
+}
 // Host-defined control vocabulary only. Never admit arbitrary target labels,
 // destinations, message text or model-provided prose under these field names.
 const CONTROL_VALUES = {
+  id: new Set(['core', 'models', 'recognition', 'voice']),
+  phase: new Set(['offline', 'model-loading', 'prepare', 'synthesize']),
+  state: new Set(['running']),
+  crashSurface: new Set(['desktop', 'companion', 'settings']),
+  crashReason: new Set(['process-exit', ...rendererCrashReasons]),
+  gpuExitReason: new Set([
+    'abnormal-exit',
+    'killed',
+    'crashed',
+    'oom',
+    'launch-failed',
+    'integrity-failure',
+    'memory-eviction',
+  ]),
   action: new Set([
     'observe',
     'launch',
@@ -175,6 +239,7 @@ const CONTROL_VALUES = {
     'COMPUTER_INPUT_BUSY',
     'COMPUTER_OBSERVATION_CHANGED',
     'COMPUTER_TARGET_COVERED',
+    'COMPUTER_TARGET_STALE',
     'completed',
     'cancelled',
     'incomplete',
@@ -185,7 +250,11 @@ const CONTROL_VALUES = {
     'invalid_arguments',
     'not_applied',
     'target_covered',
+    'target_stale',
     'window_changed',
+    'indicator_bounds_failed',
+    'escape_unavailable',
+    'indicator_timeout',
     'planning_failed',
     'action_failed',
     'discord_unverified',
@@ -233,6 +302,22 @@ export function diagnosticState(value, key = '', depth = 0) {
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'string') {
+    const screenFailure = key === 'message' && screenStartupFailure.exec(value);
+    if (screenFailure)
+      return { event: 'screen-startup-failed', stage: screenFailure[1], name: screenFailure[2] };
+    if (key === 'message') {
+      const portrait = portraitGraphicsRecord(value);
+      if (portrait) return portrait;
+      const stopped = settingsRendererFailure.exec(value);
+      if (stopped)
+        return {
+          event: 'settings-renderer-stopped',
+          rendererReason: stopped[1],
+          ...(stopped[2] && stopped[2] !== 'unknown' ? { exitCode: Number(stopped[2]) } : {}),
+        };
+      if (value === 'Settings native window hidden unexpectedly')
+        return { event: 'settings-window-hidden' };
+    }
     if (STATES.has(value) || ERRORS.has(value)) return value;
     if (isDiagnosticControlValue(key, value)) return value;
     if (

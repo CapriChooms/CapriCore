@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { HuggingFacePanel } from './huggingface-panel.mjs';
 import { VoiceModelPanel } from './voice-model-panel.mjs';
+import { ModelDevicePanel } from './model-device-panel.mjs';
+import { NpuPanel } from './npu-panel.mjs';
 const states = {
   idle: 'Choose a language model for this PC.',
   checking: 'Checking local models...',
@@ -16,6 +18,7 @@ const descriptions = {
   desktop: 'More capable replies; uses more memory than the smaller models.',
   quality: 'Largest Qwen option. Uses more memory; voice needs additional resources.',
 };
+const contextLabel = (tokens) => `${tokens / 1024}K${tokens === 16384 ? ' · BETA' : ''}`;
 export class ModelsPanel {
   constructor({ api, ui, onOpen, onError }) {
     Object.assign(this, { api, ui, onOpen, onError });
@@ -27,19 +30,21 @@ export class ModelsPanel {
     this.panel.innerHTML = `
       <div class="settings-heading"><h2>Language model</h2><button type="button" id="models-close" aria-label="Close settings">×</button></div>
       <div class="preferences-content">
-        <p class="model-current"><span>Current model</span><strong id="models-current" data-untranslated></strong></p>
-        <label for="models-choice">Language model</label><select id="models-choice" aria-describedby="models-unavailable models-requirement"></select>
-        <button type="button" id="models-local" class="model-local-primary" aria-describedby="models-local-help" disabled>Use local model</button>
-        <p id="models-local-help" class="settings-help" role="status" aria-live="polite"></p>
-        <p id="models-unavailable" role="status" aria-live="polite" hidden></p>
-        <p id="models-language-recommendation" class="model-current" role="status" hidden data-untranslated><span id="models-language-label"></span><strong id="models-language-picks" dir="auto"></strong></p>
-        <div class="model-details"><p id="models-description"></p><p id="models-size"></p><p id="models-requirement"></p><p id="models-installed"></p><p id="models-recommendation"></p></div>
-        <p class="settings-help">GB describes model files, not RAM or VRAM use. Downloaded models are marked in the list; estimates can change with upstream versions.</p>
-        <p class="settings-help">GPU support depends on your hardware and Ollama. Larger models can be slower on a CPU. All choices keep the same conversation and memory.</p>
-        <div class="model-progress-card" hidden role="status" aria-live="polite"><p id="models-status"></p><progress id="models-progress" max="100" hidden></progress><output id="models-transfer" data-untranslated></output><p id="models-error"></p></div>
-        <div class="settings-actions"><button type="button" id="models-refresh">Refresh models</button><button type="button" id="models-prepare">Download and prepare</button><button type="button" id="models-cancel" hidden>Cancel download</button></div>
-        <div class="settings-actions"><button type="button" id="models-apply" hidden>Switch model and restart</button></div>
-        <p class="settings-help">Downloading keeps the current model active. Switch when you are ready; Capri will restart and prepare the new model. Downloaded models remain available for switching back.</p>
+        <section class="settings-card">
+          <p class="model-current"><span>Current model</span><strong id="models-current" data-untranslated></strong></p>
+          <label for="models-choice">Language model</label><select id="models-choice" aria-describedby="models-unavailable models-requirement"></select>
+          <button type="button" id="models-local" class="model-local-primary" aria-describedby="models-local-help" disabled>Use local model</button>
+          <p id="models-local-help" class="settings-help" role="status" aria-live="polite"></p>
+          <p id="models-unavailable" role="status" aria-live="polite" hidden></p>
+          <p id="models-language-recommendation" class="model-current" role="status" hidden data-untranslated><span id="models-language-label"></span><strong id="models-language-picks" dir="auto"></strong></p>
+          <div class="model-details"><p id="models-description"></p><p id="models-size"></p><p id="models-requirement"></p><p id="models-installed"></p><p id="models-recommendation"></p></div>
+          <p class="settings-help">GB describes model files, not RAM or VRAM use. Downloaded models are marked in the list; estimates can change with upstream versions.</p>
+          <p class="settings-help">GPU support depends on your hardware and Ollama. Larger models can be slower on a CPU. All choices keep the same conversation and memory.</p>
+          <div class="model-progress-card" hidden role="status" aria-live="polite"><p id="models-status"></p><progress id="models-progress" max="100" hidden></progress><output id="models-transfer" data-untranslated></output><p id="models-error"></p></div>
+          <div class="settings-actions"><button type="button" id="models-refresh">Refresh models</button><button type="button" id="models-folder">Open models folder</button><button type="button" id="models-prepare">Download and prepare</button><button type="button" id="models-cancel" hidden>Cancel download</button></div>
+          <div class="settings-actions"><button type="button" id="models-apply" hidden>Switch model and restart</button></div>
+          <p class="settings-help">Downloading keeps the current model active. Switch when you are ready; Capri will restart and prepare the new model. Downloaded models remain available for switching back.</p>
+        </section>
         <div class="settings-card model-context-card">
           <label for="models-context">Context window</label>
           <p id="models-context-current" class="settings-help"></p>
@@ -49,6 +54,18 @@ export class ModelsPanel {
         </div>
       </div>`;
     document.getElementById('companion').append(this.panel);
+    this.devices = new ModelDevicePanel({
+      api,
+      ui,
+      onError,
+      host: this.panel.querySelector('.preferences-content'),
+    });
+    this.npu = new NpuPanel({
+      api,
+      ui,
+      onError,
+      host: this.devices.get('npu-advanced'),
+    });
     this.hub = new HuggingFacePanel({
       api,
       ui,
@@ -65,6 +82,20 @@ export class ModelsPanel {
     this.get('close').onclick = () => this.open(false);
     this.get('choice').onchange = () => this.details();
     this.get('local').onclick = () => this.useLocalModel();
+    this.get('folder').onclick = async () => {
+      const button = this.get('folder');
+      button.disabled = true;
+      try {
+        const selected = this.value?.profiles?.find(
+          (profile) => profile.id === this.get('choice').value,
+        );
+        await api.openModelsFolder(selected?.source === 'huggingface' ? 'huggingface' : 'ollama');
+      } catch (error) {
+        onError(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
     this.get('context').onchange = () => this.contextDetails();
     for (const [id, work] of [
       ['refresh', () => api.refreshModels()],
@@ -95,18 +126,20 @@ export class ModelsPanel {
     if (!value) return;
     this.value = value;
     const active = value.profiles?.find((profile) => profile.alias === value.current);
-    this.get('current').textContent = value.remoteActive
-      ? this.ui.text('External AI provider')
-      : active?.source === 'huggingface'
-        ? active.family
-        : (value.current?.replace('capri-', '') ?? '');
+    this.get('current').textContent = value.nativeActive
+      ? value.nativeModel
+      : value.remoteActive
+        ? this.ui.text('API connections')
+        : active?.source === 'huggingface'
+          ? active.family
+          : (value.current?.replace('capri-', '') ?? '');
     const context = this.get('context'),
       draft = context.value;
     context.replaceChildren(
       ...(value.contextChoices ?? []).map((tokens) => {
         const option = document.createElement('option');
         option.value = String(tokens);
-        option.textContent = `${tokens / 1024}K`;
+        option.textContent = contextLabel(tokens);
         return option;
       }),
     );
@@ -114,7 +147,7 @@ export class ModelsPanel {
       ? draft
       : String(value.contextTokens);
     this.get('context-current').textContent = this.ui.text('Active context: {size}', {
-      size: `${value.contextTokens / 1024}K`,
+      size: contextLabel(value.contextTokens),
     });
     this.renderChoices();
     const busy =
@@ -168,7 +201,7 @@ export class ModelsPanel {
           name(profile),
           this.size(profile),
           ...(profile.experimental ? ['BETA'] : []),
-          ...(profile.installed ? [this.ui.text('Downloaded')] : []),
+          ...(profile.upstreamInstalled ? [this.ui.text('Downloaded')] : []),
         ].join(' · '),
         profile.id,
       );
@@ -236,9 +269,12 @@ export class ModelsPanel {
             ? 'Cannot check downloaded models. Start the local core and refresh the list.'
             : !profile.supported
               ? 'This model needs more system RAM.'
-              : profile.active && !this.setupRequired
+              : profile.active &&
+                  profile.upstreamInstalled &&
+                  !this.setupRequired &&
+                  !this.value.modelSetupRequired
                 ? 'You are already using this model.'
-                : profile.installed
+                : profile.upstreamInstalled
                   ? 'Downloaded on this PC.'
                   : 'This model will be downloaded when you prepare it.',
         )
@@ -253,19 +289,17 @@ export class ModelsPanel {
     const active =
       profile?.active &&
       !this.value?.remoteActive &&
+      !this.value?.nativeActive &&
       !this.setupRequired &&
-      profile?.installed &&
+      !this.value?.modelSetupRequired &&
+      profile?.upstreamInstalled === true &&
       !this.value?.inventoryUnavailable;
     this.get('prepare').disabled = busy || !profile?.supported || active;
     this.get('prepare').textContent = this.ui.text(
-      profile?.installed ? 'Prepare model' : 'Download and prepare',
+      profile?.upstreamInstalled ? 'Prepare model' : 'Download and prepare',
     );
-    const configured = profile?.configured && (this.value?.remoteActive || this.setupRequired);
     const prepared = this.value?.phase === 'ready' && this.value.selected === profile?.id;
-    const prepareFirst =
-      !profile?.installed ||
-      this.value?.inventoryUnavailable ||
-      (!configured && !prepared && profile?.upstreamInstalled !== true);
+    const prepareFirst = !profile?.upstreamInstalled || this.value?.inventoryUnavailable;
     this.get('local').disabled = Boolean(busy || !profile?.supported || active);
     const explanation = busy
       ? 'Wait for the model operation to finish.'
@@ -282,10 +316,7 @@ export class ModelsPanel {
                 : 'Downloaded on this PC.';
     this.get('local-help').textContent = this.ui.text(explanation);
     this.get('apply').hidden =
-      this.value?.phase !== 'ready' ||
-      this.value.selected !== profile?.id ||
-      profile?.active ||
-      unavailable;
+      this.value?.phase !== 'ready' || this.value.selected !== profile?.id || active || unavailable;
     this.get('apply').disabled = busy || unavailable;
   }
   async useLocalModel() {
@@ -298,10 +329,11 @@ export class ModelsPanel {
     this.show(this.value);
     try {
       if (
+        !this.value.modelSetupRequired &&
         profile.configured &&
-        profile.installed &&
+        profile.upstreamInstalled &&
         !this.value.inventoryUnavailable &&
-        (this.value.remoteActive || this.setupRequired)
+        (this.value.remoteActive || this.value.nativeActive || this.setupRequired)
       )
         return await this.api.useInferenceApi(null);
       let prepared = this.value;
@@ -349,6 +381,8 @@ export class ModelsPanel {
         }
       }
       this.show(await this.api.refreshModels());
+      void this.devices.refresh();
+      void this.npu.refresh();
       if (this.api.huggingFaceStatus) await this.hub.refresh();
       if (this.api.voiceCatalog) await this.voices.refresh(this.conversationLanguage);
       this.ui.apply(this.ui.language);

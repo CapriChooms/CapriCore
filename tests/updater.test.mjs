@@ -12,12 +12,19 @@ import {
   readdirSync,
 } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { writeJsonAtomic } from '../packages/runtime/src/atomic-json.mjs';
+import { updateBlocksStartup } from '../packages/runtime/src/host/update-state.mjs';
 import { sourceFiles } from '../packages/installer/src/payload.mjs';
-import { compareVersions, selectRelease, REPOSITORY } from '../packages/updater/src/releases.mjs';
+import {
+  compareVersions,
+  selectRelease,
+  EXPERIMENTAL_REPOSITORY,
+  REPOSITORY,
+} from '../packages/updater/src/releases.mjs';
 import { githubFetch, listReleases, approvedUrl } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
 import {
@@ -37,7 +44,7 @@ function put(base, name, bytes) {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, bytes);
 }
-function fixture() {
+function fixture({ modular = false } = {}) {
   const source = folder(),
     target = folder();
   for (const base of [source, target]) {
@@ -67,6 +74,24 @@ function fixture() {
   put(target, 'data/desktop/transcript.json', 'private conversation');
   put(target, 'data/workspace/PERSONALITY.md', 'my personality');
   put(target, 'config/core.local.json', '{"myProfile":true}');
+  if (modular) {
+    const workspaces = ['packages/core', 'packages/skill-sdk', 'packages/skills'];
+    const packages = { '': { name: 'capri', version: '0.3.0', workspaces } };
+    writeJsonAtomic(path.join(source, 'package.json'), {
+      name: 'capri',
+      version: '0.3.0',
+      workspaces,
+    });
+    for (const workspace of workspaces) {
+      const name = '@capri/' + path.basename(workspace);
+      const metadata = { name, version: '0.3.0' };
+      packages[workspace] = metadata;
+      packages['node_modules/' + name] = { resolved: workspace, link: true };
+      writeJsonAtomic(path.join(source, workspace, 'package.json'), metadata);
+      put(source, workspace + '/src/index.mjs', 'export const ready = true;');
+    }
+    writeJsonAtomic(path.join(source, 'package-lock.json'), { lockfileVersion: 3, packages });
+  }
   const files = sourceFiles(source).map((name) => {
     const bytes = readFileSync(path.join(source, name));
     return { path: name, bytes: bytes.length, sha256: digest(bytes) };
@@ -114,6 +139,31 @@ test('updates use semantic ordering, stable/experimental channels and never down
       experimental: true,
     }),
     null,
+  );
+});
+
+test('the legacy private E1 tag sorts before E2 and E3 without redefining stable 1.1.0', () => {
+  const build = (tag, prerelease) => {
+    const value = release(tag, prerelease);
+    value.assets[0].name = 'Capri-1.1.0-source.zip';
+    return value;
+  };
+  const items = [
+    build('v1.1.0', true),
+    build('v1.1.0-experimental.3', false),
+    build('v1.1.0-experimental.2', false),
+  ];
+  const experimental = { experimental: true, repository: EXPERIMENTAL_REPOSITORY };
+  for (const current of ['v1.0.4', 'v1.1.0-experimental.1', 'v1.1.0-experimental.2'])
+    assert.equal(
+      selectRelease(items, { ...experimental, current }).tag_name,
+      'v1.1.0-experimental.3',
+    );
+  for (const current of ['v1.1.0-experimental.3', 'v1.1.0'])
+    assert.equal(selectRelease(items, { ...experimental, current }), null);
+  assert.equal(
+    selectRelease([build('v1.1.0', false)], { current: 'v1.1.0-experimental.3' }).tag_name,
+    'v1.1.0',
   );
 });
 
@@ -214,6 +264,128 @@ test('new public updater preserves existing private installation data when apply
   assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
   await assert.rejects(applyUpdate(plan, { execute: async () => {} }), /already installed/);
 });
+
+test('an update from an older installation includes and synchronizes new local Capri packages', async () => {
+  const plan = fixture({ modular: true });
+  let installs = 0;
+  await applyUpdate(plan, {
+    availableDisk: () => 4 * 1024 ** 3,
+    execute: async (_exe, args, { cwd }) => {
+      if (!args.includes('ci')) return;
+      installs++;
+      assert.equal(cwd, plan.root);
+      const { workspaces } = json(path.join(plan.root, 'package.json'));
+      assert.deepEqual(workspaces, ['packages/core', 'packages/skill-sdk', 'packages/skills']);
+      const lock = json(path.join(plan.root, 'package-lock.json'));
+      for (const workspace of workspaces) {
+        const name = '@capri/' + path.basename(workspace);
+        assert.equal(json(path.join(plan.root, workspace, 'package.json')).name, name);
+        assert.equal(lock.packages['node_modules/' + name].resolved, workspace);
+        assert.ok(existsSync(path.join(plan.root, workspace, 'src/index.mjs')));
+      }
+    },
+  });
+  assert.equal(installs, 1);
+  assert.equal(
+    readFileSync(path.join(plan.root, 'data/desktop/transcript.json'), 'utf8'),
+    'private conversation',
+  );
+  assert.equal(json(path.join(plan.root, '.capri-install.json')).releaseTag, plan.tag);
+});
+
+test('an update requiring npm refuses insufficient disk space before replacing source', async () => {
+  const plan = fixture({ modular: true });
+  await assert.rejects(
+    applyUpdate(plan, {
+      availableDisk: () => 128 * 1024 ** 2,
+      execute: async () => assert.fail('No update process should start without backup space'),
+    }),
+    /Not enough free space for the update and its backup/,
+  );
+  assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
+  assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
+});
+
+test('a failed npm install restores the previous dependency tree without downloading it again', async () => {
+  const plan = fixture({ modular: true });
+  put(plan.root, 'node_modules/original-package/installed.txt', 'previous version');
+  const stages = [];
+  let installs = 0;
+  await assert.rejects(
+    applyUpdate(plan, {
+      availableDisk: () => 4 * 1024 ** 3,
+      execute: async (_exe, args) => {
+        if (!args.includes('ci')) return;
+        installs++;
+        assert.equal(existsSync(path.join(plan.root, 'node_modules/original-package')), false);
+        put(plan.root, 'node_modules/new-package/partial.txt', 'partial install');
+        throw Object.assign(new Error('npm fixture failed'), { exitCode: 1 });
+      },
+      emit: (event) => stages.push(event),
+    }),
+    /restored/,
+  );
+  assert.equal(installs, 1);
+  assert.equal(
+    readFileSync(path.join(plan.root, 'node_modules/original-package/installed.txt'), 'utf8'),
+    'previous version',
+  );
+  assert.equal(existsSync(path.join(plan.root, 'node_modules/new-package')), false);
+  assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
+  assert.equal(updateBlocksStartup(plan.root), false);
+  assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
+  assert.ok(stages.some(({ stage, exitCode }) => stage === 'node' && exitCode === 1));
+});
+
+test(
+  'rollback can finish while the unchanged Windows launcher is locked against replacement',
+  { skip: process.platform !== 'win32', timeout: 15000 },
+  async () => {
+    const plan = fixture();
+    put(plan.root, 'Capri.exe', 'original launcher');
+    const ready = path.join(plan.root, 'lock-ready');
+    const script = `
+      $ErrorActionPreference='Stop'
+      $stream=[IO.File]::Open('Capri.exe','Open','Read','ReadWrite')
+      try {
+        [IO.File]::WriteAllText((Join-Path (Get-Location) 'lock-ready'),'ready')
+        Start-Sleep -Seconds 15
+      } finally { $stream.Dispose() }
+    `;
+    const process = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(script, 'utf16le').toString('base64'),
+      ],
+      { cwd: plan.root, windowsHide: true, stdio: 'ignore' },
+    );
+    try {
+      for (let i = 0; i < 50 && !existsSync(ready) && process.exitCode === null; i++)
+        await delay(100);
+      assert.ok(existsSync(ready), 'The Windows sharing-lock fixture must start');
+      await assert.rejects(
+        applyUpdate(plan, {
+          execute: async (_exe, args) => {
+            if (args.some((arg) => arg.endsWith('register.ps1')))
+              throw new Error('registration denied by Windows');
+          },
+        }),
+        /restored/,
+      );
+      assert.equal(readFileSync(path.join(plan.root, 'Capri.exe'), 'utf8'), 'original launcher');
+      assert.equal(
+        readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'),
+        'old source',
+      );
+      assert.equal(updateBlocksStartup(plan.root), false);
+    } finally {
+      process.kill();
+    }
+  },
+);
 
 test('failed registration rolls back source and identity, and a retry succeeds', async () => {
   const plan = fixture();
@@ -546,7 +718,9 @@ test(
       'packages/installer/windows/common.ps1',
       'packages/installer/windows/uninstall.ps1',
       'packages/installer/windows/uninstall-window.cs',
+      'packages/installer/windows/cyberpunk-theme.cs',
       'packages/installer/windows/uninstall-launcher.cs',
+      'packages/installer/windows/launcher.manifest',
       'packages/installer/windows/setup-localization.cs',
       'packages/installer/windows/localization.ps1',
       'packages/installer/windows/app-launcher.cs',

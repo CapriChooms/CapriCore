@@ -1,13 +1,21 @@
 import { InferencePanel } from './inference-panel.mjs';
+import { ExternalTtsPanel } from './external-tts-panel.mjs';
+import { finishSettingsLoading, panelLoading } from './settings-loading.mjs';
 import { KnowledgePanel } from './knowledge-panel.mjs';
 import { WorkflowsPanel } from './workflows-panel.mjs';
+import { CodingPanel } from './coding-panel.mjs';
+import { ChessPanel } from './chess-panel.mjs';
 import { UserToolsPanel } from './user-tools-panel.mjs';
 import { CreditsPanel } from './credits-panel.mjs';
+import { DeveloperPanel } from './developer-panel.mjs';
 import { inferencePrivacy } from './inference-privacy.mjs';
 import { DiscordPanel } from './discord-panel.mjs';
 import { MusicListeningPanel } from './music-listening-panel.mjs';
+import { AudioRoutingPanel } from './audio-routing-panel.mjs';
+import { bindAudioOutput, createAudioOutputContext } from './local-audio-output.mjs';
 // SPDX-License-Identifier: GPL-3.0-only
 import { InterfaceLanguage, validateLanguages } from './language-settings.mjs';
+import { prepareInterfaceLocale } from './interface-translations.mjs';
 import { LanguagePanel } from './language-panel.mjs';
 import { CompanionPanel } from './companion-panel.mjs';
 import { ModelsPanel } from './models-panel.mjs';
@@ -17,18 +25,34 @@ import { FileAccessPanel } from './file-access-panel.mjs';
 import { ApplicationsPanel } from './applications-panel.mjs';
 import { InitiativePanel } from './initiative-panel.mjs';
 import { SpeechPanel } from './speech-panel.mjs';
+import { microphoneConstraints } from './microphone.mjs';
 import { screenObservationText, screenSourceLabel } from './screen-panel.mjs';
 import { TimePanel } from './time-panel.mjs';
 import { ConfirmationDialog } from './confirmation-dialog.mjs';
 import { ConfirmationRequests } from './confirmation-requests.mjs';
 import { settingsApi } from './settings-api.mjs';
+import { COMPOSER_SKILLS } from '../../../packages/skills/src/settings-catalog.mjs';
+import {
+  TEXT_ATTACHMENTS,
+  OFFICE_ATTACHMENTS,
+  IMAGE_ATTACHMENTS,
+  FRAME_ATTACHMENTS,
+} from '../../../packages/skills/src/attachment-formats.mjs';
 import { ButtonFeedback } from './button-feedback.mjs';
 import { PanelFrames } from './panel-frames.mjs';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection } from './settings-registry.mjs';
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+  SKILL_BY_SECTION,
+  settingsSection,
+} from './settings-registry.mjs';
 import { findSettings, indexSettings } from './settings-search.mjs';
 import { SettingsLocation } from './settings-location.mjs';
+import { SettingsGuide } from './settings-guide.mjs';
 import { interferenceFrame } from './presence-model.mjs';
 import { CALL_VOICE_VOLUME_DEFAULT } from './call-audio-settings.mjs';
+import { dimmingFeatherWidth } from './dimming-settings.mjs';
+import { CAMERA_BACKGROUND_COLOR, CAMERA_HEIGHT, CAMERA_WIDTH } from '../call-camera-protocol.mjs';
 
 const raw = window.capri,
   ui = new InterfaceLanguage(),
@@ -40,7 +64,7 @@ let locationSuspended = false,
   locationTimer;
 function rememberLocation() {
   clearTimeout(locationTimer);
-  if (!current || busy || locationSuspended) return;
+  if (!current || busy || locationSuspended || $('capri-guide').open) return;
   location.remember(current, $('companion').scrollTop, $('settings-navigation').scrollTop);
 }
 function restoreLocation() {
@@ -77,7 +101,7 @@ let closeRequested = false,
   previewTail = Promise.resolve(),
   lastPreview;
 const deferred = new Map();
-const feedback = new ButtonFeedback();
+new ButtonFeedback();
 function notice(message = '') {
   message = String(message).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   clearTimeout(noticeTimer);
@@ -102,7 +126,13 @@ const confirmationRequests = new ConfirmationRequests({
   respond: (value) => raw.confirmAction(value),
 });
 async function close() {
+  if (settingsGuide.active) {
+    settingsGuide.close();
+    return;
+  }
   if (applyingDraft || resettingSettings || document.querySelector('dialog[open]')) return;
+  stopMicrophoneMonitor();
+  companion.stopWakePreview();
   await Promise.allSettled([...writes]);
   closeRequested = true;
   if (!syncDraftActions().length) {
@@ -117,15 +147,7 @@ if (!response.ok) throw new Error('Settings forms unavailable');
 const template = new DOMParser().parseFromString(await response.text(), 'text/html');
 for (const form of template.querySelectorAll('.preferences-panel, #dimming-panel'))
   $('settings-forms').append(form.cloneNode(true));
-for (const id of ['initiative-panel', 'screen-panel']) {
-  const heading = document.querySelector('#' + id + ' h2');
-  if (heading) {
-    const badge = document.createElement('small');
-    badge.className = 'beta-badge';
-    badge.textContent = ' (BETA)';
-    heading.append(badge);
-  }
-}
+const chess = new ChessPanel({ api: raw.chess, ui, host: $('settings-forms') });
 const general = document.createElement('section');
 general.id = 'general-panel';
 general.className = 'preferences-panel';
@@ -134,7 +156,8 @@ general.dataset.panelCut = '12';
 general.innerHTML = `
   <h2>General</h2>
   <p id="general-status" role="status"></p>
-  <section class="general-group" aria-labelledby="general-window-title">
+  <div class="preferences-content">
+  <section class="settings-card general-group" aria-labelledby="general-window-title">
     <h3 id="general-window-title">Window controls</h3>
     <div class="general-setting">
       <button type="button" data-window-action="hide" aria-describedby="general-hide-help">Hide to tray</button>
@@ -161,18 +184,7 @@ general.innerHTML = `
       <p id="general-focus-mode-help">Hide both windows until you bring Capri back from the system tray.</p>
     </div>
   </section>
-  <section class="general-group" aria-labelledby="general-audio-title">
-    <h3 id="general-audio-title">Voice and microphone</h3>
-    <div class="general-setting general-switch-row">
-      <button id="general-voice" type="button" class="general-toggle" role="switch" aria-checked="false" aria-pressed="false" aria-describedby="general-voice-help"><span>Voice</span><span class="general-switch-track" aria-hidden="true"></span></button>
-      <p id="general-voice-help">Capri reads replies aloud.</p>
-    </div>
-    <div class="general-setting general-switch-row">
-      <button id="general-microphone" type="button" class="general-toggle" role="switch" aria-checked="false" aria-pressed="false" aria-describedby="general-microphone-help"><span>Microphone</span><span class="general-switch-track" aria-hidden="true"></span></button>
-      <p id="general-microphone-help">Turn voice input on or off.</p>
-    </div>
-  </section>
-  <section class="general-group" aria-labelledby="general-session-title">
+  <section class="settings-card general-group" aria-labelledby="general-session-title">
     <h3 id="general-session-title">Connection, sleep and quit</h3>
     <div class="general-setting">
       <button type="button" data-window-action="reconnect" aria-describedby="general-reconnect-help">Reconnect</button>
@@ -187,13 +199,14 @@ general.innerHTML = `
       <p id="general-quit-help">Capri will close and unload the local models. Any active reply will stop.</p>
     </div>
   </section>
-  <section class="general-group" aria-labelledby="general-reset-title">
+  <section class="settings-card general-group" aria-labelledby="general-reset-title">
     <h3 id="general-reset-title">Settings reset</h3>
     <div class="general-setting">
       <button type="button" class="danger-action" id="general-reset-settings" aria-describedby="general-reset-help">Reset settings to defaults</button>
       <p id="general-reset-help">Your conversations, memory, installed models, connections and permissions are kept.</p>
     </div>
   </section>
+  </div>
 `;
 $('settings-forms').append(general);
 const shared = {
@@ -212,9 +225,9 @@ language = new LanguagePanel({ ...shared, confirm, onChange: () => renderNavigat
 companion = new CompanionPanel({
   ...shared,
   confirm,
+  wakeOutputDevice: () => audioPlaybackDevice,
   deferDrafts: true,
-  onChange: (value) => {
-    feedback.configure(value.buttonFeedback);
+  onChange: () => {
     captureDrafts('companion-settings');
     syncDraftActions();
   },
@@ -222,10 +235,42 @@ companion = new CompanionPanel({
 const models = new ModelsPanel(shared),
   updates = new UpdatesPanel({ ...shared, deferDrafts: true });
 const inference = new InferencePanel({ api, ui, onError: notice });
+const voiceApi = new ExternalTtsPanel({ api, ui });
+const audioRouting = new AudioRoutingPanel({
+  api: raw,
+  ui,
+  onError: notice,
+  onOpenSettings: async (section) => {
+    await navigate(section);
+    if (section === 'calls' && audioRouting.value?.routes?.call) {
+      $('call-output-advanced').open = true;
+      $('call-output-device').scrollIntoView({ block: 'center' });
+    }
+  },
+});
+$('settings-forms').append(audioRouting.panel);
+let audioPlaybackDevice = '';
+function showAudioRouting(snapshot) {
+  if (!snapshot) return;
+  audioRouting.show(snapshot);
+  if (snapshot.routes) {
+    const id = snapshot.routes.speaker ?? '';
+    if (audioPlaybackDevice !== id) {
+      stopMicrophoneMonitor();
+      companion.stopWakePreview();
+    }
+    audioPlaybackDevice = id;
+    voiceApi.setOutputDevice(id);
+    models.voices.setOutputDevice(id);
+    time.setOutputDevice(id);
+  }
+}
 const knowledge = new KnowledgePanel({ api, ui, onError: notice });
 const workflows = new WorkflowsPanel({ api, ui, onError: notice });
+const coding = new CodingPanel({ api, ui, onError: notice });
 const userTools = new UserToolsPanel({ api, ui, onError: notice });
 const credits = new CreditsPanel({ ui });
+const developer = new DeveloperPanel({ api, ui, onError: notice });
 const discord = new DiscordPanel(shared);
 const music = new MusicListeningPanel({
   api,
@@ -255,13 +300,244 @@ raw.onEvent((event) => {
 });
 const effects = new VoiceEffectsPanel({ ...shared, onSettings: () => {}, deferDrafts: true });
 const files = new FileAccessPanel(shared),
-  applications = new ApplicationsPanel({ ...shared, deferDrafts: true });
+  applications = new ApplicationsPanel({
+    ...shared,
+    deferDrafts: true,
+    resumeApplicationAccess: async () => {
+      const { id } = SKILL_BY_SECTION.applications;
+      if (!skillState[id]?.enabled) {
+        await raw.setSkill({ id, enabled: true });
+        return raw.applicationAccess();
+      }
+      return raw.applicationAccess(true);
+    },
+  });
 raw.onEvent((event) => {
   if (event.type === 'computer-access') applications.showComputerAccess(event.settings);
 });
 const initiative = new InitiativePanel(shared),
   speech = new SpeechPanel(shared),
   time = new TimePanel(shared);
+
+function skillPanel(section, ...controls) {
+  const panel = document.createElement('section');
+  panel.id = section + '-panel';
+  panel.className = 'preferences-panel';
+  panel.hidden = true;
+  panel.dataset.panelCut = '12';
+  const heading = document.createElement('h2');
+  heading.textContent = SKILL_BY_SECTION[section].name;
+  const content = document.createElement('div');
+  content.className = 'preferences-content';
+  content.append(...controls);
+  panel.append(heading, content);
+  $('settings-forms').append(panel);
+}
+
+const reasoningSettings = document.createElement('div');
+reasoningSettings.className = 'settings-card';
+reasoningSettings.innerHTML = `<label for="reasoning-effort">Reasoning effort</label>
+  <select id="reasoning-effort" aria-describedby="reasoning-effort-help">
+    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+  </select>
+  <p id="reasoning-effort-help" class="settings-help">Higher effort gives supported models more time and tokens for difficult requests.</p>`;
+skillPanel('reasoning', reasoningSettings);
+const webSearchOptions = document.createElement('div');
+webSearchOptions.className = 'settings-card';
+webSearchOptions.innerHTML = `<label for="web-search-engine">Search engine</label>
+  <select id="web-search-engine"><option value="duckduckgo">DuckDuckGo</option><option value="wikipedia">Wikipedia</option></select>
+  <label for="web-search-sort">Result order</label>
+  <select id="web-search-sort"><option value="relevance">Relevance</option><option value="title">Title (A–Z)</option></select>`;
+const webSearchFilter = document.createElement('div');
+webSearchFilter.className = 'settings-card';
+webSearchFilter.innerHTML = `<label for="web-search-domains">Website domains</label>
+  <input id="web-search-domains" type="text" maxlength="512" placeholder="example.org, example.com" aria-describedby="web-search-filter-help">
+  <label><input type="checkbox" id="web-search-exclude"> Exclude these domains</label>
+  <p id="web-search-filter-help" class="settings-help">Enter domains to keep only results from those sites. Leave empty for all websites.</p>`;
+const webSearchActions = document.createElement('div');
+webSearchActions.className = 'settings-actions';
+webSearchActions.innerHTML =
+  '<button id="web-search-save" type="button">Save search settings</button>';
+skillPanel('web-search', webSearchOptions, webSearchFilter, webSearchActions);
+const attachmentFormats = document.createElement('div');
+attachmentFormats.className = 'settings-card';
+attachmentFormats.innerHTML = `
+  <h3>Formats supported by the current model</h3>
+  <dl>
+    <dt>Documents</dt><dd data-untranslated>${[...TEXT_ATTACHMENTS, ...Object.keys(OFFICE_ATTACHMENTS)].map((ext) => '.' + ext).join(', ')}</dd>
+    <dt>Images</dt><dd id="attachment-format-images"></dd>
+    <dt>GIF and video frames</dt><dd id="attachment-format-frames"></dd>
+  </dl>`;
+skillPanel('attachments', attachmentFormats);
+function showAttachmentFormats(vision) {
+  for (const [id, formats] of [
+    ['attachment-format-images', IMAGE_ATTACHMENTS],
+    ['attachment-format-frames', FRAME_ATTACHMENTS],
+  ]) {
+    $(id).textContent = vision
+      ? formats.map((ext) => '.' + ext).join(', ')
+      : ui.text('The active model cannot read images or video frames.');
+  }
+}
+reasoningSettings.querySelector('select').onchange = ({ currentTarget }) =>
+  void changeSkill(SKILL_BY_SECTION.reasoning, { effort: currentTarget.value });
+$('web-search-save').onclick = () =>
+  void changeSkill(SKILL_BY_SECTION['web-search'], {
+    search: {
+      engine: $('web-search-engine').value,
+      sort: $('web-search-sort').value,
+      domains: $('web-search-domains').value,
+      exclude: $('web-search-exclude').checked,
+    },
+  });
+skillPanel('private-memory', $('private-memory-controls'));
+const spotifyAccess = applications.panel.querySelector('.spotify-access');
+spotifyAccess.classList.add('settings-card');
+skillPanel('spotify', spotifyAccess);
+const youtubeMusicAccess = document.createElement('section');
+youtubeMusicAccess.className = 'settings-card';
+youtubeMusicAccess.innerHTML = `
+  <p id="youtube-music-help">Use YouTube Music in your browser. Sign in there to use your account. Capri controls only the YouTube Music tab.</p>
+  <label><input id="youtube-music-preferred" type="checkbox"> <span>Use YouTube Music for music requests</span></label>
+  <div class="settings-actions">
+    <button id="youtube-music-open" type="button" aria-describedby="youtube-music-help">Open YouTube Music</button>
+    <button id="youtube-music-check" type="button">Verify connection</button>
+  </div>
+  <p id="youtube-music-status" role="status" data-untranslated></p>`;
+skillPanel('youtube-music', youtubeMusicAccess);
+const youtubeMusicSkill = SKILL_BY_SECTION['youtube-music'];
+let youtubeMusicStatus = '';
+let youtubeMusicRequest;
+function showYouTubeMusicSettings() {
+  const saved = skillState[youtubeMusicSkill.id];
+  const pending = pendingSkills.get(youtubeMusicSkill.id);
+  const enabled = (pending?.enabled ?? saved?.enabled) === true;
+  const preferred = $('youtube-music-preferred');
+  preferred.checked = (pending?.preferred ?? saved?.preferred) === true;
+  preferred.disabled = !enabled || Boolean(pending);
+  $('youtube-music-open').disabled = $('youtube-music-check').disabled =
+    !enabled || Boolean(youtubeMusicRequest || pending);
+  const status =
+    youtubeMusicRequest?.op === 'verify'
+      ? 'Checking YouTube Music connection…'
+      : youtubeMusicStatus || 'YouTube Music control is enabled.';
+  $('youtube-music-status').textContent = ui.text(
+    enabled ? status : 'Enable YouTube Music in Settings → Skills first.',
+  );
+}
+async function runYouTubeMusic(op) {
+  if (youtubeMusicRequest || !skillState[youtubeMusicSkill.id]?.enabled) return;
+  const request = { op };
+  youtubeMusicRequest = request;
+  showYouTubeMusicSettings();
+  try {
+    const result = await raw.youtubeMusic(request);
+    if (youtubeMusicRequest === request) youtubeMusicStatus = result.message;
+  } catch {
+    if (youtubeMusicRequest === request)
+      youtubeMusicStatus = 'YouTube Music did not confirm this action. Check the player.';
+  } finally {
+    if (youtubeMusicRequest === request) {
+      youtubeMusicRequest = undefined;
+      showYouTubeMusicSettings();
+    }
+  }
+}
+$('youtube-music-open').onclick = () => void runYouTubeMusic('open');
+$('youtube-music-check').onclick = () => void runYouTubeMusic('verify');
+$('youtube-music-preferred').onchange = ({ currentTarget }) =>
+  void changeSkill(youtubeMusicSkill, { preferred: currentTarget.checked });
+const calculatorPermission = $('application-calculator').closest('label');
+const calculatorDisplay = document.createElement('label');
+calculatorDisplay.innerHTML =
+  '<input id="calculator-show-window" type="checkbox"> <span>Show calculations in Windows Calculator</span>';
+calculatorDisplay.querySelector('input').onchange = ({ currentTarget }) =>
+  void changeSkill(SKILL_BY_SECTION.calculator, { showWindow: currentTarget.checked });
+const calculatorCard = document.createElement('div');
+calculatorCard.className = 'settings-card';
+calculatorCard.append(calculatorDisplay);
+skillPanel('calculator', calculatorCard);
+calculatorPermission.nextElementSibling.remove();
+calculatorPermission.hidden = true;
+calculatorPermission.setAttribute('aria-hidden', 'true');
+$('application-access-pause').closest('.settings-card').hidden = true;
+$('application-access-pause').closest('.settings-card').setAttribute('aria-hidden', 'true');
+$('brain-enabled').closest('label').hidden = true;
+$('brain-enabled').closest('label').setAttribute('aria-hidden', 'true');
+$('discord-enabled').closest('label').hidden = true;
+$('discord-enabled').closest('label').setAttribute('aria-hidden', 'true');
+const voiceContent = effects.panel.querySelector('.preferences-content');
+function moveLanguageControls(id, host) {
+  const card = $('language-' + id + '-controls');
+  const apply = document.createElement('button');
+  apply.type = 'button';
+  apply.textContent = 'Apply languages';
+  apply.onclick = async () => {
+    apply.disabled = true;
+    try {
+      if ((await language.apply()) !== false) captureDrafts('language-panel');
+    } catch (error) {
+      notice(error.message);
+    } finally {
+      apply.disabled = false;
+      syncDraftActions();
+    }
+  };
+  const actions = document.createElement('div');
+  actions.className = 'settings-actions';
+  actions.append(apply);
+  card.append(actions);
+  host.prepend(card);
+  return card;
+}
+const voiceLanguageControls = moveLanguageControls('speech', voiceContent);
+const recognitionLanguageControls = moveLanguageControls(
+  'recognition',
+  speech.panel.querySelector('.preferences-content'),
+);
+const speechInstallation = document.createElement('div');
+speechInstallation.append(
+  $('language-install-speech').closest('.settings-actions'),
+  $('language-install-details'),
+  $('language-install-progress'),
+);
+voiceLanguageControls.lastElementChild.before(speechInstallation);
+const effectHeading = document.createElement('h3');
+effectHeading.textContent = 'Voice effects';
+$('voice-effects-card').prepend(effectHeading);
+const voiceSources = document.createElement('div');
+voiceSources.className = 'settings-card';
+voiceSources.innerHTML = `
+  <p id="voice-source-status" role="status"></p>
+  <div class="settings-actions" role="group" aria-label="Current voice source">
+    <button id="voice-source-local" type="button" aria-controls="voice-local-settings">Local</button>
+    <button id="voice-source-api" type="button" aria-controls="external-tts-panel">Voice API</button>
+  </div>`;
+const localVoicePanel = document.createElement('div');
+localVoicePanel.id = 'voice-local-settings';
+localVoicePanel.className = 'settings-stack';
+localVoicePanel.innerHTML =
+  '<div class="settings-actions" id="voice-use-local-actions" hidden><button id="voice-use-local" type="button">Use local voice</button></div>';
+voiceLanguageControls.before(voiceSources, localVoicePanel, voiceApi.panel);
+localVoicePanel.append(voiceLanguageControls, models.voices.panel);
+voiceApi.panel.classList.remove('preferences-panel');
+voiceApi.panel.classList.add('skill-embedded-panel');
+delete voiceApi.panel.dataset.panelCut;
+function showVoiceSource(page) {
+  $('voice-source-local').setAttribute('aria-pressed', String(page === 'local'));
+  $('voice-source-api').setAttribute('aria-pressed', String(page === 'api'));
+  localVoicePanel.hidden = page !== 'local';
+  voiceApi.panel.hidden = page !== 'api';
+}
+$('voice-source-local').onclick = () => showVoiceSource('local');
+$('voice-source-api').onclick = () => showVoiceSource('api');
+$('voice-use-local').onclick = () => void voiceApi.setEnabled(false);
+voiceApi.onSourceChange = (cloud, busy) => {
+  $('voice-source-status').textContent =
+    ui.text('Current voice source') + ' · ' + ui.text(cloud ? 'Cloud voice' : 'Local');
+  $('voice-use-local-actions').hidden = !cloud;
+  $('voice-use-local').disabled = busy;
+};
 const drafts = [];
 function addDraft(section, panel, read, apply, discard, preview) {
   const draft = { section, panel, read, apply, discard, preview, baseline: undefined };
@@ -332,9 +608,11 @@ function queuePreview(immediate = false) {
   return previewTail;
 }
 async function finishClose() {
+  developer.close();
   rememberLocation();
   locationSuspended = true;
   inference.clear();
+  voiceApi.clear();
   companion.savedMemory.close();
   await models.voices.stopPreview();
   clearTimeout(previewTimer);
@@ -389,48 +667,49 @@ $('settings-stay').onclick = () => {
 };
 $('settings-discard').onclick = () => resolveDrafts(false);
 $('settings-apply').onclick = () => resolveDrafts(true);
-// Split the existing personality/wake/appearance forms without duplicating their state.
-const groups = new Map();
 const contents = companion.panel.querySelector('[data-companion-tab="settings"]');
-let group;
-for (const node of [...contents.children]) {
-  if (node.tagName === 'H3') {
-    group = document.createElement('div');
-    group.dataset.companionGroup = node.textContent.trim();
-    groups.set(group.dataset.companionGroup, group);
-    contents.insertBefore(group, node);
-  }
-  if (group) group.append(node);
-}
-contents.append($('companion-save').parentElement);
+const groups = new Map(
+  [...contents.querySelectorAll(':scope > [data-companion-group]')].map((group) => [
+    group.dataset.companionGroup,
+    group,
+  ]),
+);
+companion.replySettings = $('reply-visibility-settings');
+const replyCard = document.createElement('section');
+replyCard.className = 'settings-card general-group';
+replyCard.append(companion.replySettings);
+$('general-window-title').parentElement.after(replyCard);
 // Keep one set of motion controls and one draft; legacy deep links resolve to Window.
 const windowDimming = $('dimming-panel');
 windowDimming.querySelector('.settings-heading')?.setAttribute('hidden', '');
 delete windowDimming.dataset.panelCut;
 const dimmingTitle = document.createElement('h3');
 dimmingTitle.textContent = 'Window dimming';
-windowDimming.prepend(dimmingTitle);
-groups.get('Window motion').append(windowDimming);
+windowDimming.querySelector('.settings-card').prepend(dimmingTitle);
+groups.get('Window motion').after(windowDimming);
 const reminderSettings = groups.get('Reminders');
 companion.reminderSettings = reminderSettings;
 groups.delete('Reminders');
-time.panel.querySelector('.preferences-content').prepend(reminderSettings);
+time.panel.querySelector('.preferences-content').append(reminderSettings);
 const companionSections = new Map(
   Object.entries({
     appearance: [
-      'Button press feedback',
       'Visual glitch',
-      'Teleport effects',
-      'Drag lightning',
-      'Avatar click reactions',
-      'Avatar attachment zones',
       'Interface theme',
       'Portrait',
       'Desktop presentation',
       'System resource usage',
     ],
-    window: ['Window motion'],
-    dialogue: ['Conversation', 'Personality', 'Memory controls'],
+    window: ['Window layout', 'Window motion'],
+    personality: ['Conversation', 'Hands-free conversation', 'Personality'],
+    dialogue: ['Saved memories', 'Memory controls'],
+    'avatar-skill': [
+      'Desktop roaming',
+      'Teleport effects',
+      'Drag lightning',
+      'Avatar click reactions',
+      'Avatar attachment zones',
+    ],
     microphone: ['Wake acknowledgement'],
   }).map(([section, headings]) => [
     section,
@@ -439,13 +718,125 @@ const companionSections = new Map(
       .map(([, node]) => node),
   ]),
 );
+const automaticMemory = document.createElement('label');
+automaticMemory.innerHTML =
+  '<input id="memory-automatic" type="checkbox"> <span>Let Capri save useful preferences automatically</span>';
+automaticMemory.querySelector('input').onchange = ({ currentTarget }) =>
+  void changeSkill(SKILL_BY_SECTION.dialogue, { automatic: currentTarget.checked });
+const automaticMemoryHelp = document.createElement('p');
+automaticMemoryHelp.className = 'settings-help';
+automaticMemoryHelp.textContent =
+  'The active model may check short statements about your preferences after a reply. You can edit or delete saved facts here.';
+const savedMemory = groups.get('Saved memories');
+savedMemory.querySelector('h3').after(automaticMemory, automaticMemoryHelp);
 const micGroup = document.createElement('div');
 micGroup.className = 'settings-card';
-micGroup.innerHTML =
-  '<label for="settings-audio-device">Microphone input</label><select id="settings-audio-device"></select><button id="settings-device-refresh">Refresh devices</button>';
-$('speech-panel').querySelector('.preferences-content')?.prepend(micGroup) ??
-  $('speech-panel').append(micGroup);
+micGroup.innerHTML = `
+  <label for="settings-audio-device">Microphone input</label>
+  <select id="settings-audio-device"></select>
+  <button id="settings-device-refresh" type="button">Refresh devices</button>
+  <div class="microphone-monitor-row">
+    <label class="skill-display-control"><input id="settings-microphone-monitor" type="checkbox" role="switch" aria-describedby="settings-microphone-monitor-help"><span>Listen to microphone</span></label>
+    <meter id="settings-microphone-level" min="0" max="1" high="0.95" optimum="0" value="0" aria-label="Microphone level"></meter>
+  </div>
+  <p id="settings-microphone-monitor-help" class="settings-help">Use headphones to avoid feedback.</p>
+  <label class="microphone-gain-label" for="settings-microphone-gain"><span>Microphone gain</span><output id="settings-microphone-gain-value" for="settings-microphone-gain"></output></label>
+  <input id="settings-microphone-gain" type="range" step="1">`;
+(speech.panel.querySelector('.preferences-content') ?? speech.panel).prepend(micGroup);
 const microphoneDevice = $('settings-audio-device');
+const microphoneMonitor = $('settings-microphone-monitor');
+const microphoneLevel = $('settings-microphone-level');
+const microphoneGain = $('settings-microphone-gain');
+let monitorRun;
+speech.bindGain(microphoneGain, $('settings-microphone-gain-value'), () => {
+  const run = monitorRun;
+  if (run?.gain)
+    run.gain.gain.setTargetAtTime(
+      Number(microphoneGain.value) / 100,
+      run.context.currentTime,
+      0.015,
+    );
+});
+function stopMicrophoneMonitor() {
+  const run = monitorRun;
+  monitorRun = undefined;
+  microphoneMonitor.checked = false;
+  microphoneLevel.value = 0;
+  if (!run) return;
+  void raw.setMicrophoneMonitor(false).catch(() => {});
+  clearTimeout(run.timer);
+  clearInterval(run.meter);
+  for (const track of run.stream?.getTracks() ?? []) track.stop();
+  void run.context?.close().catch(() => {});
+}
+async function startMicrophoneMonitor() {
+  if (monitorRun) return;
+  const run = (monitorRun = {});
+  const deviceId = microphoneDevice.value;
+  const fail = (error) => {
+    if (monitorRun !== run) return;
+    stopMicrophoneMonitor();
+    notice(
+      error?.code === 'CAPRI_SPEAKER_OUTPUT'
+        ? error.message
+        : ['NotAllowedError', 'SecurityError'].includes(error?.name)
+          ? 'Microphone access was denied. Check Windows microphone access for desktop apps.'
+          : 'The microphone could not start.',
+    );
+  };
+  try {
+    run.context = createAudioOutputContext(audioPlaybackDevice, { latencyHint: 'interactive' });
+    const resumed = bindAudioOutput(run.context, audioPlaybackDevice).then(() =>
+      run.context.resume(),
+    );
+    void resumed.catch(fail);
+    run.timer = setTimeout(() => fail(), 10000);
+    if (!(await raw.setMicrophoneMonitor(true))) throw new Error('Microphone preview unavailable');
+    if (monitorRun !== run) return;
+    const stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(deviceId));
+    if (monitorRun !== run) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    run.stream = stream;
+    const track = stream.getAudioTracks()[0];
+    if (track?.readyState !== 'live') throw new Error('Microphone unavailable');
+    track.addEventListener('ended', () => fail(), { once: true });
+    await resumed;
+    if (monitorRun !== run) return;
+    const gain = (run.gain = run.context.createGain());
+    gain.gain.value = Number(microphoneGain.value) / 100;
+    const analyser = run.context.createAnalyser();
+    analyser.fftSize = 1024;
+    const samples = new Float32Array(analyser.fftSize);
+    const playback = run.context.createGain();
+    playback.gain.value = 0.3;
+    run.context
+      .createMediaStreamSource(stream)
+      .connect(gain)
+      .connect(analyser)
+      .connect(playback)
+      .connect(run.context.destination);
+    run.meter = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      let peak = 0;
+      for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+      microphoneLevel.value = Math.min(1, Math.max(peak, microphoneLevel.value * 0.72));
+    }, 50);
+    clearTimeout(run.timer);
+  } catch (error) {
+    fail(error);
+  }
+}
+microphoneMonitor.onchange = () => {
+  if (microphoneMonitor.checked) void startMicrophoneMonitor();
+  else stopMicrophoneMonitor();
+};
+microphoneDevice.addEventListener('change', stopMicrophoneMonitor);
+window.addEventListener('pagehide', stopMicrophoneMonitor);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopMicrophoneMonitor();
+});
 let savedMicrophoneDevice = '';
 async function devices() {
   try {
@@ -488,7 +879,137 @@ async function devices() {
     notice(error.message);
   }
 }
-$('settings-device-refresh').onclick = devices;
+$('settings-device-refresh').onclick = () => {
+  stopMicrophoneMonitor();
+  void devices();
+};
+let callCamera = {},
+  cameraRequest,
+  cameraBackgroundBusy = false;
+const cameraPreview = $('call-camera-preview');
+cameraPreview.width = CAMERA_WIDTH;
+cameraPreview.height = CAMERA_HEIGHT;
+let settingsVisible = false,
+  cameraPreviewInView = false,
+  cameraPreviewRequested = false,
+  cameraPreviewRevision = 0;
+
+function syncCameraPreview() {
+  const requested = settingsVisible && cameraPreviewInView && callCamera.supported === true;
+  if (requested === cameraPreviewRequested) return;
+  cameraPreviewRequested = requested;
+  cameraPreviewRevision++;
+  if (!requested) cameraPreview.width = CAMERA_WIDTH;
+  void raw.setCameraPreview(requested).catch(() => {});
+}
+
+new IntersectionObserver(([entry]) => {
+  cameraPreviewInView = entry.isIntersecting;
+  syncCameraPreview();
+}).observe(cameraPreview);
+
+async function drawCameraPreview(bytes) {
+  if (!cameraPreviewRequested) return;
+  const revision = ++cameraPreviewRevision;
+  const frame = await createImageBitmap(new Blob([bytes], { type: 'image/png' })).catch(() => null);
+  if (!frame) return;
+  if (revision === cameraPreviewRevision) cameraPreview.getContext('2d')?.drawImage(frame, 0, 0);
+  frame.close();
+}
+
+function showCallCamera() {
+  const input = $('call-camera-enabled');
+  const skillEnabled = skillState['capri.voice-calls']?.enabled === true;
+  const pending = cameraRequest !== undefined || callCamera.pending === true;
+  input.checked = cameraRequest ?? callCamera.enabled === true;
+  input.disabled = !callCamera.supported || !skillEnabled || pending;
+  $('call-camera-card').setAttribute('aria-busy', String(pending || cameraBackgroundBusy));
+  $('call-camera-status').textContent = ui.text(
+    !callCamera.supported
+      ? 'Unavailable'
+      : (callCamera.error ?? (callCamera.enabled ? 'Ready' : 'Off')),
+  );
+  const { color = CAMERA_BACKGROUND_COLOR, imageRevision = null } = callCamera.background ?? {};
+  const editable = callCamera.supported && skillEnabled && !cameraBackgroundBusy;
+  $('call-camera-background').hidden = !callCamera.supported;
+  $('call-camera-color').value = color;
+  $('call-camera-color').disabled = !editable;
+  $('call-camera-image-pick').disabled = !editable;
+  $('call-camera-image-remove').hidden = imageRevision === null;
+  $('call-camera-image-remove').disabled = !editable;
+  $('call-camera-background-reset').disabled =
+    !editable || (imageRevision === null && color === CAMERA_BACKGROUND_COLOR);
+  $('call-camera-preview-panel').hidden = !callCamera.supported;
+  syncCameraPreview();
+}
+
+$('call-camera-enabled').onchange = async (event) => {
+  cameraRequest = event.target.checked;
+  showCallCamera();
+  try {
+    callCamera = await raw.callCamera(cameraRequest);
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    cameraRequest = undefined;
+    showCallCamera();
+  }
+};
+
+async function saveCameraBackground(prepare) {
+  if (cameraBackgroundBusy) return;
+  cameraBackgroundBusy = true;
+  showCallCamera();
+  try {
+    callCamera = await raw.setCallCameraBackground(await prepare());
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    cameraBackgroundBusy = false;
+    showCallCamera();
+  }
+}
+
+async function cameraBackgroundPng(file) {
+  const invalid = 'Choose a valid PNG or JPEG image up to 12 MB.';
+  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 12 * 1024 * 1024)
+    throw new Error(invalid);
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = CAMERA_WIDTH;
+    canvas.height = CAMERA_HEIGHT;
+    const scale = Math.max(CAMERA_WIDTH / bitmap.width, CAMERA_HEIGHT / bitmap.height);
+    const width = bitmap.width * scale;
+    const height = bitmap.height * scale;
+    canvas
+      .getContext('2d')
+      .drawImage(bitmap, (CAMERA_WIDTH - width) / 2, (CAMERA_HEIGHT - height) / 2, width, height);
+    const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    return new Uint8Array(await png.arrayBuffer());
+  } catch {
+    throw new Error(invalid);
+  } finally {
+    bitmap?.close();
+  }
+}
+
+$('call-camera-color').onchange = (event) => {
+  const color = event.target.value;
+  void saveCameraBackground(() => ({ color }));
+};
+$('call-camera-image-pick').onclick = () => $('call-camera-image-file').click();
+$('call-camera-image-file').onchange = (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file) void saveCameraBackground(async () => ({ image: await cameraBackgroundPng(file) }));
+};
+$('call-camera-image-remove').onclick = () =>
+  void saveCameraBackground(() => ({ color: callCamera.background.color }));
+$('call-camera-background-reset').onclick = () =>
+  void saveCameraBackground(() => ({ color: CAMERA_BACKGROUND_COLOR }));
+
 let callAudio = {},
   callOutputs = [],
   callAudioBusy = false,
@@ -601,7 +1122,11 @@ function showCallAudio() {
   $('call-voice-volume').disabled = !supported || pending;
   showCallVolume();
   const select = $('call-output-device');
-  const selected = callAudio.deviceId || select.value;
+  const preferred = callAudio.preferredDeviceId ?? '';
+  const selected =
+    callAudio.deviceId ||
+    (select.dataset.preferredDevice === preferred ? select.value || preferred : preferred);
+  select.dataset.preferredDevice = preferred;
   const placeholder = document.createElement('option');
   placeholder.value = '';
   placeholder.textContent = ui.text('Choose a call output device…');
@@ -709,7 +1234,7 @@ $('general-reset-settings').onclick = async () => {
   if (resettingSettings || applyingDraft || busy) return;
   resettingSettings = true;
   $('settings-forms').inert = true;
-  closeSettingHelp();
+  settingsGuide.close({ restoreFocus: false });
   clearTimeout(previewTimer);
   syncDraftActions();
   let reset = false;
@@ -735,11 +1260,7 @@ function showGeneralToggle(button, active) {
   button.setAttribute('aria-pressed', String(Boolean(active)));
   button.setAttribute('aria-checked', String(Boolean(active)));
 }
-for (const [button, apply] of [
-  [focusButton, (value) => raw.windowAction('focus-mode', value)],
-  [$('general-voice'), (value) => raw.setVoiceEnabled(value)],
-  [$('general-microphone'), () => raw.windowAction('microphone')],
-]) {
+for (const [button, apply] of [[focusButton, (value) => raw.windowAction('focus-mode', value)]]) {
   button.onclick = async () => {
     button.disabled = true;
     try {
@@ -786,7 +1307,7 @@ function dimmingDraft() {
 }
 const companionPanelId = companion.panel.id;
 const companionDiscard = () => companion.show(deferred.get(companionPanelId) ?? companion.value);
-addDraft(
+const companionDraft = addDraft(
   'appearance',
   companionPanelId,
   () => JSON.stringify(companion.readSettings()),
@@ -796,7 +1317,7 @@ addDraft(
 );
 companion.beforePreview = () => queuePreview(true);
 addDraft(
-  'dialogue',
+  'personality',
   'personality-text',
   () => companion.get('personality-text').value,
   () => companion.savePersonality(),
@@ -806,7 +1327,7 @@ addDraft(
   () => ({ personality: companion.get('personality-text').value }),
 );
 addDraft(
-  'dialogue',
+  'personality',
   'communication-style',
   () => companion.get('communication-style').value,
   () => companion.saveCommunicationStyle(),
@@ -844,8 +1365,11 @@ for (const [section, controller, apply, fields, preview] of [
     'microphone',
     speech,
     () => speech.save(),
-    () => $('speech-pause').value,
-    () => ({ speechPause: Number($('speech-pause').value) }),
+    () => JSON.stringify(speech.draft()),
+    () => {
+      const { trailingSilenceSeconds, microphoneGain } = speech.draft();
+      return { speechPause: trailingSilenceSeconds, microphoneGain };
+    },
   ],
   [
     'languages',
@@ -875,7 +1399,11 @@ for (const [section, controller, apply, fields, preview] of [
     controller.panel.id,
     fields,
     apply,
-    () => controller.show(deferred.get(controller.panel.id) ?? controller.value),
+    async () => {
+      const value = deferred.get(controller.panel.id) ?? controller.value;
+      if (controller === language) await prepareInterfaceLocale(value.interface);
+      controller.show(value);
+    },
     preview,
   );
 addDraft(
@@ -903,9 +1431,9 @@ addDraft(
 addDraft(
   'updates',
   updates.panel.id,
-  () => updates.channel().experimental,
-  () => updates.saveChannel(),
-  () => updates.show(updates.value, { resetChannel: true }),
+  () => JSON.stringify(updates.settings()),
+  () => updates.saveSettings(),
+  () => updates.show(updates.value, { resetSettings: true }),
 );
 addDraft(
   'music',
@@ -1009,6 +1537,13 @@ function refreshScreenText() {
 function applyLanguage(locale) {
   const changed = ui.language !== locale;
   ui.apply(locale);
+  settingsGuide.refresh();
+  audioRouting.render();
+  if (changed) speech.renderValue();
+  voiceApi.examples();
+  voiceApi.sync();
+  inference.refreshExamples();
+  developer.render();
   companion.savedMemory.render();
   if (changed) language.refreshLocale();
   models.setConversationLanguage(language.draft().conversation);
@@ -1053,7 +1588,6 @@ function showScreen(value) {
 }
 const helpCaption = 'label, h2, h3';
 const helpText = (element) => element.textContent.replace(/\s+/gu, ' ').trim();
-let activeHelp;
 
 function helpAnchor(description) {
   if (description.dataset.helpFor) return $(description.dataset.helpFor);
@@ -1074,107 +1608,193 @@ function helpAnchor(description) {
   return previous?.matches('.settings-heading') ? previous.querySelector('h2, h3') : null;
 }
 
-function closeSettingHelp(closeNative = true) {
-  if (!activeHelp) return false;
-  const { button, fallback } = activeHelp;
-  activeHelp = undefined;
-  button.setAttribute('aria-expanded', 'false');
-  fallback.inert = true;
-  fallback.removeAttribute('data-open');
-  if (closeNative) void raw.settingsHelp(null).catch(() => {});
-  return true;
-}
-
-async function toggleSettingHelp(entry) {
-  if (activeHelp === entry) return void closeSettingHelp();
-  closeSettingHelp();
-  activeHelp = entry;
-  entry.button.setAttribute('aria-expanded', 'true');
-  const styles = getComputedStyle(document.documentElement);
-  const palette = Object.fromEntries(
-    ['--cyan', '--theme-panel', '--theme-border', '--theme-text'].map((key) => [
-      key,
-      styles.getPropertyValue(key).trim(),
-    ]),
-  );
-  const placement = entry.button.getBoundingClientRect();
-  const copy = [...entry.copy.children].map(helpText).join('\n\n');
-  entry.native = await raw
-    .settingsHelp({
-      title: helpText(entry.anchor).slice(0, 160),
-      text: copy.slice(0, 2000),
-      y: Math.max(0, Math.round(placement.top + placement.height / 2)),
-      palette,
-    })
-    .catch(() => false);
-  if (activeHelp !== entry || entry.native) return;
-  entry.fallback.inert = false;
-  entry.fallback.setAttribute('data-open', '');
-}
-
-function installSettingHelp() {
-  const descriptions = document.querySelectorAll(
+const guideDescriptions = [
+  ...document.querySelectorAll(
     '.preferences-panel p.settings-help, #call-audio-panel .settings-card > p:not([id])',
-  );
-  const grouped = new Map();
-  for (const description of descriptions) {
-    if (description.matches('[role], [data-inline-help]') || helpText(description).length <= 130)
-      continue;
-    const anchor = helpAnchor(description);
-    if (!anchor || !anchor.parentElement) continue;
-    if (!grouped.has(anchor)) grouped.set(anchor, []);
-    grouped.get(anchor).push(description);
-  }
-  let index = 0;
-  for (const [anchor, longHelp] of grouped) {
-    const row = document.createElement('div');
-    row.className = 'settings-help-row';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'settings-info-button';
-    button.dataset.settingsInfo = '';
-    button.textContent = 'i';
-    button.setAttribute('aria-label', 'More information');
-    button.setAttribute('aria-expanded', 'false');
-    const fallback = document.createElement('div');
-    fallback.className = 'settings-help-fallback';
-    fallback.inert = true;
-    const copy = document.createElement('div');
-    copy.className = 'settings-info-copy';
-    copy.id = `setting-info-${index++}`;
-    button.setAttribute('aria-controls', copy.id);
-    button.setAttribute('aria-describedby', copy.id);
-    row.dataset.helpId = copy.id;
-    anchor.before(row);
-    row.append(anchor, button);
-    const heading = row.parentElement.closest('.settings-heading');
-    (heading ?? row).after(fallback);
-    fallback.append(copy);
-    copy.append(...longHelp);
-    const entry = { anchor, button, copy, fallback, native: false };
-    button.onclick = () => toggleSettingHelp(entry);
-  }
-}
-installSettingHelp();
-document.addEventListener('pointerdown', ({ target }) => {
-  if (
-    activeHelp &&
-    !activeHelp.fallback.contains(target) &&
-    !target.closest('[data-settings-info]')
-  )
-    closeSettingHelp();
+  ),
+].flatMap((description) => {
+  if (description.matches('[role], [data-inline-help]') || helpText(description).length <= 130)
+    return [];
+  const anchor = helpAnchor(description);
+  return anchor ? [{ description, anchor }] : [];
 });
-$('companion').addEventListener(
-  'wheel',
-  () => {
-    if (activeHelp?.native) closeSettingHelp();
-  },
-  { passive: true },
-);
 const navigation = $('settings-navigation');
 const search = $('settings-search');
 const results = $('settings-search-items');
 const svgNamespace = 'http://www.w3.org/2000/svg';
+const betaSections = new Set([
+  'audio',
+  'api',
+  'screen',
+  'applications',
+  'chess',
+  'spotify',
+  'youtube-music',
+  'music',
+  'initiative',
+  'computer',
+]);
+function appendBetaBadge(element) {
+  const badge = document.createElement('small');
+  badge.className = 'beta-badge';
+  badge.dataset.untranslated = '';
+  badge.textContent = 'BETA';
+  element.append(' ', badge);
+}
+for (const [section, , panel] of SETTINGS_SECTIONS)
+  if (betaSections.has(section) && !SKILL_BY_SECTION[section])
+    appendBetaBadge($(panel).querySelector('h2'));
+for (const selector of [
+  '[data-companion-group="Desktop roaming"] h3',
+  '#companion-conversation-mode-label',
+  '#wild-close-ai-tabs-label',
+  '#call-camera-card .skill-display-control > span',
+])
+  appendBetaBadge(document.querySelector(selector));
+const skillHeader = document.createElement('section');
+skillHeader.className = 'skill-settings-header';
+skillHeader.hidden = true;
+skillHeader.innerHTML = `
+  <h2><span id="skill-settings-title"></span> <small id="skill-settings-beta" class="beta-badge" data-untranslated hidden>BETA</small></h2>
+  <p id="skill-settings-description"></p>
+  <div class="settings-card">
+    <label class="skill-display-control"><input id="skill-show-button" type="checkbox" role="switch"><span>Show button in Capri’s toolbar</span></label>
+    <label class="skill-display-control" id="skill-composer-control"><input id="skill-show-composer" type="checkbox" role="switch"><span>Show button in the message bar</span></label>
+  </div>`;
+const pendingSkills = new Map();
+let skillState = {};
+function skillGlyph(icon) {
+  const glyph = document.createElementNS(svgNamespace, 'svg');
+  const path = document.createElementNS(svgNamespace, 'path');
+  glyph.setAttribute('viewBox', '0 0 20 20');
+  glyph.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', icon);
+  glyph.append(path);
+  return glyph;
+}
+function showSkillSettings() {
+  showCallCamera();
+  const skill = SKILL_BY_SECTION[current];
+  skillHeader.hidden = !skill;
+  if (skill) {
+    $('skill-settings-title').textContent = ui.text(skill.name);
+    $('skill-settings-beta').hidden = !betaSections.has(skill.section);
+    $('skill-settings-description').textContent = ui.text(skill.description);
+    if (skill === youtubeMusicSkill) showYouTubeMusicSettings();
+    $('skill-show-button').checked =
+      pendingSkills.get(skill.id)?.showButton ??
+      skillState[skill.id]?.showButton ??
+      skill.showButton;
+    $('skill-show-button').disabled = pendingSkills.has(skill.id);
+    $('skill-composer-control').hidden = !Object.hasOwn(COMPOSER_SKILLS, skill.id);
+    $('skill-show-composer').checked =
+      (pendingSkills.get(skill.id)?.showComposer ?? skillState[skill.id]?.showComposer) !== false;
+    $('skill-show-composer').disabled = pendingSkills.has(skill.id);
+    if (skill.id === 'capri.reasoning') {
+      $('reasoning-effort').value =
+        pendingSkills.get(skill.id)?.effort ?? skillState[skill.id]?.effort ?? 'medium';
+      $('reasoning-effort').disabled = pendingSkills.has(skill.id);
+    }
+    if (skill.id === 'capri.calculator') {
+      $('calculator-show-window').checked =
+        (pendingSkills.get(skill.id)?.showWindow ?? skillState[skill.id]?.showWindow) === true;
+      $('calculator-show-window').disabled = pendingSkills.has(skill.id);
+    }
+    if (skill.id === 'capri.owner-memory') {
+      $('memory-automatic').checked =
+        (pendingSkills.get(skill.id)?.automatic ?? skillState[skill.id]?.automatic) === true;
+      $('memory-automatic').disabled = pendingSkills.has(skill.id);
+    }
+    if (skill.id === 'capri.web-search') {
+      const options = pendingSkills.get(skill.id)?.search ?? skillState[skill.id]?.search;
+      const save = $('web-search-save');
+      if (
+        !save.disabled &&
+        options &&
+        webSearchOptions.dataset.baseline !== JSON.stringify(options)
+      ) {
+        $('web-search-engine').value = options.engine;
+        $('web-search-sort').value = options.sort;
+        $('web-search-domains').value = options.domains;
+        $('web-search-exclude').checked = options.exclude;
+        webSearchOptions.dataset.baseline = JSON.stringify(options);
+      }
+      save.disabled = pendingSkills.has(skill.id);
+    }
+  }
+  for (const { tabs } of navGroups)
+    for (const { skill: item, toggle } of tabs) {
+      if (!toggle) continue;
+      toggle.checked =
+        (pendingSkills.get(item.id)?.enabled ?? skillState[item.id]?.enabled) === true;
+      toggle.disabled = pendingSkills.has(item.id);
+      toggle.setAttribute('aria-label', ui.text(item.name));
+    }
+}
+async function changeSkill(skill, change) {
+  if (pendingSkills.has(skill.id) || applyingDraft || resettingSettings) {
+    showSkillSettings();
+    return;
+  }
+  pendingSkills.set(skill.id, change);
+  showSkillSettings();
+  try {
+    if (change.enabled) {
+      const pending = syncDraftActions().filter(
+        (draft) =>
+          draft.section === skill.section ||
+          (draft.panel === 'language-panel' && ['voice', 'microphone'].includes(skill.section)) ||
+          (draft.panel === companion.panel.id &&
+            ['avatar-skill', 'microphone'].includes(skill.section)),
+      );
+      for (const draft of pending) {
+        if ((await draft.apply()) === false) return;
+        draft.baseline = draft.read();
+      }
+    }
+    await raw.setSkill({ id: skill.id, ...change });
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    pendingSkills.delete(skill.id);
+    showSkillSettings();
+    syncDraftActions();
+  }
+}
+for (const [id, key] of [
+  ['skill-show-button', 'showButton'],
+  ['skill-show-composer', 'showComposer'],
+])
+  skillHeader.querySelector('#' + id).onchange = ({ currentTarget }) => {
+    const skill = SKILL_BY_SECTION[current];
+    if (skill) void changeSkill(skill, { [key]: currentTarget.checked });
+  };
+const settingsGuide = new SettingsGuide({
+  ui,
+  activeSection: () => current,
+  available: () =>
+    !busy &&
+    !applyingDraft &&
+    !resettingSettings &&
+    !document.body.hasAttribute('data-settings-loading') &&
+    !document.querySelector('dialog[open]:not(.settings-guide)'),
+  revealable: (element) =>
+    element === localVoicePanel || element === voiceApi.panel || element.id === 'api-form',
+  reveal: (element) => {
+    if (element.id === 'api-form') {
+      inference.setFormOpen(true);
+      return { key: 'api-form', restore: () => inference.setFormOpen(false) };
+    }
+    const previous = localVoicePanel.hidden ? 'api' : 'local';
+    showVoiceSource(element === localVoicePanel ? 'local' : 'api');
+    return { key: 'voice-view', restore: () => showVoiceSource(previous) };
+  },
+  descriptions: (anchors) => {
+    for (const { description, anchor } of guideDescriptions)
+      if (anchors.has(anchor)) description.classList.add('settings-guide-copy');
+  },
+  onError: notice,
+});
 const navGroups = SETTINGS_GROUPS.map(({ id, labels, sections, icon }) => {
   const group = document.createElement('div');
   const heading = document.createElement('p');
@@ -1194,11 +1814,30 @@ const navGroups = SETTINGS_GROUPS.map(({ id, labels, sections, icon }) => {
   group.append(heading);
   const tabs = sections.map(([section, label]) => {
     const button = document.createElement('button');
+    const caption = document.createTextNode('');
+    const captionContainer = document.createElement('span');
+    captionContainer.append(caption);
+    if (betaSections.has(section)) appendBetaBadge(captionContainer);
+    const skill = SKILL_BY_SECTION[section];
+    let toggle;
     button.type = 'button';
     button.dataset.section = section;
     button.onclick = () => navigate(section);
-    group.append(button);
-    return { button, section, label };
+    if (skill) {
+      const row = document.createElement('div');
+      row.className = 'skill-navigation-row';
+      button.append(skillGlyph(skill.icon));
+      toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.setAttribute('role', 'switch');
+      toggle.className = 'skill-toggle';
+      toggle.dataset.skill = skill.id;
+      toggle.onchange = () => void changeSkill(skill, { enabled: toggle.checked });
+      row.append(button, toggle);
+      group.append(row);
+    } else group.append(button);
+    button.append(captionContainer);
+    return { button, caption, section, label, skill, toggle };
   });
   return { group, title, labels, tabs };
 });
@@ -1206,6 +1845,7 @@ const searchIndex = indexSettings(
   SETTINGS_SECTIONS.map(([section, sectionLabel, panel]) => ({
     section,
     sectionLabel,
+    description: SKILL_BY_SECTION[section]?.description,
     roots:
       panel !== companion.panel.id
         ? [$(panel), ...(companionSections.get(section) ?? [])]
@@ -1218,12 +1858,15 @@ function renderNavigation() {
   if (!navigation.firstElementChild) navigation.append(...navGroups.map(({ group }) => group));
   for (const { title, labels, tabs } of navGroups) {
     title.textContent = labels.map((label) => ui.text(label)).join(' · ');
-    for (const { button, section, label } of tabs) {
-      button.textContent = ui.text(label);
+    for (const { button, caption, section, label } of tabs) {
+      caption.data = ui.text(label);
+      if (SKILL_BY_SECTION[section])
+        button.title = `${caption.data}\n${ui.text(SKILL_BY_SECTION[section].description)}`;
       if (current === section) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     }
   }
+  showSkillSettings();
   const query = search.value.trim();
   navigation.hidden = Boolean(query);
   $('settings-search-results').hidden = !query;
@@ -1249,7 +1892,7 @@ function renderNavigation() {
   );
 }
 
-let searchHighlight;
+let searchHighlight, pendingNavigation;
 function revealSearchMatch(match, panel) {
   const { target, label, heading, root } = match;
   if (!target?.isConnected) return;
@@ -1274,23 +1917,40 @@ async function navigate(id, focus = null, match = null) {
   id = settingsSection(id);
   if (busy || applyingDraft || resettingSettings || !SETTINGS_SECTIONS.some((s) => s[0] === id))
     return;
+  settingsGuide.close({ restoreFocus: false });
+  if (current === 'microphone' && id !== current) {
+    stopMicrophoneMonitor();
+    companion.stopWakePreview();
+  }
   rememberLocation();
   locationSuspended = false;
   busy = true;
+  settingsGuide.refresh();
+  panelLoading(true);
   try {
+    if (id !== 'developer') developer.close();
     if (current && id !== current) {
-      if (current === 'models') void models.voices.stopPreview();
+      if (current === 'voice') void models.voices.stopPreview();
+      if (current === 'support') companion.showSupportFrame(false);
       closeRequested = false;
       notice();
     }
     const row = SETTINGS_SECTIONS.find((s) => s[0] === id);
-    closeSettingHelp();
     if (id !== 'dialogue') companion.savedMemory.close();
     current = id;
     for (const panel of document.querySelectorAll('.preferences-panel, #dimming-panel'))
       panel.hidden = true;
     const panel = $(row[2]);
+    panel.dataset.panelCut ??= '12';
     panel.hidden = false;
+    if (SKILL_BY_SECTION[id]) panel.prepend(skillHeader);
+    skillHeader.hidden = !SKILL_BY_SECTION[id];
+    if (id === 'voice' || id === 'microphone') {
+      const languageControls = id === 'voice' ? voiceLanguageControls : recognitionLanguageControls;
+      languageControls.lastElementChild.before(speechInstallation);
+    }
+    language.installScope = id === 'voice' || id === 'microphone' ? id : null;
+    language.details();
     companion.panel.toggleAttribute('data-microphone-section', id === 'microphone');
     if (panel === companion.panel || id === 'microphone') {
       await companion.open(true, ['bug', 'support'].includes(id) ? id : 'settings');
@@ -1303,14 +1963,24 @@ async function navigate(id, focus = null, match = null) {
       windowDimming.hidden = id !== 'window';
     }
     if (id === 'microphone') await devices();
-    if (id === 'voice') await effects.open(true);
+    if (id === 'voice') {
+      await effects.open(true);
+      await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
+      showVoiceSource(voiceApi.value?.enabled ? 'api' : 'local');
+    } else {
+      voiceApi.panel.hidden = true;
+      voiceApi.clear();
+    }
     if (id === 'models') await models.open(true);
     if (id !== 'api') inference.clear();
     if (id === 'api') await inference.open();
-    if (id === 'knowledge') await knowledge.open();
+    if (id === 'knowledge') await knowledge.open({ privateMemory: false });
+    if (id === 'private-memory') await knowledge.privateMemory.open();
     if (id === 'workflows') await workflows.open();
+    if (id === 'coding') await coding.open();
+    if (id === 'chess') await chess.open();
     if (id === 'user-tools') await userTools.open();
-    if (id === 'credits') await credits.open();
+    if (id === 'developer') await developer.open();
     if (id === 'discord') {
       const pending = dirty.has('discord-panel');
       await discord.open({ refresh: pending });
@@ -1327,10 +1997,12 @@ async function navigate(id, focus = null, match = null) {
       }
     }
     if (id === 'languages') await language.open(true);
+    if (id === 'audio') await audioRouting.open();
     if (id === 'time') await time.refresh();
     if (id === 'files') await files.recovery();
     if (id === 'screen') await screenCommand({ action: 'state' });
     if (id === 'calls') await runCallAudio('state');
+    if (id === 'youtube-music') void runYouTubeMusic('status');
     if (id === 'music') {
       const pending = dirty.has(music.panel.id);
       await music.open({ preserveDraft: pending });
@@ -1341,21 +2013,37 @@ async function navigate(id, focus = null, match = null) {
     queuePreview();
     frames?.destroy();
     frames = new PanelFrames();
+    await settingsGuide
+      .prepare()
+      .catch((error) => console.error('Settings guide unavailable:', error));
     applyLanguage(ui.language);
     renderNavigation();
     await document.fonts.ready;
+    if (id === 'credits') credits.paintTeamRays();
     await new Promise((resolve) => requestAnimationFrame(resolve));
+    panelLoading(false);
+    finishSettingsLoading();
     restoreLocation();
+    if (id === 'coding') coding.revealPending();
+    if (id === 'credits') void credits.open();
     if (match) revealSearchMatch(match, panel);
-    else if (id === 'models' && focus === 'context') {
-      const control = $('models-context');
+    else if (id === 'models' && ['context', 'devices', 'model'].includes(focus)) {
+      const control = $(
+        { context: 'models-context', devices: 'model-device-language', model: 'models-choice' }[
+          focus
+        ],
+      );
       control.scrollIntoView({ block: 'center', behavior: 'instant' });
-      control.focus({ preventScroll: true });
+      const target = control.disabled ? (control.closest('.settings-card') ?? panel) : control;
+      if (target !== control) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
     }
   } catch (error) {
     notice(error.message);
   } finally {
     busy = false;
+    panelLoading(false);
+    settingsGuide.refresh();
     rememberLocation();
     if (current && !firstContentFrame) {
       // Native ready-to-show can fire for the empty shell. Acknowledge only
@@ -1370,6 +2058,9 @@ async function navigate(id, focus = null, match = null) {
         firstContentFrame = null;
       });
     }
+    const next = pendingNavigation;
+    pendingNavigation = null;
+    if (next) void navigate(next.section, next.focus);
   }
 }
 function dimming(value) {
@@ -1377,7 +2068,11 @@ function dimming(value) {
   $('dimming-level').value = value.level;
   $('dimming-softness').value = value.softness;
   $('dimming-level-value').textContent = value.level + '%';
-  $('dimming-softness-value').textContent = value.softness + ' px';
+  const softness = ui.text('{value} px', {
+    value: new Intl.NumberFormat(ui.language).format(dimmingFeatherWidth(value.softness)),
+  });
+  $('dimming-softness-value').textContent = softness;
+  $('dimming-softness').setAttribute('aria-valuetext', softness);
 }
 function showAvatarLayout(value) {
   $('settings-portrait-zoom').value = Math.round(value.zoom * 100);
@@ -1391,7 +2086,6 @@ function applyReset(value) {
   latest.dimming = value.dimming;
   latest.avatarLayout = value.avatarLayout;
   companion.show(value.companion);
-  feedback.configure(value.companion.buttonFeedback);
   dimming(value.dimming);
   showAvatarLayout(value.avatarLayout);
   effects.show(value.voiceEffects);
@@ -1418,8 +2112,13 @@ function applyReset(value) {
   }
 }
 function show(snapshot) {
+  showAttachmentFormats(snapshot.attachmentVision === true);
   latest = snapshot;
+  skillState = snapshot.skills ?? {};
+  callCamera = snapshot.callCamera ?? {};
+  showAudioRouting(snapshot.audioRouting);
   applyLanguage(snapshot.languages.interface);
+  showCallCamera();
   inferencePrivacy(snapshot.inference, ui);
   revisions = snapshot.settingsVersions;
   applications.showSpotify(snapshot.spotify);
@@ -1427,11 +2126,11 @@ function show(snapshot) {
   models.show(snapshot.models);
   updates.show(snapshot.updates);
   companion.show(snapshot.companion);
-  feedback.configure(snapshot.companion.buttonFeedback);
   effects.show(snapshot.voiceEffects);
   effects.availability(!snapshot.activeTurnId && snapshot.voice.language !== 'off');
   language.installed(snapshot.recognitionAvailability, snapshot.speechAvailability);
   language.installStatus(snapshot.speechInstallation);
+  language.externalVoice = snapshot.voice.source === 'api';
   language.show(snapshot.languages);
   files.show(snapshot.fileAccess);
   applications.show(snapshot.applications);
@@ -1445,20 +2144,66 @@ function show(snapshot) {
   windowToggles[1].saved = snapshot.presence?.pinned === true;
   for (const setting of windowToggles) showGeneralToggle($(setting.id), setting.saved);
   showGeneralToggle(focusButton, snapshot.windowSettings?.focusMode);
-  showGeneralToggle($('general-voice'), snapshot.voice.enabled);
-  showGeneralToggle($('general-microphone'), snapshot.microphone?.enabled);
   showAvatarLayout(snapshot.avatarLayout);
   showScreenOptions(snapshot.screenSettings);
   $('general-status').textContent = ui.text(snapshot.backend.message);
   renderNavigation();
   document.title = ui.text('Capri Settings');
 }
+let savedLanguageRevision = 0;
+let languagePreviewRevision = 0;
 function event(value) {
+  if (value.type === 'saved-memory.changed') {
+    void companion.savedMemory.load();
+    return;
+  }
+  if (value.type?.startsWith('coding.')) {
+    coding.onEvent(value);
+    return;
+  }
+  if (value.type === 'audio-routing.changed') {
+    showAudioRouting(value);
+    return;
+  }
+  if (value.type === 'skills.settings') {
+    if (value.changed === youtubeMusicSkill.id) {
+      youtubeMusicStatus = '';
+      youtubeMusicRequest = undefined;
+    }
+    skillState = value.settings;
+    showSkillSettings();
+    return;
+  }
   if (value.type === 'settings.visibility') {
+    if (value.visible === false) {
+      settingsGuide.close({ restoreFocus: false });
+      stopMicrophoneMonitor();
+      companion.stopWakePreview();
+    }
+    settingsVisible = value.visible === true;
+    companion.showSupportFrame(settingsVisible && current === 'support');
+    syncCameraPreview();
     credits.setVisible(value.visible === true);
+    developer.setVisible(value.visible === true && current === 'developer');
+    if (value.visible === true && current === 'developer') void developer.refresh();
     return;
   }
   if (value.preview === true) return;
+  if (value.type === 'companion.settings' && value.monitorChange && companionDraft.baseline) {
+    // Rebase only the controls changed by the monitor shortcut. The rest of the
+    // open draft still belongs to Settings, even though it shares one revision.
+    const { monitorChange } = value;
+    companion.value = { ...companion.value, ...monitorChange };
+    companion.showMonitorDisplay(monitorChange);
+    companionDraft.baseline = JSON.stringify({
+      ...JSON.parse(companionDraft.baseline),
+      ...monitorChange,
+    });
+    if (deferred.has(companionPanelId)) deferred.set(companionPanelId, value.settings);
+    else revisions.companion = value.settingsVersions.companion;
+    void queuePreview(true).catch((error) => notice(error.message));
+    return;
+  }
   if (value.type === 'music.status' || value.type === 'music-listening.status') {
     const snapshot = value.state ?? value;
     latest.musicListening = snapshot;
@@ -1471,10 +2216,6 @@ function event(value) {
     }
     if (value.settingsVersions?.musicListening !== undefined)
       revisions.musicListening = value.settingsVersions.musicListening;
-    return;
-  }
-  if (value.type === 'settings.help-closed') {
-    closeSettingHelp(false);
     return;
   }
   if (value.type === 'window.focus-mode') {
@@ -1490,12 +2231,16 @@ function event(value) {
     }
     return;
   }
-  if (value.type === 'microphone.device-changed' && current === 'microphone') {
-    void devices();
+  if (value.type === 'microphone.device-changed') {
+    audioRouting.show({ microphone: { deviceId: value.deviceId, deviceLabel: value.deviceLabel } });
+    if (current === 'microphone') {
+      stopMicrophoneMonitor();
+      void devices();
+    }
     return;
   }
-  if (value.type === 'microphone.settings') {
-    showGeneralToggle($('general-microphone'), value.enabled);
+  if (value.type === 'microphone.monitor-stop') {
+    stopMicrophoneMonitor();
     return;
   }
   if (value.type === 'computer.task') {
@@ -1523,6 +2268,7 @@ function event(value) {
     return;
   }
   if (value.type === 'settings.resume') {
+    pendingNavigation = null;
     if (!document.hidden) rememberLocation();
     lastPreview = undefined;
     locationSuspended = false;
@@ -1535,7 +2281,9 @@ function event(value) {
   }
   if (value.type === 'settings.navigate') {
     lastPreview = undefined;
-    void navigate(value.section, value.focus);
+    // A shortcut can reopen Settings before the previous pane finishes painting.
+    if (busy) pendingNavigation = value;
+    else void navigate(value.section, value.focus);
     return;
   }
   if (value.type === 'settings.close-request') {
@@ -1553,6 +2301,20 @@ function event(value) {
       callVoiceVolume: callAudio.callVoiceVolume,
     };
     showCallAudio();
+    const ready = callAudio.callOutputReady === true;
+    const deviceId = callAudio.deviceId ?? '';
+    const previousOutput = audioRouting.value?.callOutput;
+    if (previousOutput?.ready !== ready || previousOutput?.deviceId !== deviceId)
+      audioRouting.show({ callOutput: { ready, deviceId } });
+    return;
+  }
+  if (value.type === 'call-camera.state') {
+    callCamera = value.state ?? {};
+    showCallCamera();
+    return;
+  }
+  if (value.type === 'call-camera.preview-frame') {
+    void drawCameraPreview(value.bytes);
     return;
   }
   if (value.type === 'settings.call-setup') {
@@ -1595,7 +2357,6 @@ function event(value) {
     'file-access': [files, 'show'],
     applications: [applications, 'show'],
     'initiative.settings': [initiative, 'show'],
-    'initiative.status': [initiative, 'status'],
     'speech.settings': [speech, 'show'],
     'models.status': [models, 'show'],
     'updates.status': [updates, 'show'],
@@ -1604,6 +2365,12 @@ function event(value) {
   if (value.type === 'huggingface.status') models.hub.show(value);
   if (value.type === 'voice-catalog.status') models.voices.show(value);
   if (value.type === 'voice-training.status') models.voices.trainingStatus(value);
+  if (value.type === 'chess.engine') chess.showEngine(value.engine);
+  if (value.type === 'chess.watch') chess.updateTracking(value);
+  if (value.type === 'initiative.status') {
+    initiative.status(value.settings);
+    return;
+  }
   if (value.type === 'initiative.activity') {
     initiative.activity(value.settings);
     return;
@@ -1615,27 +2382,30 @@ function event(value) {
       captureDrafts('dimming-panel');
     }
   }
-  if (value.type === 'companion.settings') feedback.configure(value.settings.buttonFeedback);
   if (value.type === 'languages') {
-    if (JSON.stringify(language.draft()) === language.savedDraft) {
-      language.show(value.settings);
-      captureDrafts('language-panel');
-      revisions.languages = value.settingsVersions?.languages ?? revisions.languages;
-    } else {
-      deferred.set('language-panel', value.settings);
-      if (!writes.size && !resettingSettings)
-        notice('Settings changed elsewhere. Apply or discard your draft.');
-    }
-    applyLanguage(
-      dirty.has('language-panel') ? language.draft().interface : value.settings.interface,
-    );
-    renderNavigation();
+    const revision = ++savedLanguageRevision;
+    void prepareInterfaceLocale(value.settings.interface)
+      .then(() => {
+        if (revision !== savedLanguageRevision) return;
+        if (JSON.stringify(language.draft()) === language.savedDraft) {
+          language.show(value.settings);
+          captureDrafts('language-panel');
+          revisions.languages = value.settingsVersions?.languages ?? revisions.languages;
+        } else {
+          deferred.set('language-panel', value.settings);
+          if (!writes.size && !resettingSettings)
+            notice('Settings changed elsewhere. Apply or discard your draft.');
+        }
+        return previewInterfaceLanguage(language.draft().interface);
+      })
+      .catch((error) => notice(error.message));
   }
   if (value.type === 'avatar.layout') {
     latest.avatarLayout = value.layout;
-    if (!dirty.has('avatar-layout')) {
+    if (value.reset || !dirty.has('avatar-layout')) {
       showAvatarLayout(value.layout);
       captureDrafts('avatar-layout');
+      if (value.reset) syncDraftActions();
     }
   }
   if (value.type === 'speech-install.status') {
@@ -1646,7 +2416,10 @@ function event(value) {
     language.installed(value.recognitionAvailability, value.speechAvailability);
   if (value.type === 'voice.settings') {
     latest.voice = value;
-    showGeneralToggle($('general-voice'), value.enabled);
+    if (audioRouting.value?.voiceVolume !== value.volume)
+      audioRouting.show({ voiceVolume: value.volume });
+    language.externalVoice = value.source === 'api';
+    language.details();
     effects.availability(!latest.activeTurnId && !latest.playbackBusy && value.language !== 'off');
   }
   if (value.type === 'settings.activity') {
@@ -1679,20 +2452,29 @@ function event(value) {
     }
   }
 }
+async function previewInterfaceLanguage(locale) {
+  const revision = ++languagePreviewRevision;
+  await prepareInterfaceLocale(locale);
+  if (revision !== languagePreviewRevision || language.draft().interface !== locale) return;
+  applyLanguage(locale);
+  renderNavigation();
+}
 for (const name of ['input', 'change', 'click'])
   document.addEventListener(name, (event) => {
     if (!event.target.closest('.preferences-panel') || applyingDraft || resettingSettings) return;
     closeRequested = false;
     syncDraftActions();
     if (event.target.id === 'language-interface') {
-      applyLanguage(language.draft().interface);
-      renderNavigation();
+      void previewInterfaceLanguage(language.draft().interface).catch((error) =>
+        notice(error.message),
+      );
     }
     if (event.target.id === 'language-conversation')
       models.setConversationLanguage(language.draft().conversation);
     queuePreview();
   });
-$('settings-window-close').onclick = close;
+$('settings-window-close').onclick = () =>
+  document.body.hasAttribute('data-settings-loading') ? raw.closeSettings() : close();
 search.oninput = renderNavigation;
 search.onkeydown = (event) => {
   if (event.isComposing || !search.value) return;
@@ -1710,20 +2492,33 @@ window.addEventListener('capri-open-models', () => navigate('models'));
 window.addEventListener('capri-open-updates', () => navigate('updates'));
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (closeSettingHelp()) {
-    e.preventDefault();
+  if (document.body.hasAttribute('data-settings-loading')) {
+    void raw.closeSettings();
     return;
   }
   if (closeRequested) $('settings-stay').click();
   else void close();
 });
-raw.onEvent(event);
+let settingsInitialized = false;
+const eventsDuringInitialization = new Map();
+raw.onEvent((value) => {
+  if (settingsInitialized) event(value);
+  else {
+    const key = value.type === 'settings.resume' ? 'settings.navigate' : value.type;
+    eventsDuringInitialization.set(key, value);
+  }
+});
 try {
-  show(await raw.bootstrap());
+  const snapshot = await raw.bootstrap();
+  await prepareInterfaceLocale(snapshot.languages.interface);
+  show(snapshot);
   await companion.loadPersonality().catch((error) => notice(error.message));
   for (const draft of drafts)
     if (!['microphone-device', 'discord-panel', 'computer-access-panel'].includes(draft.panel))
       draft.baseline = draft.read();
+  settingsInitialized = true;
+  for (const value of eventsDuringInitialization.values()) event(value);
+  eventsDuringInitialization.clear();
   await raw.settingsReady();
 } catch (error) {
   console.error('Settings initialization failed:', error);

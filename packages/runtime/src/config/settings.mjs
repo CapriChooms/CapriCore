@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../host/paths.mjs';
-import { MIN_COMPANION_CONTEXT, isManagedCapriModel } from './context-policy.mjs';
+import {
+  EXPERIMENTAL_COMPANION_CONTEXT,
+  MIN_COMPANION_CONTEXT,
+  isManagedCapriModel,
+} from './context-policy.mjs';
+import { deviceSettingsFile, readModelDevices } from '../model-device-settings.mjs';
+import { cpuExecutionProfile } from '../hardware/cpu-execution.mjs';
 
 export function generationParams(value = { temperature: 0.85, repeat_last_n: 512 }) {
   if (
@@ -54,7 +60,11 @@ export function validateCoreSettings(value) {
     result.contextTokens > 262144
   )
     throw new Error('Unsupported local context size');
-  if (isManagedCapriModel(result.model))
+  if (result.experimentalContext !== undefined && typeof result.experimentalContext !== 'boolean')
+    throw new Error('Invalid experimental context setting');
+  if (result.experimentalContext && result.contextTokens !== EXPERIMENTAL_COMPANION_CONTEXT)
+    result.experimentalContext = false;
+  if (isManagedCapriModel(result.model) && !result.experimentalContext)
     result.contextTokens = Math.max(MIN_COMPANION_CONTEXT, result.contextTokens);
   if (
     typeof result.preloadModels !== 'boolean' ||
@@ -63,9 +73,11 @@ export function validateCoreSettings(value) {
     result.keepAlive > 86400
   )
     throw new Error('Invalid model residency settings');
-  for (const key of ['nodeVersion', 'ollamaVersion', 'openclawVersion'])
+  for (const key of ['nodeVersion', 'openclawVersion'])
     if (typeof result[key] !== 'string' || !/^\d+\.\d+\.\d+$/.test(result[key]))
       throw new Error('Invalid ' + key);
+  if (result.llamaVersion !== undefined && !/^b[1-9]\d{2,6}$/.test(result.llamaVersion))
+    throw new Error('Invalid llama.cpp version');
   if (
     result.cpuThreads !== undefined &&
     (!Number.isInteger(result.cpuThreads) || result.cpuThreads < 1 || result.cpuThreads > 16)
@@ -105,10 +117,18 @@ export function loadCoreSettings(directory = path.join(root, 'config')) {
   const base = read(path.join(directory, 'core.json')),
     file = path.join(directory, 'core.local.json'),
     local = existsSync(file) ? read(file) : {};
-  return validateCoreSettings({
-    ...base,
-    ...local,
-    generation: { ...base.generation, ...local.generation },
-  });
+  return cpuExecutionProfile(
+    validateCoreSettings({
+      ...base,
+      ...local,
+      ...(existsSync(deviceSettingsFile(path.dirname(directory)))
+        ? {
+            acceleration:
+              readModelDevices(path.dirname(directory)).language === 'cpu' ? 'cpu' : 'auto',
+          }
+        : {}),
+      generation: { ...base.generation, ...local.generation },
+    }),
+  );
 }
 export const settings = Object.freeze(loadCoreSettings());

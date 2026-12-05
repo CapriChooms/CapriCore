@@ -42,16 +42,58 @@ test('music capture status distinguishes remembered visual preferences from actu
   assert.equal(musicListeningLabel({ phase: 'off', supported: false }), 'Unavailable');
 });
 
-test('music listening is a unique voice/conversation section directly after voice calls', () => {
-  const group = SETTINGS_GROUPS.find(({ id }) => id === 'conversation');
+test('music listening has its own skill page before the more specialised voice calls skill', () => {
+  const group = SETTINGS_GROUPS.find(({ id }) => id === 'skills');
+  const music = group.sections.findIndex(([id]) => id === 'music');
   const calls = group.sections.findIndex(([id]) => id === 'calls');
-  assert.deepEqual(group.sections[calls + 1], [
-    'music',
-    'Music listening',
-    'music-listening-panel',
-  ]);
+  assert.ok(music < calls);
+  assert.deepEqual(group.sections[music], ['music', 'Music listening', 'music-listening-panel']);
   assert.equal(SETTINGS_SECTIONS.filter(([id]) => id === 'music').length, 1);
   assert.equal(PANEL_SECTIONS['music-listening-panel'], 'music');
+});
+
+test('animation preferences and live BPM are independent of the capture switch', () => {
+  const originalDocument = globalThis.document;
+  const fields = new Map(),
+    changes = [];
+  const element = {
+    dataset: {},
+    set innerHTML(value) {
+      for (const [, id] of value.matchAll(/\bid="([^"]+)"/g)) fields.set(id, { checked: false });
+    },
+    querySelector: (id) => fields.get(id.slice(1)),
+  };
+  globalThis.document = { createElement: () => element, getElementById: () => ({ append() {} }) };
+  try {
+    const panel = new MusicListeningPanel({
+      ui: { text: (value) => value },
+      onChange: () => changes.push(panel.draft()),
+    });
+    panel.show({ phase: 'off', enabled: false, settings: { enabled: true } });
+    assert.deepEqual(changes, []);
+    assert.equal(fields.has('music-listening-start'), false);
+    assert.equal(fields.has('music-listening-stop'), false);
+    panel.status({
+      phase: 'listening',
+      enabled: true,
+      hearingMusic: true,
+      tempo: 0,
+      tempoConfidence: 0,
+      settings: { enabled: true },
+    });
+    assert.equal(panel.get('status').textContent, 'Music detected · BPM …');
+    panel.status({ tempo: 120.3, tempoConfidence: 0.8 });
+    assert.equal(panel.get('status').textContent, 'Music detected · BPM 120');
+    panel.get('enabled').checked = false;
+    panel.get('enabled').onchange();
+    assert.equal(changes[0].enabled, false);
+    panel.show({ settings: { enabled: false } });
+    assert.equal(panel.get('status').textContent, 'Music detected · BPM 120');
+    assert.equal(panel.value.phase, 'listening');
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
 });
 
 test('closing and reopening music settings preserves section and scroll without storing capture state', () => {

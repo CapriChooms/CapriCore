@@ -15,6 +15,7 @@ export function registerScreenIpc(
   handle,
   {
     root,
+    requireEnabled = () => {},
     screenVisionAvailable = true,
     capturePolicy,
     screenObservation,
@@ -27,6 +28,7 @@ export function registerScreenIpc(
     getVisualTurn,
     cancelVisual,
     submitSnapshot,
+    onCapture = () => {},
   },
 ) {
   handle('capri:clip-frame', (value) => clipFrames.accept(value));
@@ -67,20 +69,21 @@ export function registerScreenIpc(
     screenPreviews.clear();
     return capturePolicy.discover();
   });
-  handle('capri:screen-prepare', async (id) => {
+  handle('capri:screen-prepare', (id) => {
+    requireEnabled();
     screenPreviews.clear();
-    await capturePolicy.renewSelection(id);
     return capturePolicy.prepare(id);
   });
   handle('capri:screen-monitor-frames', (id, { role, frame }) => {
+    requireEnabled();
     if (role !== 'companion') throw new Error('Companion frame required');
     return capturePolicy.monitorFrames(id, frame);
   });
-  handle('capri:screen-watch-prepare', async (value) => {
+  handle('capri:screen-watch-prepare', (value) => {
+    requireEnabled();
     if (!screenVisionAvailable) throw new Error(SCREEN_VISION_REQUIRED);
     const options = observationOptions(value);
     screenPreviews.clear();
-    await capturePolicy.renewSelection(value.sourceId);
     return capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options });
   });
   handle('capri:screen-watch-sample', async (value) => {
@@ -109,6 +112,7 @@ export function registerScreenIpc(
     return true;
   });
   handle('capri:screen-watch-ask', (value) => {
+    requireEnabled();
     if (!screenVisionAvailable) throw new Error(SCREEN_VISION_REQUIRED);
     const capture = capturePolicy.capture;
     if (
@@ -129,8 +133,15 @@ export function registerScreenIpc(
     return submitSnapshot({ ...value, previewId: preview.id });
   });
   handle('capri:screen-finish', (id) => {
+    requireEnabled();
     const capture = capturePolicy.capture;
-    if (capture?.id !== id || capture.phase !== 'capturing')
+    if (
+      !capture ||
+      capture.id !== id ||
+      capture.phase !== 'capturing' ||
+      capture.mode !== 'one-shot' ||
+      capture.expiresAt <= Date.now()
+    )
       throw new Error('No active selected-source capture');
     const preview = {
       id: randomUUID(),
@@ -138,6 +149,7 @@ export function registerScreenIpc(
     };
     capturePolicy.release(id, 'completed');
     screenPreviews.set(preview.id, preview);
+    onCapture();
     return preview;
   });
   handle('capri:screen-release', (id) => capturePolicy.release(id));
@@ -152,5 +164,8 @@ export function registerScreenIpc(
     screenPreviews.clear();
     return true;
   });
-  handle('capri:screen-ask', submitSnapshot);
+  handle('capri:screen-ask', (value) => {
+    requireEnabled();
+    return submitSnapshot(value);
+  });
 }

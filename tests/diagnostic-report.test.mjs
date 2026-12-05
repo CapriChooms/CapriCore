@@ -1,21 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync, crc32 } from 'node:zlib';
+import { runInNewContext } from 'node:vm';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { createDiagnosticReport, validateReport } from '../apps/desktop/diagnostics/report.mjs';
 import { redactor } from '../apps/desktop/diagnostics/redact.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 import { diagnosticZip } from '../apps/desktop/diagnostics/archive.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
 import { registerCompanionIpc } from '../apps/desktop/main/companion-ipc.mjs';
+import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
+import { SETTINGS_CHANNELS } from '../apps/desktop/main/settings-channels.mjs';
 import { readFileSync } from 'node:fs';
 import { ACTIVE_AVATAR_CATALOG } from '../apps/desktop/avatar-catalog.mjs';
 import { probeResourceUsage } from '../apps/desktop/diagnostics/resources.mjs';
-import { privateLogRecord, writeModelSelectionLog } from '../packages/runtime/src/privacy-log.mjs';
+import { ChessDiagnostics } from '../apps/desktop/chess/diagnostics.mjs';
+import {
+  privateLog,
+  privateLogRecord,
+  writeModelSelectionLog,
+} from '../packages/runtime/src/privacy-log.mjs';
 
 const parent = path.join(root, '.runtime/diagnostic-unit');
+test('screen startup diagnostics preserve only the known stage and error class', () => {
+  const message = 'Capri screen startup failed: {"stage":"capture","name":"AbortError"}';
+  assert.deepEqual(diagnosticState({ message }).message, {
+    event: 'screen-startup-failed',
+    stage: 'capture',
+    name: 'AbortError',
+  });
+  assert.equal(
+    diagnosticState({ message: message + ' private window name' }).message,
+    '[PRIVATE TEXT OMITTED]',
+  );
+});
+test('Settings diagnostics distinguish an unexpected hide from a renderer crash', () => {
+  assert.deepEqual(
+    redactor().value(
+      diagnosticState({
+        hidden: { message: 'Settings native window hidden unexpectedly' },
+        crashed: { message: 'Settings renderer stopped: crashed (exit code -1073741819)' },
+        private: { message: 'Settings renderer stopped: arbitrary private text (exit code 1)' },
+      }),
+    ),
+    {
+      hidden: { message: { event: 'settings-window-hidden' } },
+      crashed: {
+        message: {
+          event: 'settings-renderer-stopped',
+          rendererReason: 'crashed',
+          exitCode: -1073741819,
+        },
+      },
+      private: { message: { schemaVersion: 1, event: 'activity' } },
+    },
+  );
+});
 mkdirSync(parent, { recursive: true });
 const fixture = () => mkdtempSync(path.join(parent, 'case-'));
 const put = (base, name, data) => {
@@ -45,12 +88,110 @@ const unpack = (buffer) => {
   return files;
 };
 
+test('bounded diagnostic logs preserve the latest reply failure after more than 500 events', () => {
+  const lines = Array.from({ length: 610 }, (_, i) =>
+    JSON.stringify({
+      schemaVersion: 1,
+      event: 'response-timing',
+      source: 'desktop',
+      traceId: '11111111-1111-4111-8111-111111111111',
+      stage: i === 609 ? 'failed' : 'received',
+      elapsedMs: i,
+      time: new Date(1794333000000 + i).toISOString(),
+      prompt: 'PRIVATE-LOG-CANARY',
+    }),
+  );
+  const output = privateLog(lines.join('\n'));
+  const records = output.split('\n').map((line) => JSON.parse(line));
+  assert.equal(records.length, 500);
+  assert.equal(records[0].elapsedMs, 110);
+  assert.equal(records.at(-1).stage, 'failed');
+  assert.equal(records.at(-1).elapsedMs, 609);
+  assert.equal(output.includes('PRIVATE-LOG-CANARY'), false);
+});
+
+test('Chess diagnostics keep technical events in the report and strip board and browser data', async () => {
+  const base = fixture();
+  const file = path.join(base, 'logs/chess.jsonl');
+  const log = new ChessDiagnostics(file);
+  const canary = 'PRIVATE-CHESS-DATA-255';
+  const trace = log.start('watch', { source: 'display', fen: canary });
+  trace('access', {
+    provider: 'chess-com',
+    localized: true,
+    reason: 'route_rejected',
+    url: canary,
+  });
+  trace('result', { searchMs: 275, depth: 21, move: canary, screenshot: canary });
+  await log.flush();
+  const disk = readFileSync(file, 'utf8');
+  assert.ok(!disk.includes(canary));
+  const rotated = 'logs/chess.jsonl.1';
+  put(
+    base,
+    rotated,
+    JSON.stringify({
+      ...JSON.parse(disk.trim().split('\n').at(-1)),
+      message: canary,
+      path: canary,
+      reason: canary,
+    }) + '\n',
+  );
+  for (const name of ['logs/chess.jsonl', rotated]) utimesSync(path.join(base, name), 1, 1);
+  for (let i = 0; i < 25; i++) put(base, `logs/noise-${i}.log`, 'started');
+  const options = {
+    root: base,
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
+    installerDirectory: null,
+  };
+  const report = unpack(
+    (await createDiagnosticReport({ ...options, input: { includeLogs: true } })).bytes,
+  );
+  const rows = report
+    .get('logs/chess.jsonl')
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.equal(rows[1].reason, 'route_rejected');
+  assert.equal(rows[1].localized, true);
+  assert.equal(rows[2].searchMs, 275);
+  assert.equal(rows[2].traceId, rows[0].traceId);
+  assert.equal(JSON.parse(report.get(rotated)).depth, 21);
+  assert.ok(![...report.values()].join('\n').includes(canary));
+  const withoutLogs = unpack(
+    (await createDiagnosticReport({ ...options, input: { includeLogs: false } })).bytes,
+  );
+  assert.equal(withoutLogs.has('logs/chess.jsonl'), false);
+});
+
 test('diagnostic ZIP keeps the active model ID and reply flag without keys, prompts or private paths', async () => {
   const base = fixture();
   const model = 'nvidia/nemotron-3.5-super-vl:free';
   const secret = 'bare-credential-canary-123456789';
   const privateText = 'PRIVATE_CONVERSATION_CANARY_8492';
   put(base, 'data/openclaw/gateway-token', secret);
+  put(
+    base,
+    'logs/llama-chat.stderr.log',
+    JSON.stringify({ event: 'exited', exitCode: 1, text: privateText }) + '\n' + privateText,
+  );
+  const traceId = 'fc28b5a7-2972-4af5-aad7-ea07d39f624c';
+  put(
+    base,
+    'logs/response-provider.jsonl',
+    JSON.stringify({
+      event: 'response-timing',
+      source: 'provider',
+      stage: 'provider_finished',
+      traceId,
+      promptTokens: 128,
+      loadMs: 3,
+      promptEvalMs: 17,
+      modelId: model,
+      prompt: privateText,
+      apiKey: secret,
+    }),
+  );
   assert.equal(writeModelSelectionLog(path.join(base, 'logs'), model), true);
   put(
     base,
@@ -72,6 +213,20 @@ test('diagnostic ZIP keeps the active model ID and reply flag without keys, prom
     root: base,
     snapshot: {
       inference: { provider: 'external-api', model, contextTokens: 32768 },
+      voice: {
+        ready: true,
+        language: 'en',
+        lastFailure: {
+          phase: 'synthesis',
+          code: 'CAPRI_VOICE_LANGUAGE_MISMATCH',
+          message: privateText,
+        },
+      },
+      voiceCatalog: {
+        phase: 'error',
+        modelId: 'qwen3-tts-0.6b-base',
+        lastFailure: { stage: 'dependencies', code: 'CAPRI_VOICE_PYTHON_VERSION', exitCode: 1 },
+      },
       response: {
         lastFailure: {
           phase: 'model',
@@ -91,6 +246,26 @@ test('diagnostic ZIP keeps the active model ID and reply flag without keys, prom
           elapsedMs: 20305,
         },
       },
+      spotifyPlanning: {
+        lastFailure: {
+          phase: 'spotify-planning',
+          code: 'CAPRI_SPOTIFY_PLAN_HTTP_ERROR',
+          httpStatus: 400,
+          receivedText: false,
+          message: privateText,
+        },
+      },
+      musicListening: {
+        phase: 'listening',
+        enabled: true,
+        hearingMusic: true,
+        musicScore: 0.92,
+        speechScore: 0.03,
+        tempo: 124,
+        tempoConfidence: 0.8,
+        settings: { enabled: true, notes: true, motion: true, autoBpm: true },
+        transcript: privateText,
+      },
       prompt: privateText,
       messages: [{ content: privateText }],
       apiKey: secret,
@@ -102,10 +277,26 @@ test('diagnostic ZIP keeps the active model ID and reply flag without keys, prom
     installerDirectory: null,
   });
   const files = unpack(report.bytes);
+  const runnerLog = [...files].find(([name]) => name.endsWith('llama-chat.stderr.log'))?.[1];
+  assert.match(runnerLog, /"event":"exited","exitCode":1/);
   const session = JSON.parse(files.get('session.json'));
   assert.equal(session.inference.model, model);
+  assert.equal(session.voice.lastFailure.code, 'CAPRI_VOICE_LANGUAGE_MISMATCH');
+  assert.ok(!JSON.stringify(session.voice).includes(privateText));
+  assert.match(files.get('REPORT.md'), /skipped text in an unsupported script before synthesis/);
+  assert.equal(session.voiceCatalog.lastFailure.stage, 'dependencies');
+  assert.equal(session.voiceCatalog.lastFailure.code, 'CAPRI_VOICE_PYTHON_VERSION');
+  assert.equal(session.voiceCatalog.lastFailure.exitCode, 1);
   assert.equal(session.response.lastFailure.receivedText, false);
   assert.equal(session.response.lastFailure.code, 'CAPRI_GATEWAY_REPORTED_ERROR');
+  assert.equal(session.spotifyPlanning.lastFailure.phase, 'spotify-planning');
+  assert.equal(session.spotifyPlanning.lastFailure.code, 'CAPRI_SPOTIFY_PLAN_HTTP_ERROR');
+  assert.equal(session.spotifyPlanning.lastFailure.httpStatus, 400);
+  assert(!JSON.stringify(session.spotifyPlanning).includes(privateText));
+  assert.equal(session.musicListening.phase, 'listening');
+  assert.equal(session.musicListening.tempo, 124);
+  assert.equal(session.musicListening.tempoConfidence, 0.8);
+  assert.equal(session.musicListening.transcript, '[REDACTED]');
   assert.deepEqual(session.inferenceTransport.lastFailure, {
     stage: 'connect',
     code: 'CAPRI_API_NETWORK_ERROR',
@@ -118,6 +309,19 @@ test('diagnostic ZIP keeps the active model ID and reply flag without keys, prom
   const modelLog = [...files].find(([name]) => name.endsWith('desktop-model.jsonl'))?.[1];
   assert.ok(modelLog, 'The dedicated model metadata log is included');
   assert.equal(JSON.parse(modelLog).modelId, model);
+  const timingLog = [...files].find(([name]) => name.endsWith('response-provider.jsonl'))?.[1];
+  assert.ok(timingLog, 'Response timing metadata survives diagnostic ZIP export');
+  assert.deepEqual(JSON.parse(timingLog), {
+    schemaVersion: 1,
+    event: 'response-timing',
+    source: 'provider',
+    stage: 'provider_finished',
+    traceId,
+    modelId: model,
+    promptTokens: 128,
+    loadMs: 3,
+    promptEvalMs: 17,
+  });
   const all = [...files.values()].join('\n');
   for (const value of [secret, privateText, 'Alice', 'private-document.txt'])
     assert.ok(!all.includes(value), value);
@@ -152,6 +356,41 @@ test('high system RAM and partial model offload are separate diagnostic evidence
   assert.equal(resources.capriProcesses.workingSetBytes, 2 * 2 ** 30);
   assert.match(files.get('REPORT.md'), /partial GPU offload/);
   assert.match(files.get('REPORT.md'), /does not attribute all memory use to Capri/);
+});
+
+test('reports keep time and exit codes for related GPU and portrait events without raw renderer text', async () => {
+  const gpuExit = { timeMs: 1795225219000, gpuExitReason: 'crashed', exitCode: -1073741819 };
+  const portrait = {
+    event: 'texture-upload-failed',
+    timeMs: gpuExit.timeMs + 4,
+    width: 480,
+    height: 660,
+    glError: 1285,
+  };
+  const report = await createDiagnosticReport({
+    root: fixture(),
+    input: { category: 'interface', includeLogs: false },
+    snapshot: {
+      windowGraphics: { gpuProcessFailures: 1, gpuProcessEvents: [gpuExit] },
+      rendererDiagnostics: [
+        {
+          level: 2,
+          message:
+            'Capri portrait graphics: ' +
+            JSON.stringify({ ...portrait, url: 'private-renderer-canary' }),
+        },
+      ],
+    },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
+    installerDirectory: null,
+  });
+  const files = unpack(report.bytes);
+  const session = JSON.parse(files.get('session.json'));
+  assert.deepEqual(session.windowGraphics.gpuProcessEvents, [gpuExit]);
+  assert.deepEqual(session.rendererDiagnostics[0].message, portrait);
+  assert.ok(!files.get('session.json').includes('private-renderer-canary'));
+  assert.match(files.get('REPORT.md'), /Unexpected Electron GPU process exits: 1/);
 });
 
 test('reports redact credentials, structured dialogue and personal paths without corrupting JSON', () => {
@@ -189,6 +428,30 @@ test('reports redact credentials, structured dialogue and personal paths without
   assert.equal(json.event, 'failure');
   assert.equal(json.prompt, undefined);
   assert.equal(json.details, undefined);
+});
+
+test('a crash ZIP includes the exit and recent technical logs without private prose', async () => {
+  const base = fixture();
+  const crash = {
+    crashSurface: 'desktop',
+    crashReason: 'process-exit',
+    timeMs: 1795225219000,
+    exitCode: -1073741819,
+  };
+  put(base, 'logs/desktop.stderr.log', 'CAPRI_DESKTOP_INIT private-crash-canary\n');
+  const report = await createDiagnosticReport({
+    root: base,
+    input: { category: 'startup', includeLogs: true },
+    snapshot: { desktopCrash: crash },
+    installerDirectory: null,
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
+  });
+  const files = unpack(report.bytes);
+  assert.deepEqual(JSON.parse(files.get('session.json')).desktopCrash, crash);
+  assert.match(files.get('REPORT.md'), /Capri closed unexpectedly/);
+  assert.ok([...files.keys()].some((name) => name.endsWith('desktop.stderr.log')));
+  assert.ok([...files.values()].every((body) => !body.includes('private-crash-canary')));
 });
 
 test('exported computer-task traces preserve safe stop reasons across both privacy passes', async () => {
@@ -262,8 +525,12 @@ test('a useful report survives missing voice components and includes bounded red
       steps: 'Install, enable voice, send a message',
     },
     snapshot: {
-      voice: { enabled: true, ready: false },
-      response: { lastFailure: { phase: 'model', elapsedMs: 30000, errorName: 'TimeoutError' } },
+      voice: { enabled: true, ready: false, lastFailure: { phase: 'synthesize' } },
+      backend: { phase: 'offline', code: 'CAPRI_SERVICE_STARTUP_TIMEOUT' },
+      startup: { stages: [{ id: 'core', state: 'running' }] },
+      response: {
+        lastFailure: { phase: 'model-loading', elapsedMs: 30000, errorName: 'TimeoutError' },
+      },
       recognition: {
         performance: {
           lastFailure: {
@@ -293,9 +560,14 @@ test('a useful report survives missing voice components and includes bounded red
     assert.ok(!all.includes(value), value);
   assert.match(files.get('REPORT.md'), /Не работает голос/);
   assert.match(files.get('REPORT.md'), /CUDA unavailable/);
+  assert.match(files.get('REPORT.md'), /Local voice also supports CPU inference/);
   assert.match(files.get('REPORT.md'), /missing Python module/);
-  assert.match(files.get('REPORT.md'), /last reply failed during model after 30000 ms/);
-  assert.deepEqual(JSON.parse(files.get('session.json')).recognition.performance.lastFailure, {
+  assert.match(files.get('REPORT.md'), /last reply failed during model-loading after 30000 ms/);
+  const session = JSON.parse(files.get('session.json'));
+  assert.equal(session.backend.phase, 'offline');
+  assert.deepEqual(session.startup.stages, [{ id: 'core', state: 'running' }]);
+  assert.equal(session.voice.lastFailure.phase, 'synthesize');
+  assert.deepEqual(session.recognition.performance.lastFailure, {
     code: 'ASR_START_NATIVE_CRASH',
     startupStage: 'ASR_START_MODEL',
   });
@@ -477,4 +749,71 @@ test('report IPC cancels before collection, serializes exports and atomically sa
   assert.equal(collected, 1);
   assert.equal(shown, saved);
   assert.equal(unpack(readFileSync(saved)).get('REPORT.md'), 'Synthetic diagnostic report');
+});
+
+test('the Settings preload can submit a diagnostic ZIP and receive the server receipt', async (t) => {
+  const base = fixture();
+  const settingsFrame = { url: 'capri://desktop/settings.html' };
+  const companionFrame = { url: 'capri://desktop/index.html' };
+  const windowFor = (frame) => ({ isDestroyed: () => false, webContents: { mainFrame: frame } });
+  const settings = windowFor(settingsFrame);
+  const companion = windowFor(companionFrame);
+  const handlers = new Map();
+  const handle = createIpcHandler(
+    { handle: (name, callback) => handlers.set(name, callback) },
+    {
+      getWindow: () => companion,
+      url: companionFrame.url,
+      getSettingsWindow: () => settings,
+      settingsUrl: settingsFrame.url,
+      settingsChannels: SETTINGS_CHANNELS,
+    },
+  );
+  const reportId = '0123456789abcdef0123456789abcdef';
+  const bytes = await diagnosticZip([{ name: 'REPORT.md', bytes: 'Synthetic report' }]);
+  registerCompanionIpc(handle, {
+    root: base,
+    state: base,
+    createReport: async ({ input }) => {
+      assert.equal(input.description, 'Synthetic report');
+      assert.equal(input.includeLogs, false);
+      return { bytes };
+    },
+  });
+  const upload = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://capri-core.com/api/reports/v1');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers['content-type'], 'application/zip');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    assert.equal(unpack(options.body).get('REPORT.md'), 'Synthetic report');
+    return new Response(null, { status: 202, headers: { 'x-capri-report-id': reportId } });
+  });
+  const payload = { description: 'Synthetic report', includeLogs: false };
+  const send = handlers.get('capri:bug-report-send');
+  await assert.rejects(
+    send({ sender: companion.webContents, senderFrame: companionFrame }, payload),
+    /Open Report a bug in Settings/,
+  );
+  assert.throws(
+    () => send({ sender: settings.webContents, senderFrame: { ...settingsFrame } }, payload),
+    /Untrusted IPC sender/,
+  );
+  let preloadApi;
+  runInNewContext(readFileSync(new URL('../apps/desktop/preload.cjs', import.meta.url), 'utf8'), {
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (_name, api) => (preloadApi = api) },
+      ipcRenderer: {
+        invoke: async (channel, input) =>
+          handlers.get(channel)(
+            { sender: settings.webContents, senderFrame: settingsFrame },
+            input,
+          ),
+      },
+    }),
+  });
+  await assert.rejects(preloadApi.sendBugReport({ title: 'Test' }), /Describe the problem/);
+  assert.equal(upload.mock.callCount(), 0);
+  assert.deepEqual(await preloadApi.sendBugReport(payload), { sent: true, reportId });
+  assert.equal(upload.mock.callCount(), 1);
 });

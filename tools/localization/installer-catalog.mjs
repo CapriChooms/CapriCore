@@ -16,16 +16,18 @@ export function setInstallerString(value, key, text) {
 }
 export function validateInstallerLocale(source, value, locale) {
   const expected = installerStrings(source),
-    actual = installerStrings(value);
+    actual = installerStrings(value),
+    translatedByKey = new Map(actual);
   if (
-    JSON.stringify(actual.map(([key]) => key).sort()) !==
-    JSON.stringify(expected.map(([key]) => key).sort())
+    actual.length !== expected.length ||
+    translatedByKey.size !== actual.length ||
+    expected.some(([key]) => !translatedByKey.has(key))
   )
     throw new Error('Installer translation keys do not match the English catalog');
   if (!Array.isArray(value.pages) || value.pages.length !== source.pages.length)
     throw new Error('Installer page order is invalid');
   for (const [key, text] of expected) {
-    const translated = actual.find(([path]) => path === key)?.[1];
+    const translated = translatedByKey.get(key);
     try {
       if (locale) validateLocaleTranslation(text, translated, locale);
       else validateTranslation(text, translated);
@@ -48,7 +50,10 @@ export function validateInstallerCatalog(catalog, locales) {
 }
 /** Windows culture names vary (for example fil-PH/nb-NO); unsupported ones fall back to English. */
 export function installerCulture(culture, supported) {
-  const base = String(culture).toLowerCase().split('-')[0];
+  const requested = String(culture).toLowerCase();
+  const exact = supported.find((id) => id.toLowerCase() === requested);
+  if (exact) return exact;
+  const base = requested.split('-')[0];
   const id = { fil: 'tl', nb: 'no', nn: 'no', iw: 'he' }[base] ?? base;
   return supported.includes(id) ? id : 'en';
 }

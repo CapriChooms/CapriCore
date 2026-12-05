@@ -50,6 +50,83 @@ def feed(tracker, audio, size=8000):
 
 
 class TempoTests(unittest.TestCase):
+    def test_quiet_kick_stays_detectable_under_irregular_transients(self):
+        bpm, seconds = 110, 12
+        audio = np.zeros(seconds * RATE, dtype=np.float32)
+        time = np.arange(2400) / RATE
+        kick = 0.08 * np.sin(2 * np.pi * 63 * time) * np.exp(-25 * time)
+        transient = 0.22 * np.exp(-35 * time) * sum(
+            np.sin(2 * np.pi * frequency * time) for frequency in (660, 960, 1320)
+        )
+        rng = np.random.default_rng(0)
+        for events, signal in [
+            (np.arange(0.173, seconds - 0.15, 60 / bpm), kick),
+            (np.cumsum(rng.uniform(0.13, 0.63, 45)), transient),
+        ]:
+            for event in events:
+                start = int(event * RATE)
+                if start + len(signal) < audio.size:
+                    audio[start : start + len(signal)] += signal
+
+        result = feed(TempoTracker(), audio)
+        self.assertAlmostEqual(result["tempo"], bpm, delta=1)
+        self.assertGreaterEqual(result["tempoConfidence"], 0.6)
+
+    def test_soft_slow_notes_survive_louder_irregular_accents(self):
+        bpm, seconds = 52, 14
+        rng = np.random.default_rng(0)
+        audio = 0.025 * np.sin(2 * np.pi * 87.13 * np.arange(seconds * RATE) / RATE)
+
+        def add_note(onset, gain, frequency):
+            start = int(onset * RATE)
+            time = np.arange(min(22500, audio.size - start)) / RATE
+            attack = np.minimum(1, time / 0.10) ** 2 * np.exp(-2 * time)
+            angle = 2 * np.pi * frequency * time
+            audio[start : start + time.size] += gain * attack * (
+                np.sin(angle) + 0.33 * np.sin(2 * angle) + 0.08 * np.sin(3 * angle)
+            )
+
+        for index, onset in enumerate(np.arange(0.3, seconds, 60 / bpm)):
+            pitch = [196, 261.63, 220, 293.67, 246.94][index % 5]
+            add_note(onset + rng.uniform(-0.035, 0.035), 0.024, pitch)
+            if index % 3 != 1 and onset + 0.67 < seconds:
+                accent = [392, 369.99, 349.23, 329.63][index % 4]
+                add_note(onset + rng.uniform(0.27, 0.77), rng.uniform(0.045, 0.08), accent)
+
+        result = feed(TempoTracker(), audio[: 9 * RATE])
+        self.assertAlmostEqual(result["tempo"], bpm, delta=1.0)
+        self.assertGreaterEqual(result["tempoConfidence"], 0.45)
+
+    def test_uncertain_intro_retains_rhythm_but_does_not_publish_it(self):
+        tracker = TempoTracker()
+        audio = rhythm(120, seconds=6)
+        for index in range(0, len(audio), RATE):
+            tracker.accept(audio[index : index + RATE])
+            if index < 4 * RATE:
+                self.assertEqual(tracker.estimate(music=False, retain_history=True)["tempo"], 0)
+        self.assertEqual(tracker.sample_count, 6 * RATE)
+        tracker.estimate(music=False)
+        tracker.estimate(music=False)
+        tracker.estimate(music=False)
+        self.assertFalse(tracker.soft_onsets)
+
+    def test_clear_beats_lock_without_a_fixed_seven_second_wait(self):
+        for bpm in [90, 120, 150, 180, 240]:
+            with self.subTest(bpm=bpm):
+                tracker = TempoTracker()
+                audio = rhythm(bpm, seconds=8)
+                first = None
+                for index in range(0, len(audio), 8000):
+                    tracker.accept(audio[index:index + 8000])
+                    if (index + 8000) % RATE == 0:
+                        result = tracker.estimate()
+                        if result['tempo']:
+                            self.assertAlmostEqual(result['tempo'], bpm, delta=bpm * 0.025)
+                            first = (index + 8000) / RATE
+                            break
+                self.assertIsNotNone(first)
+                self.assertLessEqual(first, 5)
+
     def test_known_tempos_and_endpoint_phase(self):
         for bpm in [60, 75, 90, 120, 150, 180, 210, 240]:
             with self.subTest(bpm=bpm):
@@ -146,6 +223,7 @@ class TempoTests(unittest.TestCase):
         tracker = TempoTracker()
         feed(tracker, rhythm(120, seconds=32))
         self.assertLessEqual(len(tracker.onsets), 1200)
+        self.assertLessEqual(len(tracker.soft_onsets), 1200)
         self.assertLessEqual(len(tracker.times), 1200)
         self.assertLess(len(tracker.samples), 512)
         for _ in range(3):

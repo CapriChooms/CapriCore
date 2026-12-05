@@ -2,14 +2,17 @@ import { SubtitleController } from './subtitle-controller.mjs';
 import { AttachmentComposer } from './attachment-composer.mjs';
 import { HistoryAttachments } from './history-attachments.mjs';
 import { VoicePlayer } from './voice-player.mjs';
+import { bindAudioOutput, createAudioOutputContext } from './local-audio-output.mjs';
 import { ReplyVisibility } from './reply-visibility.mjs';
 import { VoiceEffectsPanel } from './voice-effects-panel.mjs';
 import { InterfaceLanguage, languageName } from './language-settings.mjs';
+import { prepareInterfaceLocale } from './interface-translations.mjs';
 import { LanguagePanel } from './language-panel.mjs';
 import { CompanionPanel } from './companion-panel.mjs';
 import { UpdatesPanel } from './updates-panel.mjs';
 import { UpdateNotification } from './update-notification.mjs';
 import { ThinkingMode } from './thinking-mode.mjs';
+import { showComposerSkill, skillToolbar } from './skill-toolbar.mjs';
 import { InternetMode } from './internet-mode.mjs';
 import { ModelsPanel } from './models-panel.mjs';
 import { ConfirmationDialog } from './confirmation-dialog.mjs';
@@ -18,6 +21,9 @@ import { ButtonFeedback } from './button-feedback.mjs';
 import { inferencePrivacy } from './inference-privacy.mjs';
 import { renderInferenceLabel } from './inference-panel.mjs';
 import { InferencePicker } from './inference-picker.mjs';
+import { GuideOverlay } from './guide-overlay.mjs';
+import { faqContent } from './faq-content.mjs';
+import { VoiceVolumeMenu } from './voice-volume-menu.mjs';
 import { StartupPanel } from './startup-panel.mjs';
 import { StartupIntro } from './startup-intro.mjs';
 import { interfaceThemeColors } from './interface-theme.mjs';
@@ -33,16 +39,11 @@ import { SystemMusicClient } from './system-music-capture.mjs';
 import { MusicAnimation, MusicPoseLayer, MusicNotesLayer } from './music-animation.mjs';
 import { musicAnimationReady } from './music-listening-settings.mjs';
 import { SpeechPanel } from './speech-panel.mjs';
-import { validateDimming, shadeBounds } from './dimming-settings.mjs';
+import { dimmingFeatherWidth, validateDimming, shadeBounds } from './dimming-settings.mjs';
 import { DimmingMask } from './dimming-mask.mjs';
 import { OverflowTicker } from './overflow-ticker.mjs';
 import { isClipCommand } from './clip-command.mjs';
-import {
-  avatarTapsSleeping,
-  isSleepCommand,
-  sleepCaption,
-  visuallySleeping,
-} from './sleep-service.mjs';
+import { avatarTapsSleeping, isSleepCommand, visuallySleeping } from './sleep-service.mjs';
 import { WakeFeedback, playScreenshotShutter } from './wake-feedback.mjs';
 import { PresenceModel, SIGNAL_STATES } from './presence-model.mjs';
 import { SignalFX } from './signal-fx.mjs';
@@ -50,15 +51,20 @@ import { PANEL_SECTIONS } from './settings-registry.mjs';
 import { StopwatchHUD } from './stopwatch-hud.mjs';
 import { MemoryHUD } from './memory-hud.mjs';
 import { AnimationDirector, SpriteImages } from './animation-director.mjs';
+import { AvatarWave } from './avatar-wave.mjs';
 import { AvatarHeadpat } from './avatar-headpat.mjs';
+import { playAvatarObservation } from './avatar-observation.mjs';
 import { showAvatarTapEffect } from './avatar-tap-effect.mjs';
 import { AvatarMouthLayer, AvatarVisemes, avatarPoseLandmarks } from './avatar-mouth.mjs';
+import { CameraFramePublisher } from './call-camera-frame.mjs';
 import { playTeleportSound } from './avatar-teleport-sound.mjs';
 import { CRT_CURVATURE, screenSample } from './screen-geometry.mjs';
 import {
   DEFAULT_AVATAR_LAYOUT,
   avatarRect,
   registeredAvatarRect,
+  sleepingAvatarRect,
+  fitAvatarLayout,
   avatarFacePoint,
   centerAvatarFace,
   clippedAvatarRect,
@@ -74,6 +80,10 @@ const headpat = new AvatarHeadpat(document.getElementById('avatar-viewport'), ()
 const dimmingMask = new DimmingMask(document.getElementById('window-shade'));
 const microphoneLabelTicker = new OverflowTicker(document.getElementById('microphone-label'));
 const microphoneTextTicker = new OverflowTicker(document.getElementById('microphone-text'));
+new OverflowTicker(
+  document.getElementById('inference-info'),
+  document.getElementById('inference-track'),
+);
 const ui = new InterfaceLanguage();
 const historyAttachments = new HistoryAttachments({
   openImage: (id) => api.openAttachmentImage(id),
@@ -108,6 +118,23 @@ const internetMode = new InternetMode({
     }
   },
 });
+let codingEnabled = false;
+const codingProjectHint = 'Choose and save a project folder to enable coding mode.';
+const codingButton = document.getElementById('coding-toggle');
+function showCodingMode(value) {
+  codingEnabled = value?.enabled === true;
+  codingButton.setAttribute('aria-pressed', String(codingEnabled));
+  codingButton.title = ui.text(codingEnabled ? 'Coding mode: On' : 'Coding mode: Off');
+  if (value?.projectRequired) notice(codingProjectHint, 'warning');
+  else if (codingEnabled && noticeSource === codingProjectHint) notice();
+}
+codingButton.onclick = async () => {
+  try {
+    showCodingMode(await api.coding({ op: 'mode', enabled: !codingEnabled }));
+  } catch (error) {
+    notice(error.message);
+  }
+};
 let musicState = {
   enabled: false,
   hearingMusic: false,
@@ -131,16 +158,14 @@ const musicClient = new SystemMusicClient({
   onState: () => renderMusicState(),
   onError: () => notice('Music listening could not start. Try again from Settings.', 'warning'),
 });
-window.capriRunMusicCommand = async (action) => {
-  if (action === 'stop') await musicClient.stop();
-  else if (action === 'start') {
-    if (!(await musicClient.start()))
-      throw Error('Music listening could not start. Try again from Settings.');
-  } else throw Error('Invalid music listening command.');
-  return true;
+window.capriStartMusicListening = async () => {
+  if (!(await musicClient.start()))
+    throw Error('Music listening could not start. Try again from Settings.');
 };
 musicButton.onclick = () =>
-  window.capriRunMusicCommand(musicClient.run ? 'stop' : 'start').catch(() => {});
+  api
+    .setSkill({ id: 'capri.music', enabled: !skillState['capri.music']?.enabled })
+    .catch((error) => notice(error.message, 'warning'));
 const memoryHUD = new MemoryHUD({
   element: document.getElementById('memory-hud'),
   contextButton: document.getElementById('context-hud'),
@@ -164,7 +189,7 @@ let pendingAction = null;
 let pendingActionTimer;
 let dueReminder;
 let computerTaskLabel;
-const buttonFeedback = new ButtonFeedback();
+new ButtonFeedback();
 const confirmDialog = new ConfirmationDialog({
   ui,
   onChange: (open) => {
@@ -223,10 +248,21 @@ const elements = Object.fromEntries(
     'history-panel',
     'history-toggle',
     'history-close',
+    'history-clear',
     'history-empty',
   ].map((id) => [id, document.getElementById(id)]),
 );
+const companionToolbar = document.createElement('div');
+companionToolbar.className = 'companion-toolbar';
+elements.handle.before(companionToolbar);
+companionToolbar.append(elements.handle, document.getElementById('quick-actions'));
+const dockTelemetry = document.querySelector('.dock-telemetry');
+const callAudioDock = document.getElementById('call-audio-dock');
+const inputDock = document.getElementById('input-dock');
 const messages = new Map();
+const messageViews = new Map();
+let latestMessageId = null;
+let activeAssistantId = null;
 const modelsPanel = new ModelsPanel({
   api,
   ui,
@@ -263,10 +299,10 @@ const companionPanel = new CompanionPanel({
   confirm: confirmDialog,
   api,
   ui,
+  wakeOutputDevice: () => audioPlaybackDevice,
   onError: notice,
   onOpen: (open) => preferencesOpened('companion-settings', open),
   onChange: (value) => {
-    buttonFeedback.configure(value.buttonFeedback);
     companionSettings = value;
     replyVisibility?.configure(value);
     presence.expandOnReply = value.expandOnReply !== false;
@@ -288,6 +324,7 @@ const inferencePicker = new InferencePicker({
 document.getElementById('notice-report').onclick = () => api.openSettings('bug');
 document.getElementById('notice-dismiss').onclick = () => notice();
 let applicationAccessState = { enabled: true };
+let skillState = {};
 function showApplicationAccess(value) {
   applicationAccessState = value;
   const button = document.querySelector('[data-quick="applications"]');
@@ -375,18 +412,18 @@ for (const id of [
   }
 }
 let backend = { phase: 'starting', message: 'Starting local core…' };
-let power = { phase: 'awake' },
-  sleepAt = 0;
+let power = { phase: 'awake' };
 function showPower(value) {
   power = value ?? { phase: 'awake' };
+  if (power.phase !== 'awake') resumeMicrophoneAfterRestart = false;
   controls();
 }
 function syncSleepingVisual() {
   const wasSleeping = presence.sleeping;
   presence.setSleeping(visuallySleeping(power.phase, backend.phase));
   document.body.dataset.sleeping = String(presence.sleeping);
+  if (presence.sleeping) portraitWave.stop();
   if (avatarTapsSleeping(power.phase, backend.phase)) headpat.clear();
-  if (presence.sleeping && !wasSleeping) sleepAt = performance.now();
   document.getElementById('sleep-indicator').hidden = !presence.sleeping;
   if (wasSleeping && !presence.sleeping) {
     presence.wakeUp({ reveal: presence.expandOnReply });
@@ -394,9 +431,19 @@ function syncSleepingVisual() {
   }
 }
 let activeTurnId = null;
-const pendingSpotifyTools = new Set();
+const pendingMusicTools = new Map();
 let submitting = false;
+let clearingHistory = false;
+const responsePaintStarts = new Map();
 let ready = false;
+let resumeMicrophoneAfterRestart = false;
+function resumeRestartedMicrophone() {
+  if (!ready || !resumeMicrophoneAfterRestart) return;
+  if (backend.phase === 'offline' || power.phase !== 'awake') resumeMicrophoneAfterRestart = false;
+  if (!resumeMicrophoneAfterRestart || backend.phase !== 'ready') return;
+  resumeMicrophoneAfterRestart = false;
+  void microphoneClient.start();
+}
 let miniDraftRevision = 0,
   lastMiniSnapshot;
 let dragPointer = null;
@@ -424,26 +471,166 @@ let queuedSelection = null;
 let avatarPlacement = { ...DEFAULT_AVATAR_LAYOUT };
 let placementReady = false;
 let avatarCenterFrame = 0;
+let avatarZoom = null;
 let spriteDrag = null;
 let lastSpriteTap = null;
 const presence = new PresenceModel();
+const guide = new GuideOverlay({
+  language: () => ui.language,
+  faq: () => faqContent(ui),
+  blocked: () => confirmDialog.dialog.open,
+  onActive: (active) => {
+    presence.guiding = active;
+    if (active) {
+      presence.reveal();
+      startupIntro?.cancel();
+    } else presence.touch();
+    scheduleRegions();
+  },
+  onPanel: (panel) => {
+    if (panel === 'inference') void inferencePicker.open(false, { preview: true });
+    else if (inferencePicker.previewing) inferencePicker.close(false);
+  },
+  openSettings: (section) => api.openSettings(section),
+  openLink: (id) => api.communityLink(id),
+});
+confirmDialog.dialog.addEventListener('close', () => guide.maybeStart());
 const avatarDetachButton = document.getElementById('avatar-detach');
 let avatarDetachPhase = 'attached';
 let avatarDetachPending = false;
 let desktopCue;
 let desktopStatus;
+const replySlot = document.getElementById('reply-slot');
+const replyStage = elements['subtitle-stage'];
+const replyMotionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+let replyNativeMotion, replyFade, replyChangePending;
+let focusReplyAfterReveal = false;
+const windowMotion = () => ({
+  active: dragPointer !== null || replyNativeMotion?.animated === true || Boolean(replyFade),
+  surfaceHeight: replyNativeMotion?.animated ? replyNativeMotion.expandedHeight : null,
+});
+
+function settleReplyPresentation(hidden) {
+  replyNativeMotion = null;
+  replyChangePending = false;
+  replyFade?.cancel();
+  replyFade = null;
+  replySlot.hidden = hidden;
+  delete replySlot.dataset.resizing;
+  replySlot.style.removeProperty('--reply-reveal');
+  replySlot.style.removeProperty('height');
+  document.body.style.removeProperty('--reply-canvas-height');
+  if (!hidden && focusReplyAfterReveal) {
+    focusReplyAfterReveal = false;
+    document.getElementById('subtitle-collapse').focus({ preventScroll: true });
+  }
+  signalFx?.invalidate();
+  scheduleRegions();
+}
+
+function paintNativeReplyMotion() {
+  if (!replyNativeMotion) return;
+  const { compactHeight, expandedHeight, collapsed, animated } = replyNativeMotion;
+  if (Math.abs(innerHeight - (collapsed ? compactHeight : expandedHeight)) <= 1) {
+    settleReplyPresentation(collapsed);
+    return;
+  }
+  if (!animated) return;
+  const reveal = Math.min(
+    1,
+    Math.max(0, (innerHeight - compactHeight) / (expandedHeight - compactHeight)),
+  );
+  const style = getComputedStyle(replyStage);
+  const height =
+    replyStage.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+  replySlot.style.height = height * reveal + 'px';
+  replySlot.style.setProperty('--reply-reveal', String(reveal));
+}
+
+function beginNativeReplyMotion(event) {
+  if (
+    !document.body.hasAttribute('data-vertical-portrait') ||
+    event.collapsed !== (document.body.dataset.replyHidden === 'true')
+  )
+    return;
+  replyChangePending = false;
+  replyNativeMotion = event;
+  if (event.animated) {
+    if (!replySlot.hidden) replySlot.dataset.resizing = '';
+    // The viewport clips the effects. Keep their pixel buffers fixed while the window changes height.
+    document.body.style.setProperty('--reply-canvas-height', `${event.expandedHeight}px`);
+  } else document.body.style.removeProperty('--reply-canvas-height');
+  paintNativeReplyMotion();
+  scheduleRegions();
+}
+
+function presentReply(hidden) {
+  if (
+    document.body.hasAttribute('data-vertical-portrait') &&
+    !guide.active &&
+    !confirmDialog.dialog.open
+  ) {
+    replyChangePending = true;
+    if (hidden && !replyNativeMotion && replySlot.hasAttribute('data-resizing')) {
+      // The reveal was reversed before the native window started growing.
+      settleReplyPresentation(true);
+      return;
+    }
+    if (!hidden && replySlot.hidden) {
+      // Keep the slot at zero until Electron prepares the matching height change.
+      replySlot.dataset.resizing = '';
+      replySlot.style.height = '0px';
+      replySlot.style.setProperty('--reply-reveal', '0');
+      replySlot.hidden = false;
+    }
+    return;
+  }
+  if (!document.body.hasAttribute('data-horizontal-portrait') || replyMotionPreference.matches) {
+    settleReplyPresentation(hidden);
+    return;
+  }
+  const opacity = replyFade ? getComputedStyle(replyStage).opacity : hidden ? 1 : 0;
+  const translate = replyFade
+    ? getComputedStyle(replyStage).translate
+    : hidden
+      ? '0 0px'
+      : '0 12px';
+  replyFade?.cancel();
+  replySlot.hidden = false;
+  const fade = replyStage.animate(
+    [
+      { opacity, translate },
+      { opacity: hidden ? 0 : 1, translate: hidden ? '0 10px' : '0 0px' },
+    ],
+    { duration: hidden ? 165 : 235, easing: 'cubic-bezier(.25,.75,.25,1)', fill: 'both' },
+  );
+  replyFade = fade;
+  fade.onfinish = () => {
+    if (replyFade === fade) settleReplyPresentation(hidden);
+  };
+}
+
 replyVisibility = new ReplyVisibility({
   onChange: ({ hidden, turnId }) => {
+    const changed = hidden !== (document.body.dataset.replyHidden === 'true');
     document.body.dataset.replyHidden = String(hidden);
+    if (hidden) focusReplyAfterReveal = false;
+    replyStage.inert = hidden;
     document.getElementById('subtitle-collapse').hidden = hidden;
     document.getElementById('subtitle-reveal').hidden = !hidden;
+    if (changed) presentReply(hidden);
     subtitleController?.setHidden(hidden);
-    if (desktopCue?.turnId === turnId && avatarDetachPhase !== 'attached')
+    const subtitle = subtitleController?.state;
+    if (
+      subtitle &&
+      desktopCue?.turnId === subtitle.id &&
+      (subtitle.turnId ?? subtitle.id) === turnId &&
+      avatarDetachPhase !== 'attached'
+    )
       void api.avatarReply({ ...desktopCue, autoCollapsed: hidden }).catch(() => {});
     scheduleRegions();
   },
 });
-const replyStage = elements['subtitle-stage'];
 replyStage.addEventListener('pointerenter', () => replyVisibility.hold('hover', true));
 replyStage.addEventListener('pointerleave', () => replyVisibility.hold('hover', false));
 replyStage.addEventListener('focusin', () => replyVisibility.hold('focus', true));
@@ -474,9 +661,13 @@ subtitleController = new SubtitleController({
         fullText === desktopCue.fullText)
     )
       return;
+    const newDesktopReply = desktopCue?.turnId !== turnId;
     desktopCue = { text, turnId, fullText };
     void api
-      .avatarReply({ ...desktopCue, ...(replyVisibility.hidden && { autoCollapsed: true }) })
+      .avatarReply({
+        ...desktopCue,
+        ...(newDesktopReply && replyVisibility.hidden && { autoCollapsed: true }),
+      })
       .catch(() => {});
   },
 });
@@ -484,11 +675,19 @@ let voiceBusy = false;
 let microphoneClient, screenPanel;
 let savedScreenshotId = null;
 let screenshotAudioContext, screenshotSample;
+let audioPlaybackDevice = '';
+async function cueAudioContext() {
+  const deviceId = audioPlaybackDevice;
+  if (!screenshotAudioContext || screenshotAudioContext.state === 'closed')
+    screenshotAudioContext = createAudioOutputContext(deviceId, { latencyHint: 'interactive' });
+  const context = screenshotAudioContext;
+  await bindAudioOutput(context, deviceId);
+  return audioPlaybackDevice === deviceId && context.state !== 'closed' ? context : null;
+}
 async function screenshotSound() {
   try {
-    const context =
-      [screenshotAudioContext, voicePlayer.context].find((c) => c && c.state !== 'closed') ??
-      (screenshotAudioContext = new AudioContext({ latencyHint: 'interactive' }));
+    const context = await cueAudioContext();
+    if (!context) return;
     if (context.state === 'suspended') await context.resume();
     screenshotSample ??= api
       .screenshotSound()
@@ -538,7 +737,7 @@ function publishCallAudio() {
   return callAudioUpdate;
 }
 function lastCallReply() {
-  const last = [...messages.values()].at(-1)?.message;
+  const last = messages.get(latestMessageId);
   return last?.role === 'assistant' && last.status === 'complete' ? last.text : '';
 }
 async function speakInCall(text, model = false) {
@@ -595,9 +794,26 @@ const voicePlayer = new VoicePlayer({
   onError: (error) => {
     console.error('Voice playback failed:', error?.message ?? 'Unknown audio output error');
     api.stopVoice().catch(() => {});
-    notice('Audio playback failed. Try unmuting Capri again.');
+    notice(
+      error?.code === 'CAPRI_SPEAKER_OUTPUT'
+        ? error.message
+        : 'Audio playback failed. Try unmuting Capri again.',
+    );
   },
 });
+function applyAudioRouting(value) {
+  const id = value?.routes?.speaker ?? '';
+  if (id !== audioPlaybackDevice) {
+    companionPanel.stopWakePreview();
+    audioPlaybackDevice = id;
+    if (screenshotAudioContext?.state !== 'closed')
+      void screenshotAudioContext?.close().catch(() => {});
+    screenshotAudioContext = undefined;
+  }
+  modelsPanel.voices.setOutputDevice(id);
+  timePanel.setOutputDevice(id);
+  void voicePlayer.setSpeakerDevice(id).catch((error) => notice(error.message));
+}
 const voiceEffectsPanel = new VoiceEffectsPanel({
   api,
   ui,
@@ -768,7 +984,12 @@ microphoneClient = new MicrophoneClient({
     presence.replyAttention();
   },
   onWake: (_event, context) => {
-    wakeFeedback.activate(context);
+    if (audioPlaybackDevice)
+      void cueAudioContext().then(
+        (output) => wakeFeedback.activate(output),
+        () => wakeFeedback.activate(null),
+      );
+    else wakeFeedback.activate(context);
     presence.wakeUp({ reveal: presence.expandOnReply });
     director?.attend(performance.now(), true);
     redrawAvatar();
@@ -787,6 +1008,7 @@ window.capriRunCallAudioCommand = async ({
   deviceId,
   micDeviceId,
   wakeFromSystem,
+  systemToken,
   mixMic,
   enabled,
 }) => {
@@ -820,7 +1042,7 @@ window.capriRunCallAudioCommand = async ({
   if (action === 'system-on') {
     if (microphoneClient.state.status !== 'listening')
       throw new Error('System audio requires an active microphone in Capri.');
-    if (!(await microphoneClient.setSystemAudio(true, wakeFromSystem)))
+    if (!(await microphoneClient.setSystemAudio(true, wakeFromSystem, systemToken)))
       throw new Error('System audio could not start. Microphone input is still active.');
   }
   if (action === 'system-off') await microphoneClient.setSystemAudio(false);
@@ -831,12 +1053,21 @@ document.getElementById('call-speak').onclick = () => speakInCall(elements.messa
 document.getElementById('call-speak-last').onclick = () => speakInCall(lastCallReply());
 document.getElementById('call-ask').onclick = () => speakInCall(elements.message.value, true);
 document.getElementById('call-output-stop').onclick = () => voicePlayer.disableCallOutput();
+const voiceButton = document.getElementById('voice-toggle');
+const voiceVolumeMenu = new VoiceVolumeMenu({
+  button: voiceButton,
+  api,
+  ui,
+  player: voicePlayer,
+  onError: notice,
+  onLayout: scheduleRegions,
+});
 function showVoiceSettings(value) {
   const changedLanguage = value.language !== voiceSettings.language;
   voiceSettings = value;
   if (changedLanguage && companionSettings.wakeSound === 'voice')
     wakeFeedback.configure(companionSettings, () => api.wakeAudio());
-  const button = document.getElementById('voice-toggle');
+  const button = voiceButton;
   button.setAttribute('aria-pressed', String(value.enabled));
   const label = ui.text(
     value.language === 'off'
@@ -854,6 +1085,7 @@ function showVoiceSettings(value) {
       ? ui.text('Capri’s voice is loading…')
       : label;
   if (!value.enabled || value.error || value.language === 'off') voicePlayer.stop();
+  voiceVolumeMenu.show(value);
 }
 function stopReply() {
   callSpeechRequest = null;
@@ -872,7 +1104,7 @@ function avatarViewport() {
     y: frame.y - origin.y + 14,
     width,
     height,
-    baseSize: Math.min(430, width, director ? height : height * 2),
+    baseSize: Math.min(430, width, height),
     centerFaces: true,
   };
 }
@@ -889,10 +1121,11 @@ function avatarClip(rect) {
 
 function avatarHitRegion(rect) {
   const sprite = avatarClip(rect);
+  if (!sprite) return null;
   sprite.enabled =
     presence.snapshot().expanded &&
     avatarDetachPhase === 'attached' &&
-    !startupIntro?.pending &&
+    (!startupIntro?.pending || presence.sleeping) &&
     !startupIntro?.active &&
     !document.body.dataset.avatarArriving;
   if (sprite.enabled && document.body.dataset.crt === 'webgl') {
@@ -917,18 +1150,20 @@ function avatarGeometry() {
   const { x, y, width, height } = elements['sprite-region'].getBoundingClientRect();
   const rect = { x, y, width, height };
   const clip = avatarClip(rect);
-  return { rect, clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } };
+  return clip && { rect, clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } };
 }
 
 function avatarDepartureGeometry() {
   startupIntro?.cancel();
   cancelAvatarCentering();
+  cancelAvatarZoom();
   const frameId = currentAvatarFrameId();
   if (avatarDetachPhase !== 'attached' || !frameId || document.body.dataset.avatarArriving)
     return null;
   presence.touch();
   endSpriteDrag();
-  return { frameId, ...avatarGeometry() };
+  const geometry = avatarGeometry();
+  return geometry && { frameId, ...geometry };
 }
 
 globalThis.capriAvatarDepartureGeometry = () => {
@@ -963,7 +1198,8 @@ globalThis.capriAvatarReturnGeometry = (drop) => {
     // including a return by button rather than only a drag-and-drop return.
     avatarPlacement = centeredHomePlacement();
     redrawAvatar();
-    return { ...avatarGeometry(), layout: avatarPlacement };
+    const geometry = avatarGeometry();
+    return geometry && { ...geometry, layout: avatarPlacement };
   } finally {
     avatarPlacement = previousPlacement;
     dataset.presence = previousPresence;
@@ -1001,6 +1237,7 @@ function updateAvatarDetachPhase(phase) {
   const returning = avatarDetachPhase === 'returning' && phase === 'attached';
   cancelAvatarCentering();
   avatarDetachPhase = phase;
+  if (phase !== 'attached') portraitWave.stop();
   desktopCue = undefined;
   desktopStatus = undefined;
   subtitleController.render();
@@ -1085,9 +1322,14 @@ function redrawAvatar() {
     `${Math.round(document.getElementById('input-dock').getBoundingClientRect().height)}px`,
   );
   const viewport = avatarViewport();
-  const rect = director
-    ? registeredAvatarRect(avatarPlacement, viewport, renderedFrame)
-    : avatarRect(avatarPlacement, viewport);
+  const frameArt = portraitWave.image ? frameCatalog.get('neutral') : renderedFrame;
+  const placement = displayedAvatarPlacement(viewport, frameArt);
+  const rect =
+    frameArt?.id === 'pose-sleep'
+      ? sleepingAvatarRect(viewport, frameArt.visibleBounds, avatarPlacement.zoom)
+      : director
+        ? registeredAvatarRect(placement, viewport, frameArt)
+        : avatarRect(placement, viewport);
   const viewportStyle = document.getElementById('avatar-viewport').style;
   viewportStyle.clipPath = `inset(${viewport.y}px ${innerWidth - viewport.x - viewport.width}px ${innerHeight - viewport.y - viewport.height}px ${viewport.x}px)`;
   if (document.body.dataset.avatarArriving) {
@@ -1104,16 +1346,32 @@ function redrawAvatar() {
   style.top = `${rect.y}px`;
   style.width = `${rect.width}px`;
   style.height = `${rect.height}px`;
+  if (renderedFrame?.id === 'pose-sleep') {
+    const dreams = document.getElementById('sleep-indicator').style;
+    dreams.left = style.left;
+    dreams.top = style.top;
+    dreams.width = style.width;
+    dreams.height = style.height;
+  }
   elements['sprite-region'].dataset.zoom = String(avatarPlacement.zoom);
   scheduleRegions();
 }
 
+function displayedAvatarPlacement(viewport, frame = renderedFrame) {
+  return avatarPlacement.framing === 'full'
+    ? fitAvatarLayout(avatarPlacement, viewport, frame)
+    : avatarPlacement;
+}
+
 function centeredHomePlacement() {
+  if (avatarPlacement.framing === 'full') return avatarPlacement;
+  const frame =
+    renderedFrame?.id === 'pose-sleep' ? frameCatalog.get(director?.base?.frameId) : renderedFrame;
   return centerAvatarFace(
     avatarPlacement,
     avatarViewport(),
-    renderedFrame,
-    avatarPoseLandmarks(renderedFrame?.id)?.face,
+    frame,
+    avatarPoseLandmarks(frame?.id)?.face,
   );
 }
 
@@ -1125,7 +1383,15 @@ function cancelAvatarCentering() {
 
 function centerHomeAvatar({ immediate = false } = {}) {
   cancelAvatarCentering();
-  if (!placementReady || !director || spriteDrag || avatarDetachPhase !== 'attached') return;
+  if (
+    !placementReady ||
+    !director ||
+    spriteDrag ||
+    avatarZoom ||
+    avatarPlacement.framing === 'full' ||
+    avatarDetachPhase !== 'attached'
+  )
+    return;
   const from = { ...avatarPlacement };
   const target = centeredHomePlacement();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1161,20 +1427,72 @@ function centerHomeAvatar({ immediate = false } = {}) {
 
 function setPlacement(value, persist = true) {
   cancelAvatarCentering();
+  cancelAvatarZoom();
   presence.touch();
   avatarPlacement = validateAvatarLayout(value);
   redrawAvatar();
-  if (persist)
-    api.setAvatarLayout(avatarPlacement).catch(() => notice('Could not save Capri’s placement.'));
+  if (persist) savePlacement();
 }
 
-function changeZoom(zoom, anchor) {
-  if (!placementReady || spriteDrag) return;
-  if (anchor) {
-    const origin = document.getElementById('companion').getBoundingClientRect();
-    anchor = { x: anchor.x - origin.x, y: anchor.y - origin.y };
+function savePlacement() {
+  api.setAvatarLayout(avatarPlacement).catch(() => notice('Could not save Capri’s placement.'));
+}
+
+function cancelAvatarZoom(save = false) {
+  if (!avatarZoom) return;
+  cancelAnimationFrame(avatarZoom.frame);
+  const { persist } = avatarZoom;
+  avatarZoom = null;
+  if (save && persist) savePlacement();
+}
+
+function animateAvatarZoom(target, { from = avatarPlacement, anchor, persist = false } = {}) {
+  cancelAvatarZoom();
+  cancelAvatarCentering();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) {
+    setPlacement(target, persist);
+    return;
   }
-  setPlacement(zoomAvatar(avatarPlacement, avatarViewport(), zoom, anchor));
+  presence.touch();
+  const transition = { target, persist, frame: 0 };
+  const started = performance.now();
+  const step = (now) => {
+    if (avatarZoom !== transition) return;
+    const progress = Math.min(1, Math.max(0, (now - started) / 170));
+    const ease = 1 - (1 - progress) ** 3;
+    const zoom = from.zoom + (target.zoom - from.zoom) * ease;
+    avatarPlacement =
+      progress === 1
+        ? target
+        : anchor
+          ? zoomAvatar(from, avatarViewport(), zoom, anchor)
+          : {
+              ...target,
+              x: from.x + (target.x - from.x) * ease,
+              y: from.y + (target.y - from.y) * ease,
+              zoom,
+            };
+    redrawAvatar();
+    signalFx?.invalidate();
+    if (progress < 1) transition.frame = requestAnimationFrame(step);
+    else {
+      avatarZoom = null;
+      if (persist) savePlacement();
+    }
+  };
+  avatarZoom = transition;
+  transition.frame = requestAnimationFrame(step);
+}
+
+function changeZoom(factor, anchor) {
+  if (!placementReady || spriteDrag) return;
+  const origin = document.getElementById('companion').getBoundingClientRect();
+  const point = { x: anchor.x - origin.x, y: anchor.y - origin.y };
+  const viewport = avatarViewport();
+  const from = displayedAvatarPlacement(viewport);
+  const pending = avatarZoom?.persist ? avatarZoom.target.zoom : from.zoom;
+  const target = zoomAvatar(from, viewport, pending * factor, point);
+  if (target.zoom !== pending) animateAvatarZoom(target, { from, anchor: point, persist: true });
 }
 
 function startSpriteDrag(event) {
@@ -1182,18 +1500,21 @@ function startSpriteDrag(event) {
   const frameId = currentAvatarFrameId() ?? avatars.get(elements.sprite.dataset.avatar)?.frameId;
   if (!frameId || avatarDetachPhase !== 'attached' || !presence.snapshot().expanded) return;
   cancelAvatarCentering();
+  cancelAvatarZoom(true);
   const target = elements['sprite-region'];
   const sprite = avatarHitRegion(target.getBoundingClientRect());
+  if (!sprite?.enabled) return;
   event.preventDefault();
   target.setPointerCapture(event.pointerId);
+  const viewport = avatarViewport();
   const gesture = {
     pointerId: event.pointerId,
     x: event.clientX,
     y: event.clientY,
     sample: screenSample({ x: event.clientX, y: event.clientY }, sprite.lens),
     lens: sprite.lens,
-    layout: { ...avatarPlacement },
-    viewport: avatarViewport(),
+    layout: displayedAvatarPlacement(viewport),
+    viewport,
     started: performance.now(),
     accepted: false,
     moved: false,
@@ -1326,9 +1647,14 @@ async function setHistory(open) {
   subtitleController.activity();
   if (open) {
     followOutput = true;
+    for (const message of messages.values()) renderHistoryMessage(message);
     scrollToLatest();
     elements['history-close'].focus();
-  } else elements['history-toggle'].focus();
+  } else {
+    messageViews.clear();
+    elements.messages.replaceChildren();
+    elements['history-toggle'].focus();
+  }
   scheduleRegions();
 }
 
@@ -1350,10 +1676,7 @@ async function setDimmingPanel(open) {
 
 function showDimmingSettings(value) {
   value = validateDimming(value);
-  const shade = document.getElementById('window-shade');
-  shade.style.setProperty('--shade-strength', String(value.enabled ? value.level / 100 : 0));
-  shade.style.setProperty('--shade-softness', `${value.softness}px`);
-  shade.dataset.softEdges = String(value.softness > 0);
+  dimmingMask.configure(value);
   document.getElementById('dimming-enabled').checked = value.enabled;
   document.getElementById('dimming-level').value = String(value.level);
   document.getElementById('dimming-softness').value = String(value.softness);
@@ -1363,14 +1686,16 @@ function showDimmingSettings(value) {
 
 function refreshDimmingLabels() {
   const level = Number(document.getElementById('dimming-level').value),
-    softness = Number(document.getElementById('dimming-softness').value);
+    softness = document.getElementById('dimming-softness');
   document.getElementById('dimming-level-value').textContent = new Intl.NumberFormat(ui.language, {
     style: 'percent',
     maximumFractionDigits: 0,
   }).format(level / 100);
-  document.getElementById('dimming-softness-value').textContent = ui.text('{value} px', {
-    value: new Intl.NumberFormat(ui.language).format(softness),
+  const softnessText = ui.text('{value} px', {
+    value: new Intl.NumberFormat(ui.language).format(dimmingFeatherWidth(Number(softness.value))),
   });
+  document.getElementById('dimming-softness-value').textContent = softnessText;
+  softness.setAttribute('aria-valuetext', softnessText);
 }
 
 function updateDimming() {
@@ -1396,7 +1721,8 @@ function sizeInput() {
   }
   elements.message.style.height = '29px';
   const maximum = innerHeight <= 400 ? 29 : innerHeight <= 540 ? 48 : 67;
-  elements.message.style.height = `${Math.max(29, Math.min(maximum, elements.message.scrollHeight))}px`;
+  if (elements.message.value && maximum > 29)
+    elements.message.style.height = `${Math.max(29, Math.min(maximum, elements.message.scrollHeight))}px`;
   scheduleRegions();
 }
 
@@ -1421,6 +1747,7 @@ function setPacketOrigin(origin) {
       initiative: 'CAPRI // INITIATIVE',
       screen: 'YOU // SNAPSHOT',
       'avatar-click': 'CAPRI',
+      'chess-reaction': 'Chess',
     }[origin] ?? 'YOU';
   packetOriginLabel.textContent = ui.text(packetOrigin);
 }
@@ -1475,13 +1802,32 @@ async function showAvatar(selection) {
   }
 }
 
-let spriteReaction, spriteReactionTimer, poseSettle;
+let poseSettle;
 const avatarVisemes = new AvatarVisemes();
 const portraitMouth = new AvatarMouthLayer(elements.sprite);
+const portraitWave = new AvatarWave(elements['sprite-region'], {
+  canPlay: () => avatarDetachPhase === 'attached' && !presence.sleeping && !spriteDrag,
+  onChange: () => {
+    if (portraitWave.image) presence.reveal();
+    redrawAvatar();
+    signalFx?.invalidate();
+  },
+});
+const cameraPublisher = new CameraFramePublisher({
+  image: () =>
+    avatarDetachPhase === 'attached'
+      ? (portraitWave.image ?? portraitMouth.image(headpat.image(elements.sprite)))
+      : elements.sprite,
+  send: (frame) => api.publishCameraFrame(frame),
+  sendPreview: (frame) => api.publishCameraPreview(frame),
+  loadBackground: (revision) => api.callCameraBackgroundImage(revision),
+});
+window.addEventListener('pagehide', () => cameraPublisher.stop(), { once: true });
 let mouthShape = 'closed',
   desktopMouth;
 function animateCharacter(now, snapshot, reduced) {
   if (avatarDetachPhase !== 'attached' && companionSettings?.detachedStyle === 'dialogue') return;
+  if (startupIntro?.active && presence.sleeping) startupIntro.cancel();
   if (startupIntro?.active) {
     musicNotes?.clear();
     startupIntro.tick(now);
@@ -1503,20 +1849,13 @@ function animateCharacter(now, snapshot, reduced) {
     musicNotes?.clear();
     return;
   }
-  if (presence.sleeping) {
-    const label = document.getElementById('sleep-indicator');
-    label.textContent = sleepCaption(reduced ? 1500 : now - sleepAt);
-    const box = elements['sprite-region'].getBoundingClientRect();
-    const origin = document.getElementById('companion').getBoundingClientRect();
-    label.style.left = `${Math.min(innerWidth - 95, Math.max(16, box.x - origin.x + box.width * 0.7))}px`;
-    label.style.top = `${Math.max(92, box.y - origin.y + box.height * 0.12)}px`;
-  }
   const state = director.tick(now, {
     expanded: detached || snapshot.expanded,
     active: Boolean(activeTurnId),
     typing: Boolean(elements.message.value.trim() || microphoneText),
     speaking: presence.speaking,
     dragging: Boolean(spriteDrag || dragPointer !== null),
+    heldFrame: avatarDetachPhase === 'attached' ? headpat.frameId : null,
     reduced: reduced || startupIntro?.pending,
     sleeping: presence.sleeping,
   });
@@ -1524,13 +1863,13 @@ function animateCharacter(now, snapshot, reduced) {
   // Moving Capri or her window changes placement, not the current music pose.
   const musicActive = Boolean(
     musicAnimationReady(musicState) &&
+      !portraitWave.image &&
       !presence.sleeping &&
       !activeTurnId &&
       !elements.message.value.trim() &&
       !microphoneText &&
-      !spriteReaction &&
       !startupIntro?.pending &&
-      headpat.image(elements.sprite) === elements.sprite,
+      !headpat.frameId,
   );
   if (musicActive && frameCatalog.has('music-floor')) {
     state.frameId = 'music-floor';
@@ -1555,10 +1894,6 @@ function animateCharacter(now, snapshot, reduced) {
       clip: document.getElementById('avatar-viewport').getBoundingClientRect(),
     });
   else musicNotes?.clear();
-  if (spriteReaction && frameCatalog.has(spriteReaction) && !presence.sleeping && !spriteDrag) {
-    state.frameId = spriteReaction;
-    state.activity = 'reaction';
-  }
   const effect = document.getElementById('avatar-effect');
   effect.hidden = detached || !state.effect || !snapshot.expanded;
   if (!effect.hidden) {
@@ -1590,8 +1925,15 @@ function animateCharacter(now, snapshot, reduced) {
         return;
       if (ticket !== frameTicket || state.revision !== avatarRevision) return;
       const poseChanged = renderedFrame && frame.pose !== renderedFrame.pose;
+      const sleepTransition = frame.id === 'pose-sleep' || renderedFrame?.id === 'pose-sleep';
       const previousFace =
-        poseChanged && avatarDetachPhase === 'attached' && !spriteDrag
+        poseChanged &&
+        !sleepTransition &&
+        !portraitWave.image &&
+        avatarDetachPhase === 'attached' &&
+        !spriteDrag &&
+        !avatarZoom &&
+        avatarPlacement.framing !== 'full'
           ? avatarFacePoint(
               avatarPlacement,
               avatarViewport(),
@@ -1638,7 +1980,9 @@ function animateCharacter(now, snapshot, reduced) {
         }[state.activity];
       setAvatarExpression(activity ?? avatars.get(state.choiceId)?.label ?? frame.label);
       if (avatarDetachPhase === 'attached') redrawAvatar();
-      if (poseChanged && avatarDetachPhase === 'attached') centerHomeAvatar();
+      if (sleepTransition) cancelAvatarCentering();
+      else if (poseChanged && avatarDetachPhase === 'attached') centerHomeAvatar();
+      signalFx?.invalidate();
       if (reviewedTransition && !reduced && avatarDetachPhase === 'attached') {
         poseSettle?.cancel();
         poseSettle = document
@@ -1669,6 +2013,48 @@ function notice(text = '', severity = 'error') {
   elements.notice.hidden = !noticeSource;
   scheduleRegions();
 }
+const wildTabNotice = document.getElementById('wild-tab-notice');
+const wildTabMessage = document.getElementById('wild-tab-message');
+const wildTabReaction = document.getElementById('wild-tab-reaction');
+const wildTabKeep = document.getElementById('wild-tab-keep');
+const wildTabCountdown = document.getElementById('wild-tab-countdown');
+let wildPrompt, wildCountdownAnimation;
+wildTabKeep.onclick = () => {
+  if (wildPrompt) void api.keepWildTab(wildPrompt).catch((error) => notice(error.message));
+};
+function renderWildTabPrompt(pending) {
+  wildCountdownAnimation?.cancel();
+  wildPrompt = pending?.id;
+  wildTabNotice.hidden = !pending;
+  wildTabKeep.hidden = !pending;
+  wildTabCountdown.hidden = !pending;
+  wildTabReaction.hidden = true;
+  wildTabReaction.textContent = '';
+  if (pending) {
+    wildTabMessage.textContent = ui.text('I’m about to close {service}.', {
+      service: pending.service,
+    });
+    wildCountdownAnimation = wildTabCountdown.animate(
+      [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+      { duration: pending.graceMs, fill: 'forwards' },
+    );
+    requestAnimationFrame(() => {
+      if (wildPrompt === pending.id && wildTabKeep.checkVisibility({ visibilityProperty: true }))
+        void api.wildTabPromptShown(pending.id).catch(() => {});
+    });
+  }
+  scheduleRegions();
+}
+function renderInstalledVersion(status) {
+  const version = status?.current;
+  if (typeof version !== 'string') return;
+  document.getElementById('capri-header-version').textContent = version
+    .replace(/^v/u, '')
+    .replace(/^(\d+\.\d+\.\d+)-experimental\.(\d+)$/u, '$1E$2');
+  const label = document.getElementById('capri-version');
+  label.textContent = version;
+  label.hidden = false;
+}
 function renderMicrophoneLabel(value) {
   const label =
     value.status === 'listening'
@@ -1687,10 +2073,12 @@ function renderMicrophoneLabel(value) {
     language + ' // ' + ui.text(label) + (microphoneText ? '\n' + microphoneText : '');
 }
 function refreshInterface() {
+  voiceVolumeMenu.render();
   thinkingMode.refresh();
   internetMode.refresh();
   renderInferenceLabel(inference, ui);
   if (!inferencePicker.menu.hidden && inferencePicker.value) inferencePicker.render();
+  if (companionLocale !== ui.language) guide.refresh();
   if (companionLocale !== ui.language) {
     companionLocale = ui.language;
     setAvatarExpression(avatarExpression);
@@ -1714,23 +2102,7 @@ function refreshInterface() {
   if (initiativePanel.currentStatus) initiativePanel.status(initiativePanel.currentStatus);
   screenPanel?.refreshLocale();
   memoryHUD.refreshLocale();
-  for (const view of messages.values()) {
-    historyAttachments.render(view.attachments, view.message.attachments);
-    internetMode.renderSources(
-      view.sources,
-      view.message.role === 'assistant' ? view.message.webSources : [],
-      { turnId: view.message.turnId },
-    );
-    view.node.querySelector('.message-label').textContent =
-      view.message.role === 'user' ? ui.text('You') : 'Capri';
-    view.status.textContent = ui.text(
-      view.message.status === 'interrupted'
-        ? 'Stopped'
-        : view.message.status === 'error'
-          ? 'Response incomplete'
-          : '',
-    );
-  }
+  for (const id of messageViews.keys()) renderHistoryMessage(messages.get(id), true);
   controls();
   updateAvatarDetachButton();
   scheduleRegions();
@@ -1748,6 +2120,7 @@ function controls() {
     callSpeechPending ||
     Boolean(activeTurnId) ||
     languagePanel.installation?.phase === 'installing';
+  updateHistoryClear();
   internetMode.setReady(ready);
   internetMode.setBusy(busy || Boolean(attachmentComposer?.pending));
   const draft = elements.message.value.trim();
@@ -1770,15 +2143,21 @@ function controls() {
     if (attachmentComposer.items.length && backend.phase !== 'ready') elements.send.disabled = true;
   }
   elements.reconnect.hidden = backend.phase !== 'offline' || busy;
-  elements.status.textContent = ui.text(
+  elements.status.classList.toggle('sr-only', elements.reconnect.hidden);
+  if (!elements.reconnect.hidden) {
+    const label = ui.text(
+      backend.code === 'CAPRI_LOCAL_MODEL_SETUP_REQUIRED' ? 'Language model' : 'Reconnect',
+    );
+    if (elements.reconnect.textContent !== label) elements.reconnect.textContent = label;
+  }
+  const status = ui.text(
     activeTurnId
-      ? pendingSpotifyTools.size
-        ? 'Working with Spotify…'
-        : 'Capri is replying…'
+      ? (pendingMusicTools.values().next().value ?? 'Capri is replying…')
       : voiceBusy
         ? 'Capri is speaking…'
         : backend.message,
   );
+  if (elements.status.textContent !== status) elements.status.textContent = status;
   document.body.dataset.phase = backend.phase;
   document.body.dataset.replying = String(Boolean(activeTurnId));
   document.body.dataset.voiceBusy = String(voiceBusy);
@@ -1841,7 +2220,10 @@ function publishAvatarComposer(force = false) {
     draft: elements.message.value,
     draftRevision: miniDraftRevision,
     canSend: !elements.send.disabled,
-    canAttach: !attachmentComposer.button.disabled,
+    canAttach:
+      skillState['capri.attachment-viewer']?.enabled === true &&
+      !attachmentComposer.button.disabled,
+    showAttach: showComposerSkill(skillState, 'capri.attachment-viewer'),
     busy: Boolean(
       submitting ||
         activeTurnId ||
@@ -1850,12 +2232,18 @@ function publishAvatarComposer(force = false) {
         languagePanel.installation?.phase === 'installing',
     ),
     attachments: attachmentComposer.items.map(({ id, name }) => ({ id, name })),
-    thinking: thinkingMode.snapshot(),
-    internet: internetMode.snapshot(),
+    thinking: {
+      ...thinkingMode.snapshot(),
+      visible: showComposerSkill(skillState, 'capri.reasoning'),
+    },
+    internet: {
+      ...internetMode.snapshot(),
+      visible: showComposerSkill(skillState, 'capri.web-search'),
+    },
     microphone: {
       loading,
       listening,
-      disabled: headerMic.disabled || loading,
+      disabled: skillState['capri.microphone']?.enabled !== true || headerMic.disabled || loading,
       label: ui.text(
         loading ? 'Preparing speech recognition…' : listening ? 'Stop voice input' : 'Speak now',
       ),
@@ -1940,15 +2328,67 @@ function scrollToLatest() {
   if (followOutput) elements.messages.scrollTop = elements.messages.scrollHeight;
 }
 
+function updateHistoryClear() {
+  elements['history-clear'].disabled =
+    !ready ||
+    backend.phase !== 'ready' ||
+    submitting ||
+    Boolean(activeTurnId) ||
+    clearingHistory ||
+    messages.size === 0;
+}
+
+function labelCopyButton(button) {
+  const label = ui.text(button.hasAttribute('data-copied') ? 'Message copied' : 'Copy message');
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
 function putMessage(message) {
-  let view = messages.get(message.id);
+  if (!messages.has(message.id)) latestMessageId = message.id;
+  messages.set(message.id, message);
+  if (message.role === 'assistant' && message.turnId === activeTurnId)
+    activeAssistantId = message.id;
+  if (!elements['history-panel'].hidden) {
+    renderHistoryMessage(message);
+    scrollToLatest();
+  }
+  elements['history-empty'].hidden = messages.size > 0;
+  updateHistoryClear();
+}
+
+function renderHistoryMessage(message, refreshLocale = false) {
+  let view = messageViews.get(message.id);
   if (!view) {
     const node = document.createElement('article');
     node.className = 'message';
     node.dataset.role = message.role;
     const label = document.createElement('div');
     label.className = 'message-label';
-    label.textContent = message.role === 'user' ? ui.text('You') : 'Capri';
+    const heading = document.createElement('div');
+    heading.className = 'message-heading';
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'message-copy';
+    copy.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5h8v9H5zM3 11H2V2h8v1"/><path d="m3 8 3 3 7-7"/></svg>`;
+    let resetCopy;
+    const { id } = message;
+    copy.onclick = async () => {
+      try {
+        if (!(await api.copyMessage(id))) throw new Error();
+        copy.dataset.copied = '';
+        labelCopyButton(copy);
+        elements.announcement.textContent = ui.text('Message copied');
+        clearTimeout(resetCopy);
+        resetCopy = setTimeout(() => {
+          delete copy.dataset.copied;
+          labelCopyButton(copy);
+        }, 1500);
+      } catch {
+        notice('Could not copy the message.', 'warning');
+      }
+    };
+    heading.append(label, copy);
     const text = document.createElement('p');
     text.className = 'message-text';
     text.dir = 'auto';
@@ -1960,13 +2400,18 @@ function putMessage(message) {
     const sources = document.createElement('section');
     sources.className = 'message-web-sources';
     sources.hidden = true;
-    node.append(label, attachments, text, sources, status);
+    node.append(heading, attachments, text, sources, status);
     elements.messages.append(node);
-    view = { node, text, attachments, sources, status, message: { ...message } };
-    messages.set(message.id, view);
+    view = { node, label, text, attachments, sources, status, copy };
+    messageViews.set(message.id, view);
+    refreshLocale = true;
   }
-  view.message = { ...message };
-  view.text.textContent = message.text;
+  if (refreshLocale) {
+    view.label.textContent = message.role === 'user' ? ui.text('You') : 'Capri';
+    labelCopyButton(view.copy);
+  }
+  if (view.text.textContent !== message.text) view.text.textContent = message.text;
+  view.copy.disabled = !message.text.trim() || message.status === 'streaming';
   historyAttachments.render(view.attachments, message.attachments);
   internetMode.renderSources(view.sources, message.role === 'assistant' ? message.webSources : [], {
     turnId: message.turnId,
@@ -1979,11 +2424,32 @@ function putMessage(message) {
         ? 'Response incomplete'
         : '',
   );
-  elements['history-empty'].hidden = messages.size > 0;
-  scrollToLatest();
 }
 
+let interfaceLanguageRevision = 0;
 function onEvent(event) {
+  if (event.type === 'window.portrait-fallback') {
+    signalFx?.crt.disableForSession();
+    return;
+  }
+  if (event.type === 'window.reply-resize') {
+    beginNativeReplyMotion(event);
+    return;
+  }
+  if (event.type === 'skills.settings') {
+    skillState = event.settings;
+    if (!skillState['capri.music']?.enabled && musicClient.run) musicClient.stop(false);
+    if (event.changed === 'capri.attachment-viewer' && !skillState[event.changed]?.enabled)
+      attachmentComposer.clear();
+    skillButtons.render(event.settings);
+    voiceVolumeMenu.position();
+    publishAvatarComposer();
+    return;
+  }
+  if (event.type === 'coding.settings') {
+    showCodingMode(event);
+    return;
+  }
   if (event.type === 'application.access') {
     showApplicationAccess(event.settings);
     return;
@@ -2001,9 +2467,24 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'music.status') {
+    const wasHearingMusic = musicState.hearingMusic;
+    const wasReady = musicAnimationReady(musicState);
     musicState = { ...musicState, ...event };
     musicClient.setState(event);
     renderMusicState();
+    // Decode while BPM is being acquired, without selecting a music pose yet.
+    if (!wasHearingMusic && musicState.hearingMusic)
+      frameImages?.get('music-floor').catch(() => {});
+    if (!wasReady && musicAnimationReady(musicState) && ready)
+      animateCharacter(
+        performance.now(),
+        presence.snapshot(),
+        matchMedia('(prefers-reduced-motion: reduce)').matches,
+      );
+    return;
+  }
+  if (event.type === 'music.stop-requested') {
+    if (musicClient.run) musicClient.stop(false);
     return;
   }
   if (event.type === 'avatar.composer.action') {
@@ -2037,23 +2518,8 @@ function onEvent(event) {
       return;
     }
     if (event.pulse) showAvatarTap(event.count, event.tone);
-    const localized = ['reviewed_pose', 'reviewed_music'].includes(renderedFrame?.kind);
-    if (localized && avatarDetachPhase === 'attached')
-      headpat.react(elements.sprite, renderedFrame.id, event.tone);
-    spriteReaction = localized
-      ? undefined
-      : {
-          affectionate: 'happy',
-          curious: 'skeptical',
-          neutral: 'attentive',
-          boundary: 'annoyed',
-        }[event.tone];
-    signalFx?.invalidate();
-    clearTimeout(spriteReactionTimer);
-    spriteReactionTimer = setTimeout(() => {
-      spriteReaction = undefined;
-      signalFx?.invalidate();
-    }, 740);
+    if (event.part !== 'head' && avatarDetachPhase === 'attached' && !headpat.hearts)
+      headpat.react(elements.sprite, renderedFrame?.id, event.tone);
     return;
   }
   if (event.type === 'avatar.detach') {
@@ -2066,13 +2532,11 @@ function onEvent(event) {
       preset !== 'off' &&
       ['leaving', 'teleporting', 'returning'].includes(event.phase)
     ) {
-      try {
-        if (!screenshotAudioContext || screenshotAudioContext.state === 'closed')
-          screenshotAudioContext = new AudioContext();
-        playTeleportSound(screenshotAudioContext, preset);
-      } catch {
-        /* The animation still completes when the audio device is unavailable. */
-      }
+      void cueAudioContext()
+        .then((context) => {
+          if (context) playTeleportSound(context, preset);
+        })
+        .catch(() => {});
     }
     return;
   }
@@ -2081,6 +2545,7 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'voice.warning') {
+    if (event.turnId) replyVisibility.protect(event.turnId);
     notice(event.message, 'warning');
     return;
   }
@@ -2175,6 +2640,7 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'updates.status') {
+    renderInstalledVersion(event);
     updatesPanel.show(event);
     updateNotification.show(event);
     scheduleRegions();
@@ -2199,11 +2665,11 @@ function onEvent(event) {
   }
   if (event.type === 'companion.settings') {
     companionSettings = event.settings;
+    applyWindowLayout(event.settings);
     replyVisibility.configure(event.settings);
     presence.expandOnReply = event.settings.expandOnReply !== false;
     memoryHUD.configure(event.settings);
     signalFx?.configure(event.settings);
-    buttonFeedback.configure(event.settings.buttonFeedback);
     companionPanel.show(event.settings);
     wakeFeedback.configure(event.settings, () => api.wakeAudio());
     if (event.reset === true) {
@@ -2217,6 +2683,13 @@ function onEvent(event) {
   }
   if (event.type === 'monitor.error') {
     notice(event.message);
+    return;
+  }
+  if (event.type === 'chess.explain') {
+    const draft = elements.message.value.trimEnd();
+    elements.message.value = draft ? `${draft}\n\n${event.draft}` : event.draft;
+    elements.message.dispatchEvent(new Event('input', { bubbles: true }));
+    elements.message.focus();
     return;
   }
   if (event.type === 'settings.renderer-lost') {
@@ -2233,15 +2706,25 @@ function onEvent(event) {
     attachmentComposer?.clear();
     voicePlayer.stop();
     subtitleController.clear();
+    if (elements['history-panel'].contains(document.getSelection()?.anchorNode))
+      document.getSelection().removeAllRanges();
     messages.clear();
+    messageViews.clear();
+    latestMessageId = activeAssistantId = null;
     elements.messages.replaceChildren();
     elements['history-empty'].hidden = false;
+    updateHistoryClear();
     setPacketOrigin();
     setPacketInput();
     elements['subtitle-text'].textContent = '';
     return;
   }
+  if (event.type === 'microphone.gain') voicePlayer.setMicrophoneGain(event.microphoneGain);
   if (microphoneClient.event(event)) return;
+  if (event.type === 'audio-routing.changed') {
+    applyAudioRouting(event);
+    return;
+  }
   if (event.type === 'voice.settings') {
     showVoiceSettings(event);
     controls();
@@ -2261,6 +2744,8 @@ function onEvent(event) {
   }
   if (event.type === 'speech.settings') {
     speechPanel.show(event.settings);
+    microphoneClient.settings({ microphoneGain: event.settings.microphoneGain });
+    voicePlayer.setMicrophoneGain(event.settings.microphoneGain);
     return;
   }
   if (event.type === 'open-file-access') {
@@ -2334,6 +2819,36 @@ function onEvent(event) {
     screenPanel.observation(event.settings);
     return;
   }
+  if (event.type === 'avatar.observation') {
+    if (!presence.sleeping && avatarDetachPhase === 'attached') {
+      if (presence.snapshot().expanded)
+        playAvatarObservation(elements['sprite-region'], event.kind, currentAvatarFrameId());
+      else playAvatarObservation(document.getElementById('compact-status'), event.kind);
+    }
+    return;
+  }
+  if (event.type === 'avatar.wave') {
+    if (portraitWave.available()) {
+      startupIntro?.cancel();
+      headpat.clear();
+      presence.reveal();
+      signalFx?.invalidate();
+      void portraitWave.play();
+    }
+    return;
+  }
+  if (event.type === 'wild-tabs.prompt') {
+    renderWildTabPrompt(event.pending);
+    return;
+  }
+  if (event.type === 'wild-tabs.reaction') {
+    if (wildPrompt !== event.id || wildTabNotice.hidden) return;
+    wildTabReaction.textContent = event.text;
+    wildTabReaction.hidden = false;
+    if (!presence.sleeping) director?.react(event.expression, performance.now(), 2200);
+    scheduleRegions();
+    return;
+  }
   if (event.type === 'screen.clip-request') {
     void screenPanel.clipFrame(event);
     return;
@@ -2358,9 +2873,18 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'languages') {
-    languagePanel.show(event.settings);
-    modelsPanel.setConversationLanguage(event.settings.conversation);
-    updateNotification.refresh();
+    const revision = ++interfaceLanguageRevision;
+    void prepareInterfaceLocale(event.settings.interface)
+      .then(() => {
+        if (revision !== interfaceLanguageRevision) return;
+        languagePanel.show(event.settings);
+        skillButtons.render();
+        modelsPanel.setConversationLanguage(event.settings.conversation);
+        updateNotification.refresh();
+      })
+      .catch((error) => {
+        if (revision === interfaceLanguageRevision) notice(error.message);
+      });
     return;
   }
   if (event.type === 'speech-install.status') {
@@ -2383,6 +2907,14 @@ function onEvent(event) {
     voicePlayer.begin(event.turnId, { effects: event.effects });
     voiceBusy = true;
     controls();
+    return;
+  }
+  if (event.type === 'call-camera.state') {
+    cameraPublisher.setState(event.state);
+    return;
+  }
+  if (event.type === 'call-camera.preview') {
+    cameraPublisher.setPreview(event.enabled);
     return;
   }
   if (event.type === 'call-audio.reset') {
@@ -2411,6 +2943,8 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'voice.audio') {
+    if (voicePlayer.turnId === event.turnId && voicePlayer.sequence === event.sequence)
+      replyVisibility.playback(event.turnId, true);
     voicePlayer.accept(event);
     return;
   }
@@ -2439,8 +2973,9 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'backend') {
-    backend = { phase: event.phase, message: event.message };
+    backend = { phase: event.phase, message: event.message, code: event.code };
     controls();
+    resumeRestartedMicrophone();
     return;
   }
   if (event.type === 'power.state') {
@@ -2458,10 +2993,25 @@ function onEvent(event) {
   }
   if (event.type === 'avatar.layout') {
     endSpriteDrag();
-    setPlacement(event.layout, false);
+    const target = validateAvatarLayout(event.layout);
+    if (event.reset) {
+      presence.reveal();
+      signalFx?.invalidate();
+      setPlacement(target, false);
+    } else if (
+      placementReady &&
+      target.framing === avatarPlacement.framing &&
+      target.zoom !== avatarPlacement.zoom
+    ) {
+      animateAvatarZoom(target);
+    } else {
+      setPlacement(target, false);
+    }
     return;
   }
   if (event.type === 'turn.started') {
+    if (!responsePaintStarts.has(event.turnId))
+      responsePaintStarts.set(event.turnId, performance.now());
     replyVisibility.update(
       { turnId: event.turnId, text: '', status: 'streaming' },
       Boolean(
@@ -2474,7 +3024,7 @@ function onEvent(event) {
     thinkingMode.begin(event.turnId);
     internetMode.begin(event.turnId);
     if (event.source === 'attachment') attachmentComposer?.clear();
-    pendingSpotifyTools.clear();
+    pendingMusicTools.clear();
     director?.attend(performance.now(), true);
     frameTicket++;
     wantedFrame = '';
@@ -2489,8 +3039,13 @@ function onEvent(event) {
     presence.voiceBusy = voiceBusy;
     setPacketOrigin(event.source);
     if (event.user?.text != null) setPacketInput(event.user.text);
-    else setPacketInput('', event.source === 'avatar-click' ? '' : 'A thought of her own.');
+    else
+      setPacketInput(
+        '',
+        ['avatar-click', 'chess-reaction'].includes(event.source) ? '' : 'A thought of her own.',
+      );
     activeTurnId = event.turnId;
+    activeAssistantId = null;
     followOutput = true;
     notice();
     if (event.user) putMessage(event.user);
@@ -2506,42 +3061,62 @@ function onEvent(event) {
       event.phase === 'ready' &&
       Array.isArray(event.sources)
     ) {
-      const view = [...messages.values()].find(
-        (item) => item.message.turnId === event.turnId && item.message.role === 'assistant',
-      );
-      if (view) putMessage({ ...view.message, webSources: event.sources });
+      const message = messages.get(activeAssistantId);
+      if (message) putMessage({ ...message, webSources: event.sources });
     }
     return;
   }
   if (thinkingMode.event(event)) return;
   if (event.type === 'turn.tool') {
-    if (event.turnId === activeTurnId && event.tool === 'spotify_control') {
-      if (event.phase === 'start') pendingSpotifyTools.add(event.callId);
-      else pendingSpotifyTools.delete(event.callId);
+    if (
+      event.turnId === activeTurnId &&
+      ['spotify_control', 'youtube_music_control'].includes(event.tool)
+    ) {
+      if (event.phase === 'start')
+        pendingMusicTools.set(
+          event.callId,
+          event.tool === 'spotify_control'
+            ? 'Working with Spotify…'
+            : 'Working with YouTube Music…',
+        );
+      else pendingMusicTools.delete(event.callId);
       controls();
     }
     return;
   }
   if (event.type === 'turn.delta') {
     presence.text(event.turnId);
-    const view = [...messages.values()].find(
-      (item) => item.message.turnId === event.turnId && item.message.role === 'assistant',
-    );
-    if (view) {
-      const message = { ...view.message, text: view.message.text + event.text };
+    const current = messages.get(activeAssistantId);
+    if (current) {
+      const firstVisibleText = !current.text;
+      const message = { ...current, text: current.text + event.text };
       putMessage(message);
       showSubtitles(message);
+      if (firstVisibleText && document.visibilityState === 'visible') {
+        const started = responsePaintStarts.get(event.turnId);
+        responsePaintStarts.delete(event.turnId);
+        if (started !== undefined)
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              void api
+                .responsePainted?.({ id: event.turnId, elapsedMs: performance.now() - started })
+                .catch(() => {});
+            }),
+          );
+      }
     }
     return;
   }
   if (['turn.completed', 'turn.failed', 'turn.cancelled'].includes(event.type)) {
-    pendingSpotifyTools.clear();
+    pendingMusicTools.clear();
     if (event.type === 'turn.completed' && event.assistant?.text?.trim())
       presence.text(event.turnId);
     presence.finish(event.turnId);
     putMessage(event.assistant);
     showSubtitles(event.assistant);
     activeTurnId = null;
+    activeAssistantId = null;
+    responsePaintStarts.delete(event.turnId);
     notice(event.warning || (event.type === 'turn.failed' ? event.message : ''));
     elements.announcement.textContent = ui.text(
       event.type === 'turn.completed' ? 'Capri has replied.' : event.message,
@@ -2557,7 +3132,8 @@ attachmentComposer = new AttachmentComposer({
     sizeInput();
     controls();
   },
-  canAttach: () => !attachmentComposer.button.disabled,
+  canAttach: () =>
+    skillState['capri.attachment-viewer']?.enabled === true && !attachmentComposer.button.disabled,
   isRemote: () => Boolean(inference?.remote),
   canSee: () => attachmentVision,
 });
@@ -2575,6 +3151,9 @@ async function send() {
   api.stopVoice().catch(() => {});
   if (voiceSettings.enabled) voicePlayer.unlock().catch(() => {});
   const id = crypto.randomUUID();
+  responsePaintStarts.set(id, performance.now());
+  if (responsePaintStarts.size > 32)
+    responsePaintStarts.delete(responsePaintStarts.keys().next().value);
   elements.message.value = '';
   sizeInput();
   try {
@@ -2592,7 +3171,13 @@ async function send() {
         attachmentComposer.message = result.message;
         attachmentComposer.render();
       }
-    } else await api.send({ id, text, thinking, internet });
+    } else {
+      const result = await api.send({ id, text, thinking, internet });
+      if (result?.ok === false) {
+        if (!elements.message.value) elements.message.value = text;
+        notice(result.message);
+      }
+    }
   } catch (error) {
     if (!activeTurnId) {
       elements.message.value = text;
@@ -2609,26 +3194,76 @@ async function send() {
 
 const visualRegionSelector = '#handle, #input-dock, #subtitle-stage, .resource-warning';
 
+function applyWindowLayout({ windowLayout = 'vertical', horizontalMonitorPosition = 'between' }) {
+  const state = document.body.dataset;
+  if (
+    state.windowLayout === windowLayout &&
+    state.horizontalMonitorPosition === horizontalMonitorPosition
+  )
+    return;
+  state.windowLayout = windowLayout;
+  state.horizontalMonitorPosition = horizontalMonitorPosition;
+  redrawAvatar();
+  if (subtitleController.state.id) showSubtitles(subtitleController.state);
+}
+
 function publishRegions() {
   regionsFrame = null;
-  const { avatarDock, presence: mode } = document.body.dataset;
+  const { avatarDock, avatarDetach, presence: mode, windowLayout } = document.body.dataset;
+  const homePortrait =
+    mode === 'portrait' &&
+    avatarDetach === 'attached' &&
+    avatarDock !== 'compact' &&
+    elements['history-panel'].hidden;
+  const horizontalPortrait = homePortrait && windowLayout === 'horizontal';
+  const verticalPortrait = homePortrait && !horizontalPortrait;
+  const wasVertical = document.body.hasAttribute('data-vertical-portrait');
+  const layoutChanged =
+    document.body.hasAttribute('data-horizontal-portrait') !== horizontalPortrait;
+  document.body.toggleAttribute('data-horizontal-portrait', horizontalPortrait);
+  document.body.toggleAttribute('data-vertical-portrait', verticalPortrait);
+  if (horizontalPortrait) {
+    if (inputDock.nextElementSibling !== dockTelemetry) inputDock.after(dockTelemetry);
+  } else if (callAudioDock.previousElementSibling !== dockTelemetry) {
+    callAudioDock.before(dockTelemetry);
+  }
+  if (layoutChanged) {
+    sizeInput();
+    if (subtitleController.state.id) showSubtitles(subtitleController.state);
+  }
+  guide.scheduleLayout();
   const compact = mode === 'core' || avatarDock === 'compact';
-  // Collapsing the reply preserves the native window size and portrait layout.
-  // Shade only the remaining UI instead of its now-empty reserved reply area.
-  const fitBackdrop = compact || document.body.dataset.replyHidden === 'true';
-  const modal = confirmDialog.dialog.open;
+  const modal = confirmDialog.dialog.open || guide.active;
+  document.body.toggleAttribute('data-window-resizable', mode === 'portrait' && !compact && !modal);
+  const replyHidden = document.body.dataset.replyHidden === 'true';
+  if (
+    (wasVertical && (!verticalPortrait || modal) && (replyNativeMotion || replyChangePending)) ||
+    (layoutChanged && replyFade)
+  )
+    settleReplyPresentation(replyHidden);
+  const replyCollapsed = verticalPortrait && replyHidden && !modal;
+  const reply = document.getElementById('subtitle-frame');
+  reply.toggleAttribute(
+    'data-hit-region',
+    horizontalPortrait && !replyHidden && reply.scrollHeight > reply.clientHeight + 1,
+  );
+  const fitBackdrop = compact || replyHidden || windowLayout === 'horizontal';
   const viewport = { width: innerWidth, height: innerHeight };
   const rectangle = (element) => {
     const rect = element.getBoundingClientRect();
     const notifications =
       mode === 'core' ? element.closest('.dock-notifications')?.getBoundingClientRect() : null;
-    const x = Math.max(rect.left, notifications?.left ?? rect.left);
-    const y = Math.max(rect.top, notifications?.top ?? rect.top);
+    const clip =
+      element
+        .closest('#reply-slot[data-resizing], body[data-presence="portrait"] #quick-controls')
+        ?.getBoundingClientRect() ?? notifications;
+    const x = Math.max(rect.left, clip?.left ?? rect.left);
+    const y = Math.max(rect.top, clip?.top ?? rect.top);
     return {
       x,
       y,
-      width: Math.min(rect.right, notifications?.right ?? rect.right) - x,
-      height: Math.min(rect.bottom, notifications?.bottom ?? rect.bottom) - y,
+      width: Math.min(rect.right, clip?.right ?? rect.right) - x,
+      height: Math.min(rect.bottom, clip?.bottom ?? rect.bottom) - y,
     };
   };
   const measured = [
@@ -2639,7 +3274,12 @@ function publishRegions() {
     ),
   ]
     .filter((element) => getComputedStyle(element).visibility === 'visible')
-    .map((element) => ({ hit: element.hasAttribute('data-hit-region'), rect: rectangle(element) }));
+    .map((element) => ({
+      hit:
+        element.hasAttribute('data-hit-region') && !element.closest('#reply-slot[data-resizing]'),
+      resizeEdge: element.dataset.resizeEdge,
+      rect: rectangle(element),
+    }));
   // Only the actual answer text is interactive for deliberate selection/copy.
   // The surrounding transparent subtitle stage still passes desktop clicks through.
   const controls = measured
@@ -2668,8 +3308,9 @@ function publishRegions() {
         ),
     );
   const shade = document.getElementById('window-shade');
-  const backdrop = measured.map(({ rect }) => rect);
-  const bounds = shadeBounds(backdrop, viewport, fitBackdrop);
+  const origin = shade.parentElement.getBoundingClientRect();
+  const backdrop = measured.filter(({ resizeEdge }) => !resizeEdge).map(({ rect }) => rect);
+  const bounds = shadeBounds(backdrop, viewport, fitBackdrop, origin.y);
   for (const [name, value] of Object.entries({
     left: bounds.x,
     top: bounds.y,
@@ -2677,17 +3318,12 @@ function publishRegions() {
     height: bounds.height,
   }))
     shade.style[name] = value + 'px';
-  dimmingMask.draw(
-    bounds.width,
-    bounds.height,
-    Number(document.getElementById('dimming-softness').value) || 0,
-  );
+  dimmingMask.draw(bounds, origin);
   let footprint;
   if (modal) controls.push({ x: 0, y: 0, ...viewport });
   else if (compact) {
     // Clamp native placement around the dock's resting position, without its float animation.
-    const floatY = Number.parseFloat(document.body.style.getPropertyValue('--float-y')) || 0;
-    const resting = shadeBounds(backdrop, viewport, true, floatY);
+    const resting = shadeBounds(backdrop, viewport, true, origin.y);
     if (resting.width > 0 && resting.height > 0) {
       const x = Math.floor(resting.x);
       // Chromium rounds translated DOM rectangles to its internal subpixel precision.
@@ -2700,8 +3336,15 @@ function publishRegions() {
       };
     }
   }
-  const sprite = avatarHitRegion(elements['sprite-region'].getBoundingClientRect());
-  api.setRegions({ controls, sprite, footprint }).catch(() => {});
+  const sprite = avatarHitRegion(elements['sprite-region'].getBoundingClientRect()) ?? {
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    enabled: false,
+  };
+  const replyMotion = replyChangePending && !modal && !replyMotionPreference.matches;
+  api.setRegions({ controls, sprite, footprint, replyCollapsed, replyMotion }).catch(() => {});
 }
 
 function scheduleRegions() {
@@ -2710,9 +3353,10 @@ function scheduleRegions() {
 
 function startDrag(event) {
   if (event.button !== 0 || event.target.closest('button') || spriteDrag) return;
+  if (replyNativeMotion) settleReplyPresentation(replyVisibility.hidden === true);
   dragPointer = event.pointerId;
   event.currentTarget.setPointerCapture(event.pointerId);
-  api.startDrag().catch(() => {});
+  api.startDrag(event.currentTarget.dataset.resizeEdge).catch(() => {});
 }
 
 function endDrag(event) {
@@ -2722,7 +3366,7 @@ function endDrag(event) {
   api.endDrag().catch(() => {});
 }
 
-for (const element of [elements.handle]) {
+for (const element of [elements.handle, ...document.querySelectorAll('[data-resize-edge]')]) {
   element.addEventListener('pointerdown', startDrag);
   element.addEventListener('pointerup', endDrag);
   element.addEventListener('pointercancel', endDrag);
@@ -2736,7 +3380,6 @@ function togglePresence() {
     .setPresencePinned(presence.pinned)
     .catch(() => notice('Could not save Capri’s presence setting.'));
 }
-document.getElementById('presence-core').addEventListener('click', togglePresence);
 document.getElementById('presence-toggle').addEventListener('click', togglePresence);
 document.getElementById('companion').addEventListener('pointerenter', () => {
   presence.interacting = true;
@@ -2762,7 +3405,7 @@ elements['sprite-region'].addEventListener(
     event.preventDefault();
     const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
     const delta = Math.max(-240, Math.min(240, event.deltaY * units));
-    changeZoom(avatarPlacement.zoom * Math.exp(-delta * 0.0015), {
+    changeZoom(Math.exp(-delta * 0.0015), {
       x: event.clientX,
       y: event.clientY,
     });
@@ -2777,7 +3420,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     endDrag({});
     endSpriteDrag();
-  } else if (subtitleController.state.id) renderSubtitle();
+  } else {
+    if (subtitleController.state.id) renderSubtitle();
+    guide.maybeStart();
+  }
 });
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !modelsPanel.panel.hidden && !confirmDialog.dialog.open) {
@@ -2862,10 +3508,11 @@ elements.message.addEventListener('keydown', (event) => {
   }
 });
 elements.stop.addEventListener('click', stopReply);
-document.getElementById('voice-toggle').addEventListener('click', () => {
+voiceButton.addEventListener('click', async () => {
+  if (!voiceSettings.enabled || voiceSettings.error) voicePlayer.unlock().catch(() => {});
+  await voiceVolumeMenu.flush();
   const enabled = voiceSettings.error ? true : !voiceSettings.enabled;
-  if (enabled) voicePlayer.unlock().catch(() => {});
-  else voicePlayer.stop();
+  if (!enabled) voicePlayer.stop();
   api
     .setVoiceEnabled(enabled)
     .then(showVoiceSettings)
@@ -2889,6 +3536,18 @@ elements['history-toggle'].addEventListener('click', () =>
   setHistory(elements['history-panel'].hidden),
 );
 elements['history-close'].addEventListener('click', () => setHistory(false));
+elements['history-clear'].addEventListener('click', async () => {
+  clearingHistory = true;
+  updateHistoryClear();
+  try {
+    if (await api.resetContext()) elements['history-close'].focus();
+  } catch (error) {
+    notice(error.message, 'warning');
+  } finally {
+    clearingHistory = false;
+    updateHistoryClear();
+  }
+});
 document.getElementById('dimming-close').addEventListener('click', () => setDimmingPanel(false));
 document.getElementById('dimming-enabled').addEventListener('change', updateDimming);
 document.getElementById('dimming-level').addEventListener('input', updateDimming);
@@ -2900,8 +3559,8 @@ document.getElementById('subtitle-collapse').addEventListener('click', () => {
   document.getElementById('subtitle-reveal').focus({ preventScroll: true });
 });
 document.getElementById('subtitle-reveal').addEventListener('click', () => {
+  focusReplyAfterReveal = true;
   replyVisibility.reveal();
-  document.getElementById('subtitle-collapse').focus({ preventScroll: true });
 });
 elements.messages.addEventListener('scroll', () => {
   followOutput =
@@ -2912,12 +3571,23 @@ const regionObserver = new ResizeObserver(() => {
   redrawAvatar();
   scheduleRegions();
 });
+let composerWidth;
+new ResizeObserver(([{ contentRect }]) => {
+  if (contentRect.width === composerWidth) return;
+  composerWidth = contentRect.width;
+  sizeInput();
+}).observe(elements.message.parentElement);
 for (const element of [
   document.body,
   ...document.querySelectorAll(`[data-hit-region], ${visualRegionSelector}`),
+  document.getElementById('portrait-panel'),
   elements['sprite-region'],
 ])
   regionObserver.observe(element);
+for (const scroller of document.querySelectorAll(
+  '.dock-notifications, #process-graphs-hud, #memory-hud, #quick-controls',
+))
+  scroller.addEventListener('scroll', scheduleRegions, { passive: true });
 document.getElementById('clip-open').addEventListener('click', () => {
   if (savedScreenshotId)
     api
@@ -2934,16 +3604,28 @@ document.getElementById('clip-close').addEventListener('click', () => {
   sizeInput();
   scheduleRegions();
 });
+let viewportWidth = innerWidth;
 window.addEventListener('resize', () => {
+  const replyResizing = Boolean(replyNativeMotion);
+  paintNativeReplyMotion();
   endSpriteDrag();
-  sizeInput();
+  if (!replyResizing || innerWidth !== viewportWidth) {
+    viewportWidth = innerWidth;
+    sizeInput();
+    if (subtitleController.state.id) showSubtitles(subtitleController.state);
+  }
   redrawAvatar();
-  if (subtitleController.state.id) showSubtitles(subtitleController.state);
   scheduleRegions();
 });
 document.fonts.ready.then(() => {
   if (subtitleController.state.id) showSubtitles(subtitleController.state);
   scheduleRegions();
+});
+const skillButtons = skillToolbar({
+  ui,
+  openSettings: (section) => api.openSettings(section).catch((error) => notice(error.message)),
+  onLayout: scheduleRegions,
+  inputMic,
 });
 const unsubscribe = api.onEvent(onEvent);
 startupIntro = new StartupIntro({
@@ -2951,6 +3633,8 @@ startupIntro = new StartupIntro({
   api,
   eligible: () =>
     ready &&
+    !guide.active &&
+    !presence.sleeping &&
     presence.snapshot().expanded &&
     document.body.dataset.presence === 'portrait' &&
     avatarDetachPhase === 'attached' &&
@@ -2962,8 +3646,9 @@ startupIntro = new StartupIntro({
   interrupted: () =>
     Boolean(
       activeTurnId ||
+        guide.active ||
         voiceBusy ||
-        presence.sleeping ||
+        (presence.sleeping && backend.phase !== 'starting') ||
         presence.speaking ||
         elements.message.value.trim() ||
         microphoneText ||
@@ -2984,8 +3669,8 @@ signalFx = new SignalFX({
   sprite: elements.sprite,
   getSpriteImage: () =>
     startupIntro?.texture ??
+    portraitWave.image ??
     musicPose.image(portraitMouth.image(headpat.image(elements.sprite)), currentMusicMotion),
-  orb: document.getElementById('presence-core'),
   frame: document.getElementById('portrait-panel'),
   audioLevel: () => voicePlayer.level,
   onLayout: () => {
@@ -2995,6 +3680,7 @@ signalFx = new SignalFX({
   },
   onMovement: scheduleRegions,
   onFrame: animateCharacter,
+  windowMotion,
   text: (value) => ui.text(value),
 });
 signalFx.onGlitch = (value) => api.glitchFrame(value).catch(() => {});
@@ -3002,7 +3688,9 @@ window.addEventListener(
   'beforeunload',
   () => {
     cancelAvatarCentering();
+    cancelAvatarZoom();
     startupIntro?.destroy();
+    portraitWave.stop();
     microphoneClient.stop();
     void musicClient.stop();
     musicNotes?.destroy();
@@ -3021,9 +3709,15 @@ window.addEventListener(
 
 try {
   const snapshot = await api.bootstrap();
+  if (snapshot.portraitFallback) signalFx.crt.disableForSession();
+  cameraPublisher.setState(snapshot.callCamera);
+  await prepareInterfaceLocale(snapshot.languages.interface);
+  skillState = snapshot.skills ?? {};
+  skillButtons.render(snapshot.skills);
   showApplicationAccess(snapshot.applicationAccess ?? { enabled: true });
   thinkingMode.configure(snapshot.thinking);
   internetMode.configure(snapshot.internet);
+  showCodingMode(snapshot.coding);
   if (snapshot.musicListening) musicState = snapshot.musicListening;
   renderMusicState();
   musicNotes = new MusicNotesLayer(
@@ -3032,20 +3726,24 @@ try {
   );
   allowModelCallAudio = snapshot.allowModelCallAudio === true;
   voicePlayer.setCallVoiceVolume(snapshot.callVoiceVolume);
+  applyAudioRouting(snapshot.audioRouting);
   inference = snapshot.inference;
   attachmentVision = snapshot.attachmentVision === true;
   screenPanel.visionBlocked = Boolean(inference?.remote && !inference.vision);
   applicationsPanel.showSpotify(snapshot.spotify);
   modelsPanel.show(snapshot.models);
-  updatesPanel.show(snapshot.updates);
-  updateNotification.show(snapshot.updates);
+  // A check can finish while the renderer loads its locale after bootstrap.
+  const updateStatus = updatesPanel.value ?? snapshot.updates;
+  updatesPanel.show(updateStatus);
+  renderInstalledVersion(updateStatus);
+  updateNotification.show(updateStatus);
   startupPanel.update(snapshot.startup);
   companionSettings = snapshot.companion;
+  applyWindowLayout(snapshot.companion);
   replyVisibility.configure(snapshot.companion);
   presence.expandOnReply = snapshot.companion.expandOnReply !== false;
   memoryHUD.configure(snapshot.companion);
   signalFx.configure(snapshot.companion);
-  buttonFeedback.configure(snapshot.companion.buttonFeedback);
   companionPanel.show(snapshot.companion);
   wakeFeedback.configure(snapshot.companion, () => api.wakeAudio());
   backend = snapshot.backend;
@@ -3075,6 +3773,8 @@ try {
   timePanel.show(snapshot.time);
   stopwatchHUD.show(snapshot.time);
   microphoneClient.settings(snapshot.microphone);
+  voicePlayer.setMicrophoneGain(snapshot.microphone.microphoneGain);
+  resumeMicrophoneAfterRestart = snapshot.microphone?.resumeAfterRestart === true;
   speechPanel.show(snapshot.speech);
   showDimmingSettings(snapshot.dimming);
   avatarPlacement = validateAvatarLayout(snapshot.avatarLayout);
@@ -3134,8 +3834,10 @@ try {
   // Core readiness can arrive before avatar decoding and restored preferences.
   // Expose completion of renderer initialization independently of backend phase.
   document.body.dataset.initialized = 'true';
+  if (snapshot.offerBeginnerGuide) guide.startOnLaunch();
   startupIntro.configure(snapshot.startupIntro);
   controls();
+  resumeRestartedMicrophone();
   scheduleRegions();
 } catch {
   startupIntro?.cancel();

@@ -5,6 +5,114 @@ import { SentenceBuffer, VoiceService, spokenText } from '../apps/desktop/voice-
 import { VoicePlayer } from '../apps/desktop/renderer/voice-player.mjs';
 import { VOICE_EFFECT_PRESETS } from '../apps/desktop/renderer/voice-effects-settings.mjs';
 import { speechLanguageMismatch } from '../apps/desktop/renderer/speech-text.mjs';
+import { randomUUID } from 'node:crypto';
+import { ChatService } from '../apps/desktop/chat-service.mjs';
+import {
+  configureResponseTimings,
+  withResponseTiming,
+} from '../packages/runtime/src/response-timing.mjs';
+
+test('cold voice timings retain correlation after text completes and never contain reply or credentials', async () => {
+  const records = [],
+    id = randomUUID();
+  configureResponseTimings({ write: (record) => records.push(record) });
+  const { voice, events, requests } = service();
+  try {
+    voice.setReady(false);
+    withResponseTiming(id, () => turn(voice, id, 'Private speech fixture.'));
+    assert.equal(requests.length, 0);
+    assert.equal(records.find((r) => r.stage === 'voice_queued').cold, 1);
+    // Readiness arrives outside the chat callback's AsyncLocalStorage context.
+    voice.setReady(true);
+    await until(() => events.some((event) => event.type === 'voice.audio'));
+    const stages = records.filter((r) => r.stage.startsWith('voice_'));
+    assert.deepEqual(
+      stages.map((r) => r.stage),
+      ['voice_text', 'voice_queued', 'voice_synthesis', 'voice_audio'],
+    );
+    assert(stages.every((r) => r.traceId === id && r.source === 'desktop'));
+    assert.equal(stages[2].speechCharacters, 23);
+    assert(!JSON.stringify(stages).includes('Private speech'));
+    assert(!JSON.stringify(stages).includes('authorization'));
+    assert(!JSON.stringify(stages).includes('pcm'));
+    // Later phrases must not overwrite the first-audio measurement.
+    voice.onChat({ type: 'turn.delta', turnId: id, text: 'Second sentence. ' });
+    voice.onChat({ type: 'turn.completed', turnId: id });
+    await until(() => events.filter((event) => event.type === 'voice.audio').length === 2);
+    assert.equal(records.filter((r) => r.stage === 'voice_audio').length, 1);
+  } finally {
+    voice.close();
+    configureResponseTimings(undefined);
+  }
+});
+
+test('turn cancellation while voice is loading never starts stale queued speech', async () => {
+  const { voice, events, requests } = service();
+  voice.setReady(false);
+  turn(voice, 'stale', 'This turn was cancelled.');
+  voice.cancel();
+  voice.setReady(true);
+  await delay(10);
+  assert.equal(requests.length, 0);
+  assert(!events.some((event) => event.type === 'voice.audio'));
+});
+
+test('a cold enabled voice starts on the first reply and drains it after text completion', async () => {
+  const { voice, events, requests } = service();
+  voice.setReady(false);
+  let starts = 0,
+    release;
+  const ready = new Promise((resolve) => {
+    release = resolve;
+  });
+  voice.ensureReady = async () => {
+    starts++;
+    await ready;
+    voice.setReady(true);
+  };
+  turn(voice, 'first', "Hi! I'm here.");
+  await until(() => starts === 1);
+  assert.equal(voice.turn.final, true);
+  assert.equal(requests.length, 0);
+  release();
+  await until(() => events.some((event) => event.type === 'voice.generated'));
+  assert.equal(requests.map(({ text }) => text).join(' '), "Hi! I'm here.");
+  assert.ok(events.some((event) => event.type === 'voice.audio' && event.turnId === 'first'));
+  turn(voice, 'warm', 'Ready.');
+  await until(() =>
+    events.some((event) => event.type === 'voice.generated' && event.turnId === 'warm'),
+  );
+  assert.equal(starts, 1);
+});
+
+test('muted and cancelled turns skip deferred startup and an unavailable voice clears its queue', async () => {
+  const { voice, events, requests } = service();
+  voice.setReady(false);
+  let starts = 0;
+  voice.ensureReady = async () => {
+    starts++;
+  };
+  voice.setEnabled(false);
+  turn(voice, 'muted', 'Keep this silent.');
+  voice.setEnabled(true);
+  turn(voice, 'cancelled', 'Cancel this one.');
+  voice.cancel();
+  await Promise.resolve();
+  assert.equal(starts, 0);
+  turn(voice, 'unavailable', 'Keep the text available.');
+  await until(() => events.some((event) => event.type === 'voice.error'));
+  assert.equal(starts, 1);
+  assert.equal(voice.diagnostics().queuedSentences, 0);
+  assert.equal(requests.length, 0);
+  assert.ok(
+    events.some((event) => event.type === 'voice.cancelled' && event.turnId === 'unavailable'),
+  );
+  voice.ensureReady = async () => voice.setReady(true);
+  turn(voice, 'retry', 'Ready again.');
+  await until(() =>
+    events.some((event) => event.type === 'voice.audio' && event.turnId === 'retry'),
+  );
+});
 
 test('call voice volume ramps existing output without restarting audio or changing the local output', () => {
   const player = new VoicePlayer({ onState() {}, onError() {} });
@@ -29,26 +137,104 @@ test('call voice volume ramps existing output without restarting audio or changi
   assert.equal(player.callVoiceVolume, 100);
 });
 
-test('English-only TTS rejects non-Latin replies before synthesis without changing conversation text', async () => {
+test('speaker volume ramps up to twice the level or down to silence independently of the call mix', () => {
+  const player = new VoicePlayer({ onState() {}, onError: assert.fail });
+  const ramps = [];
+  player.speakers.context = { state: 'running', currentTime: 3 };
+  player.speakers.voiceGain = {
+    gain: {
+      cancelAndHoldAtTime: (time) => assert.equal(time, 3),
+      linearRampToValueAtTime: (value, time) => ramps.push([value, time]),
+    },
+  };
+  player.callOutput = {
+    context: player.speakers.context,
+    voiceGain: { gain: { cancelAndHoldAtTime: () => assert.fail('Call gain changed') } },
+  };
+  for (const value of [42, 42, 150, 200, 0]) player.setSpeakerVolume(value);
+  assert.deepEqual(ramps, [
+    [0.42, 3.02],
+    [1.5, 3.02],
+    [2, 3.02],
+    [0, 3.02],
+  ]);
+  assert.equal(player.callVoiceVolume, 50);
+  for (const value of [-1, 201, '50', null, NaN])
+    assert.throws(() => player.setSpeakerVolume(value), /Invalid voice volume/);
+});
+
+test('English-only TTS reports unsupported text before synthesis without failing the text reply', async () => {
   assert.equal(speechLanguageMismatch('Привет, как дела?', 'en'), true);
   assert.equal(speechLanguageMismatch('Привет, как дела?', 'ru'), false);
   assert.equal(speechLanguageMismatch('Hey choom. Café at midnight?', 'en'), false);
   const { voice, events, requests } = service();
   turn(voice, 'mismatch', 'Привет, как дела?');
-  await until(() => events.some((event) => event.type === 'voice.error'));
+  await until(() => events.some((event) => event.type === 'voice.generated'));
   assert.equal(requests.length, 0);
-  assert.match(events.find((event) => event.type === 'voice.error').message, /English voice/);
-  assert.equal(
-    events.some((event) => event.type === 'voice.audio'),
-    false,
+  const warning = events.find((event) => event.type === 'voice.warning');
+  assert.match(warning.message, /English voice/);
+  assert.doesNotMatch(warning.message, /Choose|Settings/);
+  assert.equal(warning.turnId, 'mismatch');
+  assert.ok(
+    !events.some(({ type }) => ['voice.audio', 'voice.error', 'voice.cancelled'].includes(type)),
   );
-  assert.equal(voice.diagnostics().lastFailure.phase, 'synthesize');
+  assert.equal(voice.diagnostics().lastFailure.code, 'CAPRI_VOICE_LANGUAGE_MISMATCH');
+  assert.equal(voice.snapshot().ready, true);
+});
+
+test('mixed replies keep the English sentences in order and show a single warning per turn', async () => {
+  const { voice, events, requests } = service();
+  turn(voice, 'mixed', 'I am doing fine. Привет, как дела? До встречи. Happy to see you.');
+  await until(() => events.some((event) => event.type === 'voice.generated'));
+  assert.deepEqual(
+    requests.map(({ text }) => text),
+    ['I am doing fine.', 'Happy to see you.'],
+  );
+  assert.deepEqual(
+    events.filter(({ type }) => type === 'voice.audio').map(({ sequence }) => sequence),
+    [0, 1],
+  );
+  assert.equal(events.filter(({ type }) => type === 'voice.warning').length, 1);
+  assert.ok(!events.some(({ type }) => ['voice.error', 'voice.cancelled'].includes(type)));
 });
 
 const pcm = () =>
   new Response(Buffer.from(new Float32Array([0.1, -0.2, 0.1]).buffer), {
     headers: { 'content-type': 'application/octet-stream', 'x-sample-rate': '24000' },
   });
+
+test('split voice packets retain their exact PCM bytes with or without a content length', async () => {
+  for (const length of [12, undefined, 16]) {
+    const expected = new Uint8Array(new Float32Array([0.125, -0.25, 0.5]).buffer);
+    const { voice, events } = service(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(expected.subarray(0, 5));
+              controller.enqueue(expected.subarray(5));
+              controller.close();
+            },
+          }),
+          {
+            headers: {
+              'content-type': 'application/octet-stream',
+              'x-sample-rate': '24000',
+              ...(length !== undefined && { 'content-length': String(length) }),
+            },
+          },
+        ),
+    );
+    try {
+      turn(voice, 'binary', 'Audio fixture.');
+      await until(() => events.some(({ type }) => ['voice.audio', 'voice.error'].includes(type)));
+      const audio = events.find(({ type }) => type === 'voice.audio');
+      assert.deepEqual(audio?.pcm, length === 16 ? undefined : expected);
+    } finally {
+      voice.close();
+    }
+  }
+});
 
 test('missing multilingual weights retain a specific repair message and diagnostic failure', async () => {
   const events = [];
@@ -116,6 +302,77 @@ test('a generation limit affects one reply, and a subsequent turn speaks without
   voice.cancel();
 });
 
+test('an exhausted local speech limit retries a long unpunctuated phrase in bounded pieces', async () => {
+  const phrase = 'A long text about the city and the rain as people walk along the river '
+    .repeat(11)
+    .trim();
+  const sent = [];
+  const { voice, events } = service((options) => {
+    const request = JSON.parse(options.body);
+    if (request.text) sent.push(request);
+    return request.text?.length > 480
+      ? new Response(JSON.stringify({ code: 'CAPRI_VOICE_SPEECH_LIMIT' }), {
+          status: 503,
+          headers: { 'content-type': 'application/json' },
+        })
+      : pcm();
+  });
+  turn(voice, 'split-limit', phrase);
+  await until(() => events.some(({ type }) => ['voice.generated', 'voice.error'].includes(type)));
+  const audio = events.filter(({ type }) => type === 'voice.audio');
+  assert.equal(sent[0].text, phrase);
+  assert.equal(audio.map(({ text }) => text).join(' '), phrase);
+  assert.ok(audio.every(({ text, sequence }, i) => text.length <= 480 && sequence === i));
+  assert.equal(new Set(sent.map(({ requestId }) => requestId)).size, sent.length);
+  assert.ok(!events.some(({ type }) => ['voice.error', 'voice.cancelled'].includes(type)));
+});
+
+test('a local sentence above the worker input cap is sent as complete shorter phrases', async () => {
+  const phrase = 'Walking past the quiet gardens by the old city '.repeat(35).trim();
+  const { voice, events, requests } = service();
+  turn(voice, 'overlong-phrase', phrase);
+  await until(() => events.some(({ type }) => ['voice.generated', 'voice.error'].includes(type)));
+  assert.equal(requests.map(({ text }) => text).join(' '), phrase);
+  assert.ok(requests.every(({ text }) => text.length <= 480));
+  assert.ok(!events.some(({ type }) => ['voice.error', 'voice.cancelled'].includes(type)));
+});
+
+test('local speech recovery does not repeatedly split a chunk that still hits the limit', async () => {
+  const phrase = 'Walking past the quiet gardens by the old city '.repeat(14).trim();
+  const { voice, events, requests } = service(
+    () =>
+      new Response(JSON.stringify({ code: 'CAPRI_VOICE_SPEECH_LIMIT' }), {
+        status: 503,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
+  turn(voice, 'repeat-limit', phrase);
+  await until(() => events.some(({ type }) => type === 'voice.error'));
+  const sent = requests.filter(({ text }) => text).map(({ text }) => text);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], phrase);
+  assert.ok(sent[1].length < phrase.length);
+  assert.equal(voice.diagnostics().lastFailure.code, 'CAPRI_VOICE_SPEECH_LIMIT');
+  assert.equal(voice.ready, true);
+});
+
+test('a local synthesis timeout keeps the installed voice ready for the next reply', async () => {
+  let fail = true;
+  const { voice, events } = service(() => {
+    if (fail) throw new DOMException('Timed out', 'TimeoutError');
+    return pcm();
+  });
+  turn(voice, 'timed-out', 'A complete sentence.');
+  await until(() => events.some((e) => e.type === 'voice.error'));
+  assert.match(events.find((e) => e.type === 'voice.error').message, /Voice is still ready/);
+  assert.equal(voice.diagnostics().lastFailure.name, 'TimeoutError');
+  assert.equal(voice.ready, true);
+  fail = false;
+  turn(voice, 'after-timeout', 'Hello again.');
+  await until(() => events.some((e) => e.type === 'voice.audio' && e.turnId === 'after-timeout'));
+  voice.cancel();
+});
+
 test('oversized backend error bodies cannot enter voice diagnostics', async () => {
   const { voice, events } = service(
     () =>
@@ -151,6 +408,50 @@ function turn(voice, id, text) {
   voice.onChat({ type: 'turn.delta', turnId: id, text });
   voice.onChat({ type: 'turn.completed', turnId: id });
 }
+
+test('a classified social reply completes both streamed text and the entire speech queue', async () => {
+  const { voice, events, requests } = service(),
+    records = new Map(),
+    chatEvents = [];
+  const chat = new ChatService({
+    gatewayUrl: 'http://127.0.0.1:18789',
+    agentId: 'capri',
+    token: () => 'fixture',
+    persona: () => 'You are Capri.',
+    store: { snapshot: () => [...records.values()], put: (value) => records.set(value.id, value) },
+    interfaceState: () => ({ fullComputerAccess: true, languages: { conversation: 'en' } }),
+    computerIntent: async () => ({ intent: 'chat', usesPrevious: false }),
+    computerTask: () => assert.fail('Smalltalk cannot start a computer task'),
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers['x-capri-tools-once'], 'dialogue');
+      const parts = ['No worries. ', 'We can just hang out. ', 'How was your evening?'];
+      return new Response(
+        parts
+          .map(
+            (content) => 'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n',
+          )
+          .join('') + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    },
+  });
+  try {
+    await chat.send({ id: randomUUID(), text: 'Not much, just chilling.' }, (event) => {
+      chatEvents.push(event);
+      voice.onChat(event);
+    });
+    await until(() => events.some((event) => event.type === 'voice.generated'));
+    assert.equal(chatEvents.at(-1).type, 'turn.completed');
+    assert.equal(
+      requests.map((request) => request.text).join(' '),
+      'No worries. We can just hang out. How was your evening?',
+    );
+    assert(!events.some((event) => ['voice.cancelled', 'voice.error'].includes(event.type)));
+    assert.equal(voice.generating, false);
+  } finally {
+    voice.close();
+  }
+});
 
 test('speech preserves asterisk-wrapped words and hides code across arbitrary stream boundaries', () => {
   const input =
@@ -314,7 +615,7 @@ test('PCM playback preserves order, stops immediately, and ignores old packets',
     sequence,
     text: 'Hello.',
     sampleRate: 24000,
-    pcm: Buffer.from(new Float32Array([0.2, -0.1]).buffer).toString('base64'),
+    pcm: new Uint8Array(new Float32Array([0.2, -0.1]).buffer),
   });
   player.begin('one');
   player.accept(packet('one', 0));
@@ -370,6 +671,208 @@ test('voice preview effects are scoped to one speaker turn and restore the lates
   player.begin('call', { call: true, effects: VOICE_EFFECT_PRESETS.cybernetic });
   assert.equal(player.turnEffects, null);
   assert.equal(configurations.at(-1), 'radio');
+});
+
+test('local voice keeps the newest exact sink and drops an unplugged sink without default playback', async () => {
+  const mediaDevices = new EventTarget();
+  let devices;
+  mediaDevices.enumerateDevices = async () => devices;
+  const switches = [],
+    sources = [],
+    errors = [],
+    contexts = [];
+  const socket = {};
+  const player = new VoicePlayer({
+    mediaDevices,
+    contextFactory: (sinkId) => {
+      const context = Object.assign(new EventTarget(), {
+        state: 'running',
+        currentTime: 0,
+        sinkId,
+        destination: socket,
+        createGain() {
+          return {
+            gain: {},
+            connect(node) {
+              this.destination = node;
+            },
+            disconnect() {
+              this.destination = null;
+            },
+          };
+        },
+        createBuffer: () => ({ copyToChannel() {} }),
+        createBufferSource: () => ({
+          connect() {},
+          disconnect() {},
+          start() {
+            sources.push(this);
+          },
+          stop() {
+            this.stopped = true;
+          },
+        }),
+        setSinkId(deviceId) {
+          const { resolve, promise } = Promise.withResolvers();
+          switches.push({ deviceId, complete: resolve });
+          return promise.then(() => (this.sinkId = deviceId));
+        },
+        async close() {
+          this.state = 'closed';
+        },
+      });
+      contexts.push(context);
+      return context;
+    },
+    onState() {},
+    onError: (error) => errors.push(error),
+  });
+  await player.setSpeakerDevice('headset');
+  assert.deepEqual(contexts, []);
+  player.begin('preview');
+  player.accept({
+    turnId: 'preview',
+    sequence: 0,
+    text: 'fixture',
+    sampleRate: 24000,
+    pcm: new Uint8Array(new Float32Array([0.2, 0.1]).buffer),
+  });
+  await until(() => sources.length === 1);
+  assert.equal(player.context.sinkId, 'headset');
+  assert.equal(player.speakers.voiceGain.destination, socket);
+  const headphones = player.setSpeakerDevice('headphones');
+  await until(() => switches.length === 1);
+  assert.equal(player.speakers.voiceGain.destination, null);
+  const cable = player.setSpeakerDevice('monitor-bus');
+  switches[0].complete();
+  await headphones;
+  await until(() => switches.length === 2);
+  assert.equal(player.speakers.voiceGain.destination, null);
+  assert.equal(switches[1].deviceId, 'monitor-bus');
+  switches[1].complete();
+  await cable;
+  assert.equal(player.speakers.voiceGain.destination, socket);
+  assert.equal(sources[0].stopped, undefined);
+  assert.equal(player.context.sinkId, 'monitor-bus');
+  devices = [{ kind: 'audiooutput', deviceId: 'default' }];
+  mediaDevices.dispatchEvent(new Event('devicechange'));
+  await until(() => errors.length > 0);
+  assert.equal(errors[0].code, 'CAPRI_SPEAKER_OUTPUT');
+  assert.equal(sources[0].stopped, true);
+  assert.equal(player.speakerDevice, 'monitor-bus');
+  assert.equal(player.context, null);
+  assert.equal(contexts.length, 1);
+});
+
+test('a saved unavailable local output cannot play voice through a default fallback', async () => {
+  const errors = [];
+  const player = new VoicePlayer({
+    contextFactory: () => ({
+      state: 'running',
+      sinkId: '',
+      async setSinkId() {
+        throw new Error('Device lost');
+      },
+      async close() {
+        this.state = 'closed';
+      },
+      createBufferSource: () => assert.fail('Unsafe fallback playback'),
+    }),
+    onState() {},
+    onError: (error) => errors.push(error),
+  });
+  await player.setSpeakerDevice('unplugged');
+  player.begin('safe');
+  player.accept({
+    turnId: 'safe',
+    sequence: 0,
+    text: 'fixture',
+    sampleRate: 24000,
+    pcm: new Uint8Array(new Float32Array([0.2, 0.1]).buffer),
+  });
+  await until(() => errors.length > 0);
+  assert.equal(errors[0].message, 'Selected audio output is unavailable.');
+  assert.equal(player.context, null);
+  assert.equal(player.turnId, null);
+});
+
+test('a disconnected speaker returned in the context constructor cannot start a silent turn', async () => {
+  const errors = [];
+  const context = {
+    state: 'running',
+    sinkId: 'stale-HDMI-ID',
+    async close() {
+      this.state = 'closed';
+    },
+    createBuffer() {
+      assert.fail('A stale sink must be rejected before PCM playback');
+    },
+  };
+  const player = new VoicePlayer({
+    contextFactory: () => context,
+    enumerateSpeakerOutputs: async () => [{ kind: 'audiooutput', deviceId: 'current-HDMI-ID' }],
+    onState() {},
+    onError: (error) => errors.push(error),
+  });
+  await player.setSpeakerDevice(context.sinkId);
+  player.begin('stale');
+  player.accept({
+    turnId: 'stale',
+    sequence: 0,
+    text: 'fixture',
+    sampleRate: 24000,
+    pcm: new Uint8Array(new Float32Array([0.2, 0.1]).buffer),
+  });
+  await until(() => errors.length > 0);
+  assert.equal(errors[0].code, 'CAPRI_SPEAKER_OUTPUT');
+  assert.equal(context.state, 'closed');
+  assert.equal(player.speakerDevice, 'stale-HDMI-ID');
+  assert.equal(player.context, null);
+});
+
+test('a native render failure closes a matching selected output instead of leaving it silently active', async () => {
+  const errors = [];
+  const context = Object.assign(new EventTarget(), {
+    state: 'running',
+    sinkId: 'HDMI',
+    async close() {
+      this.state = 'closed';
+    },
+  });
+  const player = new VoicePlayer({
+    contextFactory: () => context,
+    onState() {},
+    onError: (error) => errors.push(error),
+  });
+  await player.setSpeakerDevice(context.sinkId);
+  await player.unlock();
+  player.begin('route-error');
+  context.dispatchEvent(new Event('error'));
+  assert.equal(player.turnId, null);
+  assert.equal(player.context, null);
+  assert.deepEqual(
+    errors.map(({ code }) => code),
+    ['CAPRI_SPEAKER_OUTPUT'],
+  );
+});
+
+test('a matching interrupted speaker must resume before its playback is accepted', async () => {
+  let resumes = 0;
+  const context = {
+    state: 'interrupted',
+    sinkId: 'HDMI',
+    async resume() {
+      resumes++;
+    },
+    async close() {
+      this.state = 'closed';
+    },
+  };
+  const player = new VoicePlayer({ contextFactory: () => context });
+  await player.setSpeakerDevice(context.sinkId);
+  await assert.rejects(player.unlock(), { code: 'CAPRI_SPEAKER_OUTPUT' });
+  assert.equal(resumes, 1);
+  assert.equal(player.context, null);
 });
 
 test('a microphone unplugged while listing call outputs is not misreported as a feedback loop', async () => {
@@ -446,6 +949,7 @@ function sharedGroupCallFixture(enumerate) {
           mixed++;
           return { connect() {}, disconnect() {} };
         },
+        createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
         async close() {
           this.state = 'closed';
         },
@@ -518,6 +1022,24 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
       state: 'running',
       currentTime: 0,
       destination: { sinkId },
+      createGain() {
+        return {
+          gain: {
+            setTargetAtTime(value) {
+              this.value = value;
+            },
+          },
+          get sinkId() {
+            return this.destination?.sinkId;
+          },
+          connect(destination) {
+            this.destination = destination;
+          },
+          disconnect() {
+            this.disconnected = true;
+          },
+        };
+      },
       createDynamicsCompressor() {
         return {
           threshold: {},
@@ -535,7 +1057,7 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
         assert.equal(stream, microphone);
         const source = {
           connect(destination) {
-            this.sinkId = destination.sinkId;
+            this.destination = destination;
           },
           disconnect() {
             this.disconnected = true;
@@ -577,6 +1099,7 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
     onState: () => {},
     onError: (error) => errors.push(error.message),
   });
+  await player.setSpeakerDevice('speakers');
   const play = async (id, options, reply = false) => {
     if (reply) player.beginReply(id);
     else player.begin(id, options);
@@ -585,7 +1108,7 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
       sequence: 0,
       text: 'Test audio',
       sampleRate: 24000,
-      pcm: Buffer.from(new Float32Array([0.2, -0.1]).buffer).toString('base64'),
+      pcm: new Uint8Array(new Float32Array([0.2, -0.1]).buffer),
     });
     await delay(0);
   };
@@ -608,11 +1131,17 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
   await play('disabled', { call: true });
   assert.equal(routes.length, 0);
   assert.match(errors.pop(), /Call audio output is unavailable/);
+  player.setMicrophoneGain(800);
   assert.equal((await player.enableCallOutput(deviceId, microphone)).mixingMic, true);
   assert.equal(player.callOutputState().shareReplies, true);
-  assert.equal(micRoutes[0].sinkId, deviceId);
+  const micGain = micRoutes[0].destination;
+  assert.equal(micGain.sinkId, deviceId);
+  assert.equal(micGain.gain.value, 8);
   await play('ordinary');
   await play('explicit', { call: true });
+  player.setMicrophoneGain(0);
+  assert.equal(micGain.gain.value, 0);
+  assert.equal(player.callOutput.voiceGain.gain.value, 0.5);
   assert.deepEqual(
     routes.map(({ destination }) => destination.sinkId),
     ['speakers', 'speakers', deviceId],
@@ -624,6 +1153,7 @@ test('an approved call mirrors Capri to both outputs and keeps only the selected
   assert.equal(routes[1].stopped, true);
   assert.equal(routes[2].stopped, true);
   assert.equal(micRoutes[0].disconnected, true);
+  assert.equal(micGain.disconnected, true);
   assert.equal(call.state, 'closed');
   assert.deepEqual(player.callOutputState(), {
     deviceId,
@@ -765,7 +1295,7 @@ test('a ready VAC receives 24 kHz speech even when the local speaker cannot unlo
     sequence: 0,
     text: 'Test.',
     sampleRate: 24000,
-    pcm: Buffer.from(new Float32Array(24000).buffer).toString('base64'),
+    pcm: new Uint8Array(new Float32Array(24000).buffer),
   });
   await delay(0);
   assert.deepEqual(played, [1]);

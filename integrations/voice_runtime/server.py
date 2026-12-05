@@ -26,12 +26,15 @@ from .catalog import selected_voice
 
 def load_and_warm(config, language, cancelled=None):
     check_cancelled(cancelled)
-    if config.get('validateTurbo') or selected_voice(language)['backend'] != 'qwen3-tts':
+    selected = selected_voice(language)
+    if config.get('computeDevice') != 'cpu' and (
+        config.get('validateTurbo') or selected['backend'] != 'qwen3-tts'
+    ):
         from .compatibility import require_cuda
         require_cuda(torch)
     voice = VoicePool(config)
     greetings = {'ru': 'Привет.', 'zh': '你好。', 'ja': 'こんにちは。', 'ko': '안녕하세요.',
-                 'de': 'Hallo.', 'fr': 'Bonjour.', 'pt': 'Olá.', 'es': 'Hola.', 'it': 'Ciao.'}
+                 'de': 'Hallo.', 'fr': 'Bonjour.', 'pt': 'Olá.', 'pt-BR': 'Oi.', 'es': 'Hola.', 'it': 'Ciao.'}
     if cancelled is None:
         voice.generate(greetings.get(language, 'Hello.'), language=language)
     else:
@@ -50,6 +53,12 @@ def serve(language='en', validate_turbo=False):
     if not LANGUAGES.get(language, {}).get('speech'):
         raise ValueError('Unsupported spoken language')
     config = settings()
+    if not validate_turbo:
+        selected = selected_voice(language)
+        if selected['backend'] == 'qwen3-tts':
+            config['qwenGpuAutomatic'] = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto') == 'auto'
+            if not (getattr(torch.version, 'hip', None) or torch.version.cuda):
+                config['computeDevice'] = 'cpu'
     if validate_turbo:
         if language != 'en':
             raise ValueError('Turbo validation requires English')

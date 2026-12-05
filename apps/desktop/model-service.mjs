@@ -8,16 +8,25 @@ import {
   selectModelChoice,
 } from '../../packages/runtime/src/hardware/model-catalog.mjs';
 import { recommendModelsForLanguage } from '../../packages/runtime/src/hardware/model-recommendations.mjs';
-import { profileOverrides } from '../../packages/runtime/src/hardware/model-profile.mjs';
+import {
+  modelProfileContext,
+  profileOverrides,
+} from '../../packages/runtime/src/hardware/model-profile.mjs';
 import { probeHardware } from '../../packages/runtime/src/hardware/probe.mjs';
 import { profileRamRequirement } from '../../packages/runtime/src/hardware/memory-budget.mjs';
 import { pullModel } from '../../packages/runtime/src/providers/pull-model.mjs';
 import { ensureNativeLanguageModel } from '../../packages/runtime/src/providers/native-model.mjs';
-import { startOllama } from '../../packages/runtime/src/providers/services.mjs';
+import { verifyImportedChat } from '../../packages/runtime/src/providers/model-residency.mjs';
+import { startLlama } from '../../packages/runtime/src/providers/services.mjs';
+import { LlamaModelStore } from '../../packages/runtime/src/providers/llama-model-store.mjs';
+import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { request } from '../../packages/runtime/src/http.mjs';
 import estimates from '../../config/qwen-download-sizes.json' with { type: 'json' };
 import { contextChoicesFor } from '../../packages/runtime/src/config/context-policy.mjs';
-import { validateImportedProfile } from '../../packages/runtime/src/hardware/imported-model.mjs';
+import {
+  HF_DRAFT_CHAT_ERROR,
+  validateImportedProfile,
+} from '../../packages/runtime/src/hardware/imported-model.mjs';
 import languages from '../shared/languages.json' with { type: 'json' };
 export class ModelService {
   constructor({
@@ -25,10 +34,14 @@ export class ModelService {
     config,
     emit = () => {},
     hardware = probeHardware,
-    inventory = () => request(`${rt.ollamaUrl}/api/tags`),
-    ensure = () => startOllama(rt),
+    inventory = () =>
+      config.modelSetupRequired
+        ? { models: new LlamaModelStore(root).list() }
+        : request(`${rt.ollamaUrl}/api/tags`),
+    ensure = () => startLlama(rt),
     pull = pullModel,
     native = ensureNativeLanguageModel,
+    probeImported = verifyImportedChat,
     customProfiles = () => [],
     describe = (model, signal) =>
       request(`${rt.ollamaUrl}/api/show`, {
@@ -47,12 +60,14 @@ export class ModelService {
       ensure,
       pull,
       native,
+      probeImported,
       describe,
       customProfiles,
     });
     this.value = {
       phase: 'idle',
       current: config.model,
+      modelSetupRequired: config.modelSetupRequired === true,
       remoteActive: Boolean(rt.remote?.enabled || rt.remote?.setupRequired),
       contextTokens: config.contextTokens,
       contextChoices: contextChoicesFor(config),
@@ -67,7 +82,11 @@ export class ModelService {
     this.applying = false;
   }
   snapshot() {
-    return structuredClone(this.value);
+    return {
+      ...structuredClone(this.value),
+      nativeActive: Boolean(this.rt.nativeNpu),
+      nativeModel: this.rt.nativeNpu?.model ?? null,
+    };
   }
   publish(patch) {
     Object.assign(this.value, patch);
@@ -81,8 +100,10 @@ export class ModelService {
     this.device ??= await this.hardware();
     const recommendation = recommendProfile(this.device);
     this.languageRecommendations ??= Object.fromEntries(
-      languages.flatMap(({ id }) => {
-        const profiles = recommendModelsForLanguage(id, this.device);
+      languages.flatMap(({ id, modelLanguage }) => {
+        const profiles = recommendModelsForLanguage(id, this.device, {
+          baseLanguage: modelLanguage,
+        });
         return profiles.length ? [[id, profiles]] : [];
       }),
     );
@@ -119,7 +140,8 @@ export class ModelService {
           sizeBytes: actualSize ?? profile.sizeBytes ?? estimates.models[profile.model],
           sizeEstimated: actualSize === null,
           configured: this.config.model === profile.alias,
-          active: !remoteActive && this.config.model === profile.alias,
+          active:
+            !remoteActive && !this.config.modelSetupRequired && this.config.model === profile.alias,
         };
       }),
     };
@@ -180,20 +202,18 @@ export class ModelService {
       }
       signal.throwIfAborted();
       this.publish({ phase: 'preparing', progress: null });
-      await this.native(
-        this.rt,
-        {
-          ...this.config,
-          ...profileOverrides(profile),
-          contextTokens: Math.min(this.config.contextTokens, profile.contextLimit ?? 262144),
-        },
-        { signal },
-      );
+      const candidate = {
+        ...this.config,
+        ...profileOverrides(profile),
+        contextTokens: modelProfileContext(this.config, profile),
+      };
+      await this.native(this.rt, candidate, { signal });
       if (profile.capabilities) {
         const actual = await this.describe(profile.model, signal);
         if (imported) {
           const info = actual.model_info ?? {};
           const architecture = info['general.architecture'];
+          if (architecture === 'dflash') throw new Error(HF_DRAFT_CHAT_ERROR);
           const limit = info[`${architecture}.context_length`];
           if (
             !actual.capabilities?.includes('completion') ||
@@ -210,6 +230,7 @@ export class ModelService {
             'The installed model does not provide the required tools or vision capabilities.',
           );
       }
+      if (imported) await this.probeImported({ ...candidate, url: this.rt.ollamaUrl }, { signal });
       signal.throwIfAborted();
       const finished = await this.catalog();
       signal.throwIfAborted();

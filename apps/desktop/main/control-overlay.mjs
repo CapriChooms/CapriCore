@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/** Transparent, click-through monitor indicators, including the taskbar area. */
+/** Transparent, click-through indicators over the entire area of each monitor. */
 import { computerPreferences } from '../computer-preferences.mjs';
+
+const sameBounds = (a, b) => ['x', 'y', 'width', 'height'].every((key) => a[key] === b[key]);
+
+function verifyDisplayBounds(border, { bounds: expected, scaleFactor }) {
+  const actual = border.getBounds();
+  // Windows and Electron can round the same physical edge to adjacent DIP
+  // coordinates at fractional scaling. Check the four edges independently.
+  const tolerance = Number.isFinite(scaleFactor) && !Number.isInteger(scaleFactor) ? 1 : 0;
+  if (
+    Math.abs(actual.x - expected.x) <= tolerance &&
+    Math.abs(actual.y - expected.y) <= tolerance &&
+    Math.abs(actual.x + actual.width - expected.x - expected.width) <= tolerance &&
+    Math.abs(actual.y + actual.height - expected.y - expected.height) <= tolerance
+  )
+    return;
+  throw Object.assign(Error('Computer control indicator could not cover the entire display.'), {
+    code: 'COMPUTER_INDICATOR_BOUNDS_FAILED',
+    geometry: { expected, actual, scaleFactor },
+  });
+}
+
 export class ControlOverlay {
   constructor({
     BrowserWindow,
@@ -11,10 +32,23 @@ export class ControlOverlay {
   }) {
     Object.assign(this, { BrowserWindow, screen, owner, url, onLost });
     this.windows = [];
+    this.displayWindows = new Map();
     this.closed = false;
     this.controller = new AbortController();
     this.settings = computerPreferences();
   }
+  onDisplayMetricsChanged = (_event, display, metrics) => {
+    const border = this.displayWindows.get(display.id);
+    if (!border || this.closed || border.isDestroyed()) return;
+    if (!['bounds', 'scaleFactor', 'rotation'].some((metric) => metrics.includes(metric))) return;
+    try {
+      border.setBounds(display.bounds, false);
+      verifyDisplayBounds(border, display);
+      this.previous = null;
+    } catch {
+      this.lost('indicator_bounds_failed');
+    }
+  };
   configure(value) {
     this.settings = computerPreferences(value);
     this.script('configure', this.settings);
@@ -47,6 +81,25 @@ export class ControlOverlay {
   phase(value) {
     this.script('phase', value);
   }
+  plan(value) {
+    this.planView = value;
+    this.script('plan', value);
+  }
+  async captureWithoutPointer(capture) {
+    try {
+      await Promise.all(
+        this.windows.map((border) =>
+          this.wait(
+            border.webContents.executeJavaScript('globalThis.capriControl.suspendPointer()'),
+            border,
+          ),
+        ),
+      );
+      return await capture();
+    } finally {
+      this.script('resumePointer');
+    }
+  }
   assertOpen(border) {
     if (this.closed || border?.isDestroyed()) throw Error('Computer control indicator closed.');
   }
@@ -77,10 +130,13 @@ export class ControlOverlay {
   }
   async showWindows(caption) {
     try {
-      const displays = this.screen.getAllDisplays();
-      if (!displays.length) throw Error('Computer control indicator has no display.');
-      for (const display of displays) {
+      const displayIds = this.screen.getAllDisplays().map(({ id }) => id);
+      if (!displayIds.length) throw Error('Computer control indicator has no display.');
+      this.screen.on('display-metrics-changed', this.onDisplayMetricsChanged);
+      for (const displayId of displayIds) {
         this.assertOpen();
+        const display = this.screen.getAllDisplays().find(({ id }) => id === displayId);
+        if (!display) throw Error('Computer control indicator display was disconnected.');
         const border = new this.BrowserWindow({
           ...display.bounds,
           show: false,
@@ -91,8 +147,7 @@ export class ControlOverlay {
           skipTaskbar: true,
           alwaysOnTop: true,
           resizable: false,
-          fullscreenable: true,
-          fullscreen: true,
+          fullscreenable: false,
           parent: this.owner,
           webPreferences: {
             nodeIntegration: false,
@@ -102,6 +157,7 @@ export class ControlOverlay {
           },
         });
         this.windows.push(border);
+        this.displayWindows.set(displayId, border);
         border.webContents.once('render-process-gone', (_event, details) =>
           this.lost(
             ['oom', 'crashed', 'killed'].includes(details?.reason)
@@ -132,24 +188,24 @@ export class ControlOverlay {
           ),
           border,
         );
-        border.setBounds(display.bounds, false);
-        border.setFullScreen(true);
+        if (this.planView) this.script('plan', this.planView, [border]);
         this.assertOpen(border);
+        const displayBeforeShow = this.screen.getAllDisplays().find(({ id }) => id === displayId);
+        if (!displayBeforeShow) throw Error('Computer control indicator display was disconnected.');
         border.showInactive();
+        // Windows may initially size the hidden window against the work area.
+        if (!sameBounds(border.getBounds(), displayBeforeShow.bounds))
+          border.setBounds(displayBeforeShow.bounds, false);
         await this.wait(
           border.webContents.executeJavaScript(
             'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
           ),
           border,
         );
-        const actual = border.getBounds();
-        if (
-          this.closed ||
-          border.isDestroyed() ||
-          !border.isVisible() ||
-          !['x', 'y', 'width', 'height'].every((key) => actual[key] === display.bounds[key])
-        )
-          throw Error('Computer control indicator could not cover the complete display.');
+        const currentDisplay = this.screen.getAllDisplays().find(({ id }) => id === displayId);
+        if (!currentDisplay) throw Error('Computer control indicator display was disconnected.');
+        if (!border.isVisible()) throw Error('Computer control indicator did not become visible.');
+        verifyDisplayBounds(border, currentDisplay);
       }
       this.tracker = setInterval(() => {
         if (this.closed) return;
@@ -186,6 +242,8 @@ export class ControlOverlay {
     this.controller.abort(Error('Computer control indicator closed.'));
     clearInterval(this.tracker);
     this.tracker = null;
+    this.screen.off('display-metrics-changed', this.onDisplayMetricsChanged);
+    this.displayWindows.clear();
     const windows = this.windows;
     this.windows = [];
     for (const border of windows) {

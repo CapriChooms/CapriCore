@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { ControlTaskChain } from './control-task-chain.mjs';
+const taskChain = new ControlTaskChain(document.getElementById('control-task-chain'));
 // Thin edge-only procedural effects. The central content is never tinted.
 const canvas = document.getElementById('control-effects');
 const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
 let settings = { enabled: true, intensity: 50, theme: 'capri', cursor: true };
 let pointer = null,
+  pointerSuspended = false,
   previousPointer = null,
   phase = 'observing',
   pulseAt = -10000;
@@ -166,7 +169,7 @@ function render(now) {
   }
   ctx.shadowBlur = 0;
   while (trail.length && now - trail[0].at > 350) trail.shift();
-  if (settings.cursor && pointer) {
+  if (settings.cursor && pointer && !pointerSuspended) {
     const color = colors[2],
       pulse = Math.max(0, 1 - (now - pulseAt) / 450);
     for (const item of trail) {
@@ -232,14 +235,28 @@ function render(now) {
   ctx.globalAlpha = 1;
 }
 globalThis.capriControl = Object.freeze({
+  plan(value) {
+    taskChain.update(value);
+  },
   configure(value) {
     settings = { ...settings, ...value };
     document.body.dataset.theme = settings.theme;
   },
   pointer(value) {
-    if (pointer) trail.push({ ...pointer, at: performance.now() });
+    if (pointer && !pointerSuspended) trail.push({ ...pointer, at: performance.now() });
     if (trail.length > 12) trail.shift();
     pointer = value;
+  },
+  suspendPointer() {
+    pointerSuspended = true;
+    if (previousPointer) ctx.clearRect(previousPointer.x - 100, previousPointer.y - 100, 200, 200);
+    for (const item of trail) ctx.clearRect(item.x - 30, item.y - 30, 60, 60);
+    previousPointer = null;
+    trail.length = 0;
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  },
+  resumePointer() {
+    pointerSuspended = false;
   },
   pulse(action) {
     phase = action;
@@ -250,4 +267,11 @@ globalThis.capriControl = Object.freeze({
   },
 });
 frame = requestAnimationFrame(render);
-addEventListener('pagehide', () => cancelAnimationFrame(frame), { once: true });
+addEventListener(
+  'pagehide',
+  () => {
+    cancelAnimationFrame(frame);
+    taskChain.clear();
+  },
+  { once: true },
+);

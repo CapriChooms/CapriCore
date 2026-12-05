@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Metadata only. Selection delegates to the existing guarded restart capability.
+// Opening reads metadata only. Selection uses the guarded restart capability;
+// the explicit local-load controls apply independently without a model restart.
+import { LocalLoadControls } from './local-load-controls.mjs';
 export function inferenceChoices(value = {}) {
   return [
     {
@@ -15,6 +17,9 @@ export function inferenceChoices(value = {}) {
       model: profile.model,
       active: profile.id === value.activeId,
       available: profile.canConnect === true,
+      ...(profile.authMode === 'chatgpt'
+        ? { unavailableReason: 'Sign in to ChatGPT and allow plan usage first.' }
+        : {}),
     })),
   ];
 }
@@ -39,6 +44,7 @@ export class InferencePicker {
     Object.assign(this, { button, api, ui, onError, onLayout, isBusy });
     this.request = 0;
     this.selecting = false;
+    this.previewing = false;
     this.menu = document.createElement('section');
     this.menu.id = 'inference-picker';
     this.menu.hidden = true;
@@ -57,16 +63,25 @@ export class InferencePicker {
       void this.open(event.key === 'ArrowUp');
     });
     document.addEventListener('pointerdown', (event) => {
-      if (!this.menu.hidden && !this.menu.contains(event.target) && !button.contains(event.target))
+      if (
+        !this.previewing &&
+        !this.menu.hidden &&
+        !this.menu.contains(event.target) &&
+        !button.contains(event.target)
+      )
         this.close(false);
     });
     document.addEventListener('keydown', (event) => this.key(event), true);
     window.addEventListener('resize', () => this.position());
-    window.addEventListener('blur', () => this.close(false));
+    window.addEventListener('blur', () => {
+      if (!this.previewing) this.close(false);
+    });
   }
 
-  async open(last = false) {
+  async open(last = false, { preview = false } = {}) {
     if (this.selecting) return;
+    this.previewing = preview;
+    this.menu.inert = preview;
     const request = ++this.request;
     this.value = null;
     this.menu.replaceChildren();
@@ -82,6 +97,7 @@ export class InferencePicker {
       if (request !== this.request || this.menu.hidden) return;
       this.value = value;
       this.render();
+      if (preview) return;
       const items = this.items();
       (last
         ? items.at(-1)
@@ -89,12 +105,13 @@ export class InferencePicker {
       )?.focus({ preventScroll: true });
     } catch (error) {
       if (request !== this.request) return;
-      this.close();
-      this.onError(error.message);
+      this.close(!preview);
+      if (!preview) this.onError(error.message);
     }
   }
 
   render() {
+    this.loadControls?.flush();
     this.menu.replaceChildren();
     this.menu.setAttribute('aria-busy', 'false');
     const busy = Boolean(this.isBusy());
@@ -125,7 +142,11 @@ export class InferencePicker {
       detail.textContent = choice.model;
       const state = document.createElement('span');
       state.textContent = this.ui.text(
-        choice.active ? 'Active' : choice.available ? '' : 'No API key is saved.',
+        choice.active
+          ? 'Active'
+          : choice.available
+            ? ''
+            : (choice.unavailableReason ?? 'No API key is saved.'),
       );
       if (choice.id === null && choice.active) {
         const residency = localResidencyPresentation(this.value.localResidency, (text) =>
@@ -139,12 +160,21 @@ export class InferencePicker {
       button.onclick = () => this.select(choice);
       this.menu.append(button);
     }
+    if (this.value.localLoad && !this.previewing) {
+      this.loadControls = new LocalLoadControls({
+        api: this.api,
+        ui: this.ui,
+        value: this.value.localLoad,
+        onLayout: () => this.position(),
+      });
+      this.menu.append(this.loadControls.element);
+    }
     const actions = document.createElement('div');
     actions.className = 'inference-picker-settings';
     actions.setAttribute('role', 'group');
     for (const [section, label] of [
       ['models', 'Language model'],
-      ['api', 'External AI provider'],
+      ['api', 'API connections'],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -162,7 +192,7 @@ export class InferencePicker {
   }
 
   async select(choice) {
-    if (this.selecting || this.isBusy() || !choice.available) return;
+    if (this.previewing || this.selecting || this.isBusy() || !choice.available) return;
     if (choice.active) return this.close();
     this.selecting = true;
     const request = this.request;
@@ -216,18 +246,28 @@ export class InferencePicker {
   }
 
   items() {
-    return [...this.menu.querySelectorAll('button:not(:disabled)')];
+    return [...this.menu.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
   }
 
   key(event) {
-    if (this.menu.hidden) return;
+    if (this.menu.hidden || this.previewing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       this.close();
       return;
     }
-    if (event.key === 'Tab') return this.close();
+    if (event.key === 'Tab') {
+      const items = this.items();
+      const index = items.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
+      if (this.loadControls && items[index]) {
+        event.preventDefault();
+        items[index].focus();
+        return;
+      }
+      return this.close(false);
+    }
+    if (event.target.closest?.('.inference-load-controls')) return;
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -260,9 +300,12 @@ export class InferencePicker {
   }
 
   close(focus = true) {
+    this.loadControls?.flush();
     ++this.request;
     const visible = !this.menu.hidden;
     this.menu.hidden = true;
+    this.previewing = false;
+    this.menu.inert = false;
     this.button.setAttribute('aria-expanded', 'false');
     if (visible && focus) this.button.focus({ preventScroll: true });
     if (visible) this.onLayout();

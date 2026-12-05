@@ -137,6 +137,7 @@ test('worker uses an owned executable, private stdio and an environment without 
   writeFileSync(path.join(native, 'SpotifyBridge.cs'), source);
   writeFileSync(path.join(native, 'SpotifyAudio.cs'), 'fixture audio source');
   writeFileSync(path.join(native, 'SpotifyAccessibility.cs'), 'fixture accessibility source');
+  writeFileSync(path.join(native, 'SpotifySearch.cs'), 'fixture search source');
   writeFileSync(path.join(native, 'ExportAutomation.cs'), 'fixture export source');
   const hash = spotifySourceHash(fixture);
   const compiled = path.join(fixture, '.runtime/spotify-bridge'),
@@ -170,6 +171,15 @@ test('worker uses an owned executable, private stdio and an environment without 
   );
   assert.equal((await pending).data.playing, false);
   worker.close();
+  const blocked = Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN', syscall: 'spawn' });
+  const checkBlocked = { code: 'CAPRI_SPOTIFY_HELPER_LAUNCH_FAILED' };
+  const denied = worker.send({ action: 'status' });
+  child.emit('error', blocked);
+  await assert.rejects(denied, checkBlocked);
+  worker.spawnImpl = () => {
+    throw blocked;
+  };
+  assert.throws(() => worker.send({ action: 'status' }), checkBlocked);
   writeFileSync(path.join(native, 'SpotifyBridge.cs'), 'changed source');
   assert.throws(() => worker.start(), /rebuilding/);
 });

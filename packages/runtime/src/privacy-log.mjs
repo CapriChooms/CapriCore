@@ -3,7 +3,11 @@
 // unknown JSON fields may themselves be private, even when they contain no key.
 import { existsSync, lstatSync, openSync, readSync, closeSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { diagnosticModelId } from './technical-model-id.mjs';
+export { diagnosticModelId } from './technical-model-id.mjs';
 import { assertPrivatePath, writePrivateBytesAtomic } from './safe-file.mjs';
+import { responseTimingRecord } from './response-timing-schema.mjs';
+import { chessDiagnosticRecord } from './chess-diagnostic-schema.mjs';
 const ERROR_CODES = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
@@ -18,6 +22,7 @@ const ERROR_CODES = new Set([
   'EBUSY',
   'EPIPE',
   'EINVAL',
+  'NPM_NETWORK_UNAVAILABLE',
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
@@ -30,6 +35,20 @@ const ERROR_CODES = new Set([
   'MODULE_NOT_FOUND',
   'ERR_DLOPEN_FAILED',
   'CAPRI_VOICE_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_PYTHON_VERSION',
+  'CAPRI_VOICE_REFERENCE_MISSING',
+  'CAPRI_VOICE_DEPENDENCIES',
+  'CAPRI_VOICE_CUDA_DOWNLOAD',
+  'CAPRI_VOICE_RUNTIME_VERIFICATION',
+  'CAPRI_VOICE_MODEL_DOWNLOAD',
+  'CAPRI_VOICE_MODEL_VERIFICATION',
+  'CAPRI_VOICE_INSTALL_FAILED',
+  'CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE',
+  'CAPRI_LOCAL_LANGUAGE_MODEL_MISSING',
+  'CAPRI_LOCAL_MODEL_SETUP_REQUIRED',
+  'CAPRI_MODEL_WARMUP_FAILED',
+  'CAPRI_SERVICE_IDENTITY_UNAVAILABLE',
+  'CAPRI_REPLY_REPETITION',
   'CUDA_OUT_OF_MEMORY',
   'CUDA_ARCH_UNSUPPORTED',
   'NATIVE_LIBRARY_LOAD_FAILED',
@@ -37,6 +56,12 @@ const ERROR_CODES = new Set([
 ]);
 const STAGES = new Set([
   'checking',
+  'dependencies',
+  'cuda-prepare',
+  'cuda-connect',
+  'cuda-download',
+  'cuda-retry',
+  'verify',
   'preparing',
   'downloading',
   'installing',
@@ -59,6 +84,12 @@ const STAGES = new Set([
   'python',
   'node',
   'extracting',
+  'waiting',
+  'registering',
+  'recovering',
+  'update-prepare',
+  'update-backup',
+  'update-cleanup',
 ]);
 const EVENTS = new Set([
   'started',
@@ -70,24 +101,6 @@ const EVENTS = new Set([
   'activity',
 ]);
 
-/** Public model identifiers are technical metadata, never arbitrary log prose. */
-export function diagnosticModelId(value) {
-  if (
-    typeof value !== 'string' ||
-    value.length > 200 ||
-    !/^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$/.test(value) ||
-    /^(?:[A-Za-z]:\/|https?:|file:|sk[-_]|gh[pousr]_|github_pat_|hf_|AIza)/i.test(value) ||
-    value.includes('//') ||
-    value.split('/').some((part) => !part || part === '.' || part === '..') ||
-    /^[^/]+@[^/]+\.[^/]+$/.test(value) ||
-    /(?:^|[/:_-])(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|bearer)(?:$|[/:_-])/i.test(
-      value,
-    )
-  )
-    return undefined;
-  return value;
-}
-
 export function privateLogRecord(input, { service, stream, stage } = {}) {
   const source = typeof input === 'string' ? input.slice(-16384) : '';
   let parsed;
@@ -96,6 +109,10 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
   } catch {
     /* Unknown text is never copied. */
   }
+  const timing = responseTimingRecord(parsed);
+  if (timing) return timing;
+  const chess = chessDiagnosticRecord(parsed);
+  if (chess) return chess;
   const record = { schemaVersion: 1 };
   if (
     typeof parsed?.time === 'string' &&
@@ -194,10 +211,13 @@ export function privateLog(input) {
     if (record.event === 'activity' && !record.code && !record.exception && !record.stage)
       omitted++;
     else records.push(record);
-    if (records.length >= 500) break;
   }
   if (omitted) records.push({ schemaVersion: 1, event: 'private-lines-omitted', count: omitted });
-  return records.map((value) => JSON.stringify(value)).join('\n');
+  // Preserve the latest failure, not the oldest 500 events in the log tail.
+  return records
+    .slice(-500)
+    .map((value) => JSON.stringify(value))
+    .join('\n');
 }
 
 /** One-time/startup cleanup of owned legacy runtime logs, never user documents. */

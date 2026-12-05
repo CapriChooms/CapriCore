@@ -1,17 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { COMMUNITY_LINKS } from '../apps/desktop/community-links.mjs';
+import { FAQ_KEYS, faqContent } from '../apps/desktop/renderer/faq-content.mjs';
+import { SETTINGS_SECTIONS } from '../apps/desktop/renderer/settings-registry.mjs';
 import {
   INTERFACE_LOCALES,
   interfaceLocale,
   uiText,
   displayLanguage,
-} from '../apps/desktop/renderer/interface-translations.mjs';
+} from '../apps/desktop/interface-translations.mjs';
 import {
   LANGUAGE_DEFAULTS,
   validateLanguages,
   languageBehaviorChanged,
 } from '../apps/desktop/renderer/language-settings.mjs';
+import { SKILL_SETTINGS } from '../packages/skills/src/settings-catalog.mjs';
 import {
   validateTranslation,
   validateLocaleTranslation,
@@ -36,7 +40,10 @@ test('every advertised UI locale contains the full source catalog and curated co
       locale.id,
     );
     const messages = interfaceLocale(locale.id).messages;
-    assert.deepEqual(Object.keys(messages), Object.keys(source));
+    assert.deepEqual(
+      Object.keys(messages).filter((key) => Object.hasOwn(source, key)),
+      Object.keys(source),
+    );
     for (const key of Object.keys(source)) {
       assert.ok(messages[key].trim(), locale.id + ': ' + key);
       assert.deepEqual(slots(messages[key]), slots(key), locale.id + ': ' + key);
@@ -47,6 +54,55 @@ test('every advertised UI locale contains the full source catalog and curated co
       assert.equal(messages[key], value);
   }
 });
+
+test('skill names, descriptions and visibility controls are in the source catalog', () => {
+  const labels = [
+    ...SKILL_SETTINGS.flatMap(({ name, description }) => [name, description]),
+    'Show button in Capri’s toolbar',
+    'Show button in the message bar',
+  ];
+  for (const label of labels) assert.equal(source[label], label);
+});
+
+test('the FAQ ships localized questions and answers with supported destinations', () => {
+  const forLocale = (language) => faqContent({ language, text: (key) => uiText(key, language) });
+  const entries = forLocale('en').groups.flatMap(({ items }) => items);
+  const exactTerms = [
+    'CapriSetup',
+    'Install Capri.cmd',
+    'uninstall.exe',
+    'SHA-256',
+    'Windows 10 22H2',
+    'Windows 11',
+    'YouTube Music',
+  ];
+  assert.ok(entries.length >= 32);
+  assert.equal(new Set(entries.map(({ id }) => id)).size, entries.length);
+  for (const key of FAQ_KEYS) assert.ok(Object.hasOwn(source, key), key);
+  for (const { id, actions } of entries)
+    for (const { link, section } of actions)
+      assert.ok(
+        link
+          ? Object.hasOwn(COMMUNITY_LINKS, link)
+          : SETTINGS_SECTIONS.some(([name]) => name === section),
+        id,
+      );
+  for (const { id, direction } of INTERFACE_LOCALES) {
+    const faq = forLocale(id);
+    assert.equal(faq.direction, direction);
+    if (id === 'en') continue;
+    for (const [index, item] of faq.groups.flatMap(({ items }) => items).entries()) {
+      for (const field of ['question', 'answer']) {
+        const label = `${id}: ${item.id} ${field}`;
+        const original = entries[index][field];
+        assert.notEqual(item[field], original, label);
+        for (const term of exactTerms)
+          if (original.includes(term)) assert.ok(item[field].includes(term), `${label}: ${term}`);
+      }
+    }
+  }
+});
+
 test('UI language changes do not imply dialogue, recognition, voice or capture changes', () => {
   for (const locale of INTERFACE_LOCALES)
     assert.equal(
@@ -71,31 +127,34 @@ test('UI language changes do not imply dialogue, recognition, voice or capture c
   );
 });
 
-test('editable locale catalogs match the shipped bundle and contain no foreign-language fragments', () => {
+test('per-language catalogs ship separately and contain no foreign-language fragments', () => {
+  const index = JSON.parse(
+    readFileSync(new URL('../apps/shared/interface-locales.json', import.meta.url), 'utf8'),
+  );
   for (const { id } of INTERFACE_LOCALES) {
-    const editable = JSON.parse(
+    assert.equal(Object.hasOwn(index.locales[id], 'messages'), false);
+    const messages = JSON.parse(
       readFileSync(new URL(`../apps/desktop/locales/${id}.json`, import.meta.url), 'utf8'),
     ).messages;
-    const bundled = interfaceLocale(id).messages;
-    for (const key of Object.keys(source)) {
-      assert.equal(editable[key], bundled[key], `${id}: rebuild bundle after editing ${key}`);
+    for (const key of Object.keys(messages)) {
       assert.equal(
-        validateLocaleTranslation(key, editable[key], id),
-        editable[key],
+        validateLocaleTranslation(key, messages[key], id),
+        messages[key],
         `${id}: ${key}`,
       );
       if (
         id !== 'en' &&
+        Object.hasOwn(source, key) &&
         key.length > 22 &&
         !key.startsWith('{') &&
         !(id === 'fr' && key === 'Microphone ({language})')
       )
-        assert.notEqual(editable[key], source[key], `${id}: untranslated help or status: ${key}`);
+        assert.notEqual(messages[key], source[key], `${id}: untranslated help or status: ${key}`);
     }
     // These meanings were confused with RAM savings, geographical knowledge,
     // noun phrases and a speaking state in the first generated translations.
     for (const key of ['Save memory', 'VOICE PENDING', 'Use local knowledge', 'Test tool'])
-      assert.equal(bundled[key], glossary.overrides[id][key], `${id}: editorial ${key}`);
+      assert.equal(messages[key], glossary.overrides[id][key], `${id}: editorial ${key}`);
   }
 });
 
@@ -125,6 +184,15 @@ test('locale-aware validation rejects cross-language contamination but preserves
     validateLocaleTranslation('Unavailable — {device}', 'उपलब्ध नहीं — {device}', 'hi'),
     'उपलब्ध नहीं — {device}',
   );
+  assert.equal(
+    validateLocaleTranslation('Unavailable — {device}', 'उपलब्ध नहीं — {उपकरण}', 'hi'),
+    'उपलब्ध नहीं — {device}',
+  );
+  assert.throws(
+    () =>
+      validateLocaleTranslation('Unavailable — {device}', 'उपलब्ध नहीं — {device} ({उपकरण})', 'hi'),
+    /Changed placeholders/,
+  );
 });
 test('recent desktop controls have localized labels instead of English source copies', () => {
   const labels = [
@@ -140,6 +208,20 @@ test('recent desktop controls have localized labels instead of English source co
     'Fit to screen',
     'Actual size',
     'Attachments',
+    'Choose recordings folder',
+    'Use separate takes. Group clips from the same scene in one subfolder.',
+    'Check the words against each recording. Confirm only after reviewing the text.',
+    'Automatic transcription was unavailable for some clips. Enter the words you hear.',
+    'Neutral reference recording',
+    'Import and train',
+    'Preparing recordings…',
+    'Use four or more short WAV or FLAC recordings from separate takes, including a clean 6–15 second reference.',
+    'Install',
+    'Recognition is not installed. Use Install below.',
+    'Voice is not installed. Use Install below.',
+    'Close other AI tabs',
+    'Keep tab open',
+    'I’m about to close {service}.',
     'Approach',
     'Automatically match the track BPM',
     'Send replies to call',

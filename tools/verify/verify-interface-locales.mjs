@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { saveSettings, settingsView } from './settings-view.mjs';
 import { SETTINGS_SECTIONS } from '../../apps/desktop/renderer/settings-registry.mjs';
+import { SKILL_BY_SECTION } from '../../packages/skills/src/settings-catalog.mjs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
@@ -12,13 +13,14 @@ import {
   INTERFACE_LOCALES,
   uiText,
   displayLanguage,
-} from '../../apps/desktop/renderer/interface-translations.mjs';
+} from '../../apps/desktop/interface-translations.mjs';
 import { WORKFLOW_ACTION_LABELS } from '../../apps/desktop/renderer/workflows-panel.mjs';
 const parent = path.join(root, '.runtime/interface-locales-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'ui-')),
   errors = [],
   checks = [];
+const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 let holdReplies = false,
   heldResponse;
 const server = createServer((req, res) => {
@@ -146,6 +148,8 @@ try {
   await activeRequest;
   const expectedMessages = ['Languages', 'Open', 'A synthetic active-reply check.', 'Open'];
   report.interfaceOnlyDuringReply = true;
+  await page.locator('#history-toggle').evaluate((button) => button.click());
+  await page.locator('.message-copy').first().waitFor({ state: 'attached' });
 
   assert.equal(
     await controls.locator('#language-interface option').count(),
@@ -180,6 +184,7 @@ try {
       ['#api-skip-local-model', 'Skip local language model when using an API'],
       ['#call-output-share-replies', 'Send replies to call'],
       ['#music-listening-auto-bpm', 'Automatically match the track BPM'],
+      ['#settings-microphone-monitor', 'Listen to microphone'],
     ]) {
       const text = await controls
         .locator(selector)
@@ -192,6 +197,7 @@ try {
       ['#call-setup-license', 'License terms'],
       ['label[for="time-hours"]', 'Hours'],
       ['label[for="time-seconds"]', 'Seconds'],
+      ['#model-device-npu-advanced summary', 'Advanced NPU setup'],
     ])
       assert.equal(
         (await controls.locator(selector).textContent()).replace(/\s+/g, ' ').trim(),
@@ -238,10 +244,20 @@ try {
       uiText('Stop computer control (Esc)', locale.id),
     );
     assert.equal(await page.locator('html').getAttribute('dir'), locale.direction);
+    assert.equal(
+      (await page.locator('#history-clear').textContent()).trim(),
+      uiText('Clear conversation', locale.id),
+      locale.id + ': Conversation clear label',
+    );
+    assert.equal(
+      await page.locator('.message-copy').first().getAttribute('aria-label'),
+      uiText('Copy message', locale.id),
+      locale.id + ': Conversation copy label',
+    );
     for (const [selector, key] of [
-      ['#knowledge-panel h2', 'Brain and private memory'],
-      ['#workflows-panel h2', 'Task training'],
-      ['#user-tools-panel h2', 'User tools'],
+      ['#knowledge-panel > h2', 'Brain and private memory'],
+      ['#workflows-panel > h2', 'Task training'],
+      ['#user-tools-panel > h2', 'User tools'],
       ['#brain-search', 'Search Brain'],
       ['#private-lock', 'Lock now'],
       ['#workflow-record', 'Start recording'],
@@ -252,10 +268,7 @@ try {
         uiText(key, locale.id),
         locale.id + ': ' + selector,
       );
-    assert.equal(
-      await page.locator('.portrait-foot > span').last().textContent(),
-      uiText('STAY A LITTLE LONGER', locale.id),
-    );
+    assert.equal(await page.locator('#capri-version').textContent(), 'v' + version);
     assert.deepEqual(await page.locator('.message-text').allTextContents(), expectedMessages);
     assert.equal(await page.locator('#message').inputValue(), 'Open');
     assert.equal(await page.locator('#localization-private-data').textContent(), 'Menu');
@@ -268,7 +281,25 @@ try {
       .locator('#language-panel .preferences-content')
       .evaluate((el) => ({ scrollWidth: el.scrollWidth, width: el.clientWidth }));
     assert.ok(fit.scrollWidth <= fit.width + 2, locale.id + ' has horizontal overflow');
-    if (['de', 'ar', 'he', 'ja', 'hi', 'en'].includes(locale.id)) {
+    if (locale.id === 'pt-BR') {
+      assert.equal(await controls.locator('html').getAttribute('lang'), 'pt-BR');
+      assert.match(await controls.locator('#settings-navigation').textContent(), /Habilidades/);
+      assert.match(
+        await controls.locator('#settings-navigation [data-section="microphone"]').textContent(),
+        /Entrada de voz/,
+      );
+      const label = displayLanguage('pt-BR', locale.id);
+      for (const [field, expected] of [
+        ['language-conversation', label],
+        ['language-recognition', label + ' / Parakeet'],
+        ['voice-model-language', label],
+      ])
+        assert.equal(
+          await controls.locator('#' + field + ' option[value="pt-BR"]').textContent(),
+          expected,
+        );
+    }
+    if (['de', 'ar', 'he', 'ja', 'hi', 'en', 'pt-BR'].includes(locale.id)) {
       await controls
         .locator('#language-panel .preferences-content')
         .evaluate((el) => (el.scrollTop = 0));
@@ -277,6 +308,12 @@ try {
       report.screenshots.push(file);
       for (const section of ['knowledge', 'workflows', 'user-tools']) {
         await settingsView(application, section);
+        if (locale.id === 'pt-BR') {
+          const skill = SKILL_BY_SECTION[section];
+          const description = await controls.locator('#skill-settings-description').textContent();
+          assert.equal(description, uiText(skill.description, locale.id));
+          assert.notEqual(description, skill.description);
+        }
         const panelId = section === 'knowledge' ? 'knowledge' : section;
         const content = controls.locator('#' + panelId + '-panel .preferences-content');
         await content.evaluate((element) => {

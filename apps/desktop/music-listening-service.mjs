@@ -21,6 +21,7 @@ export class MusicDecision {
     this.tempo = 0;
     this.tempoConfidence = 0;
     this.beatAt = 0;
+    this.pendingTempo = null;
   }
   update(value, capturedAt = Date.now()) {
     if (
@@ -49,11 +50,24 @@ export class MusicDecision {
     this.exit = value.music < 0.28 || value.rms < 0.0003 ? this.exit + 1 : 0;
     if (!this.hearingMusic && this.enter >= 3) this.hearingMusic = true;
     else if (this.hearingMusic && this.exit >= 3) this.hearingMusic = false;
-    if (!this.hearingMusic) this.resetTempo();
-    else if (tempo && confidence >= MUSIC_TEMPO_MIN_CONFIDENCE) {
-      this.tempo = tempo;
-      this.tempoConfidence = confidence;
-      this.beatAt = Math.max(0, capturedAt - (phase * 60000) / tempo);
+    const beat =
+      tempo && confidence >= MUSIC_TEMPO_MIN_CONFIDENCE
+        ? {
+            tempo,
+            tempoConfidence: confidence,
+            beatAt: Math.max(0, capturedAt - (phase * 60000) / tempo),
+          }
+        : null;
+    // Keep a reliable prewarmed beat during the three-window music decision.
+    // It stays private until the music gate agrees; a rejected candidate clears it.
+    if (!this.hearingMusic) {
+      const pending = this.enter > 0 ? (beat ?? this.pendingTempo) : null;
+      this.resetTempo();
+      this.pendingTempo = pending;
+    } else {
+      const available = beat ?? this.pendingTempo;
+      this.pendingTempo = null;
+      if (available) Object.assign(this, available);
     }
     return this.hearingMusic;
   }
@@ -82,13 +96,13 @@ export class MusicListeningService {
       phase: this.phase,
       enabled: Boolean(this.session),
       supported: process.platform === 'win32' && Boolean(musicPython(this.root)),
-      hearingMusic: this.decision.hearingMusic && this.settings().enabled,
+      hearingMusic: this.decision.hearingMusic,
       energy: this.decision.energy,
       musicScore: this.decision.music,
       speechScore: this.decision.speech,
-      tempo: this.settings().enabled ? this.decision.tempo : 0,
-      tempoConfidence: this.settings().enabled ? this.decision.tempoConfidence : 0,
-      beatAt: this.settings().enabled ? this.decision.beatAt : 0,
+      tempo: this.decision.tempo,
+      tempoConfidence: this.decision.tempoConfidence,
+      beatAt: this.decision.beatAt,
       settings: { ...this.settings() },
       ...(this.progress ? { progress: this.progress } : {}),
       error: this.error,
@@ -291,10 +305,10 @@ export class MusicListeningService {
     );
     return { accepted: true };
   }
-  fail() {
+  fail(message = 'Music listening stopped. Enable it again to retry.') {
     this.stop();
     this.phase = 'error';
-    this.error = 'Music listening stopped. Enable it again to retry.';
+    this.error = message;
     this.publish();
   }
   stop(id = this.session?.id) {

@@ -30,6 +30,7 @@ function Update-CapriDownloadProgress($Event) {
         $progress=$script:installProgress
         $amount=([Math]::Round($received/1e6,1)).ToString()
         if($total -gt 0){
+            if($received -gt $total){return}
             $fraction=if($Event.PSObject.Properties['stageFraction']){[double]$Event.stageFraction}else{$received/$total}
             if([double]::IsNaN($fraction) -or [double]::IsInfinity($fraction) -or $fraction -lt 0 -or $fraction -gt 1){return}
             Set-CapriProgressFraction $progress $(if($Event.PSObject.Properties['step']){$Event.step}else{$progress.step}) (0.9*$fraction)
@@ -41,6 +42,10 @@ function Update-CapriDownloadProgress($Event) {
             if($estimate -gt 0 -and $estimate -le 86400){$progress.transferEta=$estimate;$progress.transferEtaAt=[DateTime]::UtcNow}
         }
         $progress.transfer=(Text-Capri 'progressTransferred') -f ($amount+' MB')
+        if($total -gt 0 -and $Event.PSObject.Properties['file'] -and $Event.file -match '^[\w.+-]{1,160}$'){
+            $percent=if($received -eq $total){100}else{[Math]::Floor(100*$received/$total)}
+            $progress.transfer=$Event.file+'  |  '+$percent+'%  |  '+$progress.transfer
+        }
     }catch{$script:uiDiagnostics.Record('invalid-download-progress',($_|Out-String))}
 }
 function Read-CapriInstallProgress([bool]$Paused) {
@@ -71,6 +76,7 @@ function Read-CapriInstallProgress([bool]$Paused) {
                 $description=Text-Capri $key
                 if($description -ne $key){
                     $component=if($event.PSObject.Properties['component']){Text-Capri ('progressComponent.'+[string]$event.component)}else{''}
+                    if($component -like 'progressComponent.*' -and $event.component -in @('PyTorch','torchaudio')){$component=[string]$event.component}
                     $progress.activity=$description -f $component
                     $progress.transfer='';$progress.transferEta=$null
                     $logBatch.Add($progress.activity)
@@ -107,15 +113,13 @@ function Read-CapriInstallProgress([bool]$Paused) {
     }
     if($logBatch.Count){
         $progress.lastLog=$now
-        $script:fields.log.AppendText(($logBatch -join "`r`n")+"`r`n")
-        if($script:fields.log.TextLength -gt 20000){$script:fields.log.Text=$script:fields.log.Text.Substring($script:fields.log.TextLength-16000)}
-        $script:fields.log.SelectionStart=$script:fields.log.TextLength
-        $script:fields.log.ScrollToCaret()
+        $script:fields.log.AppendLog(($logBatch -join "`r`n")+"`r`n")
     }
     $script:fields.stage.Text=if($progress.step){
         (Get-CapriInstallStage $progress.step)+$(if($progress.activity){"`r`n"+$progress.activity})
     }else{Text-Capri 'working'}
     $script:fields.progress.Value=$progress.value
+    $script:fields.progress.AnimateProgress=(-not $Paused -and -not $progress.complete -and -not $script:failure)
     $script:fields.progressText.Text=Format-CapriInstallProgress
     if($previousStage -ne $script:fields.stage.Text -or ($previousText -split "`n").Count -ne ($script:fields.progressText.Text -split "`n").Count){Fit-CapriPage}
 }

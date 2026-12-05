@@ -1,12 +1,18 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { installedBreezeTts } from '../../packages/installer/src/breeze-tts-install.mjs';
+import { loadBreezeProfile } from './breeze-voice.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import parakeet from '../../config/asr-model-upstream.json' with { type: 'json' };
 import detector from '../../config/asr-vad-upstream.json' with { type: 'json' };
 import candidates from '../../config/multilingual-candidates.json' with { type: 'json' };
 import multilingual from '../../config/multilingual-runtime.json' with { type: 'json' };
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
-import { selectedVoiceModel, voicePython, voiceDataPath } from './voice-catalog-service.mjs';
+import {
+  selectedVoiceModel,
+  voicePython,
+  qwenVoiceFilesInstalled,
+} from './voice-catalog-service.mjs';
 import {
   readVoiceSettings,
   readTrainingSettings,
@@ -21,6 +27,8 @@ export function speechModelsInstalled(root, language) {
     return false;
   try {
     const model = selectedVoiceModel(root, language);
+    if (model.backend === 'breeze-tts')
+      return Boolean(installedBreezeTts(root) && loadBreezeProfile(root));
     const voice = readVoiceSettings(root);
     const folder = path.resolve(root, voice.profileDir);
     if (
@@ -29,16 +37,7 @@ export function speechModelsInstalled(root, language) {
       !existsSync(voicePython(root, model))
     )
       return false;
-    if (model.backend === 'qwen3-tts') {
-      const spec = JSON.parse(
-        readFileSync(path.join(root, 'config/qwen-tts-upstream.json'), 'utf8'),
-      );
-      return spec.files.every((item) => {
-        const file = voiceDataPath(root, spec.directory + '/' + item.file);
-        const info = statSync(file);
-        return info.isFile() && info.size === item.bytes;
-      });
-    }
+    if (model.backend === 'qwen3-tts') return qwenVoiceFilesInstalled(root, root, model);
     if (model.backend === 'chatterbox-turbo') {
       const profile = JSON.parse(readFileSync(path.join(folder, 'voice-profile.json'), 'utf8'));
       const reference = profile.references?.neutral?.file;
@@ -79,20 +78,22 @@ export function speechModelsInstalled(root, language) {
     const specs = JSON.parse(
       readFileSync(path.join(root, 'config/multilingual-runtime.json'), 'utf8'),
     );
-    return [specs.tts, ...(language === 'zh' ? [specs.chinese] : [])].every((spec) => {
-      const directory = path.resolve(root, spec.directory);
-      return (
-        directory.startsWith(path.join(path.resolve(root), 'data/speech') + path.sep) &&
-        spec.files.every((item) => {
-          const file = path.resolve(directory, item.file);
-          return (
-            path.dirname(file) === directory &&
-            statSync(file).isFile() &&
-            statSync(file).size === item.bytes
-          );
-        })
-      );
-    });
+    return [specs[model.component ?? 'tts'], ...(language === 'zh' ? [specs.chinese] : [])].every(
+      (spec) => {
+        const directory = path.resolve(root, spec.directory);
+        return (
+          directory.startsWith(path.join(path.resolve(root), 'data/speech') + path.sep) &&
+          spec.files.every((item) => {
+            const file = path.resolve(directory, item.file);
+            return (
+              path.dirname(file) === directory &&
+              statSync(file).isFile() &&
+              statSync(file).size === item.bytes
+            );
+          })
+        );
+      },
+    );
   } catch {
     return false;
   }

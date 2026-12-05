@@ -22,27 +22,95 @@ if($capriVoiceRuntime.profile -eq 'amd'){
 }
 $capriVenvPython = Ensure-CapriVirtualEnvironment -ProjectRoot $capriRoot -Name 'voice-training-venv' -Runtime $capriRuntime
 Write-Host ('Voice runtime: '+$capriVoiceRuntime.profile+' / PyTorch '+$capriVoiceRuntime.torch+' / '+$capriVoiceRuntime.backend)
-$capriVoiceSync=@('pip','sync','--python',$capriVenvPython,$capriVoiceRuntime.requirements,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
+$capriRequirements=$capriVoiceRuntime.requirements
+$capriOverrides=$capriVoiceRuntime.overrides
+$capriPrepared=$false
+$capriGeneratedLocks=@()
+try {
+if(-not $PlanOnly -and $env:OS -eq 'Windows_NT' -and $capriVoiceRuntime.profile -in @('legacy','blackwell')){
+    $capriLockId=[Guid]::NewGuid().ToString('N')
+    $capriStageRequirements=Join-Path $capriRoot ('.runtime/voice-training-venv/chatterbox-requirements-'+$capriLockId+'.txt')
+    $capriGeneratedLocks+= $capriStageRequirements
+    $capriWheelArgs=@($capriVoiceRuntime.profile,$capriStageRequirements)
+    if($capriOverrides){
+        $capriStageOverrides=Join-Path $capriRoot ('.runtime/voice-training-venv/chatterbox-overrides-'+$capriLockId+'.txt')
+        $capriGeneratedLocks+= $capriStageOverrides
+        $capriWheelArgs+=@('--overrides',$capriStageOverrides)
+    }
+    & $capriVenvPython -m integrations.voice_runtime.chatterbox_wheels @capriWheelArgs
+    if($LASTEXITCODE -ne 0){throw 'The pinned CUDA voice packages could not be downloaded.'}
+    $capriPrepared=Test-Path -LiteralPath $capriStageRequirements -PathType Leaf
+    if($capriPrepared){
+        $capriRequirements=$capriStageRequirements
+        if($capriOverrides){$capriOverrides=$capriStageOverrides}
+    }
+}
+$capriVoiceSync=@('pip','sync','--python',$capriVenvPython,$capriRequirements,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
 if($capriVoiceRuntime.PSObject.Properties.Name -contains 'overrides'){
     # pip sync consumes a complete lock without dependency overrides. Use the
     # resolver's exact install for this reviewed upstream version-pin exception.
-    $capriVoiceSync=@('pip','install','--exact','--python',$capriVenvPython,'--requirements',$capriVoiceRuntime.requirements,'--overrides',$capriVoiceRuntime.overrides,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
+    $capriVoiceSync=@('pip','install','--exact','--python',$capriVenvPython,'--requirements',$capriRequirements,'--overrides',$capriOverrides,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
 }
 if($capriVoiceRuntime.profile -eq 'amd'){
     $capriVoiceSync=@('pip','install','--exact','--python',$capriVenvPython,'--requirements',$capriVoiceRuntime.requirements,'--overrides',$capriVoiceRuntime.overrides,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
 }
 if($PlanOnly){$capriVoiceSync+='--dry-run'}
-$capriTransportArgs=@('--uv',$capriUv)
-if($capriVoiceRuntime.profile -ne 'amd'){$capriTransportArgs+=@('--pytorch-profile',$capriVoiceRuntime.profile)}
+$capriTransportArgs=@('--uv',$capriUv,'--windows-git-trust')
+if($capriVoiceRuntime.profile -ne 'amd' -and -not $capriPrepared){$capriTransportArgs+=@('--pytorch-profile',$capriVoiceRuntime.profile)}
 & $capriPython tools/setup/uv-retry.py @capriTransportArgs -- @capriVoiceSync
 if ($LASTEXITCODE -ne 0) { throw 'Voice dependencies could not be installed' }
-if(-not $PlanOnly){[IO.File]::WriteAllText((Join-Path $capriRoot '.runtime/voice-runtime.json'),($capriVoiceRuntime|ConvertTo-Json -Depth 5),(New-Object Text.UTF8Encoding($false)))}
-if($DependenciesOnly -or $PlanOnly){return}
-& $capriVenvPython -m integrations.voice_training init
-if ($LASTEXITCODE -ne 0) { throw 'Voice folders could not be created' }
-& $capriVenvPython -m integrations.voice_training download
-if ($LASTEXITCODE -ne 0) { throw 'The pinned voice model could not be downloaded' }
-& $capriVenvPython -m integrations.voice_training doctor
-if ($LASTEXITCODE -ne 0) { throw 'Voice environment inspection failed' }
-$capriVoiceDoctor = Get-Content -LiteralPath (Join-Path $capriRoot 'logs/voice-training-doctor.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if (-not $capriVoiceDoctor.cuda -or -not $capriVoiceDoctor.cudaCompute.kernelReady -or -not $capriVoiceDoctor.modelReady) { throw ('The selected voice runtime is not ready. '+$capriVoiceDoctor.cudaCompute.error+' Check the GPU driver, available GPU memory and model download.') }
+} finally {
+    foreach($capriLockFile in $capriGeneratedLocks){
+        if(Test-Path -LiteralPath $capriLockFile -PathType Leaf){Remove-Item -LiteralPath $capriLockFile}
+    }
+}
+if($PlanOnly){return}
+
+function Invoke-CapriVoiceComputeProbe {
+    $lines=@(& $capriVenvPython -m integrations.voice_training doctor --runtime-only)
+    $code=$LASTEXITCODE
+    $lines | Write-Host
+    $report=$null
+    if($code -eq 0 -and $lines.Count){$report=$lines[-1] | ConvertFrom-Json}
+    return @{code=$code;ready=[bool]($report.cuda -and $report.cudaCompute.kernelReady);error=$report.cudaCompute.error}
+}
+
+if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
+    $probe=Invoke-CapriVoiceComputeProbe
+    $adapterCount=[Math]::Min(8,[int]$capriVoiceRuntime.amdAdapterCount)
+    $hipMask=[Environment]::GetEnvironmentVariable('HIP_VISIBLE_DEVICES','Process')
+    $cudaMask=[Environment]::GetEnvironmentVariable('CUDA_VISIBLE_DEVICES','Process')
+    if(-not $probe.ready -and $capriVoiceRuntime.profile -eq 'amd' -and $adapterCount -gt 1 -and
+       $null -eq $hipMask -and $null -eq $cudaMask -and $probe.code -in @(0,-1073741819,3221225477)){
+        try {
+            # ROCm ordinals need not match Windows display order. Test each candidate in
+            # a clean process and only retain the one that actually executes GPU kernels.
+            for($adapter=0;$adapter -lt $adapterCount;$adapter++){
+                Write-Host ('Retrying AMD voice compute with only HIP adapter '+$adapter+'.')
+                $env:HIP_VISIBLE_DEVICES=[string]$adapter
+                $candidate=Invoke-CapriVoiceComputeProbe
+                if($candidate.ready){
+                    $probe=$candidate
+                    $capriVoiceRuntime | Add-Member -NotePropertyName hipVisibleDevice -NotePropertyValue $adapter
+                    break
+                }
+            }
+        } finally {
+            [Environment]::SetEnvironmentVariable('HIP_VISIBLE_DEVICES',$hipMask,'Process')
+        }
+    }
+    if($probe.code -ne 0){
+        throw ('The voice runtime could not be inspected ('+$capriVoiceRuntime.backend+', exit '+$probe.code+'). Check the output above, or choose text-only replies to finish Setup.')
+    }
+    if(-not $probe.ready){
+        throw ('The selected voice runtime is not ready. '+$probe.error+' Check the GPU driver and choose a compatible voice.')
+    }
+}
+if(-not $DependenciesOnly){
+    & $capriVenvPython -m integrations.voice_training init
+    if($LASTEXITCODE -ne 0){throw 'Voice folders could not be created'}
+    # The download command verifies every pinned file before writing the model receipt.
+    & $capriVenvPython -m integrations.voice_training download
+    if($LASTEXITCODE -ne 0){throw 'The pinned voice model could not be downloaded'}
+}
+[IO.File]::WriteAllText((Join-Path $capriRoot '.runtime/voice-runtime.json'),($capriVoiceRuntime|ConvertTo-Json -Depth 5),(New-Object Text.UTF8Encoding($false)))

@@ -13,10 +13,12 @@ import torch
 from integrations.multilingual import LANGUAGES, ROOT, verified_model
 from integrations.voice_training.backend import local_environment
 from integrations.voice_training.dataset import digest, inside
+from integrations.voice_training.low_memory import load_multilingual_cpu
 from .inference import check_cancelled, SpeechGenerationLimit
 from .model import CapriVoice, DecoderMemoryBudget
 from .text import validate_speech_language
 from .catalog import selected_voice
+from .qwen_provision import RUSSIAN_QWEN_ID
 from .reference_memory import prepare_reference
 
 
@@ -46,17 +48,17 @@ def offline_converter(folder):
 
 
 class MultilingualVoice(DecoderMemoryBudget):
-    def __init__(self, config):
+    def __init__(self, config, component='tts'):
         torch.set_num_threads(config['cpuThreads'])
         local_environment()
-        folder = verified_model('tts')
+        folder = verified_model(component)
         from chatterbox.models.tokenizers import tokenizer
-        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
         converter = offline_converter(folder)
         original = tokenizer.ChineseCangjieConverter
         tokenizer.ChineseCangjieConverter = converter
+        compute = config.get('computeDevice', 'cuda:0')
         try:
-            self.engine = ChatterboxMultilingualTTS.from_local(folder, device='cpu', t3_model='v3')
+            self.engine = load_multilingual_cpu(folder, cpu_inference=compute == 'cpu')
         finally:
             tokenizer.ChineseCangjieConverter = original
         profile_folder = config['profilePath']
@@ -68,9 +70,10 @@ class MultilingualVoice(DecoderMemoryBudget):
         self.reference_memory = prepare_reference(self.engine, str(reference_file), exaggeration=.5)
         # Half precision applies only to the multilingual Llama backbone. The
         # trained English Turbo and both acoustic decoders retain FP32.
-        self.engine.t3.to(device='cuda:0', dtype=torch.float16).eval()
-        self.engine.device = 'cuda:0'
-        self.engine.conds.t3.to(device='cuda:0', dtype=torch.float16)
+        precision = torch.float32 if compute == 'cpu' else torch.float16
+        self.engine.t3.to(device=compute, dtype=precision).eval()
+        self.engine.device = compute
+        self.engine.conds.t3.to(device=compute, dtype=precision)
         self.config, self.cancelled, self.last_metrics = config, None, {}
         self.decoder_device = 'cpu'
         self.engine.t3.tfmr.register_forward_pre_hook(lambda *_: check_cancelled(self.cancelled))
@@ -86,7 +89,8 @@ class MultilingualVoice(DecoderMemoryBudget):
         kwargs['max_new_tokens'] = limit
         started = time.perf_counter()
         tokens = self._native_inference(**kwargs)
-        torch.cuda.synchronize()
+        if self.engine.device != 'cpu':
+            torch.cuda.synchronize()
         self.token_ms = (time.perf_counter() - started) * 1000
         if tokens.shape[-1] >= limit:
             raise SpeechGenerationLimit()
@@ -155,20 +159,23 @@ class VoicePool:
         if language == 'zh' and self.language != 'zh' and selected['backend'] != 'qwen3-tts':
             # Selected-language installations may omit Chinese-only data.
             verified_model('chinese')
+        qwen = selected['backend'] == 'qwen3-tts'
+        component = selected.get('component', 'tts')
         kind = ('turbo' if selected['backend'] == 'chatterbox-turbo' else
-                'qwen3-tts' if selected['backend'] == 'qwen3-tts' else 'multilingual-v3')
+                'qwen3-tts-ru-lora' if selected.get('id') == RUSSIAN_QWEN_ID else
+                'qwen3-tts' if qwen else selected.get('component', 'multilingual-v3'))
         if kind != self.kind:
             # Verify optional weights before releasing a working English backend.
-            if kind == 'multilingual-v3':
-                verified_model('tts')
-            if kind == 'qwen3-tts':
+            if selected['backend'] == 'chatterbox-multilingual-v3':
+                verified_model(component)
+            if qwen:
                 from .qwen import QwenVoice
             self.voice = None
             self.kind = None
             gc.collect()
             torch.cuda.empty_cache()
             self.voice = (CapriVoice(self.config) if kind == 'turbo' else
-                          QwenVoice(self.config) if kind == 'qwen3-tts' else MultilingualVoice(self.config))
+                          QwenVoice(self.config, model_id=selected.get('id')) if qwen else MultilingualVoice(self.config, component))
             self.kind = kind
         self.language = language
         check_cancelled(cancelled)
@@ -176,8 +183,9 @@ class VoicePool:
     def generate(self, text, cancelled=None, language='en'):
         validate_speech_language(text, language)
         self.prepare(language, cancelled)
+        model_language = LANGUAGES[language].get('modelLanguage', language)
         result = (self.voice.generate(text, cancelled) if self.kind == 'turbo'
-                  else self.voice.generate(text, cancelled, language))
+                  else self.voice.generate(text, cancelled, model_language))
         self.last_metrics = self.voice.last_metrics
         return result
 
@@ -185,9 +193,16 @@ class VoicePool:
         voice = self.voice
         graph = getattr(voice, 'graph', None)
         reference_memory = getattr(voice, 'reference_memory', {})
+        compute = self.config.get('computeDevice', 'cuda:0')
+        precision = ('float16-t3/float32-decoder'
+                     if self.kind in {'multilingual-v3', 'tts-pt-br'} and compute != 'cpu' else 'float32')
+        if self.kind in {'qwen3-tts', 'qwen3-tts-ru-lora'} and voice is not None:
+            compute = voice.decoder_device
+            precision = voice.precision
         return dict(activeEngine=self.kind, language=self.language, decoderDevice=getattr(voice, 'decoder_device', None),
+                    computeDevice=compute,
                     decoderReason=getattr(voice, 'decoder_reason', None),
-                    precision='float16-t3/float32-decoder' if self.kind == 'multilingual-v3' else 'float32',
+                    precision=precision,
                     mergedProjections=getattr(voice, 'merged_projections', 0), cudaGraph=graph is not None,
                     cpuThreads=torch.get_num_threads(),
                     graphBatchSteps=getattr(graph, 'batch_steps', None),

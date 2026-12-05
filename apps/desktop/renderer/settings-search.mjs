@@ -24,8 +24,13 @@ function referencedText(target, attribute) {
 /** Capture owned captions before status, profile and device data populate the forms. */
 export function indexSettings(scopes) {
   const entries = [];
-  for (const { section, sectionLabel, roots } of scopes) {
-    entries.push({ section, sectionLabel, name: sectionLabel });
+  for (const { section, sectionLabel, description, roots } of scopes) {
+    entries.push({
+      section,
+      sectionLabel,
+      name: sectionLabel,
+      descriptions: description ? [description] : [],
+    });
     for (const root of roots) {
       let heading;
       for (const target of root.querySelectorAll(controls)) {
@@ -41,11 +46,9 @@ export function indexSettings(scopes) {
         if (!name) continue;
         if (target.matches('h3, h4')) heading = target;
         const help = (label?.contains(target) ? label : target).nextElementSibling;
-        const helpRow = label?.closest('[data-help-id]') ?? target.closest('[data-help-id]');
         const descriptions = [
           referencedText(target, 'aria-describedby'),
           help?.matches('.settings-help:not([role="status"])') && textOf(help),
-          helpRow && textOf(target.ownerDocument.getElementById(helpRow.dataset.helpId)),
           target.getAttribute('title'),
           ...Array.from(target.options ?? [], (option) => clean(option.textContent)),
         ].filter(Boolean);

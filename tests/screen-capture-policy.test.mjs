@@ -50,11 +50,11 @@ test('refresh retains the explicitly selected live source and an old stop cannot
     first.map((s) => s.id),
   );
   f.advance(60000);
-  await f.policy.renewSelection(again[1].id);
+  const beforeArming = f.calls.length;
   const old = f.policy.prepare(again[1].id, { mode: 'watch' });
   f.policy.release(old.id);
-  await f.policy.renewSelection(again[0].id);
   const current = f.policy.prepare(again[0].id, { mode: 'watch' });
+  assert.equal(f.calls.length, beforeArming, 'Arming must not delay the capture gesture');
   assert.equal(f.policy.release(old.id), false);
   assert.equal(f.policy.capture.id, current.id);
   assert.equal(f.policy.capture.nativeId, 'window:123:0');
@@ -266,11 +266,45 @@ test('all monitors is an opaque extra choice and one gesture authorizes its orde
   f.policy.release(grant.id);
 });
 
+test('native monitor sampling uses only leased regions and interrupts capture on revocation', async () => {
+  const f = monitorFixture();
+  const selected = await f.selectGroup();
+  const grant = f.policy.prepare(selected.id, { mode: 'watch' });
+  await f.policy.consume(f.request(), () => {});
+  const regions = [];
+  f.policy.sampleMonitor = async ({ bounds }, limit, signal) => {
+    signal.throwIfAborted();
+    assert.deepEqual(limit, { width: 1280, height: 800 });
+    regions.push(bounds);
+    return thumbnail(bounds.x < 0 ? 11 : 22).toPNG();
+  };
+  assert.deepEqual(
+    (await f.policy.monitorFrames(grant.id, f.request().frame)).map(({ png }) => png[32]),
+    [11, 22],
+  );
+  assert.deepEqual(regions, [f.displays[1].bounds, f.displays[0].bounds]);
+  assert(f.calls.every(({ thumbnailSize }) => thumbnailSize.width === 0));
+  let confirmStart;
+  const started = new Promise((resolve) => {
+    confirmStart = resolve;
+  });
+  f.policy.sampleMonitor = (_monitor, _limit, signal) =>
+    new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      confirmStart();
+    });
+  const sample = f.policy.monitorFrames(grant.id, f.request().frame);
+  await started;
+  f.policy.release(grant.id);
+  await assert.rejects(sample, /unavailable/);
+});
+
 test('ambiguous monitor identities cannot authorize a group, and a changed layout must be reselected', async () => {
   const f = monitorFixture();
   const selected = await f.selectGroup();
   f.displays[1].scaleFactor = 1.25;
-  await assert.rejects(f.policy.renewSelection(selected.id), /no longer available/);
+  f.policy.prepare(selected.id);
+  await f.policy.consume(f.request(), (reply) => assert.deepEqual(reply, {}));
   assert.throws(() => f.policy.prepare(selected.id), /available/);
   const changed = await f.selectGroup();
   assert.notEqual(changed.id, selected.id);
@@ -286,6 +320,16 @@ test('ambiguous monitor identities cannot authorize a group, and a changed layou
   f.native[2].display_id = f.native[1].display_id;
   assert.equal(await f.selectGroup(), undefined);
   assert.equal((await f.policy.discover()).filter(({ type }) => type === 'monitor').length, 2);
+});
+
+test('a reused monitor source ID cannot grant a different display', async () => {
+  const f = monitorFixture();
+  const selected = (await f.policy.discover()).find(({ type }) => type === 'monitor');
+  f.policy.prepare(selected.id, { mode: 'watch' });
+  f.native[1].display_id = '99';
+  await f.policy.consume(f.request(), (reply) => assert.deepEqual(reply, {}));
+  assert.equal(f.policy.snapshot().active, false);
+  assert.equal(f.policy.diagnostics().lastStop.reason, 'source-unavailable');
 });
 
 test('an in-flight monitor sample cannot survive revocation, expiry, a new frame or a topology change', async (t) => {

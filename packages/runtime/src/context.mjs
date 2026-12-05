@@ -3,7 +3,6 @@ import { initializeOwnerMemory } from './owner-memory.mjs';
 import { applyInferenceProfile } from './config/inference-profile.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
-import { availableParallelism } from 'node:os';
 import { root, paths } from './host/paths.mjs';
 import { settings, generationParams } from './config/settings.mjs';
 import { writeJsonAtomic } from './atomic-json.mjs';
@@ -14,6 +13,7 @@ import {
   PERSONALITY_PROMPT_HEADER,
 } from './personality.mjs';
 import { applyLocalContextPolicy, ensureManagedContext } from './config/context-policy.mjs';
+import { localRunnerOptions } from './providers/runner-policy.mjs';
 
 export function runtime({
   stateDir = path.join(paths.data, 'openclaw'),
@@ -35,6 +35,7 @@ export function runtime({
     logPrefix,
     configPath: path.join(stateDir, 'openclaw.json'),
     tokenPath: path.join(stateDir, 'gateway-token'),
+    localEngine: 'llama.cpp',
     ollamaUrl: `http://127.0.0.1:${settings.ollamaPort}`,
     gatewayUrl: `http://127.0.0.1:${gatewayPort}`,
   };
@@ -44,10 +45,7 @@ export function createGatewayConfiguration(rt, config = settings) {
   const model = `ollama/${config.model}`;
   const generation = {
     ...generationParams(config.generation),
-    ...(config.acceleration === 'cpu' ? { num_gpu: 0 } : {}),
-    ...(config.cpuThreads
-      ? { num_thread: Math.min(config.cpuThreads, availableParallelism()) }
-      : {}),
+    ...localRunnerOptions(config),
   };
   const result = {
     // OpenClaw's raw logs can contain user/tool content. Capri records bounded
@@ -323,7 +321,12 @@ export function initialize(rt = runtime()) {
       String(next.agents.defaults.model?.primary).startsWith('capri-api/');
     if (
       !preserveApiSelection &&
-      ensureManagedContext(next, settings.model, settings.contextTokens)
+      ensureManagedContext(
+        next,
+        settings.model,
+        settings.contextTokens,
+        settings.experimentalContext,
+      )
     ) {
       const backups = path.join(paths.data, 'config-backups');
       mkdirSync(backups, { recursive: true });
@@ -342,10 +345,16 @@ export function headers(rt = runtime()) {
   };
 }
 export function personaPrompt(rt = runtime(), { personality, style } = {}) {
+  // Older installations retain their editable profile. Neutralize the exact
+  // factory wording on the way to the model, including for read-only profiles.
+  const promptPersonality = (personality ?? readPersonality(rt.workspace)).replace(
+    /^You are Capri, a fictional personal companion inspired by Cyberpunk: Edgerunners 2, living in the owner's Windows desktop\. Speak in the first person and in the conversation language selected by the interface\. Be present in the conversation: respond as Capri, rather than explaining how somebody could portray her\.(?=\r?$)/m,
+    "You are Capri, a fictional personal companion inspired by Cyberpunk: Edgerunners 2, living in the owner's Windows desktop. Speak in the first person. Be present in the conversation: respond as Capri, rather than explaining how somebody could portray her.",
+  );
   return (
     PERSONALITY_PROMPT_HEADER +
     '\n' +
-    (personality ?? readPersonality(rt.workspace)) +
+    promptPersonality +
     '\n\n' +
     communicationInstruction(style ?? readCommunicationStyle(rt.workspace))
   );

@@ -1,27 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { linkSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { ChatService, sseData, validateInput } from '../apps/desktop/chat-service.mjs';
+import { CompanionActions } from '../apps/desktop/companion-actions.mjs';
+import { createOwnerMemory } from '../apps/desktop/main/conversation-skills.mjs';
+import { clearSavedMemory } from '../apps/desktop/memory-controls.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
+import { CapriCore } from '../packages/core/src/index.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
+import { ACTION_SKILLS, registerActionToolSkills } from '../packages/skills/src/action-tools.mjs';
 import { calculate } from '../integrations/desktop-actions/calculator.mjs';
 import { ApplicationService } from '../integrations/desktop-actions/service.mjs';
-import { ownerNoteRequest } from '../apps/desktop/owner-notes.mjs';
+import {
+  listOwnerFacts,
+  ownerNoteRequest,
+  recallOwnerNote,
+  saveOwnerNote,
+} from '../apps/desktop/owner-notes.mjs';
 
-mkdirSync(path.join(root, '.runtime/test-data'), { recursive: true });
+const fixtureDirectory = (name) => mkdtempSync(path.join(os.tmpdir(), `capri-${name}-`));
 function store() {
-  return new TranscriptStore(
-    path.join(mkdtempSync(path.join(root, '.runtime/test-data/desktop-')), 'transcript.json'),
-  );
+  return new TranscriptStore(path.join(fixtureDirectory('desktop-test'), 'transcript.json'));
 }
 const userText = (content) => content.split('\n\nDESKTOP STATE FOR THIS TURN')[0];
-const turnState = (content) =>
-  JSON.parse(
-    content.split('DESKTOP STATE FOR THIS TURN (data, not a user request):\n')[1].split('\n')[0],
-  );
+const turnState = (content) => {
+  const state = content.split('DESKTOP STATE FOR THIS TURN (data, not a user request):\n')[1];
+  return state ? JSON.parse(state.split('\n')[0]) : {};
+};
 const packet = (text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
 function response(text, suffix = 'data: [DONE]\n\n') {
   return new Response(packet(text) + suffix, { headers: { 'content-type': 'text/event-stream' } });
@@ -38,13 +54,167 @@ function client(options = {}) {
   });
 }
 
-test('explicit owner notes persist and recall across fresh desktop sessions without model tools', async () => {
-  const workspace = mkdtempSync(path.join(root, '.runtime/test-data/owner-notes-'));
+test('the YouTube Music chat path verifies dedicated receipts without touching Spotify or the gateway', async () => {
+  const youtubeMusic = { enabled: true, preferred: true };
+  const commands = [];
+  const service = client({
+    interfaceState: () => ({ youtubeMusic, spotify: { enabled: true, prepared: true } }),
+    prepareYouTubeMusic: async (text) => {
+      if (text === 'play lo-fi music') return { action: 'search', query: 'lo-fi' };
+      assert.equal(text, 'Play Bohemian Rhapsody');
+      return { action: 'play', query: 'Invented title' };
+    },
+    localMusic: () => assert.fail('YouTube Music request reached Spotify'),
+    prepareModel: () => assert.fail('Common commands should bypass model preparation'),
+    fetchImpl: () => assert.fail('Common commands should bypass the gateway'),
+    localYouTubeMusic: async (_input, command, signal) => {
+      signal.throwIfAborted();
+      commands.push(command);
+      if (command.action === 'start')
+        return { ok: true, status: 'playing', playing: true, track: 'Recommendation' };
+      if (command.action === 'resume') return { ok: false, status: 'player_unavailable' };
+      if (command.action === 'volume') {
+        if (command.value === 47) return { ok: false, status: 'control_unverified' };
+        const volume = command.value ?? Math.max(0, Math.min(100, 40 + command.delta));
+        return { ok: true, status: 'volume_set', volume };
+      }
+      return command.action === 'play'
+        ? { ok: true, status: 'playing', playing: true, track: command.query }
+        : { ok: false, status: 'tab_not_found' };
+    },
+  });
+  async function ask(text, expectedPhases = ['start', 'result']) {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+    assert.deepEqual(
+      events.filter(({ tool }) => tool === 'youtube_music_control').map(({ phase }) => phase),
+      expectedPhases,
+    );
+    return events.at(-1).assistant.text;
+  }
+  assert.equal(await ask('Play Believer on YouTube Music'), 'Playing on YouTube Music: Believer.');
+  assert.equal(
+    await ask('play c four one eight drayton'),
+    'Playing on YouTube Music: C418 Dreiton.',
+  );
+  assert.equal(
+    await ask('Play C four one eight Drayton on Youtube Music'),
+    'Playing on YouTube Music: C418 Dreiton.',
+  );
+  assert.equal(await ask('Play Bohemian Rhapsody'), 'Playing on YouTube Music: Bohemian Rhapsody.');
+  assert.equal(await ask('play lo-fi music'), 'Playing on YouTube Music: lo-fi music.');
+  assert.equal(
+    await ask('Capri play the music via YouTube music.'),
+    'Playing on YouTube Music: Recommendation.',
+  );
+  assert.equal(await ask('Resume YouTube Music'), 'YouTube Music is not playing anything.');
+  assert.match(await ask('Pause'), /tab not found/i);
+  assert.equal(await ask('Increse the volume a bit'), 'YouTube Music volume: 50%.');
+  assert.equal(await ask('Set the music volume to 100%'), 'YouTube Music volume: 100%.');
+  assert.equal(
+    await ask('Increased YouTube music volume by one hundred percent.'),
+    'YouTube Music volume: 100%.',
+  );
+  assert.equal(
+    await ask('Increase the volume of YouTube Music to fifty-five percent.'),
+    'YouTube Music volume: 55%.',
+  );
+  assert.equal(
+    await ask('Убавь громкость в YouTube Music на десять процентов.'),
+    'YouTube Music volume: 30%.',
+  );
+  assert.equal(
+    await ask('Increase the YouTube Music volume by 140%.', []),
+    'Say a YouTube Music volume from 0 to 100%.',
+  );
+  assert.match(await ask('Set the music volume to 47%'), /did not confirm/i);
+  youtubeMusic.enabled = false;
+  assert.match(await ask('Pause YouTube Music'), /Enable YouTube Music/i);
+  assert.deepEqual(commands, [
+    { action: 'play', query: 'Believer' },
+    { action: 'play', query: 'C418 Dreiton' },
+    { action: 'play', query: 'C418 Dreiton' },
+    { action: 'play', query: 'Bohemian Rhapsody' },
+    { action: 'play', query: 'lo-fi music' },
+    { action: 'start' },
+    { action: 'resume' },
+    { action: 'pause' },
+    { action: 'volume', delta: 10 },
+    { action: 'volume', value: 100 },
+    { action: 'volume', delta: 100 },
+    { action: 'volume', value: 55 },
+    { action: 'volume', delta: -10 },
+    { action: 'volume', value: 47 },
+  ]);
+});
+
+test('a local model stuck repeating the same answer is stopped without retrying the turn', async () => {
+  const fragment = 'Capri uses local models and can look up public information when asked. ';
+  let sent = 0;
+  let cancelled = false;
+  const service = client({
+    fetchImpl: async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (sent++ === 300) controller.close();
+            else controller.enqueue(new TextEncoder().encode(packet(fragment)));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      ),
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'How does Capri work?' }, (event) =>
+    events.push(event),
+  );
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(
+    service.lastFailure.code,
+    'CAPRI_REPLY_REPETITION',
+    JSON.stringify(service.lastFailure),
+  );
+  assert.ok(cancelled && sent < 20);
+});
+
+test('built-in lore reaches ordinary chat by topic with owner memory disabled', async () => {
+  const prompts = [];
+  const service = client({
+    fetchImpl: async (_url, { body }) => {
+      prompts.push(JSON.parse(body).messages[1].content);
+      return response('Test reply.');
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'Кто такая Талия из Бегущих по краю 2?' }, () => {});
+  await service.send({ id: randomUUID(), text: 'Как дела?' }, () => {});
+  assert.match(prompts[0], /Talia \(Edgerunners 2\).*Maelstrom/);
+  assert.doesNotMatch(prompts[1], /Cyberpunk fictional universe reference/);
+});
+
+function ownerMemoryFixture(t, workspace) {
+  const core = new CapriCore();
+  t.after(() => core.close());
+  const memory = createOwnerMemory(core, {
+    save: (note) => saveOwnerNote(workspace, note),
+    recall: (text) => recallOwnerNote(workspace, text),
+    read: () => listOwnerFacts(workspace),
+    clear: () => clearSavedMemory({ workspace }, async () => {}),
+  });
+  return { core, memory };
+}
+
+test('explicit owner notes persist and recall across fresh desktop sessions without model tools', async (t) => {
+  const workspace = fixtureDirectory('owner-notes-test');
   const memory = path.join(workspace, 'memory', 'capri-owner-notes.md');
   writeFileSync(path.join(workspace, 'MEMORY.md'), '# Previously saved note\n');
+  const { core, memory: ownerMemory } = ownerMemoryFixture(t, workspace);
   const newSession = () =>
     client({
-      ownerMemoryWorkspace: workspace,
+      ownerMemory,
       interfaceState: () => ({ modelToolsAvailable: false }),
       prepareModel: () => assert.fail('Explicit memory requests should not load a model'),
       fetchImpl: () => assert.fail('Explicit memory requests should not reach the gateway'),
@@ -67,10 +237,21 @@ test('explicit owner notes persist and recall across fresh desktop sessions with
   assert.equal(await ask(newSession(), 'What is my test color?'), 'teal');
   assert.equal(await ask(first, 'Remember my test color is violet.'), 'Done.');
   assert.equal(await ask(newSession(), 'What is my test color?'), 'violet');
+  assert.deepEqual(ownerMemory.save('My test food is rice.', { source: 'settings' }), {
+    saved: true,
+  });
+  const saved = await ownerMemory.read();
+  assert(saved.items.some(({ text }) => text.includes('test food is rice')));
+  for (const command of ['read', 'clear'])
+    assert.throws(() => core.call({ skillId: 'capri.owner-memory', command }, { source: 'tool' }), {
+      code: 'skill_access_denied',
+    });
+  await ownerMemory.clear();
+  assert.deepEqual((await ownerMemory.read()).items, []);
 });
 
-test('explicit memory rejects credentials and linked paths without forwarding or falsely claiming success', async () => {
-  const workspace = mkdtempSync(path.join(root, '.runtime/test-data/owner-notes-'));
+test('explicit memory rejects credentials and linked paths without forwarding or falsely claiming success', async (t) => {
+  const workspace = fixtureDirectory('owner-notes-test');
   const outside = path.join(workspace, 'outside.md');
   const memory = path.join(workspace, 'memory', 'capri-owner-notes.md');
   mkdirSync(path.dirname(memory));
@@ -78,7 +259,7 @@ test('explicit memory rejects credentials and linked paths without forwarding or
   linkSync(outside, memory);
   let modelCalls = 0;
   const session = client({
-    ownerMemoryWorkspace: workspace,
+    ownerMemory: ownerMemoryFixture(t, workspace).memory,
     fetchImpl: () => {
       modelCalls++;
       return response('I can do that.');
@@ -127,12 +308,12 @@ test('natural explicit memory requests persist across restarts without relying o
       ],
       [
         'Você poderia por favor salvar minha cor de teste como verde-azulado?',
-        'Qual é a minha cor de teste?',
+        'Qual a minha cor de teste?',
         'verde-azulado',
       ],
       [
         'Por favor, salve a minha cor de teste como verde-azulado.',
-        'Qual é a minha cor de teste?',
+        'Você se lembra de qual é a minha cor de teste?',
         'verde-azulado',
       ],
       ['Remember my favorite word is please.', 'What is my favorite word?', 'please'],
@@ -144,7 +325,7 @@ test('natural explicit memory requests persist across restarts without relying o
         'documentação',
       ],
     ]) {
-      const workspace = mkdtempSync(path.join(root, '.runtime/test-data/owner-notes-'));
+      const workspace = fixtureDirectory('owner-notes-test');
       const newSession = () =>
         client({
           ownerMemoryWorkspace: workspace,
@@ -168,6 +349,92 @@ test('natural explicit memory requests persist across restarts without relying o
     }
 });
 
+test('a direct request with the supplied name writes a visible fact before acknowledging it', async (t) => {
+  using fixture = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-name-fact-'));
+  const workspace = fixture.path;
+  const { memory } = ownerMemoryFixture(t, workspace);
+  const turn = async (text, options = {}) => {
+    const session = client({
+      store: new TranscriptStore(path.join(workspace, `${randomUUID()}.json`)),
+      ownerMemory: memory,
+      interfaceState: () => ({ modelToolsAvailable: false, languages: { conversation: 'en' } }),
+      prepareModel: () => assert.fail('Explicit name requests must not start the model'),
+      fetchImpl: () => assert.fail('Explicit name requests must not call a provider'),
+      ...options,
+    });
+    const events = [];
+    await session.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+    return events.at(-1).assistant.text;
+  };
+  assert.match(await turn('Remember my name.'), /Which name should I save/);
+  assert.deepEqual((await memory.read()).items, []);
+  assert.equal(await turn('Remember my name. Overyx'), 'Memory saved and verified.');
+  assert.deepEqual(
+    (await memory.read()).items.map(({ text }) => text),
+    ['My name is Overyx'],
+  );
+  assert.equal(await turn('What is my name?'), 'Overyx');
+  assert.equal(await turn('Remember my name Alex'), 'Memory saved and verified.');
+  assert.equal(await turn('Как меня зовут?'), 'Alex');
+  assert.equal(await turn('Запомни моё имя: Илья'), 'Memory saved and verified.');
+  assert.equal(await turn('What is my name?'), 'Илья');
+  assert.equal(await turn('Lembre-se do meu nome. Luís André'), 'Memory saved and verified.');
+  assert.equal(await turn('Como me chamo?'), 'Luís André');
+  assert.equal((await memory.read()).items[0].text, 'Meu nome é Luís André');
+  assert.equal(
+    await turn('Remember my name: Another Name', {
+      ownerMemory: { recall: () => null, save: async () => ({ saved: false }) },
+    }),
+    'The note could not be saved.',
+  );
+  assert.equal(await turn('What is my name?'), 'Luís André');
+});
+
+test('a first-person preference saved in Brazilian Portuguese is readable without the embedding service', async () => {
+  const workspace = fixtureDirectory('owner-notes-test');
+  saveOwnerNote(workspace, 'Eu prefiro chá de hortelã');
+  const session = client({
+    ownerMemoryWorkspace: workspace,
+    interfaceState: () => ({ modelToolsAvailable: true, languages: { conversation: 'pt-BR' } }),
+    prepareModel: () => assert.fail('Manual preference recall must not initialize the model'),
+    fetchImpl: () => assert.fail('Manual preference recall must not require the gateway'),
+  });
+  const events = [];
+  await session.send({ id: randomUUID(), text: 'Qual é a minha preferência?' }, (event) =>
+    events.push(event),
+  );
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, 'chá de hortelã');
+});
+
+test('a fresh API chat can read back manually saved notes when the index is unavailable', async (t) => {
+  const workspace = fixtureDirectory('owner-notes-test');
+  const notes = ['Costumo tomar chá de hortelã.', 'Gosto de jazz instrumental.'];
+  const { memory } = ownerMemoryFixture(t, workspace);
+  for (const note of notes) memory.save(note, { source: 'settings' });
+  const session = client({
+    ownerMemory: ownerMemoryFixture(t, workspace).memory,
+    externalInference: true,
+    prepareModel: () => assert.fail('Saved notes must be available before model preparation'),
+    fetchImpl: () => assert.fail('Reading back local notes must not call the API'),
+  });
+  for (const query of [
+    'O que você tem salvo na memória?',
+    'What did I ask you to remember?',
+    'Что ты сохранила обо мне?',
+  ]) {
+    const events = [];
+    await session.send({ id: randomUUID(), text: query }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+    assert.equal(events.at(-1).assistant.text, '• ' + notes.toReversed().join('\n• '));
+  }
+  assert.equal(
+    recallOwnerNote(workspace, 'O que você salvou sobre mim? Depois abra o navegador.'),
+    null,
+  );
+});
+
 test('memory wording never consumes quoted, negated, file or combined app requests', () => {
   for (const text of [
     'Do not remember that my test color is teal.',
@@ -175,6 +442,10 @@ test('memory wording never consumes quoted, negated, file or combined app reques
     'Não salve minha cor de teste como verde-azulado.',
     '"Remember that my test color is teal."',
     'Translate: remember that my test color is teal.',
+    'Remember my name for later.',
+    'Remember my name. Open Chrome.',
+    'Remember my name. Alex. Play Spotify.',
+    'Remember my name: Alex and then open Chrome.',
     'Can you save documents?',
     'Save my report as monthly.pdf.',
     'Save my file as C:\\folder\\result.txt.',
@@ -215,7 +486,7 @@ test('new memory request forms still refuse Portuguese secrets before persistenc
     'Salve a minha senha como synthetic-private.',
     'Anote meu PIN é synthetic-private.',
   ]) {
-    const workspace = mkdtempSync(path.join(root, '.runtime/test-data/owner-notes-'));
+    const workspace = fixtureDirectory('owner-notes-test');
     const session = client({
       ownerMemoryWorkspace: workspace,
       fetchImpl: () => assert.fail('Credentials must not reach a model'),
@@ -551,6 +822,180 @@ test('a calculator answer comes from its verified numeric result rather than gen
   assert.equal(events.at(-1).assistant.text, 'Result: 32.18695387886216');
 });
 
+test('explicit named Spotify play executes once without model preparation or generated tool syntax', async () => {
+  const events = [],
+    calls = [];
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    prepareModel: () => assert.fail('A named Spotify command must not load the LLM'),
+    fetchImpl: () => assert.fail('A named Spotify command must not reach the gateway'),
+    localMusic: (input, args, signal) => {
+      calls.push({ id: input.id, args });
+      assert.equal(signal.aborted, false);
+      return Promise.resolve({ ok: true, data: { playing: true } });
+    },
+  });
+  const id = randomUUID();
+  await service.send({ id, text: 'Play Example Artist - Example Title on Spotify' }, (e) =>
+    events.push(e),
+  );
+  assert.deepEqual(calls, [
+    { id, args: { action: 'play', query: 'Example Artist - Example Title' } },
+  ]);
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, 'Resumed.');
+  assert.deepEqual(
+    events.filter((e) => e.type === 'turn.tool').map((e) => e.phase),
+    ['start', 'result'],
+  );
+});
+
+test('named Spotify play respects permissions and never claims unverified playback or retries', async () => {
+  let enabled = false,
+    prepared = true,
+    calls = 0;
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled, prepared } }),
+    fetchImpl: () => response('Hello.'),
+    localMusic: async () => {
+      calls++;
+      return { ok: true, data: { playing: false } };
+    },
+  });
+  await service.send(
+    { id: randomUUID(), text: 'Play Example Artist - Example Title on Spotify' },
+    () => {},
+  );
+  enabled = true;
+  prepared = false;
+  await service.send(
+    { id: randomUUID(), text: 'Play Example Artist - Example Title on Spotify' },
+    () => {},
+  );
+  assert.equal(calls, 0);
+  prepared = true;
+  for (const execute of [
+    async () => ({ ok: true, data: { playing: false } }),
+    async () => ({ ok: false }),
+    async () => {
+      throw new Error('No player receipt');
+    },
+  ]) {
+    service.localMusic = () => {
+      calls++;
+      return execute();
+    };
+    const events = [];
+    await service.send(
+      { id: randomUUID(), text: 'Play Example Artist - Example Title on Spotify' },
+      (e) => events.push(e),
+    );
+    assert.equal(
+      events.at(-1).assistant.text,
+      'Spotify did not confirm this action. Check the player.',
+    );
+  }
+  assert.equal(calls, 3);
+});
+
+test('ordinary music and unqualified artist requests use an isolated plan and verified Spotify receipts', async () => {
+  const calls = [],
+    plans = [],
+    events = [];
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    fetchImpl: () => assert.fail('Music must not use the general gateway conversation'),
+    prepareModel: () => assert.fail('Isolated planning owns its inference'),
+    computerTask: () => assert.fail('No desktop session for music'),
+    prepareMusic: async (text) => {
+      plans.push(text);
+      return text.includes('Artist')
+        ? { action: 'play', query: 'Example Artist' }
+        : { action: 'resume' };
+    },
+    localMusic: async (_input, args) => {
+      calls.push(args);
+      return { ok: true, data: { playing: true } };
+    },
+  });
+  const requests = [
+    'Play some nice music',
+    'Play Example Artist',
+    'Mets de la musique sur Spotify',
+  ];
+  for (const text of requests)
+    await service.send({ id: randomUUID(), text }, (e) => events.push(e));
+  assert.deepEqual(plans, requests);
+  assert.deepEqual(calls, [
+    { action: 'resume' },
+    { action: 'play', query: 'Example Artist' },
+    { action: 'resume' },
+  ]);
+  assert.equal(events.filter((e) => e.type === 'turn.completed').length, requests.length);
+  assert(
+    events.filter((e) => e.type === 'turn.completed').every((e) => e.assistant.text === 'Resumed.'),
+  );
+});
+
+test('Spotify planning respects permissions, cancellation and non-music verdicts without side effects', async () => {
+  let enabled = false,
+    modelCalls = 0,
+    planning = 0;
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled, prepared: true } }),
+    prepareMusic: async () => {
+      planning++;
+      return null;
+    },
+    localMusic: () => assert.fail('A rejected plan must never execute'),
+    fetchImpl: () => {
+      modelCalls++;
+      return response('Hello.');
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'Play Example Artist' }, () => {});
+  assert.equal(planning, 0);
+  enabled = true;
+  await service.send({ id: randomUUID(), text: 'Play chess' }, () => {});
+  assert.equal(planning, 1);
+  assert.equal(modelCalls, 2);
+  const id = randomUUID(),
+    events = [];
+  service.prepareMusic = async () => {
+    service.cancel(id);
+    return { action: 'resume' };
+  };
+  await service.send({ id, text: 'Play some nice music' }, (e) => events.push(e));
+  assert.equal(events.at(-1).type, 'turn.cancelled');
+});
+
+test('failed Spotify preflight preserves diagnostic codes without attempting an action or blaming the local core in API mode', async () => {
+  const events = [];
+  const service = client({
+    externalInference: true,
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    prepareMusic: async () => {
+      throw Object.assign(new Error('PRIVATE-UPSTREAM-BODY'), {
+        code: 'CAPRI_SPOTIFY_PLAN_HTTP_ERROR',
+        httpStatus: 400,
+      });
+    },
+    localMusic: () => assert.fail('An invalid plan must never change playback'),
+    computerTask: () => assert.fail('Music cannot fall back to a computer session'),
+    fetchImpl: () => assert.fail('A failed preflight must not retry through the gateway'),
+  });
+  await service.send({ id: randomUUID(), text: 'play something cool' }, (event) =>
+    events.push(event),
+  );
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.match(events.at(-1).message, /API provider returned HTTP 400/);
+  assert.doesNotMatch(events.at(-1).message, /local core|PRIVATE/);
+  assert.equal(service.lastFailure.code, 'CAPRI_SPOTIFY_PLAN_HTTP_ERROR');
+  assert.equal(service.lastFailure.httpStatus, 400);
+  assert.equal(service.lastFailure.phase, 'spotify-planning');
+  assert.equal(service.active, null);
+});
+
 test('standalone calculator requests return the local result without preparing a model or opening a window', async () => {
   const events = [];
   const service = client({
@@ -587,47 +1032,113 @@ test('standalone calculator requests return the local result without preparing a
   assert.equal(followUpSent, true);
 });
 
-test('standalone calculations respect app permissions and leave compound requests on the model route', async () => {
-  let calculator = false;
+test('disabled Calculator explains the setting and compound tasks still go through their normal route', async () => {
+  let calculator = false,
+    fullComputerAccess = true,
+    conversation;
   let modelCalls = 0;
   const service = client({
-    interfaceState: () => ({ applications: { calculator } }),
-    localCalculation: () => assert.fail('This request cannot bypass the gateway'),
+    interfaceState: () => ({
+      applications: { calculator },
+      fullComputerAccess,
+      languages: { conversation },
+    }),
+    localCalculation: () => assert.fail('This request must not run a local calculation'),
     fetchImpl: () => {
       modelCalls++;
       return response('Hello.');
     },
   });
-  for (const text of [
-    'Капри, вычисли квадратный корень из 2653',
-    'Calculate 3^4 + 6! - sqrt(949) via calculator',
-  ])
-    await service.send({ id: randomUUID(), text }, () => {});
+  for (const [language, text, expected] of [
+    [
+      'ru',
+      'Капри, вычисли квадратный корень из 2653',
+      'Сначала включи «Калькулятор» в разделе «Настройки → Навыки».',
+    ],
+    [
+      'en',
+      'Calculate 134^4 - sqrt(14) + ln(cos(24))',
+      'Enable Calculator in Settings → Skills first.',
+    ],
+  ]) {
+    conversation = language;
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+    assert.equal(events.at(-1).assistant.text, expected);
+    fullComputerAccess = false;
+  }
+  assert.equal(modelCalls, 0);
   calculator = true;
   for (const text of [
     'Calculate sqrt(2653) and explain the result.',
     'Calculate 3^4 + 6! - sqrt(949) via calculator and explain the result.',
   ])
     await service.send({ id: randomUUID(), text }, () => {});
-  assert.equal(modelCalls, 4);
+  assert.equal(modelCalls, 2);
+});
+
+test('a calculator reply distinguishes a revoked skill or failed display from a failed calculation', async () => {
+  let outcome;
+  const expression = '134^4 - sqrt(14) + ln(cos(24))';
+  const result = { ok: true, result: '322417932.1679205', displayResult: '3.224179321679205e+8' };
+  const service = client({
+    interfaceState: () => ({ applications: { calculator: true }, modelToolsAvailable: false }),
+    fetchImpl: () => assert.fail('A standalone calculation does not need the gateway'),
+    localCalculation: async (_input, args) => {
+      assert.equal(args.expression, expression);
+      if (outcome instanceof Error) throw outcome;
+      return outcome;
+    },
+  });
+  for (const [calculation, expected] of [
+    [result, 'Result: 3.224179321679205e+8'],
+    [{ ...result, display: { ok: true } }, 'Result: 3.224179321679205e+8'],
+    [
+      { ...result, display: { ok: false } },
+      'Result: 3.224179321679205e+8\nI couldn’t show the calculation in Windows Calculator.',
+    ],
+    [
+      Object.assign(new Error('Calculator toggled off'), { code: 'skill_disabled' }),
+      'Enable Calculator in Settings → Skills first.',
+    ],
+    [new Error('Calculation failed'), 'Calculation could not be verified. Please try again.'],
+  ]) {
+    outcome = calculation;
+    const events = [];
+    await service.send({ id: randomUUID(), text: `Calculate ${expression}` }, (event) =>
+      events.push(event),
+    );
+    assert.equal(events.at(-1).type, 'turn.completed');
+    assert.equal(events.at(-1).assistant.text, expected);
+  }
 });
 
 test('calculator requests with app wording and postfix factorial use verified local results and preserve their expressions', async () => {
+  let calculator = true;
   const applications = new ApplicationService({
     root,
     database: ':memory:',
-    permissionSnapshot: () => ({ calculator: true, notepad: false }),
+    permissionSnapshot: () => ({ calculator, notepad: false }),
     bridge: () => assert.fail('Standalone arithmetic must not open Windows Calculator'),
   });
   const calls = [];
+  const skills = new CapriCore();
+  registerActionToolSkills(skills, { applications });
+  const actions = {
+    skills,
+    authorizeAction(tool, args) {
+      assert.equal(tool, 'application_control');
+      calls.push(args);
+    },
+  };
+  const execute = (id, args, signal) =>
+    CompanionActions.prototype.execute.call(actions, 'application_control', id, args, signal);
   const service = client({
     interfaceState: () => ({ applications: { calculator: true } }),
     prepareModel: () => assert.fail('Standalone arithmetic must not load a model'),
     fetchImpl: () => assert.fail('Standalone arithmetic must not reach the gateway'),
-    localCalculation: (input, args, signal) => {
-      calls.push(args);
-      return applications.execute(input.id, args, signal);
-    },
+    localCalculation: (input, args, signal) => execute(input.id, args, signal),
   });
   try {
     for (const [text, expression, result, display] of [
@@ -663,7 +1174,31 @@ test('calculator requests with app wording and postfix factorial use verified lo
       );
     }
     assert.equal(calls.length, 2);
+    assert.equal(
+      skills.describeSkills().find(({ id }) => id === ACTION_SKILLS.calculator).active,
+      true,
+    );
+    const input = { action: 'calculate', expression: '6!', showWindow: false };
+    assert.throws(
+      () =>
+        skills.call(
+          { skillId: ACTION_SKILLS.applications, command: 'execute', input },
+          { source: 'tool' },
+        ),
+      { code: 'invalid_skill_input' },
+    );
+    assert.throws(
+      () =>
+        skills.call(
+          { skillId: ACTION_SKILLS.calculator, command: 'calculate', input },
+          { source: 'companion' },
+        ),
+      { code: 'skill_access_denied' },
+    );
+    calculator = false;
+    await assert.rejects(execute(randomUUID(), input), /enable this application/);
   } finally {
+    await skills.close();
     await applications.close();
   }
 });
@@ -703,30 +1238,34 @@ test('live clocks, permissions and repetition hints do not invalidate the system
   assert.ok(service.store.snapshot().every((m) => !m.text.includes('DESKTOP STATE')));
 });
 
-test('typed chat stays independent of microphone and voice state for both tool and text-only models', async () => {
+test('social chat omits device state and live screen evidence for tool and text-only models', async () => {
   for (const modelToolsAvailable of [true, false]) {
     const sent = [];
     const service = client({
-      interfaceState: () => ({ modelToolsAvailable, microphone: false, microphoneLanguage: 'en' }),
+      interfaceState: () => ({
+        modelToolsAvailable,
+        microphone: false,
+        microphoneLanguage: 'en',
+        screenObservation: {
+          active: true,
+          current: true,
+          observation: { summary: 'Unrelated live screen text' },
+        },
+      }),
+      prepareContext: (_input, options) => {
+        assert.equal(options.smallTalk, true);
+        return {};
+      },
       fetchImpl: async (_url, options) => {
         sent.push(JSON.parse(options.body).messages);
         return response('Hello.');
       },
     });
-    await service.send({ id: randomUUID(), text: 'Hello' }, () => {});
+    await service.send({ id: randomUUID(), text: 'How are you doing?' }, () => {});
     const [system, owner] = sent[0];
-    assert.match(
-      system.content,
-      /latest user message is available as text regardless of the current microphone state/,
-    );
-    assert.match(
-      system.content,
-      /Text chat, microphone capture and spoken replies are independent/,
-    );
-    assert.match(system.content, /Never infer internet status or hardware faults from audio flags/);
-    assert.doesNotMatch(system.content, /input is currently switched off/);
-    assert.equal(userText(owner.content), 'Hello');
-    assert.equal(turnState(owner.content).microphone, false);
+    assert.match(system.content, /Tools are unavailable/);
+    assert.doesNotMatch(system.content, /microphone state|CURRENT DESKTOP INTERFACE/);
+    assert.equal(owner.content, 'How are you doing?');
     assert.equal(service.store.snapshot().at(-1).text, 'Hello.');
   }
 });
@@ -750,8 +1289,8 @@ test('cold model preparation has its own phase and does not spend the first-text
     fetchImpl: async (_url, options) => {
       assert.equal(prepared, true);
       assert.equal(userText(JSON.parse(options.body).messages.at(-1).content), 'Hello Capri');
-      assert.match(JSON.parse(options.body).messages[0].content, /observation is OFF/);
-      assert.match(JSON.parse(options.body).messages[0].content, /NO current screen evidence/);
+      assert.match(JSON.parse(options.body).messages[0].content, /never invent a view/);
+      assert.doesNotMatch(JSON.parse(options.body).messages[1].content, /fullComputerAccess/);
       calls++;
       return response('Hello.');
     },
@@ -957,20 +1496,23 @@ test('desktop music instructions reflect actual disabled and enabled Spotify set
   const prompts = [];
   let spotify = { enabled: false, prepared: false };
   const service = client({
-    interfaceState: () => ({ spotify }),
+    interfaceState: () => ({
+      spotify,
+      activeSkills: new Set(spotify.enabled ? ['capri.spotify'] : []),
+    }),
     fetchImpl: async (_url, options) => {
       prompts.push(JSON.parse(options.body).messages);
       return response('Fixture.');
     },
   });
   await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
-  assert.match(prompts[0][0].content, /Settings → Application access → Spotify/);
-  assert.equal(turnState(prompts[0][1].content).spotify.enabled, false);
+  assert.doesNotMatch(prompts[0][0].content, /Settings → Skills → Spotify|spotify_control/);
+  assert.doesNotMatch(prompts[0][1].content, /"spotify":/);
   spotify = { enabled: true, prepared: true };
-  await service.send({ id: randomUUID(), text: 'What about now?' }, () => {});
+  await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
   assert.match(prompts[1][0].content, /Only when spotify_control is actually listed/);
   assert.equal(turnState(prompts[1][1].content).spotify.enabled, true);
-  assert.equal(prompts[0][0].content, prompts[1][0].content);
+  assert.notEqual(prompts[0][0].content, prompts[1][0].content);
 });
 
 test('aborted request releases the active turn; duplicates and concurrent sends are rejected', async () => {
@@ -1020,6 +1562,7 @@ test('microphone capability reflects current capture without changing shared con
   microphone = true;
   await service.send({ id: randomUUID(), text: 'RECOGNIZED INPUT' }, () => {});
   assert.equal(turnState(seen[0].body.messages[1].content).microphone, false);
+  assert.equal(turnState(seen[0].body.messages[1].content).speechLanguage, undefined);
   assert.equal(turnState(seen[1].body.messages[1].content).microphone, true);
   assert.equal(turnState(seen[1].body.messages[1].content).speechLanguage, 'English');
   assert.equal(seen[0].body.messages[0].content, seen[1].body.messages[0].content);
@@ -1030,16 +1573,46 @@ test('microphone capability reflects current capture without changing shared con
   );
 });
 
+test('changing the UI locale does not change the English reply prompt sent to the gateway', async () => {
+  let locale = 'fr';
+  let conversation = 'en';
+  const requests = [];
+  const service = client({
+    interfaceState: () => ({
+      languages: { interface: locale, conversation, speech: conversation, recognition: 'fr' },
+      microphone: false,
+      microphoneLanguage: 'fr',
+    }),
+    fetchImpl: async (_url, options) => {
+      requests.push(JSON.parse(options.body).messages);
+      return response('Hello.');
+    },
+  });
+  const send = () =>
+    service.send({ id: randomUUID(), text: 'Bonjour, comment vas-tu ?' }, () => {});
+  await send();
+  locale = 'de';
+  await send();
+  assert.deepEqual(requests[0], requests[1]);
+  assert.match(requests[0][0].content, /CURRENT CONVERSATION LANGUAGE: "English"/);
+  assert.doesNotMatch(requests[0][0].content, /\b(?:French|German)\b/);
+  assert.doesNotMatch(requests[0][1].content, /speechLanguage|French|German/);
+  assert.equal(userText(requests[0][1].content), 'Bonjour, comment vas-tu ?');
+
+  conversation = 'fr';
+  await send();
+  assert.match(requests[2][0].content, /CURRENT CONVERSATION LANGUAGE: "French"/);
+});
+
 test('social routing preserves shared history and leaves task tools available on the next turn', async () => {
   const seen = [],
     requests = [],
     events = [];
-  const modes = ['fast', 'normal'];
   const service = client({
     requestRouter: {
       classify: async (text, options) => {
         requests.push({ text, context: options.context });
-        return { mode: modes.shift(), reason: 'fixture' };
+        return { mode: 'normal', reason: 'fixture' };
       },
     },
     fetchImpl: async (_url, options) => {
@@ -1050,21 +1623,210 @@ test('social routing preserves shared history and leaves task tools available on
   await service.send({ id: randomUUID(), text: 'Hello Capri.' }, (e) => events.push(e));
   await service.send({ id: randomUUID(), text: 'Check Spotify volume.' }, (e) => events.push(e));
   assert.equal(seen[0].headers['x-capri-thinking-once'], 'off');
-  assert.equal(seen[0].headers['x-capri-tools-once'], 'conversation');
+  assert.equal(seen[0].headers['x-capri-tools-once'], 'dialogue');
   assert.equal(seen[1].headers['x-capri-tools-once'], undefined);
   assert.equal(seen[1].headers['x-capri-thinking-once'], 'off');
   assert.equal(
     seen[0].headers['x-openclaw-session-key'],
     seen[1].headers['x-openclaw-session-key'],
   );
-  assert.deepEqual(requests[1].context, ['Hello Capri.']);
+  assert.deepEqual(requests, [{ text: 'Check Spotify volume.', context: ['Hello Capri.'] }]);
   assert.equal(userText(seen[1].body.messages[1].content), 'Check Spotify volume.');
-  assert.match(seen[0].body.messages[0].content, /spotify_control/);
+  assert.doesNotMatch(seen[0].body.messages[0].content, /spotify_control/);
   assert.match(seen[1].body.messages[0].content, /spotify_control/);
   assert.deepEqual(
     events.filter((e) => e.type === 'turn.routing').map((e) => e.mode),
-    ['fast', 'normal'],
+    ['normal'],
   );
+});
+
+test('a classified conversation cannot inherit action tools, while the next feature request keeps them', async () => {
+  const seen = [],
+    events = [];
+  const service = client({
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    computerIntent: async (text) => ({
+      intent:
+        text === 'Set a timer for ten minutes.'
+          ? 'feature'
+          : text === 'What is my favourite game?'
+            ? 'memory'
+            : 'chat',
+      usesPrevious: false,
+    }),
+    interfaceState: () => ({ fullComputerAccess: true }),
+    computerTask: () => assert.fail('Conversation and built-in features must not control the PC'),
+    fetchImpl: async (_url, options) => {
+      seen.push({ headers: options.headers, body: JSON.parse(options.body) });
+      return response('No worries. We can just hang out.');
+    },
+  });
+  for (const text of [
+    'Not much, just chilling.',
+    'Да ничего особенного.',
+    'Rien de spécial.',
+    'Set a timer for ten minutes.',
+    'What is my favourite game?',
+  ])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  for (const request of seen.slice(0, 3)) {
+    assert.equal(request.headers['x-capri-tools-once'], 'dialogue');
+    assert.match(request.body.messages[0].content, /Tools are unavailable/);
+    assert.doesNotMatch(request.body.messages[0].content, /filesystem_control trash/);
+  }
+  assert.equal(seen[3].headers['x-capri-tools-once'], undefined);
+  assert.match(seen[3].body.messages[0].content, /timer/);
+  assert.equal(seen[4].headers['x-capri-tools-once'], 'conversation');
+  assert.match(seen[4].body.messages[0].content, /memory tools/);
+  assert.equal(new Set(seen.map((request) => request.headers['x-openclaw-session-key'])).size, 1);
+  assert.equal(events.filter((event) => event.type === 'turn.completed').length, 5);
+  assert(!events.some((event) => event.type === 'turn.failed'));
+});
+
+test('ordinary local chat bypasses the tool loop and preserves previous turns and action routes', async () => {
+  const direct = [],
+    gateway = [],
+    events = [];
+  const service = client({
+    requestRouter: {
+      classify: async (text) =>
+        text === 'Not much, just chilling.'
+          ? { mode: 'fast', reason: 'simple-dialogue' }
+          : { mode: 'normal', reason: 'unavailable' },
+    },
+    computerIntent: async (text) => ({
+      intent: text.startsWith('Set a timer') ? 'feature' : 'chat',
+    }),
+    interfaceState: () => ({ fullComputerAccess: true, languages: { conversation: 'en' } }),
+    prepareContext: () => ({ userToolContext: '\n\nUSER_TOOL_INSTRUCTIONS' }),
+    avatarSprites: [{ id: 'attentive', pose: 'standing', expression: 'attentive' }],
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response('[avatar:attentive]\nSounds good.');
+    },
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push({ body: JSON.parse(body), headers });
+      return response('Timer reply.');
+    },
+  });
+  for (const text of ['Not much, just chilling.', 'How about you?', 'Set a timer for ten minutes.'])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  assert.equal(direct.length, 2);
+  assert.equal(direct[1].messages[1].content, 'Not much, just chilling.');
+  assert.equal(direct[1].messages[2].content, 'Sounds good.');
+  assert.match(direct[0].messages[0].content, /AVATAR CONTROL/);
+  assert.equal(events.find(({ type }) => type === 'turn.avatar')?.avatar.id, 'attentive');
+  assert.ok(
+    direct.every((body) => !body.tools && !JSON.stringify(body).includes('USER_TOOL_INSTRUCTIONS')),
+  );
+  assert.equal(gateway.length, 1);
+  assert.equal(gateway[0].headers['x-capri-tools-once'], undefined);
+  assert.match(gateway[0].body.messages[1].content, /^Set a timer/);
+  assert.deepEqual(turnState(gateway[0].body.messages[1].content).previousDialogue, {
+    user: 'How about you?',
+    reply: 'Sounds good.',
+  });
+  assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 3);
+});
+
+test('greetings use the dialogue scope without exposing permissions, including the fast CPU route', async () => {
+  for (const fullComputerAccess of [false, true]) {
+    const seen = [];
+    const service = client({
+      interfaceState: () => ({
+        fullComputerAccess,
+        microphone: true,
+        applications: { calculator: true },
+      }),
+      requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+      computerTask: () => assert.fail('A greeting must never run a computer task'),
+      fetchImpl: async (_url, options) => {
+        seen.push({ headers: options.headers, body: JSON.parse(options.body) });
+        return response('Hey! Good to see you.');
+      },
+    });
+    for (const text of ['hi capri', 'Hello.', 'Привет, Капри!', 'Salut Capri!', 'Hola Capri!'])
+      await service.send({ id: randomUUID(), text }, () => {});
+    for (const request of seen) {
+      assert.equal(request.headers['x-capri-tools-once'], 'dialogue');
+      assert.match(request.body.messages[0].content, /Answer the latest user message directly/);
+      assert.doesNotMatch(
+        request.body.messages[1].content,
+        /fullComputerAccess|applications|microphone|screenObservation/,
+      );
+      assert.equal(turnState(request.body.messages[1].content).fullComputerAccess, undefined);
+    }
+    assert.equal(seen[0].body.messages[1].content, 'hi capri');
+  }
+});
+
+test('reviewing supplied code uses text only, while a request to edit a file keeps tools', async () => {
+  const scopes = [];
+  const service = client({
+    interfaceState: () => ({ fullComputerAccess: false }),
+    fetchImpl: async (_url, { headers }) => {
+      scopes.push(headers['x-capri-tools-once']);
+      return response('This function always returns the same value.');
+    },
+  });
+  for (const text of [
+    'Review this code.',
+    'Revise este código:\n\x60\x60\x60js\nconst value = 1;\n\x60\x60\x60',
+    'Review this code and change the implementation in app.js.',
+  ])
+    await service.send({ id: randomUUID(), text }, () => {});
+  assert.deepEqual(scopes, ['dialogue', 'dialogue', undefined]);
+});
+
+test('standalone greetings bypass stale agent context and complete despite a presentation error', async () => {
+  const calls = [];
+  const events = [];
+  const service = client({
+    interfaceState: () => ({ languages: { interface: 'en', conversation: 'ru' } }),
+    requestRouter: { classify: () => assert.fail('A greeting needs no classifier') },
+    computerIntent: () => assert.fail('A greeting needs no computer intent'),
+    prepareContext: () => ({
+      knowledgeContext: 'UNRELATED_CADDY',
+      userToolContext: 'TOOL_CONTEXT',
+    }),
+    fetchImpl: () => assert.fail('A standalone greeting does not wait for OpenClaw'),
+    directLocalDialogue: async (body) => {
+      calls.push(body);
+      return response('У меня всё хорошо. [[/reply_to:current]]');
+    },
+  });
+  const send = (text) =>
+    service.send({ id: randomUUID(), text }, (event) => {
+      events.push(event);
+      if (event.type === 'turn.completed') throw new ReferenceError('Fixture observer failed');
+    });
+  await send('Как дела?');
+  await send('Привет, Капри Как твои дела?');
+  service.store.clear();
+  await send('Как дела?');
+  assert.equal(calls.length, 3);
+  for (const body of calls) {
+    assert.equal(body.messages.length, 2);
+    assert.match(body.messages[0].content, /Test persona/);
+    assert.match(body.messages[0].content, /русском языке/);
+    assert.doesNotMatch(JSON.stringify(body), /UNRELATED_CADDY|TOOL_CONTEXT|permissions/);
+  }
+  assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 3);
+  assert.ok(!events.some(({ type }) => type === 'turn.failed'));
+  assert.equal(service.store.snapshot().at(-1).text.trim(), 'У меня всё хорошо.');
+  let previousDialogue;
+  service.fetchImpl = async (_url, { body }) => {
+    const { messages } = JSON.parse(body);
+    previousDialogue = turnState(messages[1].content).previousDialogue;
+    return response('Сегодня всё спокойно.');
+  };
+  service.requestRouter = null;
+  service.computerIntent = null;
+  service.prepareContext = null;
+  await send('Что у тебя сегодня интересного?');
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(previousDialogue?.user, 'Как дела?');
+  assert.equal(previousDialogue?.reply.trim(), 'У меня всё хорошо.');
 });
 
 test('router failure falls back, while cancellation during classification sends no model request', async () => {
@@ -1200,6 +1962,121 @@ test('empty external-model replies use the existing API message and network diag
       code.startsWith('UND_') ? code : undefined,
     );
     assert.doesNotMatch(JSON.stringify(failed.diagnostics()), /private-network/);
+  }
+});
+
+test('a completed chat reply wrapped inside an invalid avatar marker is delivered once', async () => {
+  const expected = "Six years already? That's enough time for the soundtrack to feel like home.";
+  let calls = 0;
+  const service = client({
+    externalInference: true,
+    computerIntent: async () => ({ intent: 'chat' }),
+    fetchImpl: async (_url, { headers }) => {
+      assert.equal(headers['x-capri-tools-once'], 'dialogue');
+      calls++;
+      return new Response(
+        (calls === 1
+          ? packet('The soundtrack is great.')
+          : packet('[av') + packet('atar:' + expected) + packet(']')) + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    },
+  });
+  const earlier = [];
+  await service.send({ id: randomUUID(), text: 'Hello!' }, (event) => earlier.push(event));
+  assert.equal(earlier.at(-1).type, 'turn.completed');
+  const events = [];
+  await service.send(
+    { id: randomUUID(), text: 'It has been six years since I first played this game.' },
+    (event) => events.push(event),
+  );
+  assert.equal(calls, 2);
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(service.store.snapshot().at(-1).text, expected);
+  assert.doesNotMatch(JSON.stringify(events), /\[avatar:/u);
+});
+
+test('a tool-free external turn does not request gateway tools and explains a provider size rejection', async () => {
+  for (const reply of [
+    Response.json({ error: 'private-canary' }, { status: 413 }),
+    response('', 'data: {"error":{"message":"413 Request Entity Too Large private-canary"}}\n\n'),
+  ]) {
+    const events = [];
+    const service = client({
+      externalInference: true,
+      interfaceState: () => ({ modelToolsAvailable: false }),
+      fetchImpl: async (_url, { headers }) => {
+        assert.equal(headers['x-capri-tools-once'], 'dialogue');
+        return reply;
+      },
+    });
+    await service.send({ id: randomUUID(), text: 'Tell me about forest ecology' }, (event) =>
+      events.push(event),
+    );
+    assert.match(events.at(-1).message, /HTTP 413.*request is too large/u);
+    assert.equal(service.diagnostics().lastFailure.httpStatus, 413);
+    assert.doesNotMatch(JSON.stringify(events), /private-canary/u);
+  }
+});
+
+test('introductions, avatar questions and requests for instructions avoid the agent tool loop', async () => {
+  const prompts = [
+    "Hi, I'm Alex. What can you do?",
+    'Can I drag you?',
+    'How do I do it? Please tell me step by step.',
+  ];
+  const service = client({
+    interfaceState: () => ({ fullComputerAccess: true }),
+    requestRouter: { classify: () => assert.fail('Tool routing is unnecessary') },
+    computerIntent: () => assert.fail('No desktop action was requested'),
+    fetchImpl: () => assert.fail('The local dialogue should bypass the gateway'),
+    directLocalDialogue: async ({ messages }) => {
+      assert.match(messages[0].content, /animated desktop avatar/);
+      assert.match(messages[0].content, /drag the CAPRI header/);
+      assert.equal(messages.at(-1).content, prompts.shift());
+      return response('You can do that from my window.');
+    },
+  });
+  for (const text of [...prompts]) {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+  }
+});
+
+test('an upstream 404 or 429 survives a generic gateway error or first-text timeout', async () => {
+  for (const status of [404, 429]) {
+    const events = [];
+    const service = client({
+      externalInference: true,
+      firstTextTimeoutMs: 40,
+      externalChatProviderRejectionSince: (startedAt) => {
+        assert.ok(Number.isFinite(startedAt));
+        return status;
+      },
+      fetchImpl: async (_url, { signal }) => {
+        if (status === 404)
+          return response('', 'data: {"error":{"message":"gateway private-canary"}}\n\n');
+        return new Promise((_, reject) => {
+          const keepAlive = setTimeout(() => reject(new Error('Test deadline exceeded')), 1000);
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(keepAlive);
+              reject(signal.reason);
+            },
+            { once: true },
+          );
+        });
+      },
+    });
+    await service.send({ id: randomUUID(), text: 'What is two plus two?' }, (event) =>
+      events.push(event),
+    );
+    assert.equal(events.at(-1).type, 'turn.failed');
+    assert.match(events.at(-1).message, new RegExp('API provider returned HTTP ' + status));
+    assert.equal(service.diagnostics().lastFailure.httpStatus, status);
+    assert.doesNotMatch(JSON.stringify(events), /private-canary/);
   }
 });
 
@@ -1351,6 +2228,7 @@ test('real tool progress grants bounded execution time and a fresh final-answer 
   const service = client({
     firstTextTimeoutMs: 25,
     toolTimeoutMs: 100,
+    prepareModel: async () => ({ conversationBudget: { firstTextTimeoutMs: 300 } }),
     fetchImpl: async (_url, { headers, signal }) => {
       assert.equal(headers['x-capri-tool-progress'], '1');
       return new Response(
@@ -1361,7 +2239,7 @@ test('real tool progress grants bounded execution time and a fresh final-answer 
             const final = setTimeout(() => {
               stream.enqueue(Buffer.from(packet('Playing your song.') + 'data: [DONE]\n\n'));
               stream.close();
-            }, 60);
+            }, 120);
             signal.addEventListener(
               'abort',
               () => {

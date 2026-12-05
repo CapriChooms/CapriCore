@@ -16,6 +16,7 @@ import { diagnosticModelId } from '../../../packages/runtime/src/privacy-log.mjs
 const run = promisify(execFile),
   KB = 1024;
 const categories = ['voice', 'recognition', 'model', 'startup', 'interface', 'installer', 'other'];
+const chessLogs = new Set(['chess.jsonl', 'chess.jsonl.1']);
 export function validateReport(input) {
   if (typeof input === 'string') input = { description: input };
   if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -286,7 +287,14 @@ export async function createDiagnosticReport({
   const installation = await meta('.capri-install.json'),
     journal = await meta('.runtime/installer/state.json');
   const processInfo = {};
-  for (const name of ['desktop', 'capri', 'ollama', 'companion-voice']) {
+  for (const name of [
+    'desktop',
+    'capri',
+    'llama',
+    'llama-chat',
+    'llama-embedding',
+    'companion-voice',
+  ]) {
     try {
       const marker = await json(root, `data/run/${name}.json`);
       if (path.resolve(marker.projectRoot ?? '') !== root) {
@@ -376,20 +384,28 @@ export async function createDiagnosticReport({
         for (const item of list)
           if (
             item.isFile() &&
-            /\.(?:log|jsonl|txt)$/.test(item.name) &&
-            !/history|transcript|memory|prompt|screenshot|recording|token|secret|verification|dataset|audition|chat|dialog/i.test(
-              item.name,
-            ) &&
+            (/\.(?:log|jsonl|txt)$/.test(item.name) ||
+              (label === 'runtime' && chessLogs.has(item.name))) &&
+            (/^llama-chat\.(stdout|stderr)\.log$/.test(item.name) ||
+              !/history|transcript|memory|prompt|screenshot|recording|token|secret|verification|dataset|audition|chat|dialog/i.test(
+                item.name,
+              )) &&
             eligible(item.name)
           ) {
             const info = await stat(path.join(base, item.name));
-            candidates.push({ name: item.name, modified: info.mtimeMs });
+            candidates.push({
+              name: item.name,
+              modified: info.mtimeMs,
+              pinned: label === 'runtime' && chessLogs.has(item.name),
+            });
           }
-        candidates.sort((a, b) => b.modified - a.modified);
+        candidates.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified);
         for (const item of candidates.slice(0, maximum)) {
           try {
             const data = await tail(base, item.name),
-              name = `logs/${label}-${inventory.length + 1}-${item.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+              name = item.pinned
+                ? `logs/${item.name}`
+                : `logs/${label}-${inventory.length + 1}-${item.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
             files.push({ name, bytes: Buffer.from(clean.log(data.text)) });
             inventory.push({
               file: name,
@@ -467,6 +483,13 @@ export async function createDiagnosticReport({
   }
   if (snapshot.artwork?.mode === 'fallback')
     findings.push('The desktop is displaying the procedural fallback instead of Capri artwork.');
+  if (snapshot.desktopCrash)
+    findings.push('Capri closed unexpectedly. See desktopCrash in session.json.');
+  const gpuExits = snapshot.windowGraphics?.gpuProcessFailures;
+  if (Number.isSafeInteger(gpuExits) && gpuExits > 0)
+    findings.push(
+      `Unexpected Electron GPU process exits: ${gpuExits}. See windowGraphics in session.json.`,
+    );
   for (const item of avatarFiles.filter((f) => !f.exists))
     findings.push('Missing avatar component: ' + item.file);
   if (artwork.failure && avatarFiles[0].exists)
@@ -477,13 +500,9 @@ export async function createDiagnosticReport({
     findings.push('The selected language resolves to text-only speech.');
   const selectedResidency = resources.localModels?.models?.find((model) => model.selected);
   if (selectedResidency?.offload === 'cpu')
-    findings.push(
-      'Ollama reports the selected local model resident on CPU, despite any installed VRAM. See resources.json.',
-    );
+    findings.push('The selected local model is resident on CPU. See resources.json.');
   if (selectedResidency?.offload === 'partial')
-    findings.push(
-      'Ollama reports partial GPU offload for the selected local model. GPU capacity alone does not guarantee full offload. See resources.json.',
-    );
+    findings.push('The selected local model reports partial GPU offload. See resources.json.');
   if (system.ramBytes > 0 && system.availableRamBytes / system.ramBytes <= 0.1)
     findings.push(
       'System RAM is nearly full across all processes. This does not attribute all memory use to Capri. Compare resources.json with system.json.',
@@ -492,7 +511,7 @@ export async function createDiagnosticReport({
     findings.push('Missing voice component: ' + item.file);
   if (python.cuda?.available === false)
     findings.push(
-      'The installed voice Python reports CUDA unavailable. This trained backend requires compatible NVIDIA/CUDA.',
+      'The installed voice Python reports CUDA unavailable. Local voice also supports CPU inference.',
     );
   if (python.chatterbox?.turboModulePresent === false)
     findings.push('The installed Chatterbox Turbo Python module is missing.');
@@ -500,7 +519,11 @@ export async function createDiagnosticReport({
     findings.push('The voice adapter checksum differs from its profile.');
   if (snapshot.lastVoiceFailure)
     findings.push('The last voice startup attempt failed; see session.json and voice stderr logs.');
-  if (snapshot.voice?.lastFailure)
+  if (snapshot.voice?.lastFailure?.code === 'CAPRI_VOICE_LANGUAGE_MISMATCH')
+    findings.push(
+      'The local English voice skipped text in an unsupported script before synthesis.',
+    );
+  else if (snapshot.voice?.lastFailure)
     findings.push(
       `Voice ${snapshot.voice.lastFailure.phase ?? 'request'} failed; see session.json and voice stderr logs.`,
     );

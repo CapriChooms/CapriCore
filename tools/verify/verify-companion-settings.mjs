@@ -385,7 +385,7 @@ try {
   });
   assert.ok(heartOffset <= 1, 'The support heart must remain centered in its orbit');
   await page.screenshot({ path: path.join(folder, 'support.png') });
-  page = await settingsView(application, 'dialogue');
+  page = await settingsView(application, 'personality');
   await page.locator('#personality-text').fill('A warm fictional cyberpunk companion.');
   await saveSettings(page);
   await page.waitForFunction(
@@ -458,6 +458,8 @@ try {
   await page.selectOption('#language-interface', 'ru');
   // This fixture intentionally has no installed voice pack. Explicit text mode
   // keeps the navigation check separate from the tested missing-pack dialog.
+  await settingsView(application, 'voice');
+  await page.locator('#voice-source-local').click();
   await page.selectOption('#language-speech', 'off');
   await page.locator('[data-section="support"]').click();
   await saveSettings(page);
@@ -476,17 +478,62 @@ try {
   );
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   page = await settingsView(application, 'appearance');
-  await page.locator('#companion-button-feedback').uncheck();
-  await saveSettings(page);
-  await page.waitForTimeout(450);
-  assert.equal(
-    (await page.evaluate(() => window.capri.bootstrap())).companion.buttonFeedback,
-    false,
+  const palette = page.locator('#theme-preset');
+  const originalTheme = await palette.inputValue();
+  const swatchColors = () =>
+    page.locator('[data-companion-group="Interface theme"]').evaluate((card) => {
+      const probe = document.createElement('i');
+      card.append(probe);
+      const resolveColor = (token) => {
+        probe.style.backgroundColor = `var(${token})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const actual = [...card.querySelectorAll('[data-theme-swatch]')].map(
+        (swatch) => getComputedStyle(swatch).backgroundColor,
+      );
+      const expected = [
+        resolveColor('--settings-frame-ink'),
+        resolveColor('--settings-panel-surface'),
+        getComputedStyle(card).backgroundColor,
+      ];
+      probe.remove();
+      return { actual, expected };
+    });
+  let previousSwatches;
+  for (const preset of ['capri', 'cyberpunk-2077', 'custom']) {
+    await palette.selectOption(preset);
+    await page.waitForFunction(
+      (name) => document.documentElement.dataset.interfaceTheme === name,
+      preset,
+    );
+    const { actual, expected } = await swatchColors();
+    assert.deepEqual(actual, expected, preset);
+    if (previousSwatches) assert.notDeepEqual(actual, previousSwatches, preset);
+    previousSwatches = actual;
+  }
+  await palette.selectOption(originalTheme);
+  await page.waitForFunction(
+    (name) => document.documentElement.dataset.interfaceTheme === name,
+    originalTheme,
   );
+  assert.equal(await page.locator('#companion-button-feedback').count(), 0);
+  await page.evaluate(() => document.getElementById('settings-window-close').click());
+  const settingsVisible = () =>
+    application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().some(
+        (window) => window.webContents.getURL().endsWith('/settings.html') && window.isVisible(),
+      ),
+    );
+  for (let attempt = 0; attempt < 100 && (await settingsVisible()); attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await settingsVisible(), false, 'Restoring the original theme leaves no draft');
+  page = await settingsView(application, 'appearance');
+  assert.equal(await page.locator('#theme-preset').inputValue(), originalTheme);
   assert.equal(
-    await page
-      .locator('#settings-apply')
-      .evaluate((el) => el.classList.contains('button-acknowledged')),
+    Object.hasOwn(
+      (await page.evaluate(() => window.capri.bootstrap())).companion,
+      'buttonFeedback',
+    ),
     false,
   );
   assert.equal(await owner.locator('#subtitle-pause').count(), 0);
@@ -513,7 +560,8 @@ try {
         'external URL allowlist',
         'language panel width',
         'unsaved changes stay/discard/apply',
-        'button feedback preference',
+        'button feedback has no configurable preference',
+        'the palette previews the active frame, background and card colors',
         'Google Gemini preset and copied quoted/long auth keys through isolated encrypted IPC',
         'oversized and multiline key paste rejected before browser mutation or IPC',
         'key validation retains invalid drafts and distinguishes model HTTP 404',

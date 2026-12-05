@@ -17,24 +17,48 @@ import { Preferences } from './preferences.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
 import {
+  installedUpdateVersion,
   managedInstallation,
   runtimeUpgradeRequired,
 } from '../../packages/updater/src/transaction.mjs';
-import { listReleases, githubCredential } from '../../packages/updater/src/github.mjs';
-import { selectRelease, releaseAsset, parseVersion } from '../../packages/updater/src/releases.mjs';
+import { listUpdateReleases, githubCredential } from '../../packages/updater/src/github.mjs';
+import { gitlabReleaseUrl } from '../../packages/updater/src/gitlab.mjs';
+import {
+  EXPERIMENTAL_REPOSITORY,
+  REPOSITORY,
+  compareVersions,
+  selectRelease,
+  releaseAsset,
+  releaseVersion,
+  parseVersion,
+} from '../../packages/updater/src/releases.mjs';
 import { downloadUpdate } from '../../packages/updater/src/download.mjs';
 import { stageUpdate } from '../../packages/updater/src/stage.mjs';
 import { fileHash } from '../../packages/installer/src/download.mjs';
 import { prepareUpdateHost } from '../../packages/updater/src/launcher.mjs';
 
-export function validateUpdateSettings(value) {
+function isExperimentalRelease(release) {
+  // A private preview can be marked Latest on GitHub only as a regular release.
+  try {
+    return parseVersion(release.tag_name).pre.length > 0 || release.prerelease === true;
+  } catch {
+    return false;
+  }
+}
+
+const privateAccessMessage =
+  'GitHub access is unavailable for this private repository. Connect GitHub in Updates and check your Capri invitation and token approval.';
+const automaticCheckInterval = 30 * 60_000;
+
+export function validateUpdateSettings(value, automaticDefault = true) {
   if (
     !value ||
     typeof value.experimental !== 'boolean' ||
-    Object.keys(value).some((key) => key !== 'experimental')
+    (Object.hasOwn(value, 'automatic') && typeof value.automatic !== 'boolean') ||
+    Object.keys(value).some((key) => key !== 'experimental' && key !== 'automatic')
   )
     throw new Error('Invalid update settings');
-  return { experimental: value.experimental };
+  return { experimental: value.experimental, automatic: value.automatic ?? automaticDefault };
 }
 /** Download work does not block inference. Only an explicit install request closes Capri. */
 export class UpdateService {
@@ -44,7 +68,7 @@ export class UpdateService {
     node,
     emit = () => {},
     credential = githubCredential,
-    releases = listReleases,
+    releases = listUpdateReleases,
     download = downloadUpdate,
     stage = stageUpdate,
     launch = spawn,
@@ -65,12 +89,12 @@ export class UpdateService {
     });
     this.preferences = new Preferences(
       path.join(state, 'updates.json'),
-      { experimental: false },
+      { experimental: false, automatic: true },
       validateUpdateSettings,
     );
     const metadata = JSON.parse(readFileSync(path.join(root, 'config/release.json'), 'utf8'));
     parseVersion(metadata.tag);
-    this.current = metadata.tag;
+    this.current = installedUpdateVersion(root, metadata.tag);
     this.mode = 'installer';
     try {
       managedInstallation(root);
@@ -82,18 +106,20 @@ export class UpdateService {
       phase: 'idle',
       current: this.current,
       mode: this.mode,
-      experimental: this.preferences.value.experimental,
+      ...this.preferences.snapshot(),
       notification: null,
     };
     this.selected = null;
     this.prepared = null;
     this.controller = null;
     this.handoff = false;
-    this.startupController = null;
-    this.startupOperation = null;
+    this.automaticController = null;
+    this.automaticOperation = null;
+    this.automaticChecksStarted = false;
+    this.automaticTimer = null;
     this.startupAttempted = false;
     this.startupSuperseded = false;
-    this.notificationDeferred = false;
+    this.deferredTags = new Set();
     this.closed = false;
   }
   snapshot() {
@@ -110,9 +136,27 @@ export class UpdateService {
       ['checking', 'downloading', 'verifying', 'installing'].includes(this.value.phase)
     );
   }
-  cancelStartup() {
+  cancelAutomaticCheck() {
     this.startupSuperseded = true;
-    this.startupController?.abort(new Error('Startup update check cancelled'));
+    this.automaticController?.abort(new Error('Automatic update check cancelled'));
+  }
+  startAutomaticChecks() {
+    if (this.closed || this.automaticChecksStarted) return;
+    this.automaticChecksStarted = true;
+    this.syncAutomaticCheckTimer();
+    return this.checkOnStartup();
+  }
+  syncAutomaticCheckTimer() {
+    if (this.closed || !this.preferences.value.automatic) {
+      clearInterval(this.automaticTimer);
+      this.automaticTimer = null;
+    } else if (this.automaticChecksStarted && !this.automaticTimer) {
+      this.automaticTimer = setInterval(
+        () => void this.checkAutomatically(),
+        automaticCheckInterval,
+      );
+      this.automaticTimer.unref?.();
+    }
   }
   async optionalCredential() {
     try {
@@ -124,13 +168,75 @@ export class UpdateService {
       return null;
     }
   }
+  async findRelease(experimental, signal, { reportPrivateFailure = false } = {}) {
+    const token = await this.optionalCredential();
+    signal.throwIfAborted();
+    const selection = {
+      current: this.current,
+      experimental,
+      kind: this.mode === 'managed' ? 'source' : 'installer',
+    };
+    const publicReleases = this.releases({ token, signal, allowAnonymousFallback: true });
+    const selectPublic = (items) => {
+      const release = selectRelease(items, selection);
+      return release && { ...release, repository: REPOSITORY };
+    };
+    if (!experimental || !token) {
+      const release = selectPublic(await publicReleases);
+      if (experimental && !token && !release && reportPrivateFailure)
+        throw Object.assign(new Error(privateAccessMessage), { code: 'GITHUB_ACCESS_REQUIRED' });
+      return release;
+    }
+
+    const previewSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+    const [publicResult, previewResult] = await Promise.allSettled([
+      publicReleases,
+      this.releases({ token, signal: previewSignal, repository: EXPERIMENTAL_REPOSITORY }),
+    ]);
+    signal.throwIfAborted();
+    const publicRelease =
+      publicResult.status === 'fulfilled' ? selectPublic(publicResult.value) : null;
+    const previewRelease =
+      previewResult.status === 'fulfilled'
+        ? selectRelease(previewResult.value.filter(isExperimentalRelease), {
+            ...selection,
+            repository: EXPERIMENTAL_REPOSITORY,
+          })
+        : null;
+    if (
+      previewRelease &&
+      (!publicRelease ||
+        compareVersions(
+          releaseVersion(previewRelease, EXPERIMENTAL_REPOSITORY),
+          publicRelease.tag_name,
+        ) > 0)
+    )
+      return { ...previewRelease, repository: EXPERIMENTAL_REPOSITORY };
+    if (publicResult.status === 'rejected') throw publicResult.reason;
+    if (reportPrivateFailure && !publicRelease && previewResult.status === 'rejected') {
+      if (previewResult.reason?.code === 'GITHUB_ACCESS_REQUIRED') throw previewResult.reason;
+      throw new Error('GitHub update check failed. Try again.');
+    }
+    return publicRelease;
+  }
   checkOnStartup() {
-    if (this.startupAttempted) return this.startupOperation ?? Promise.resolve(this.snapshot());
+    if (this.startupAttempted) return this.automaticOperation ?? Promise.resolve(this.snapshot());
     this.startupAttempted = true;
-    if (this.closed || this.startupSuperseded || this.busy() || this.value.phase !== 'idle')
+    if (this.startupSuperseded || this.value.phase !== 'idle')
       return Promise.resolve(this.snapshot());
+    return this.checkAutomatically();
+  }
+  checkAutomatically() {
+    if (
+      this.closed ||
+      !this.preferences.value.automatic ||
+      this.busy() ||
+      this.value.phase === 'ready'
+    )
+      return Promise.resolve(this.snapshot());
+    if (this.automaticOperation) return this.automaticOperation;
     const controller = new AbortController();
-    this.startupController = controller;
+    this.automaticController = controller;
     const experimental = this.preferences.value.experimental;
     let onAbort;
     const cancelled = new Promise((_, reject) => {
@@ -138,25 +244,20 @@ export class UpdateService {
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
     const timer = setTimeout(
-      () => controller.abort(new Error('Startup update check timed out')),
+      () => controller.abort(new Error('Automatic update check timed out')),
       this.startupTimeoutMs,
     );
     timer.unref?.();
     const probe = async () => {
-      const token = await this.optionalCredential();
+      const selected = await this.findRelease(experimental, controller.signal);
       controller.signal.throwIfAborted();
-      const items = await this.releases({
-        token,
-        signal: controller.signal,
-        allowAnonymousFallback: true,
-      });
-      controller.signal.throwIfAborted();
-      const selected = selectRelease(items, {
-        current: this.current,
-        experimental,
-        kind: this.mode === 'managed' ? 'source' : 'installer',
-      });
       if (!selected) return this.snapshot();
+      if (
+        this.selected &&
+        this.value.checkedExperimental === experimental &&
+        compareVersions(releaseVersion(selected), releaseVersion(this.selected)) <= 0
+      )
+        return this.snapshot();
       this.selected = selected;
       this.prepared = null;
       return this.publish({
@@ -168,52 +269,148 @@ export class UpdateService {
         installerReason: null,
         needsAccess: false,
         checkedExperimental: experimental,
-        notification: this.notificationDeferred ? null : { tag: selected.tag_name },
+        notification: this.deferredTags.has(selected.tag_name) ? null : { tag: selected.tag_name },
       });
     };
-    this.startupOperation = Promise.race([probe(), cancelled])
+    this.automaticOperation = Promise.race([probe(), cancelled])
       .catch(() => this.snapshot())
       .finally(() => {
         clearTimeout(timer);
         controller.signal.removeEventListener('abort', onAbort);
-        if (this.startupController === controller) this.startupController = null;
-        this.startupOperation = null;
+        this.automaticController = null;
+        this.automaticOperation = null;
       });
-    return this.startupOperation;
+    return this.automaticOperation;
   }
   describeRelease(selected) {
     return {
       tag: selected.tag_name,
-      experimental: Boolean(selected.prerelease || parseVersion(selected.tag_name).pre.length),
+      experimental: isExperimentalRelease(selected),
       bytes: releaseAsset(selected, this.mode === 'managed' ? 'source' : 'installer').bytes,
+      ...(selected.repository === EXPERIMENTAL_REPOSITORY
+        ? { repository: EXPERIMENTAL_REPOSITORY }
+        : {}),
     };
   }
-  remindLater() {
-    this.notificationDeferred = true;
-    this.cancelStartup();
-    return this.publish({ notification: null });
+  async history(experimental = false) {
+    if (typeof experimental !== 'boolean') throw new Error('Invalid update channel.');
+    const token = await this.optionalCredential();
+    const signal = AbortSignal.timeout(20000);
+    const publicRequest = this.releases({ token, signal, allowAnonymousFallback: true });
+    const previewRequest =
+      experimental && token
+        ? this.releases({ token, signal, repository: EXPERIMENTAL_REPOSITORY })
+        : Promise.resolve(null);
+    const [publicResult, previewResult] = await Promise.allSettled([publicRequest, previewRequest]);
+    if (publicResult.status === 'rejected') throw publicResult.reason;
+    const entries = new Map();
+    const add = (items, repository) => {
+      for (const release of items) {
+        try {
+          const prerelease = isExperimentalRelease(release);
+          if (release.draft || (repository === EXPERIMENTAL_REPOSITORY && !prerelease)) continue;
+          if (prerelease && !experimental) continue;
+          const id = repository + '@' + release.tag_name;
+          entries.set(id, {
+            release: { ...release, repository },
+            view: {
+              id,
+              tag: release.tag_name,
+              experimental: prerelease,
+              notes: typeof release.body === 'string' ? release.body.slice(0, 12000) : '',
+              update:
+                compareVersions(releaseVersion(release, repository), this.current) > 0 &&
+                Boolean(releaseAsset(release, this.mode === 'managed' ? 'source' : 'installer')),
+            },
+          });
+        } catch {
+          // Ignore releases without a compatible version tag.
+        }
+      }
+    };
+    add(publicResult.value, REPOSITORY);
+    if (previewResult.status === 'fulfilled' && previewResult.value)
+      add(previewResult.value, EXPERIMENTAL_REPOSITORY);
+    this.historyEntries = entries;
+    this.historyExperimental = experimental;
+    return {
+      releases: [...entries.values()]
+        .sort((a, b) => compareVersions(releaseVersion(b.release), releaseVersion(a.release)))
+        .map(({ view }) => view),
+      previewUnavailable:
+        experimental && (previewResult.status === 'rejected' || !previewResult.value),
+    };
   }
-  setSettings(value) {
-    this.cancelStartup();
+  historyUrl(id) {
+    const entry = this.historyEntries?.get(id);
+    if (!entry) throw new Error('Load release history and choose a version.');
+    if (entry.release.downloadSource === 'gitlab') return gitlabReleaseUrl(entry.release.tag_name);
+    return (
+      'https://github.com/' +
+      entry.release.repository +
+      '/releases/tag/' +
+      encodeURIComponent(entry.release.tag_name)
+    );
+  }
+  async chooseHistory(id) {
+    const entry = this.historyEntries?.get(id);
+    if (!entry?.view.update) throw new Error('This version is not available as an in-app update.');
     if (this.busy()) throw new Error('Wait for the update operation to finish.');
-    const settings = this.preferences.set(value);
-    if (settings.experimental === this.value.checkedExperimental) return this.publish(settings);
-    this.selected = null;
+    if (entry.release.repository === EXPERIMENTAL_REPOSITORY && !(await this.optionalCredential()))
+      throw new Error('Connect GitHub to access private preview versions.');
+    if (this.busy()) throw new Error('Wait for the update operation to finish.');
+    this.cancelAutomaticCheck();
+    this.selected = entry.release;
     this.prepared = null;
     return this.publish({
-      ...settings,
-      phase: 'idle',
-      release: null,
-      progress: null,
+      phase: 'available',
+      release: this.describeRelease(entry.release),
+      checkedExperimental: this.historyExperimental,
       error: null,
+      progress: null,
       installerRequired: false,
       installerReason: null,
-      checkedExperimental: undefined,
+      needsAccess: false,
       notification: null,
     });
   }
+  remindLater() {
+    if (this.value.notification) this.deferredTags.add(this.value.notification.tag);
+    this.cancelAutomaticCheck();
+    return this.publish({ notification: null });
+  }
+  setSettings(value) {
+    if (this.busy()) throw new Error('Wait for the update operation to finish.');
+    const previous = this.preferences.value;
+    const settings = this.preferences.set(validateUpdateSettings(value, previous.automatic));
+    const channelChanged = settings.experimental !== previous.experimental;
+    const automaticChanged = settings.automatic !== previous.automatic;
+    if (channelChanged || automaticChanged) this.cancelAutomaticCheck();
+    this.syncAutomaticCheckTimer();
+    const patch = { ...settings };
+    if (!settings.automatic) patch.notification = null;
+    if (channelChanged && settings.experimental !== this.value.checkedExperimental) {
+      this.selected = null;
+      this.prepared = null;
+      Object.assign(patch, {
+        phase: 'idle',
+        release: null,
+        progress: null,
+        error: null,
+        installerRequired: false,
+        installerReason: null,
+        needsAccess: false,
+        checkedExperimental: undefined,
+        notification: null,
+      });
+    }
+    const snapshot = this.publish(patch);
+    if (automaticChanged && settings.automatic && this.automaticChecksStarted)
+      void Promise.resolve(this.automaticOperation).then(() => this.checkAutomatically());
+    return snapshot;
+  }
   async check(value) {
-    this.cancelStartup();
+    this.cancelAutomaticCheck();
     const experimental =
       value === undefined
         ? this.preferences.value.experimental
@@ -234,19 +431,11 @@ export class UpdateService {
     this.prepared = null;
     this.selected = null;
     try {
-      const token = await this.optionalCredential();
-      this.controller.signal.throwIfAborted();
-      const items = await this.releases({
-        token,
-        signal: this.controller.signal,
-        allowAnonymousFallback: true,
+      const selected = await this.findRelease(experimental, this.controller.signal, {
+        reportPrivateFailure: true,
       });
       this.controller.signal.throwIfAborted();
-      this.selected = selectRelease(items, {
-        current: this.current,
-        experimental,
-        kind: this.mode === 'managed' ? 'source' : 'installer',
-      });
+      this.selected = selected;
       return this.publish({
         phase: this.selected ? 'available' : 'current',
         release: this.selected ? this.describeRelease(this.selected) : null,
@@ -262,7 +451,7 @@ export class UpdateService {
     }
   }
   async prepare() {
-    this.cancelStartup();
+    this.cancelAutomaticCheck();
     if (this.busy()) return this.snapshot();
     if (!this.selected) throw new Error('Check for updates first.');
     this.controller = new AbortController();
@@ -276,13 +465,19 @@ export class UpdateService {
     });
     const asset = releaseAsset(this.selected, this.mode === 'managed' ? 'source' : 'installer');
     try {
-      const token = await this.optionalCredential();
+      const token =
+        this.selected.downloadSource === 'gitlab' ? null : await this.optionalCredential();
       this.controller.signal.throwIfAborted();
-      let archive = await this.download(asset, path.join(this.root, '.runtime/updates/downloads'), {
+      const downloadOptions = {
         token,
+        repository: this.selected.repository ?? REPOSITORY,
+        tag: isExperimentalRelease(this.selected) ? undefined : this.selected.tag_name,
+        source: this.selected.downloadSource,
         signal: this.controller.signal,
         progress: (progress) => this.publish({ phase: 'downloading', progress }),
-      });
+      };
+      const folder = path.join(this.root, '.runtime/updates/downloads');
+      let archive = await this.download(asset, folder, downloadOptions);
       this.controller.signal.throwIfAborted();
       this.publish({ phase: 'verifying' });
       if (this.mode === 'managed') {
@@ -310,15 +505,7 @@ export class UpdateService {
               'This release requires its full installer, but no verified installer was published.',
             );
           this.publish({ phase: 'downloading', progress: null });
-          archive = await this.download(
-            installer,
-            path.join(this.root, '.runtime/updates/downloads'),
-            {
-              token,
-              signal: this.controller.signal,
-              progress: (progress) => this.publish({ phase: 'downloading', progress }),
-            },
-          );
+          archive = await this.download(installer, folder, downloadOptions);
           this.controller.signal.throwIfAborted();
           const executable = path.join(path.dirname(archive), installer.sha256 + '.exe');
           noLinks(executable);
@@ -349,12 +536,12 @@ export class UpdateService {
     }
   }
   cancel() {
-    this.cancelStartup();
+    this.cancelAutomaticCheck();
     this.controller?.abort(new Error('Update cancelled'));
     return this.snapshot();
   }
   async install({ parentPid, language, shutdown }) {
-    this.cancelStartup();
+    this.cancelAutomaticCheck();
     if (this.busy() || this.installOperation) return false;
     if (!this.prepared || this.value.phase !== 'ready')
       throw new Error('Download the update first.');
@@ -485,7 +672,8 @@ export class UpdateService {
   }
   close() {
     this.closed = true;
-    this.cancelStartup();
+    this.syncAutomaticCheckTimer();
+    this.cancelAutomaticCheck();
     if (!this.handoff) this.cancel();
   }
 }

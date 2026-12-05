@@ -10,6 +10,23 @@ import { musicAnimationReady } from '../apps/desktop/music-listening-settings.mj
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const score = (music = 0.85, speech = 0.02, rms = 0.1) => ({ music, speech, rms });
 
+test('a reliable beat acquired before the music gate starts animation on the first music decision', () => {
+  const decision = new MusicDecision();
+  const ready = () => musicAnimationReady({ enabled: true, ...decision });
+  decision.update({ ...score(), tempo: 120, tempoConfidence: 0.8 }, 10000);
+  assert.equal(ready(), false);
+  decision.update(score(), 11000);
+  assert.equal(ready(), false);
+  decision.update(score(), 12000);
+  assert.equal(ready(), true, 'No fourth classification or new tempo estimate is required');
+  assert.equal(decision.tempo, 120);
+  decision.reset();
+  decision.update({ ...score(), tempo: 90, tempoConfidence: 0.8 });
+  decision.update(score(0.1, 0.9));
+  for (let i = 0; i < 3; i++) decision.update(score());
+  assert.equal(ready(), false, 'A rejected music candidate cannot seed a later track');
+});
+
 test('music poses wait for the first reliable BPM, retain it through dropouts and reset between tracks', () => {
   const decision = new MusicDecision();
   const ready = () => musicAnimationReady({ enabled: true, ...decision });
@@ -424,6 +441,11 @@ test('the service carries capture timing to both music listeners without retaini
   assert(!JSON.stringify(f.events).includes('capturedAt'));
   assert(!JSON.stringify(f.events).includes('pcm'));
   f.settings.enabled = false;
+  const withoutAnimation = f.service.snapshot();
+  assert.equal(withoutAnimation.tempo, 150);
+  assert.equal(withoutAnimation.beatAt, 11400);
+  assert.equal(musicAnimationReady(withoutAnimation), false);
+  f.service.stop(sessionId);
   assert.equal(f.service.snapshot().tempo, 0);
   assert.equal(f.service.snapshot().beatAt, 0);
 });

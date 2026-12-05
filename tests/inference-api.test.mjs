@@ -13,7 +13,13 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { InferenceApi, apiSettings, readApiSettings } from '../apps/desktop/inference-api.mjs';
+import {
+  InferenceApi,
+  apiSettings,
+  openRouterFreeReplyTimeoutMs,
+  readApiSettings,
+} from '../apps/desktop/inference-api.mjs';
+import { spotifyPlanner } from '../apps/desktop/spotify-planner.mjs';
 import { createGatewayConfiguration } from '../packages/runtime/src/context.mjs';
 import { settings } from '../packages/runtime/src/config/settings.mjs';
 import { buildOpenAICompletionsParams } from '@openclaw/ai/transports';
@@ -42,6 +48,117 @@ async function fixture(t, fetchImpl, provider = config) {
   t.after(() => api.close());
   return { root, api, id };
 }
+
+test('only a streaming chat provider rejection from the current turn is reported to chat', async (t) => {
+  let status = 404;
+  const { api } = await fixture(t, async () => Response.json({ error: 'private' }, { status }));
+  const started = performance.now();
+  const send = (endpoint) =>
+    api.localFetch(api.url + endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Hi' }], stream: true }),
+    });
+  const response = await send('/v1/chat/completions');
+  assert.equal(response.status, 404);
+  await response.body.cancel();
+  assert.equal(api.chatProviderRejectionSince(started), 404);
+  assert.equal(api.chatProviderRejectionSince(performance.now()), undefined);
+
+  status = 429;
+  const planner = await send('/api/chat');
+  assert.equal(planner.status, 429);
+  await planner.body.cancel();
+  assert.equal(api.chatProviderRejectionSince(started), 404);
+
+  const current = await send('/v1/chat/completions');
+  assert.equal(current.status, 429);
+  await current.body.cancel();
+  assert.equal(api.chatProviderRejectionSince(started), 429);
+});
+
+test('Groq applies documented reasoning controls to probes, chat and explicit thinking', async (t) => {
+  for (const [model, normal, field, value] of [
+    ['openai/gpt-oss-20b', 'low', 'include_reasoning', false],
+    ['openai/gpt-oss-120b', 'low', 'include_reasoning', false],
+    ['qwen/qwen3.8-27b', 'none', 'reasoning_format', 'hidden'],
+  ]) {
+    const requests = [];
+    const { api, id } = await fixture(
+      t,
+      async (_url, { body }) => {
+        requests.push(JSON.parse(body));
+        return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+      },
+      { ...config, baseUrl: 'https://api.groq.com/openai/v1', model, tools: false },
+    );
+    await api.testProfile(id);
+    for (const effort of [undefined, 'high']) {
+      const reply = await api.localFetch(api.url + '/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'Hi' }],
+          stream: true,
+          reasoning_effort: effort,
+        }),
+      });
+      assert.match(await reply.text(), /"content":"OK"/u);
+    }
+    assert.deepEqual(
+      requests.map((request) => request.reasoning_effort),
+      [normal, normal, 'high'],
+    );
+    for (const request of requests) {
+      assert.equal(request[field], value);
+      assert.equal(
+        request[field === 'include_reasoning' ? 'reasoning_format' : 'include_reasoning'],
+        undefined,
+      );
+    }
+  }
+});
+
+test('HTTP 413 retries an oversized text-only history once and preserves current instructions and input', async (t) => {
+  const requests = [];
+  const { api } = await fixture(
+    t,
+    async (_url, { body }) => {
+      requests.push(JSON.parse(body));
+      if (requests.length !== 2) return Response.json({ error: 'private-canary' }, { status: 413 });
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    },
+    { ...config, tools: false },
+  );
+  const send = (messages) =>
+    api.localFetch(api.url + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ messages, stream: true }),
+    });
+  const system = { role: 'system', content: 'Retain this instruction' };
+  const latest = { role: 'user', content: 'Keep my request intact' };
+  const history = [system, { role: 'user', content: 'An earlier turn' }, latest];
+  const reply = await send(history);
+  assert.equal(reply.status, 200);
+  assert.match(await reply.text(), /"content":"OK"/u);
+  assert.deepEqual(
+    requests.map(({ messages }) => messages),
+    [history, [system, latest]],
+  );
+  assert.equal(api.diagnostics().lastFailure, null);
+  const failed = await send(history);
+  assert.equal(failed.status, 413);
+  assert.match(await failed.text(), /request is too large/u);
+  assert.equal(requests.length, 4);
+  const attachment = await send([
+    ...history,
+    {
+      role: 'user',
+      content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }],
+    },
+  ]);
+  assert.equal(attachment.status, 413);
+  assert.doesNotMatch(await attachment.text(), /private-canary/u);
+  assert.equal(requests.length, 5);
+});
 
 test('a provider ignoring streaming is normalized once, preserving choices and tool calls without private traces', async (t) => {
   const completion = {
@@ -518,6 +635,54 @@ test('owner reasoning markers are one-turn controls with a bounded answer budget
   await (await send({ reasoning_effort: 'medium', max_completion_tokens: 6144 })).text();
   assert.equal(requests[5].max_tokens, 6144, 'Preserve a context-aware SDK limit.');
   assert.equal(requests[5].max_completion_tokens, undefined);
+});
+
+test('saved API streams normalize multi-line events before removing reasoning and echoed credentials', async (t) => {
+  const { api } = await fixture(t, async () => {
+    const newline = '\r\n';
+    const lines = [
+      ': heartbeat',
+      'id: 1',
+      'data: {"choices": [',
+      'data: {"delta":{"content":"Visible reply ","reasoning_content":"hidden chain"}}',
+      'data: ]}',
+      '',
+      'data: {"choices":[',
+      'data: {"delta":{"content":"' + key + '"}}]}',
+      '',
+      'data: [DONE]',
+      '',
+      '',
+    ]
+      .join(newline)
+      .replace('data: ]}\r\n\r\n', 'data: ]}\n\r\n');
+    const bytes = new TextEncoder().encode(lines);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (let offset = 0; offset < bytes.length; offset += 7)
+            controller.enqueue(bytes.slice(offset, offset + 7));
+          controller.close();
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream' } },
+    );
+  });
+  const response = await api.localFetch(api.url + '/v1/chat/completions', {
+    method: 'POST',
+    body: JSON.stringify({ messages: [], stream: true }),
+  });
+  const output = await response.text();
+  const [comment, eventId, data] = output.split('\n');
+  assert.deepEqual([comment, eventId], [': heartbeat', 'id: 1']);
+  assert.deepEqual(JSON.parse(data.slice('data: '.length)), {
+    choices: [{ delta: { content: 'Visible reply ' } }],
+  });
+  assert.match(output, /\[DONE\]/);
+  assert.match(output, /\[REDACTED\]/);
+  assert.doesNotMatch(output, /hidden chain|reasoning_content/);
+  assert.equal(output.includes(key), false);
+  assert.equal(output.includes(key.slice(0, 8)), false);
 });
 
 test('cancelling a selected reasoning turn aborts its provider request promptly', async (t) => {
@@ -1512,19 +1677,94 @@ test('tool-free vision uses the selected API, rejects unexpected actions, and AP
     assert.throws(() => apiSettings({ ...config, baseUrl }));
 });
 
-test('OpenRouter screen analysis uses its output budget for the visible answer and preserves truncation', async (t) => {
-  const requests = [];
+test('Anthropic accepts structured screen descriptions through its OpenAI-compatible endpoint', async (t) => {
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['summary'],
+    properties: { summary: { type: 'string' } },
+  };
+  let request;
   const { api } = await fixture(
+    t,
+    async (_, options) => {
+      request = JSON.parse(options.body);
+      if (request.response_format?.json_schema?.strict !== true || 'temperature' in request)
+        return Response.json(
+          { error: { message: 'Unsupported request parameters' } },
+          { status: 400 },
+        );
+      return Response.json({ choices: [{ message: { content: '{"summary":"blue"}' } }] });
+    },
+    { ...config, baseUrl: 'https://api.anthropic.com/v1/', model: 'claude-opus-5-5' },
+  );
+  const response = await api.localFetch(api.url + '/api/chat', {
+    method: 'POST',
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: 'Describe', images: ['AA=='] }],
+      format: schema,
+      options: { num_predict: 192, temperature: 0.85 },
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).message.content, '{"summary":"blue"}');
+  assert.deepEqual(request.response_format, {
+    type: 'json_schema',
+    json_schema: { name: 'capri_result', schema, strict: true },
+  });
+  assert.equal(request.messages.at(-1).content[1].image_url.url, 'data:image/png;base64,AA==');
+  assert.equal(request.max_tokens, 192);
+  assert.equal(request.tools, undefined);
+});
+
+test('Spotify planning through Claude omits unsupported parameters and still validates the command', async (t) => {
+  const requests = [];
+  const model = 'claude-haiku-5-5';
+  const { api } = await fixture(
+    t,
+    async (_url, { body }) => {
+      const request = JSON.parse(body);
+      requests.push(request);
+      if ('response_format' in request || 'temperature' in request)
+        return Response.json(
+          { error: { message: 'Unsupported request parameters' } },
+          { status: 400 },
+        );
+      const content =
+        requests.length === 1 ? '{"action":"pause"}' : '{"action":"pause","unexpected":true}';
+      return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
+    },
+    { ...config, baseUrl: 'https://api.anthropic.com/v1/', model },
+  );
+  const plan = spotifyPlanner({
+    url: api.url,
+    model,
+    fetchImpl: (...args) => api.localFetch(...args),
+  });
+  assert.deepEqual(await plan('Coloque o Spotify em pausa.'), { action: 'pause' });
+  await assert.rejects(plan('Pause Spotify.'), { code: 'CAPRI_SPOTIFY_PLAN_INVALID' });
+  assert.equal(requests.length, 2);
+});
+
+test('OpenRouter Nemotron reserves the output budget for visible replies unless thinking is selected', async (t) => {
+  const requests = [];
+  const provider = {
+    ...config,
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'nvidia/nemotron-3.5-super-vl:free',
+  };
+  const { api, id } = await fixture(
     t,
     async (url, options) => {
       requests.push(JSON.parse(options.body));
+      if (requests.at(-1).stream)
+        return new Response(
+          ': OPENROUTER PROCESSING\n\ndata: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n',
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
       return Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }] });
     },
-    {
-      ...config,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      model: 'nvidia/nemotron-3.5-super-vl:free',
-    },
+    provider,
   );
   const call = async (pathname, body) =>
     api.localFetch(api.url + pathname, { method: 'POST', body: JSON.stringify(body) });
@@ -1536,7 +1776,7 @@ test('OpenRouter screen analysis uses its output budget for the visible answer a
   assert.equal(requests[0].max_tokens, 192);
   assert.deepEqual(requests[0].reasoning, { enabled: false });
   await call('/v1/chat/completions', { messages: [{ role: 'user', content: 'Hello' }] });
-  assert.equal(requests[1].reasoning, undefined);
+  assert.deepEqual(requests[1].reasoning, { enabled: false });
   await call('/api/chat', {
     messages: [{ role: 'user', content: 'Plan a desktop step' }],
     options: { num_predict: 64 },
@@ -1544,6 +1784,20 @@ test('OpenRouter screen analysis uses its output budget for the visible answer a
   });
   assert.deepEqual(requests[2].reasoning, { enabled: false });
   assert.deepEqual(requests[2].response_format, { type: 'json_object' });
+  await call('/v1/chat/completions', {
+    messages: [{ role: 'user', content: 'Solve this' }],
+    reasoning_effort: 'medium',
+  });
+  assert.deepEqual(requests[3].reasoning, { effort: 'medium', exclude: true });
+
+  const timeout = AbortSignal.timeout;
+  const timeoutMock = t.mock.method(AbortSignal, 'timeout', (ms) => timeout(ms));
+  await api.testProfile(id);
+  assert.equal(timeoutMock.mock.calls[0].arguments[0], 60000);
+  assert.deepEqual(requests[4].reasoning, { enabled: false });
+  assert.equal(openRouterFreeReplyTimeoutMs(provider), 60000);
+  assert.equal(openRouterFreeReplyTimeoutMs({ ...provider, model: 'vendor/paid' }), undefined);
+  assert.equal(openRouterFreeReplyTimeoutMs({ ...config, model: provider.model }), undefined);
 });
 
 test('a text-only API accepts chat and refuses images before they leave Capri', async (t) => {

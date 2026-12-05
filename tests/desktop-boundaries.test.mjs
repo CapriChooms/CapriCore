@@ -11,6 +11,36 @@ import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
 import { SETTINGS_CHANNELS } from '../apps/desktop/main/settings-channels.mjs';
 import { PointerController } from '../apps/desktop/main/pointer-controller.mjs';
 
+test('window drag doubles native polling only until release, cancellation or shutdown', ({
+  mock,
+}) => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const pointer = new PointerController({
+    window: { getBounds: () => ({ x: 0, y: 0, width: 480, height: 660 }) },
+    screen: { getCursorScreenPoint: () => ({ x: 10, y: 10 }) },
+  });
+  let samples = 0;
+  pointer.tick = () => samples++;
+  const sample = (expected) => {
+    samples = 0;
+    mock.timers.tick(32);
+    assert.equal(samples, expected);
+  };
+  pointer.start();
+  sample(2);
+  pointer.beginWindow();
+  sample(4);
+  pointer.endWindow();
+  sample(2);
+  pointer.beginWindow();
+  sample(4);
+  pointer.cancel();
+  sample(2);
+  pointer.beginWindow();
+  pointer.stop();
+  sample(0);
+});
+
 test('holding a transparent window does not repeatedly move it or accumulate fractional-DPI size drift', () => {
   let bounds = { x: 0, y: 0, width: 480, height: 660 },
     cursor = { x: 10, y: 10 };
@@ -40,6 +70,41 @@ test('holding a transparent window does not repeatedly move it or accumulate fra
   assert.equal(calls.length, 2);
   assert.ok(calls.every((value) => value.width === 480 && value.height === 660));
   assert.deepEqual([calls[1].x, calls[1].y], [200, 30]);
+});
+
+test('resizing a transparent window by its corner holds the opposite edges and respects the work area', () => {
+  let bounds = { x: 120, y: 80, width: 480, height: 600 };
+  let cursor = { x: 125, y: 85 };
+  const calls = [];
+  const pointer = new PointerController({
+    window: {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getBounds: () => bounds,
+      setBounds: (value) => {
+        calls.push(value);
+        bounds = value;
+      },
+    },
+    screen: { getCursorScreenPoint: () => cursor },
+    getRegions: () => null,
+  });
+  const area = { x: -40, y: -20, width: 1000, height: 840 };
+  const minimum = { width: 380, height: 520 };
+  pointer.beginWindow({ edge: 'nw', workArea: area, minimum });
+  cursor = { x: 375, y: 300 };
+  pointer.tick();
+  assert.deepEqual(bounds, { x: 220, y: 160, width: 380, height: 520 });
+  cursor = { x: -200, y: -200 };
+  pointer.tick();
+  assert.deepEqual(bounds, { x: -40, y: -20, width: 640, height: 700 });
+  pointer.endWindow();
+  pointer.beginWindow({ edge: 'e', workArea: area, minimum });
+  cursor = { x: 1500, y: 100 };
+  pointer.tick();
+  pointer.tick();
+  assert.deepEqual(bounds, { x: -40, y: -20, width: 1000, height: 700 });
+  assert.equal(calls.length, 3);
 });
 
 test('desktop resources admit only exact local allowlisted GET requests', async () => {
@@ -75,7 +140,7 @@ test('desktop resources admit only exact local allowlisted GET requests', async 
   assert(!settingsPolicy.includes('https:'));
 });
 
-test('allowlisted renderer modules serve every literal local module import', () => {
+test('allowlisted renderer modules and locale catalogs serve only shipped resources', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const resources = createDesktopResources({
     root,
@@ -84,6 +149,17 @@ test('allowlisted renderer modules serve every literal local module import', () 
     spriteFile: '',
     startupIntro: null,
   });
+  for (const name of ['en', 'ru', 'ar'])
+    assert.equal(
+      resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)
+        .status,
+      200,
+    );
+  for (const name of ['unknown.json', '%2e%2e/locales/ru.json?source=external'])
+    assert.equal(
+      resourceResponse({ url: `capri://desktop/locales/${name}`, method: 'GET' }, resources).status,
+      404,
+    );
   for (const [pathname, resource] of resources) {
     if (!resource.type?.startsWith('text/javascript')) continue;
     const source = readFileSync(resource.file, 'utf8');
@@ -150,6 +226,37 @@ test('API settings and the credential cross the restricted settings IPC in one p
     key: undefined,
     role: 'settings',
   });
+});
+
+test('model folder and device controls are admitted from the actual Settings frame', () => {
+  const handlers = new Map(),
+    frame = { url: 'capri://desktop/settings.html' };
+  const settings = { isDestroyed: () => false, webContents: { mainFrame: frame } };
+  const event = { sender: settings.webContents, senderFrame: frame };
+  const handle = createIpcHandler(
+    { handle: (name, callback) => handlers.set(name, callback) },
+    {
+      getWindow: () => null,
+      getSettingsWindow: () => settings,
+      settingsUrl: frame.url,
+      settingsChannels: SETTINGS_CHANNELS,
+    },
+  );
+  for (const channel of [
+    'capri:models-folder',
+    'capri:model-devices',
+    'capri:model-devices-apply',
+  ]) {
+    handle(channel, (value, { role }) => ({ value, role }));
+    assert.deepEqual(handlers.get(channel)(event, 'fixture'), {
+      value: 'fixture',
+      role: 'settings',
+    });
+    assert.throws(
+      () => handlers.get(channel)({ ...event, senderFrame: { url: frame.url } }),
+      /Untrusted/,
+    );
+  }
 });
 test('opaque decoration never affects native hit testing, and drag gestures expire', () => {
   let cursor = { x: 10, y: 10 },

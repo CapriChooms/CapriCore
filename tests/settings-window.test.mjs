@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { SettingsWindow } from '../apps/desktop/main/settings-window.mjs';
 
-function fixture() {
+function fixture(idleCloseMs) {
   class View extends EventEmitter {
     constructor(options = {}) {
       super();
@@ -16,6 +16,7 @@ function fixture() {
       this.moves = 0;
       this.bounds = { x: 800, y: 20, width: 480, height: 660 };
       this.webContents = new EventEmitter();
+      this.webContents.isCrashed = () => false;
       this.webContents.setWindowOpenHandler = () => {};
       this.webContents.send = () => {};
       this.webContents.capturePage = async () => ({ isEmpty: () => false });
@@ -51,6 +52,9 @@ function fixture() {
     isVisible() {
       return this.visible;
     }
+    isMinimized() {
+      return false;
+    }
     isDestroyed() {
       return Boolean(this.destroyed);
     }
@@ -79,7 +83,8 @@ function fixture() {
   }
   const owner = new View(),
     screen = new EventEmitter(),
-    errors = [];
+    errors = [],
+    notices = [];
   screen.getDisplayMatching = () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } });
   let quitting = false;
   const host = new SettingsWindow({
@@ -91,17 +96,40 @@ function fixture() {
     quitting: () => quitting,
     onBusy() {},
     onError: (error) => errors.push(error),
+    onRendererLost: () => notices.push('settings.renderer-lost'),
+    idleCloseMs,
   });
   return {
     host,
     owner,
     errors,
+    notices,
     quit() {
       quitting = true;
       host.destroy();
     },
   };
 }
+
+test('only an explicit clean close releases Settings, and reopening cancels eviction', async () => {
+  const { host } = fixture(10);
+  const delay = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const opening = host.open('languages');
+  const first = host.window;
+  first.resolve();
+  await opening;
+  host.hide();
+  await delay();
+  assert.equal(host.window, first);
+  host.hide({ releaseWhenIdle: true });
+  await host.open('languages');
+  await delay();
+  assert.equal(host.window, first);
+  host.hide({ releaseWhenIdle: true });
+  await delay();
+  assert.equal(host.window, null);
+  assert.equal(first.isDestroyed(), true);
+});
 
 test('settings inherits the owner pin preference at construction and follows demotion, restore and rollback', async () => {
   const { host, owner } = fixture();
@@ -167,6 +195,73 @@ test('first settings display waits for initialized forms, native paint and popul
   }
 });
 
+test('a painted loading shell opens on the first click while settings data is still pending', async () => {
+  const { host } = fixture();
+  const opening = host.open(),
+    view = host.window;
+  host.loading();
+  view.emit('ready-to-show');
+  await host.surfacePending;
+  assert.equal(view.visible, true);
+  assert.equal(view.opacity, 1);
+  assert.equal(host.snapshot().loading, true);
+  assert.equal(host.ready, false);
+  host.hide();
+  await host.open();
+  assert.equal(host.ready, false);
+  assert.equal(view.visible, true);
+  assert.equal(view.throttled, false);
+  host.loaded();
+  host.rendered();
+  view.resolve();
+  await opening;
+  assert.equal(host.snapshot().loading, false);
+  assert.equal(view.visible, true);
+  host.destroy();
+});
+
+test('transient cold compositor failures recover without another settings click', async () => {
+  const { host, errors } = fixture();
+  const opening = host.open(),
+    view = host.window;
+  let attempts = 0;
+  view.webContents.capturePage = async () => ({ isEmpty: () => ++attempts <= 3 });
+  host.loading();
+  view.emit('ready-to-show');
+  view.resolve();
+  await opening;
+  await host.surfacePending;
+  assert.equal(attempts, 4);
+  assert.equal(view.visible, true);
+  assert.equal(view.ignoreMouse, false);
+  assert.deepEqual(errors, []);
+  host.destroy();
+});
+
+test('dismissal during first-frame backoff cancels every later presentation attempt', async () => {
+  const { host } = fixture();
+  const opening = host.open(),
+    view = host.window;
+  let attempts = 0;
+  view.webContents.capturePage = async () => ({
+    isEmpty: () => {
+      attempts++;
+      return true;
+    },
+  });
+  host.loading();
+  view.emit('ready-to-show');
+  view.resolve();
+  await opening;
+  const pending = host.surfacePending;
+  host.hide();
+  await pending;
+  assert.equal(attempts, 1);
+  assert.equal(view.visible, false);
+  assert.equal(host.requested, false);
+  host.destroy();
+});
+
 test('tray and minimize retain drafts without automatically restoring the settings surface', async () => {
   const { host, owner } = fixture();
   const opening = host.open();
@@ -216,6 +311,31 @@ test('hiding during initialization cannot reveal a late painted settings window'
   await host.open();
   await host.surfacePending;
   assert.equal(view.visible, true);
+});
+
+test('an unexpected native hide preserves the running Settings view, and owner hide cancels recovery', async () => {
+  const { host, owner, errors } = fixture();
+  owner.show();
+  const opening = host.open('appearance');
+  const view = host.window;
+  host.loaded();
+  host.rendered();
+  view.emit('ready-to-show');
+  view.resolve();
+  await opening;
+  await host.surfacePending;
+  view.hide();
+  await Promise.resolve();
+  assert.equal(host.window, view);
+  assert.equal(host.snapshot().visible, true);
+  assert.equal(view.throttled, false);
+  assert.deepEqual(errors, ['Settings native window hidden unexpectedly']);
+  view.hide();
+  owner.hide();
+  await Promise.resolve();
+  assert.equal(host.snapshot().visible, false);
+  assert.equal(host.requested, false);
+  host.destroy();
 });
 
 test('first native frame is shared, cancelled by hide, and never exposes an empty surface', async () => {
@@ -316,6 +436,67 @@ test('settings crash and shutdown release the native window and reject delayed p
   assert.equal(replacement.isDestroyed(), true);
 });
 
+test('open Settings recovers a crashed renderer only once and resumes its saved location', async () => {
+  const { host, owner, errors, notices } = fixture();
+  const crashes = [];
+  host.onRendererCrash = (details) => crashes.push(details);
+  const opening = host.open('appearance');
+  const first = host.window;
+  host.loaded();
+  host.rendered();
+  first.emit('ready-to-show');
+  first.resolve();
+  await opening;
+  await host.surfacePending;
+  first.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 7 });
+  assert.equal(first.isDestroyed(), true);
+  assert.deepEqual(errors, ['Settings renderer stopped: crashed (exit code 7)']);
+  assert.deepEqual(crashes, [{ reason: 'crashed', exitCode: 7 }]);
+  await new Promise((resolve) => setTimeout(resolve, 170));
+
+  const replacement = host.window;
+  assert.ok(replacement);
+  const events = [];
+  replacement.webContents.send = (_channel, event) => events.push(event.type);
+  host.loaded();
+  host.rendered();
+  replacement.emit('ready-to-show');
+  replacement.resolve();
+  await host.surfacePending;
+  assert.equal(replacement.isVisible(), true);
+  assert.ok(events.includes('settings.resume'));
+  assert.equal(owner.isDestroyed(), false);
+  assert.deepEqual(notices, []);
+
+  replacement.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 7 });
+  assert.equal(host.window, null);
+  assert.deepEqual(notices, ['settings.renderer-lost']);
+  await new Promise((resolve) => setTimeout(resolve, 170));
+  assert.equal(host.window, null);
+});
+
+test('minimizing the companion cancels queued Settings recovery and a hidden crash stays hidden', async () => {
+  const { host, owner, notices } = fixture();
+  const opening = host.open();
+  const first = host.window;
+  first.resolve();
+  await opening;
+  first.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  owner.emit('minimize');
+  await new Promise((resolve) => setTimeout(resolve, 170));
+  assert.equal(host.window, null);
+
+  const reopening = host.open();
+  const hidden = host.window;
+  hidden.resolve();
+  await reopening;
+  host.hide();
+  hidden.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  assert.equal(host.window, null);
+  assert.deepEqual(notices, []);
+  assert.equal(host.requested, false);
+});
+
 test('generic settings opening resumes the renderer on first load and after hiding', async () => {
   const { host } = fixture();
   const opening = host.open();
@@ -395,6 +576,34 @@ test('context shortcut reaches newly loaded and reused settings without leaking 
   });
   assert.equal(host.window, view);
   host.destroy();
+});
+
+test('model and device shortcuts keep their focus target when Settings opens and is reused', async () => {
+  for (const focus of ['model', 'devices']) {
+    const { host } = fixture();
+    const opening = host.open('models', focus);
+    const view = host.window,
+      events = [];
+    view.webContents.send = (_channel, event) => events.push(event);
+    host.loaded();
+    host.rendered();
+    view.emit('ready-to-show');
+    view.resolve();
+    await opening;
+    assert(
+      events.some(
+        (event) =>
+          event.type === 'settings.navigate' && event.section === 'models' && event.focus === focus,
+      ),
+    );
+    host.hide();
+    await host.open('models', focus);
+    assert.equal(
+      events.filter((event) => event.type !== 'settings.visibility').at(-1).focus,
+      focus,
+    );
+    host.destroy();
+  }
 });
 
 test('native visibility explicitly suspends and resumes renderer effects without a DOM visibility event', async () => {

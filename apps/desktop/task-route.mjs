@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { conversationOnly } from './conversation-route.mjs';
+import { companionDialogueQuestion, conversationOnly } from './conversation-route.mjs';
 import {
   computerModeRequest,
   dedicatedMusicRequest,
@@ -7,6 +7,7 @@ import {
   rejectsDesktopAction,
 } from './computer-mode-request.mjs';
 import { isScientificExpression } from '../../integrations/desktop-actions/math-expression.mjs';
+import { youtubeMusicRequest } from './youtube-music-request.mjs';
 
 const number = String.raw`-?\d{1,60}(?:\.\d{1,60})?`;
 const root = new RegExp(
@@ -20,6 +21,10 @@ export function standaloneCalculation(text) {
   const value = text
     .trim()
     .replace(/^(?:capri|капри)[, ]+\s*/iu, '')
+    .replace(
+      /^(?:(?:please\s+)?use\s+(?:the\s+)?calculator|(?:пожалуйста[, ]+)?используй\s+калькулятор)(?:\s+and\s+|\s+и\s+|[,.:]\s*|\s+)/iu,
+      '',
+    )
     .replace(
       /^(?:please\s+|пожалуйста[, ]+)?(?:(?:what is|what's|calculate|compute|find)\s+(?:the\s+)?|(?:вычисли|посчитай|найди|чему равен)\s+)/iu,
       '',
@@ -92,7 +97,9 @@ export function toolDomain(text, state, routing) {
   const value = String(text).normalize('NFKC');
   if (rejectsDesktopAction(value)) return 'conversation';
   if (computerAccessDiscussion(value)) return 'conversation';
-  if (mentionsComputerMode(value)) return 'desktop';
+  if (mentionsComputerMode(value) || computerModeRequest(value)?.run) return 'desktop';
+  if (companionDialogueQuestion(value)) return 'conversation';
+  if (youtubeMusicRequest(value, state)) return 'conversation';
   if (
     /\bspotify\b|спотиф/iu.test(value) &&
     /\b(?:click|press|drag|cursor|mouse|keyboard|button|search\s+bar|type|write)\b|нажми|кликни|перетащи|курсор|мыш[ьи]|клавиш|кнопк|введи|напиши/iu.test(

@@ -26,7 +26,7 @@ test('appearance settings reject foreign fields and out-of-range effects without
     assert.throws(() => computerPreferences(value), /Invalid/);
   assert.equal(computerPreferences({ intensity: 0, pointerDuration: 0 }).intensity, 0);
 });
-test('indicators cover negative-origin full displays and a lost renderer closes all indicators exactly once', async () => {
+test('indicators cover full displays, including taskbars, and a lost renderer closes all indicators exactly once', async () => {
   class Window extends EventEmitter {
     constructor(options) {
       super();
@@ -46,7 +46,6 @@ test('indicators cover negative-origin full displays and a lost renderer closes 
     setBounds(value) {
       this.bounds = { ...value };
     }
-    setFullScreen() {}
     showInactive() {
       this.visible = true;
     }
@@ -62,13 +61,25 @@ test('indicators cover negative-origin full displays and a lost renderer closes 
     }
   }
   const displays = [
-    { bounds: { x: -1920, y: 0, width: 1920, height: 1080 } },
-    { bounds: { x: 0, y: 0, width: 2560, height: 1440 } },
+    {
+      id: 1,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+      workArea: { x: -1920, y: 0, width: 1920, height: 1040 },
+    },
+    {
+      id: 2,
+      bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+      workArea: { x: 0, y: 0, width: 2560, height: 1392 },
+    },
   ];
+  const screen = Object.assign(new EventEmitter(), {
+    getAllDisplays: () => displays,
+    getCursorScreenPoint: () => ({ x: 5, y: 10 }),
+  });
   let lost = 0;
   const overlay = new ControlOverlay({
     BrowserWindow: Window,
-    screen: { getAllDisplays: () => displays, getCursorScreenPoint: () => ({ x: 5, y: 10 }) },
+    screen,
     onLost: () => lost++,
   });
   await overlay.show('Test control');

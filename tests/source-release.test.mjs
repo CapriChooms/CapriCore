@@ -11,7 +11,8 @@ import {
   ACTIVE_AVATAR_POSES,
   requireCapriAvatar,
 } from '../apps/desktop/avatar-catalog.mjs';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { temporaryFolders } from './temporary-folders.mjs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { root, findExecutable } from '../packages/runtime/src/host/paths.mjs';
@@ -94,7 +95,7 @@ test('source export includes its own tooling and every Node command, excluding i
   assert.ok(files.includes('assets/default/screenshot-capture.mp3'));
   assert.ok(files.includes(ACTIVE_AVATAR_CATALOG));
   assert.ok(files.includes(ACTIVE_AVATAR_POSES));
-  assert.equal(files.filter((file) => file.startsWith('assets/capri/sprites/poses-v2/')).length, 8);
+  assert.equal(files.filter((file) => file.startsWith('assets/capri/sprites/poses-v2/')).length, 9);
   assert.deepEqual(
     files.filter((file) => file.startsWith('docs/audit/')),
     ['docs/audit/npm-sbom.cdx.json'],
@@ -122,12 +123,11 @@ test('source export includes its own tooling and every Node command, excluding i
   );
 });
 
+const archiveFixture = temporaryFolders('capri-source-archive-unit-');
 test('standard Git source archives include the validated avatar and keep private directories excluded', (t) => {
   const git = findExecutable('git', { extra: [path.join(root, '.runtime/git/cmd/git.exe')] });
   if (!git) return t.skip('Git is needed to exercise its real export-ignore behavior');
-  const parent = path.join(root, '.runtime/source-archive-unit');
-  mkdirSync(parent, { recursive: true });
-  const folder = mkdtempSync(path.join(parent, 'case-'));
+  const folder = archiveFixture();
   const repository = path.join(folder, 'repo'),
     extracted = path.join(folder, 'extracted');
   mkdirSync(repository);
@@ -187,7 +187,7 @@ test('standard Git source archives include the validated avatar and keep private
   assert.ok(entries.includes('docs/audit/npm-sbom.cdx.json'));
   run('tar', ['-xf', archive, '-C', extracted]);
   const restored = requireCapriAvatar(extracted);
-  assert.equal(restored.frames.length, 77);
+  assert.equal(restored.frames.length, 38);
   for (const file of required)
     assert.deepEqual(
       readFileSync(path.join(extracted, file)),

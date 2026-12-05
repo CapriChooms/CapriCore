@@ -5,19 +5,39 @@ import { EventEmitter } from 'node:events';
 import { ControlOverlay } from '../apps/desktop/main/control-overlay.mjs';
 
 const displays = [
-  { bounds: { x: -1280, y: 0, width: 1280, height: 720 } },
-  { bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+  {
+    id: 1,
+    bounds: { x: -1280, y: 0, width: 1280, height: 720 },
+    workArea: { x: -1232, y: 0, width: 1232, height: 720 },
+  },
+  {
+    id: 2,
+    bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    workArea: { x: 0, y: 0, width: 1920, height: 1032 },
+  },
 ];
 const deferred = () => {
   let resolve;
   const promise = new Promise((done) => (resolve = done));
   return { promise, resolve };
 };
-function fixture({ blocked, destroyFailure = false, duringFullscreen } = {}) {
+function fixture({
+  blocked,
+  destroyFailure = false,
+  clampOnShow = false,
+  monitors = displays,
+  applyBounds = (bounds) => ({ ...bounds }),
+  cursor = { x: 5, y: 5 },
+} = {}) {
   const entered = deferred(),
     pending = deferred(),
+    pointer = deferred(),
     views = [],
     losses = [];
+  const screen = Object.assign(new EventEmitter(), {
+    getAllDisplays: () => monitors,
+    getCursorScreenPoint: () => cursor,
+  });
   const wait = (stage, value) => {
     if (stage !== blocked) return Promise.resolve(value);
     entered.resolve();
@@ -28,9 +48,13 @@ function fixture({ blocked, destroyFailure = false, duringFullscreen } = {}) {
       super();
       this.index = views.length;
       views.push(this);
-      this.bounds = { ...options };
+      const { x, y, width, height } = options;
+      this.bounds = { x, y, width, height };
+      this.options = options;
       this.webContents = new EventEmitter();
       this.webContents.executeJavaScript = (source) => {
+        if (this.index === 1 && source.startsWith('globalThis.capriControl?.pointer('))
+          pointer.resolve(JSON.parse(source.slice(source.indexOf('(') + 1, -1)));
         const stage = source.startsWith('Boolean')
           ? 'initialized'
           : source.startsWith('document.')
@@ -41,6 +65,7 @@ function fixture({ blocked, destroyFailure = false, duringFullscreen } = {}) {
         return wait(stage, true);
       };
       this.shows = 0;
+      this.resizes = 0;
     }
     setIgnoreMouseEvents() {}
     setAlwaysOnTop() {}
@@ -48,15 +73,14 @@ function fixture({ blocked, destroyFailure = false, duringFullscreen } = {}) {
       return wait('load');
     }
     setBounds(bounds) {
-      this.bounds = { ...bounds };
-    }
-    setFullScreen() {
-      duringFullscreen?.();
+      this.bounds = applyBounds(bounds);
+      this.resizes++;
     }
     getBounds() {
       return this.bounds;
     }
     showInactive() {
+      if (clampOnShow) this.bounds = { ...monitors[this.index].workArea };
       this.visible = true;
       this.shows++;
     }
@@ -82,10 +106,10 @@ function fixture({ blocked, destroyFailure = false, duringFullscreen } = {}) {
   }
   const overlay = new ControlOverlay({
     BrowserWindow: Window,
-    screen: { getAllDisplays: () => displays, getCursorScreenPoint: () => ({ x: 5, y: 5 }) },
+    screen,
     onLost: (reason) => losses.push(reason),
   });
-  return { overlay, views, losses, entered, pending };
+  return { overlay, screen, views, losses, entered, pending, pointer };
 }
 
 test('stopping during any pending initialization cancels immediately and cannot resurrect a border', async (t) => {
@@ -123,6 +147,37 @@ test('concurrent shows share one initialization and one monitor set', async () =
   await assert.rejects(f.overlay.show('Late'), /indicator closed/);
 });
 
+test('screen capture waits for the pointer to clear on each monitor and restores it on failure', async () => {
+  const f = fixture();
+  await f.overlay.show('Fixture');
+  const clear = deferred();
+  const calls = [];
+  for (const view of f.views) {
+    const execute = view.webContents.executeJavaScript;
+    view.webContents.executeJavaScript = (source) => {
+      if (source.includes('suspendPointer')) {
+        calls.push('suspend ' + view.index);
+        return view.index === 1 ? clear.promise : Promise.resolve();
+      }
+      if (source.includes('resumePointer')) calls.push('resume ' + view.index);
+      return execute(source);
+    };
+  }
+  try {
+    const capture = f.overlay.captureWithoutPointer(() => {
+      assert(f.views.every((view) => view.isVisible()));
+      calls.push('capture');
+      throw Error('Fixture capture failed');
+    });
+    assert.deepEqual(calls, ['suspend 0', 'suspend 1']);
+    clear.resolve();
+    await assert.rejects(capture, /Fixture capture failed/);
+    assert.deepEqual(calls, ['suspend 0', 'suspend 1', 'capture', 'resume 0', 'resume 1']);
+  } finally {
+    f.overlay.hide();
+  }
+});
+
 test('one native destruction error cannot strand a visible monitor or a cursor tracker', async () => {
   const f = fixture({ destroyFailure: true });
   await f.overlay.show('Fixture');
@@ -135,14 +190,37 @@ test('one native destruction error cannot strand a visible monitor or a cursor t
   assert.doesNotThrow(() => f.overlay.hide());
 });
 
-test('a reentrant stop during fullscreen setup prevents showInactive', async () => {
-  let overlay;
-  const f = fixture({ duringFullscreen: () => overlay.hide() });
-  overlay = f.overlay;
-  await assert.rejects(overlay.show('Fixture'), /indicator closed/);
-  assert.equal(f.views[0].shows, 0);
-  assert.equal(f.views[0].isDestroyed(), true);
-});
+test(
+  'borders cover each entire display and ignore taskbar-only geometry changes',
+  { timeout: 1000 },
+  async (t) => {
+    const f = fixture({ clampOnShow: true, cursor: { x: 22, y: 1050 } });
+    t.after(() => f.overlay.hide());
+    await f.overlay.show('Fixture');
+    assert.deepEqual(
+      f.views.map((view) => view.getBounds()),
+      displays.map((d) => d.bounds),
+    );
+    assert.ok(f.views.every((view) => view.options.fullscreenable === false));
+    const movedTaskbar = { ...displays[1], workArea: { x: 0, y: 48, width: 1920, height: 1032 } };
+    f.overlay.tracker.ref();
+    assert.deepEqual(await f.pointer.promise, { x: 22, y: 1050 });
+    f.screen.emit('display-metrics-changed', {}, movedTaskbar, ['workArea']);
+    assert.deepEqual(f.views[0].getBounds(), displays[0].bounds);
+    assert.deepEqual(f.views[1].getBounds(), movedTaskbar.bounds);
+    assert.equal(f.views[1].resizes, 1, 'Only the startup clamp should require correcting.');
+    const movedAndScaled = {
+      ...displays[0],
+      bounds: { x: -960, y: -108, width: 960, height: 540 },
+      scaleFactor: 1.25,
+    };
+    f.screen.emit('display-metrics-changed', {}, movedAndScaled, ['bounds', 'scaleFactor']);
+    assert.deepEqual(f.views[0].getBounds(), movedAndScaled.bounds);
+    assert.ok(f.views.every((view) => view.shows === 1));
+    f.overlay.hide();
+    assert.equal(f.screen.listenerCount('display-metrics-changed'), 0);
+  },
+);
 
 test('renderer loss cancels a pending show and reports the loss only once', async () => {
   const f = fixture({ blocked: 'configure' });
@@ -154,4 +232,32 @@ test('renderer loss cancels a pending show and reports the loss only once', asyn
   assert.deepEqual(f.losses, ['renderer_crashed']);
   assert.equal(f.views[0].isVisible(), false);
   assert.deepEqual(f.overlay.windows, []);
+});
+
+test('150% DPI rounding is accepted on every edge during startup and a display change', async (t) => {
+  const display = { ...displays[0], scaleFactor: 1.5 };
+  const round = (bounds) => ({ ...bounds, x: bounds.x - 1, width: bounds.width + 2 });
+  const f = fixture({ monitors: [display], clampOnShow: true, applyBounds: round });
+  t.after(() => f.overlay.hide());
+  await f.overlay.show('Fixture');
+  const view = f.views[0];
+  assert.equal(view.isVisible(), true);
+  assert.deepEqual(view.getBounds(), round(display.bounds));
+
+  const moved = { ...display, bounds: { ...display.bounds, y: -18 } };
+  f.screen.emit('display-metrics-changed', {}, moved, ['bounds', 'scaleFactor']);
+  assert.deepEqual(view.getBounds(), round(moved.bounds));
+  assert.deepEqual(f.losses, []);
+});
+
+test('a real coverage gap still fails closed with the display geometry', async () => {
+  const display = { ...displays[1], scaleFactor: 1.5 };
+  const shifted = (bounds) => ({ ...bounds, x: bounds.x + 1, width: bounds.width + 1 });
+  const f = fixture({ monitors: [display], clampOnShow: true, applyBounds: shifted });
+  await assert.rejects(f.overlay.show('Fixture'), {
+    code: 'COMPUTER_INDICATOR_BOUNDS_FAILED',
+    geometry: { expected: display.bounds, actual: shifted(display.bounds), scaleFactor: 1.5 },
+  });
+  assert.equal(f.views[0].isVisible(), false);
+  assert.equal(f.views[0].isDestroyed(), true);
 });

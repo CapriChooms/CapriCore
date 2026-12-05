@@ -44,6 +44,8 @@ export function settingsHelpBounds(owner, areas, anchor, height) {
 }
 
 const settingsHelpUrl = 'capri://desktop/settings-help.html';
+const rendererRecoveryCooldownMs = 30000;
+const rendererRecoveryTimeoutMs = 25000;
 /** One lazy, sandboxed settings surface; models and capture stay with the owner. */
 export class SettingsWindow {
   constructor({
@@ -57,6 +59,8 @@ export class SettingsWindow {
     onBusy,
     onError,
     onRendererLost = () => {},
+    onRendererCrash = () => {},
+    idleCloseMs = 60000,
   }) {
     Object.assign(this, {
       BrowserWindow,
@@ -69,11 +73,14 @@ export class SettingsWindow {
       onBusy,
       onError,
       onRendererLost,
+      onRendererCrash,
+      idleCloseMs,
     });
     this.requested = false;
     this.ready = false;
     this.painted = false;
     this.contentReady = false;
+    this.loadingReady = false;
     this.surfaceReady = false;
     this.surfacePending = null;
     this.navigationRevision = 0;
@@ -82,6 +89,9 @@ export class SettingsWindow {
     this.section = null;
     this.pendingEvents = new Map();
     this.helpRevision = 0;
+    this.presentationRevision = 0;
+    this.nextRendererRecovery = -Infinity;
+    this.nextVisibilityRecovery = -Infinity;
     owner.on('move', () => this.reposition());
     owner.on('resize', () => this.reposition());
     owner.on('hide', () => this.hide());
@@ -107,6 +117,7 @@ export class SettingsWindow {
       ready: this.ready,
       painted: this.painted,
       contentReady: this.contentReady,
+      loading: Boolean(view) && !this.contentReady,
       surfaceReady: this.surfaceReady,
       visible: this.surfaceReady && (view?.isVisible() ?? false),
       docked: this.docked,
@@ -246,16 +257,15 @@ export class SettingsWindow {
     const view = this.window;
     if (
       !view ||
-      !this.ready ||
       !this.painted ||
-      !this.contentReady ||
+      !(this.loadingReady || (this.ready && this.contentReady)) ||
       !this.requested ||
       this.quitting()
     )
       return;
     if (!this.surfaceReady) {
       if (!this.surfacePending) {
-        const pending = this.prepareSurface(view);
+        const pending = this.prepareSurface(view, this.presentationRevision);
         this.surfacePending = pending;
         void pending.finally(() => {
           if (this.surfacePending === pending) this.surfacePending = null;
@@ -263,6 +273,7 @@ export class SettingsWindow {
       }
       return;
     }
+    if (this.contentReady) clearTimeout(this.recoveryTimeout);
     view.webContents.setBackgroundThrottling(false);
     view.setOpacity(1);
     view.setIgnoreMouseEvents(false);
@@ -271,9 +282,18 @@ export class SettingsWindow {
     view.focus();
     this.onBusy(true);
   }
-  async prepareSurface(view) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (this.window !== view || !this.requested || this.quitting()) return;
+  async prepareSurface(view, revision) {
+    const current = () =>
+      this.window === view &&
+      this.requested &&
+      !this.quitting() &&
+      this.presentationRevision === revision;
+    // GPU/model startup may temporarily return several empty compositor frames.
+    // Retry the same click with bounded backoff; never leave a hidden window
+    // waiting for another click, and never revive a dismissed presentation.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, Math.min(attempt * 60, 240)));
+      if (!current()) return;
       let timeout;
       try {
         view.webContents.setBackgroundThrottling(false);
@@ -293,34 +313,52 @@ export class SettingsWindow {
             timeout.unref?.();
           }),
         ]);
-        if (this.window !== view || !this.requested || this.quitting()) return;
+        if (!current()) return;
         if (frame.isEmpty() || !view.isVisible())
           throw new Error('Settings compositor returned an empty or hidden frame');
         this.surfaceReady = true;
         this.present();
         return;
       } catch (error) {
-        if (this.window !== view || !this.requested || this.quitting()) return;
+        if (!current()) return;
         view.hide();
-        if (attempt === 1) this.onError(error.message);
+        if (attempt === 5) this.onError(error.message);
       } finally {
         clearTimeout(timeout);
       }
     }
   }
-  async open(section = null, focus = null) {
+  async open(section = null, focus = null, { recovering = false } = {}) {
     if (this.quitting()) return;
+    clearTimeout(this.idleCloseTimer);
+    clearTimeout(this.recoveryTimer);
     this.requested = true;
     this.section = section;
-    this.focusTarget = section === 'models' && focus === 'context' ? 'context' : null;
+    this.focusTarget =
+      section === 'models' && ['context', 'devices', 'model'].includes(focus) ? focus : null;
     this.navigationRevision++;
     if (!this.window) {
       this.ready = false;
       this.painted = false;
       this.contentReady = false;
-      this.docked = true;
+      this.loadingReady = false;
+      const placement = this.idlePlacement;
+      this.idlePlacement = null;
+      this.docked = placement?.docked ?? true;
+      let bounds = placement?.bounds;
+      if (bounds) {
+        const { workArea } = this.screen.getDisplayMatching(bounds);
+        const width = Math.min(bounds.width, workArea.width);
+        const height = Math.min(bounds.height, workArea.height);
+        bounds = {
+          width,
+          height,
+          x: Math.max(workArea.x, Math.min(bounds.x, workArea.x + workArea.width - width)),
+          y: Math.max(workArea.y, Math.min(bounds.y, workArea.y + workArea.height - height)),
+        };
+      }
       this.view = new this.BrowserWindow({
-        ...settingsBounds(this.owner.getBounds(), this.getOwnerDisplay().workArea),
+        ...(bounds ?? settingsBounds(this.owner.getBounds(), this.getOwnerDisplay().workArea)),
         // A native owned window can be restored by Windows along with Capri,
         // independently of our requested/ready state. Keep the reusable renderer
         // (and unsaved drafts), but manage this top-level surface explicitly.
@@ -370,18 +408,19 @@ export class SettingsWindow {
       });
       this.view.on('hide', () => {
         if (this.window === view) {
-          this.send({ type: 'settings.visibility', visible: false });
-          this.hideHelp(true, true);
-          view.webContents.setBackgroundThrottling(true);
-          this.onBusy(false);
+          const revision = this.presentationRevision;
+          if (this.surfaceReady && this.requested && !this.quitting()) {
+            // Windows can hide a native surface independently of Capri. Allow
+            // the owner's hide/minimize event to cancel recovery first.
+            queueMicrotask(() => this.restoreVisibility(view, revision));
+          } else this.settingsHidden(view);
         }
       });
       this.view.on('show', () => {
         if (this.window !== view) return;
         if (
-          !this.ready ||
           !this.painted ||
-          !this.contentReady ||
+          !(this.loadingReady || (this.ready && this.contentReady)) ||
           !this.requested ||
           this.quitting()
         ) {
@@ -423,22 +462,33 @@ export class SettingsWindow {
       });
       this.view.webContents.on('render-process-gone', (_e, details) => {
         if (this.window !== view || this.quitting()) return;
-        const requested = this.requested;
-        this.onError('Settings renderer stopped: ' + details.reason);
-        this.destroy();
-        if (requested) this.onRendererLost();
+        this.rendererStopped(view, details);
       });
       this.view.webContents.on('console-message', (details) => {
         if (details.level === 'error' || details.level >= 3)
           this.onError(String(details.message).slice(0, 2000));
       });
+      if (recovering) {
+        this.recoveryTimeout = setTimeout(() => {
+          if (this.window !== view || !this.requested || this.quitting()) return;
+          this.onError('Restored Settings did not finish drawing');
+          this.destroy();
+          this.onRendererLost();
+        }, rendererRecoveryTimeoutMs);
+        this.recoveryTimeout.unref?.();
+      }
       try {
         await view.loadURL(this.url);
         if (this.window !== view) return;
       } catch (error) {
         if (this.window !== view || this.quitting()) return;
+        const requested = this.requested;
         this.onError('Settings failed to load: ' + error.message);
         this.destroy();
+        if (recovering) {
+          if (requested) this.onRendererLost();
+          return;
+        }
         throw error;
       }
     }
@@ -446,8 +496,69 @@ export class SettingsWindow {
     this.reposition();
     if (this.ready && this.requested && !this.quitting()) {
       this.navigate();
-      this.present();
     }
+    this.present();
+  }
+  settingsHidden(view) {
+    this.send({ type: 'settings.visibility', visible: false });
+    this.hideHelp(true, true);
+    view.webContents.setBackgroundThrottling(true);
+    this.onBusy(false);
+  }
+  restoreVisibility(view, revision) {
+    if (
+      this.window !== view ||
+      this.presentationRevision !== revision ||
+      !this.requested ||
+      this.quitting() ||
+      view.isVisible()
+    )
+      return;
+    const now = performance.now();
+    if (
+      this.owner.isVisible() &&
+      !this.owner.isMinimized() &&
+      now >= this.nextVisibilityRecovery &&
+      !view.webContents.isCrashed()
+    ) {
+      this.nextVisibilityRecovery = now + 1000;
+      this.onError('Settings native window hidden unexpectedly');
+      view.showInactive();
+      if (this.window !== view) return;
+      if (view.isVisible()) {
+        view.webContents.invalidate();
+        return;
+      }
+    }
+    this.settingsHidden(view);
+  }
+  rendererStopped(view, { reason, exitCode }) {
+    const requested = this.requested;
+    const section = this.contentReady ? null : this.section;
+    const focus = this.contentReady ? null : this.focusTarget;
+    const now = performance.now();
+    this.onError(`Settings renderer stopped: ${reason} (exit code ${exitCode ?? 'unknown'})`);
+    this.rememberPlacement(view);
+    this.destroy();
+    if (!requested) return;
+    this.onRendererCrash({ reason, exitCode });
+    if (now < this.nextRendererRecovery) {
+      this.onRendererLost();
+      return;
+    }
+    this.nextRendererRecovery = now + rendererRecoveryCooldownMs;
+    // Let Chromium finish tearing down the old process. Closing or minimizing
+    // the companion cancels the retry via hide() or clear().
+    this.recoveryTimer = setTimeout(() => {
+      if (this.quitting()) return;
+      // Once drawn, the renderer already persists the last section and scroll positions.
+      void this.open(section, focus, { recovering: true }).catch((error) => {
+        this.onError('Could not restore Settings: ' + error.message);
+        this.destroy();
+        this.onRendererLost();
+      });
+    }, 150);
+    this.recoveryTimer.unref?.();
   }
   loaded() {
     if (!this.window || this.quitting()) return;
@@ -455,6 +566,11 @@ export class SettingsWindow {
     for (const event of this.pendingEvents.values()) this.send(event);
     this.pendingEvents.clear();
     this.navigate();
+  }
+  loading() {
+    if (!this.window || this.quitting()) return;
+    this.loadingReady = true;
+    this.present();
   }
   navigate() {
     if (!this.requested || this.sentRevision === this.navigationRevision) return;
@@ -480,11 +596,31 @@ export class SettingsWindow {
         this.pendingEvents.delete(this.pendingEvents.keys().next().value);
     }
   }
-  hide() {
+  hide({ releaseWhenIdle = false } = {}) {
+    clearTimeout(this.recoveryTimer);
+    clearTimeout(this.recoveryTimeout);
+    this.presentationRevision++;
+    this.surfacePending = null;
     this.requested = false;
     this.window?.hide();
     this.window?.webContents.setBackgroundThrottling(true);
     this.onBusy(false);
+    const view = this.window;
+    if (releaseWhenIdle && view) {
+      clearTimeout(this.idleCloseTimer);
+      this.idleCloseTimer = setTimeout(() => {
+        if (this.requested || this.window !== view || view.isVisible()) return;
+        this.rememberPlacement(view);
+        this.destroy();
+      }, this.idleCloseMs);
+      this.idleCloseTimer.unref?.();
+    }
+  }
+  rememberPlacement(view) {
+    this.idlePlacement = {
+      docked: this.docked,
+      ...(!this.docked && { bounds: view.getBounds() }),
+    };
   }
   destroy() {
     const view = this.window;
@@ -492,6 +628,10 @@ export class SettingsWindow {
     view?.destroy();
   }
   clear() {
+    clearTimeout(this.idleCloseTimer);
+    clearTimeout(this.recoveryTimer);
+    clearTimeout(this.recoveryTimeout);
+    this.presentationRevision++;
     this.hideHelp(false, true);
     this.helpWindow?.destroy();
     this.helpWindow = null;
@@ -501,6 +641,7 @@ export class SettingsWindow {
     this.ready = false;
     this.painted = false;
     this.contentReady = false;
+    this.loadingReady = false;
     this.surfaceReady = false;
     this.surfacePending = null;
     this.sentRevision = null;

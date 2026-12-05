@@ -2,6 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { COMPANION_DEFAULTS } from '../companion-settings.mjs';
 import { pointInRect, spriteDragHit, spritePressKind } from '../geometry.mjs';
+import { teleportLightningSettings } from '../renderer/teleport-effects.mjs';
 
 const overlayUrl = 'capri://desktop/avatar-detach.html';
 const keys = ['x', 'y', 'width', 'height'];
@@ -22,6 +23,18 @@ export function avatarDragCanTeleport(from, to, settings = {}) {
 }
 const isRect = (value) =>
   value && keys.every((key) => Number.isFinite(value[key])) && value.width > 0 && value.height > 0;
+
+function matchesDisplay(bounds, area) {
+  // Electron round-trips through physical pixels on fractional-DPI displays.
+  // Compare the four edges so an actual offset or undersized window still fails.
+  return (
+    isRect(bounds) &&
+    Math.abs(bounds.x - area.x) <= 1 &&
+    Math.abs(bounds.y - area.y) <= 1 &&
+    Math.abs(bounds.x + bounds.width - area.x - area.width) <= 1 &&
+    Math.abs(bounds.y + bounds.height - area.y - area.height) <= 1
+  );
+}
 
 function intersection(a, b) {
   const x = Math.max(a.x, b.x);
@@ -120,7 +133,7 @@ function rebasePoint(point, fromArea, toArea) {
   };
 }
 
-function tetherCrosses(from, to, area) {
+function tetherCrosses(from, to, area, padding) {
   let enter = 0;
   let exit = 1;
   // Include the farthest bend plus red sparks when a neighboring display is close.
@@ -130,8 +143,8 @@ function tetherCrosses(from, to, area) {
   ]) {
     const start = from[axis];
     const delta = to[axis] - start;
-    const min = area[axis] - 55;
-    const max = area[axis] + area[size] + 55;
+    const min = area[axis] - padding;
+    const max = area[axis] + area[size] + padding;
     if (!delta) {
       if (start < min || start > max) return false;
       continue;
@@ -145,13 +158,15 @@ function tetherCrosses(from, to, area) {
   return true;
 }
 
-function tetherStyle({
-  avatarDragTether,
-  avatarDragTetherIntensity: intensity,
-  avatarDragTetherChaos: chaos = COMPANION_DEFAULTS.avatarDragTetherChaos,
-  avatarDragTetherDeadZone: deadZone = COMPANION_DEFAULTS.avatarDragTetherDeadZone,
-} = {}) {
-  return avatarDragTether && intensity > 0 ? { intensity, chaos, deadZone } : null;
+function tetherStyle(settings) {
+  const {
+    avatarDragTether,
+    avatarDragTetherIntensity: intensity,
+    avatarDragTetherChaos: chaos = COMPANION_DEFAULTS.avatarDragTetherChaos,
+  } = settings;
+  return avatarDragTether && intensity > 0
+    ? { intensity, chaos, effects: teleportLightningSettings(settings) }
+    : null;
 }
 
 function landing(area, content, origin, scale, anchor, seen) {
@@ -297,7 +312,7 @@ export class AvatarDetach {
     };
   }
 
-  sendReply(value) {
+  sendReply({ autoCollapsed, ...value }) {
     if (value.turnId !== this.reply?.turnId) {
       this.replyCollapsed = false;
       this.replyNear = false;
@@ -305,12 +320,18 @@ export class AvatarDetach {
       this.replyControls = [];
     }
     this.reply = value;
-    if (typeof value.autoCollapsed === 'boolean') {
-      this.replyCollapsed = value.autoCollapsed;
+    if (typeof autoCollapsed === 'boolean') {
+      this.replyCollapsed = autoCollapsed;
+      this.replyNear = false;
+      this.replyGeometryEpoch++;
       if (this.replyCollapsed) this.replyControls = [];
     }
     if (this.available)
-      this.updateParked('setReply', { ...value, collapsed: this.replyCollapsed }).catch(() => {});
+      this.updateParked('setReply', {
+        ...value,
+        collapsed: this.replyCollapsed,
+        autoCollapsed,
+      }).catch(() => {});
   }
 
   sendStatus(value) {
@@ -790,7 +811,7 @@ export class AvatarDetach {
     return true;
   }
 
-  reset() {
+  reset(retiring = []) {
     this.cancelPlacement();
     this.replyPlacement = null;
     this.stopPointer();
@@ -809,7 +830,11 @@ export class AvatarDetach {
     this.replySuppressedEdge = null;
     this.status = null;
     this.mouth = 'closed';
-    for (const overlay of overlays) if (overlay && !overlay.isDestroyed()) overlay.destroy();
+    for (const overlay of overlays) {
+      if (!overlay || overlay.isDestroyed()) continue;
+      if (retiring.includes(overlay)) this.retireOverlay(overlay);
+      else overlay.destroy();
+    }
     this.setPhase('attached');
   }
 
@@ -932,8 +957,7 @@ export class AvatarDetach {
       this.spriteTarget(point) === press.kind
     ) {
       if (press.kind === 'head') {
-        if (!this.getSleeping()) this.playReaction('headpat', point);
-        this.onHeadpat();
+        if (this.onHeadpat() !== false && !this.getSleeping()) this.playReaction('headpat', point);
       } else {
         this.tapAt = point;
         this.onClick(press.kind);
@@ -962,8 +986,7 @@ export class AvatarDetach {
     const command = {
       from: { x: press.x, y: press.y },
       to: { x, y },
-      intensity: style.intensity,
-      chaos: style.chaos,
+      ...style,
       seed: press.at >>> 0,
     };
     this.playReaction('setTether', command);
@@ -995,8 +1018,7 @@ export class AvatarDetach {
       {
         from: press.point,
         to,
-        intensity: style.intensity,
-        chaos: style.chaos,
+        ...style,
         seed: press.tetherSeed,
       },
       area,
@@ -1006,11 +1028,13 @@ export class AvatarDetach {
   drawDesktopTether({ from, to, ...style }, area, displayId) {
     const desktopFrom = rebasePoint(from, area, { x: 0, y: 0 });
     const desktopTo = rebasePoint(to, area, { x: 0, y: 0 });
+    const padding = Math.max(55, 25 + (style.effects?.teleportSparkTravel ?? 0) * 0.63);
     const visible = this.screen
       .getAllDisplays()
       .filter(
         (display) =>
-          display.id !== displayId && tetherCrosses(desktopFrom, desktopTo, display.workArea),
+          display.id !== displayId &&
+          tetherCrosses(desktopFrom, desktopTo, display.workArea, padding),
       );
     for (const [id, view] of this.tetherViews) {
       if (!visible.some((display) => display.id === id)) this.closeTetherView(id, view);
@@ -1091,6 +1115,40 @@ export class AvatarDetach {
     const task = this.sendOverlay(this.overlay, reaction, details);
     task?.catch(() => {});
     return Boolean(task);
+  }
+
+  async playSurface(action, side, stillAllowed = () => true) {
+    const overlay = this.overlay;
+    const playback = (this.surfacePlayback = {});
+    const available = () =>
+      this.available &&
+      this.surfacePlayback === playback &&
+      this.overlay === overlay &&
+      overlay &&
+      !overlay.isDestroyed() &&
+      overlay.isVisible() &&
+      !this.session?.reducedMotion &&
+      stillAllowed();
+    try {
+      if (!available()) return false;
+      // Releasing pointer input early during arrival does not finish the flight.
+      await withTimeout(this.sendOverlay(overlay, 'whenSettled'), this.timeoutMs);
+      if (!available()) return false;
+      const started = await withTimeout(
+        this.sendOverlay(overlay, 'playSurface', { action, side }),
+        this.timeoutMs,
+      );
+      if (started === true && available()) return true;
+      if (started === true && this.overlay === overlay && this.surfacePlayback === playback)
+        this.playReaction('stopSurface');
+      return false;
+    } catch {
+      if (this.overlay === overlay && this.surfacePlayback === playback)
+        this.playReaction('stopSurface');
+      return false;
+    } finally {
+      if (this.surfacePlayback === playback) this.surfacePlayback = null;
+    }
   }
 
   sendOverlay(overlay, method, value) {
@@ -1358,6 +1416,29 @@ export class AvatarDetach {
       const destination = this.cursorDestination(cursor, this.session, grabOffset, appearance);
       return this.travel('teleporting', point, destination.to, destination);
     }
+    if (appearance) {
+      const { frame, canvas, mask } = appearance;
+      const nextAnchor = { x: frame.anchor.x / canvas.width, y: frame.anchor.y / canvas.height };
+      const nextPoint = landing(
+        area,
+        this.owner.getContentBounds(),
+        point,
+        point.scale,
+        nextAnchor,
+        seen,
+      );
+      return this.travel(
+        'teleporting',
+        point,
+        focusPose(nextPoint, nextAnchor, frame.visibleBounds, canvas),
+        {
+          area,
+          displayId: this.session.displayId,
+          arrival: { anchor: nextAnchor, spriteUrl: frame.url, dock: frame.anchor.name },
+          mask: poseMask(frame, mask),
+        },
+      );
+    }
     const to = landing(area, this.owner.getContentBounds(), point, point.scale, anchor, seen);
     return this.travel('teleporting', point, to);
   }
@@ -1449,8 +1530,14 @@ export class AvatarDetach {
         throw new Error('The teleport renderer could not prepare the sprite.');
       for (const { overlay, area } of views) {
         if (!overlay.isVisible()) overlay.showInactive();
-        const bounds = overlay.getBounds();
-        if (!overlay.isVisible() || !keys.every((key) => bounds[key] === area[key]))
+        // Windows can size a hidden transparent window against its initial
+        // monitor. Apply the target work area again after the window is shown.
+        let bounds = overlay.getBounds();
+        if (!matchesDisplay(bounds, area)) {
+          overlay.setBounds(area);
+          bounds = overlay.getBounds();
+        }
+        if (!overlay.isVisible() || !matchesDisplay(bounds, area))
           throw new Error('The teleport layer could not cover the display.');
       }
       this.setPhase(phase);
@@ -1467,7 +1554,9 @@ export class AvatarDetach {
         throw new Error('The teleport renderer could not complete the animation.');
       if (phase === 'returning') {
         if (destination.layout) this.onReturnPlacement(destination.layout);
-        this.reset();
+        this.reset(
+          effects?.teleportStyle === 'sandevistan' ? views.map(({ overlay }) => overlay) : [],
+        );
       } else {
         if (crossing) {
           this.overlay = target;

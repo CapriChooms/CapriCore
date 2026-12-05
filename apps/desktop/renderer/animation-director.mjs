@@ -31,6 +31,10 @@ export class AnimationDirector {
     this.nextActivity = now + this.settings.firstActivityMs;
     if (interrupt || this.sequence?.kind === 'ambient') this.sequence = null;
   }
+  react(id, now, duration) {
+    const frameId = this.choices.get(id)?.frameId;
+    if (this.frames.has(frameId)) this.reaction = { frameId, until: now + duration };
+  }
   play(id, now, kind = 'reaction') {
     const clip = this.clips.get(id);
     if (!clip) return false;
@@ -44,13 +48,14 @@ export class AnimationDirector {
     return true;
   }
   activity(now) {
-    const resting = this.random() < 0.65 ? 'pose-sit-floor' : 'pose-crouch';
+    const roll = this.random();
+    const resting = roll < 0.45 ? 'pose-sit-floor' : roll >= 0.75 ? 'pose-crouch' : null;
     if (this.frames.has(resting)) {
       this.sequence = {
         id: resting,
         frames: [
           { id: resting, ms: 4200 },
-          { id: 'neutral', ms: 220 },
+          { id: this.base.frameId, ms: 220 },
         ],
         start: now,
         kind: 'ambient',
@@ -58,12 +63,12 @@ export class AnimationDirector {
       return;
     }
     const frames = [
-      ['neutral', 1500],
+      [this.base.frameId, 1500],
       ['idle-look_left', 1100],
       ['idle-look_up', 900],
       ['idle-look_right', 1400],
       ['idle-look_down', 900],
-      ['neutral', 2800],
+      [this.base.frameId, 2800],
     ].filter(([id]) => this.frames.has(id));
     this.sequence = {
       id: 'looking-around',
@@ -82,6 +87,7 @@ export class AnimationDirector {
       sleeping = false,
       reduced = false,
       dragging = false,
+      heldFrame = null,
     } = {},
   ) {
     const gap = this.lastTick === null ? 0 : Math.max(0, now - this.lastTick);
@@ -95,22 +101,23 @@ export class AnimationDirector {
     if (this.revision < 0) return null;
     if (sleeping) {
       this.sequence = null;
+      this.reaction = null;
       this.nextActivity = now + this.settings.firstActivityMs;
       this.nextBlink = now + 3000;
-      return this.result(
-        this.frames.has('idle-blink_closed') ? 'idle-blink_closed' : this.base.frameId,
-        'sleep',
-      );
+      return this.result(this.frames.has('pose-sleep') ? 'pose-sleep' : this.base.frameId, 'sleep');
     }
     if (!expanded) {
       if (this.sequence) this.sequence.start += dt;
       this.nextActivity = now + this.settings.firstActivityMs;
       return this.result(this.base.frameId);
     }
-    if (dragging) {
+    if (dragging || heldFrame) {
       if (this.sequence) this.sequence.start += dt;
       this.nextActivity = now + this.settings.firstActivityMs;
     }
+    if (this.frames.has(heldFrame)) return this.result(heldFrame, 'reaction');
+    if (this.reaction && (now >= this.reaction.until || active || typing)) this.reaction = null;
+    if (this.reaction && !dragging) return this.result(this.reaction.frameId, 'reaction');
     if (active || typing || speaking) this.attend(now);
     if (reduced) {
       this.sequence = null;
@@ -119,7 +126,7 @@ export class AnimationDirector {
     if (
       !this.sequence &&
       this.settings.enabled &&
-      this.base.id === 'neutral' &&
+      (this.base.id === 'neutral' || this.frames.get(this.base.frameId)?.kind === 'expression') &&
       now >= this.nextActivity &&
       !active &&
       !typing &&

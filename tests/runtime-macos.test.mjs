@@ -10,13 +10,14 @@ import {
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { electronBundleReady } from '../packages/runtime/src/host/electron-bundle.mjs';
-import { resourceRoot, runtimeRoot } from '../packages/runtime/src/host/paths.mjs';
+import { packagedMacRoot, resourceRoot, runtimeRoot } from '../packages/runtime/src/host/paths.mjs';
 import { processStartedAt } from '../packages/runtime/src/host/processes.mjs';
 import { applyDependencySecurityPatches } from '../packages/runtime/src/providers/dependency-security.mjs';
 import { applyOpenClawCompatibility } from '../packages/runtime/src/providers/openclaw-compat.mjs';
@@ -45,6 +46,45 @@ test('the macOS bootstrap selects a separate absolute runtime root', () => {
     /absolute/,
   );
 });
+
+test('commands run from inside CapriCore.app use the app installation without variables', () => {
+  const bundle = '/Applications/CapriCore.app/Contents/Resources/capri';
+  const home = '/Users/owner';
+  const support = path.join(home, 'Library', 'Application Support', 'CapriCore');
+  const prepared = (file) => file === path.join(support, '.capri-bundle');
+  assert.equal(packagedMacRoot(bundle, { home, exists: prepared }), support);
+  assert.equal(packagedMacRoot(bundle, { home, exists: () => false }), null);
+  assert.equal(packagedMacRoot('/Users/owner/capri', { home, exists: prepared }), null);
+  const packaged = (source) => packagedMacRoot(source, { home, exists: prepared });
+  assert.equal(runtimeRoot(bundle, { env: {}, platform: 'darwin', packaged }), support);
+  const explicit = { CAPRI_MACOS_RUNTIME_ROOT: '/Volumes/Other/CapriCore' };
+  assert.equal(
+    runtimeRoot(bundle, { env: explicit, platform: 'darwin', packaged }),
+    path.resolve(explicit.CAPRI_MACOS_RUNTIME_ROOT),
+  );
+  assert.equal(runtimeRoot(bundle, { env: {}, platform: 'linux', packaged }), bundle);
+});
+
+test(
+  'the app pointer marks the installation even when the app that set it has moved',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const home = temporary(t);
+    const support = path.join(home, 'Library', 'Application Support', 'CapriCore');
+    const bundle = path.join(
+      home,
+      'Applications',
+      'CapriCore.app',
+      'Contents',
+      'Resources',
+      'capri',
+    );
+    assert.equal(packagedMacRoot(bundle, { home }), null);
+    mkdirSync(support, { recursive: true });
+    symlinkSync(path.join(home, 'Moved', 'CapriCore.app'), path.join(support, '.capri-bundle'));
+    assert.equal(packagedMacRoot(bundle, { home }), support);
+  },
+);
 
 test(
   'the packaged runtime initializes secrets, logs and workspace in Application Support',
@@ -159,7 +199,11 @@ test('the macOS source launcher recognizes a complete arm64 Electron framework',
   for (const name of ['Electron Framework', 'Resources/icudtl.dat', 'Resources/resources.pak'])
     write(root, framework + name, 'fixture');
   write(root, 'dist/Electron.app/Contents/Info.plist', 'fixture');
-  write(root, 'dist/Electron.app/Contents/MacOS/Electron', 'fixture');
+  write(
+    root,
+    'dist/Electron.app/Contents/MacOS/Electron',
+    Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0]),
+  );
   write(root, 'package.json', '{"version":"45.3.1"}');
   write(root, 'dist/version', '45.3.1\n');
   assert.equal(electronBundleReady(root, '45.3.1', 'darwin'), false);

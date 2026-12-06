@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { webSearchSettings } from './web-search/settings.mjs';
+
+export const WEB_SEARCH_DESCRIPTION =
+  'With Web search enabled, the model can look up information as needed and show its sources.';
+
 // UI metadata for the desktop's registered, user-facing skills. Port adapters
 // such as speech-settings and file-access share their parent skill's page.
 export const SKILL_SETTINGS = Object.freeze(
@@ -34,7 +38,7 @@ export const SKILL_SETTINGS = Object.freeze(
       'capri.web-search',
       'web-search',
       'Web search',
-      'Search the web for current information and show sources.',
+      WEB_SEARCH_DESCRIPTION,
       'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM3 10h14M10 3c4 4 4 10 0 14m0-14c-4 4-4 10 0 14',
       'internet-toggle',
     ],
@@ -427,6 +431,14 @@ export const SKILL_TEXT_RU = Object.freeze({
   'Higher effort gives supported models more time and tokens for difficult requests.':
     'На высоком уровне совместимые модели получают больше времени и токенов для сложных задач.',
   'Search engine': 'Поисковая система',
+  'Keenable uses its keyless public service by default. To use your own API key, set KEENABLE_API_KEY before launch. The default Keenable data policy logs searches in both modes.':
+    'По умолчанию Keenable использует открытый сервис без ключа. Чтобы использовать свой ключ API, задай KEENABLE_API_KEY до запуска. Согласно стандартной политике Keenable, запросы сохраняются в обоих режимах.',
+  'Keenable reached its search limit. Try again later or choose another search engine.':
+    'Достигнут лимит запросов Keenable. Попробуй позже или выбери другой поисковик.',
+  'Keenable did not accept the API key. Check KEENABLE_API_KEY or remove it to use keyless search.':
+    'Keenable отклонил ключ API. Проверь KEENABLE_API_KEY или удали его для поиска без ключа.',
+  'The Keenable account has no search credits left. Add credits or choose another search engine.':
+    'В аккаунте Keenable закончились кредиты на поиск. Пополни баланс или выбери другой поисковик.',
   'Result order': 'Порядок результатов',
   Relevance: 'По релевантности',
   'Title (A–Z)': 'По названию',
@@ -494,7 +506,16 @@ export function skillPreferences(value) {
           ? { showComposer: value?.[id]?.showComposer !== false }
           : {}),
         // Older profiles started with the mode on whenever its skill was enabled.
-        ...(TURN_MODE_SKILLS.includes(id) ? { turnMode: value?.[id]?.turnMode !== false } : {}),
+        // Turning on Web search for the first time must not also make every
+        // turn prefer the web.
+        ...(TURN_MODE_SKILLS.includes(id)
+          ? {
+              turnMode:
+                id === 'capri.web-search' && typeof value?.[id]?.turnMode !== 'boolean'
+                  ? value?.[id]?.enabled === true
+                  : value?.[id]?.turnMode !== false,
+            }
+          : {}),
         ...(id === 'capri.reasoning' ? { effort: reasoningEffort(value?.[id]?.effort) } : {}),
         ...(id === 'capri.web-search' ? { search } : {}),
         ...(id === 'capri.calculator' ? { showWindow: value?.[id]?.showWindow === true } : {}),

@@ -42,7 +42,7 @@ async function checkImageHeader(file, extension) {
       );
   }
   if (['jpg', 'jpeg'].includes(extension) && header.getUint16(0) === 0xffd8) {
-    for (let at = 2; at + 9 <= header.byteLength; ) {
+    for (let at = 2; at + 9 <= header.byteLength;) {
       if (header.getUint8(at++) !== 0xff) break;
       while (at < header.byteLength && header.getUint8(at) === 0xff) at++;
       if (at + 8 > header.byteLength) break;

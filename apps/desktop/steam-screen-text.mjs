@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { normalizeSteamTitle } from './steam-library.mjs';
 
 const script = Buffer.from(
   String.raw`
@@ -83,11 +84,7 @@ export async function readSteamScreenText(png, signal) {
   });
 }
 
-const wordKey = (text) =>
-  String(text ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '');
+const wordKey = (text) => normalizeSteamTitle(text).replace(/[^\p{L}\p{N}]/gu, '');
 
 function nearGameWord(observed, wanted) {
   if (observed === wanted) return true;

@@ -49,15 +49,26 @@ function Assert-CapriNoLinks([string]$Path) {
         if(($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Installation paths cannot contain filesystem links.'}
     }
 }
+function Get-CapriSetupWorkerPath([string]$Directory) {
+    $worker=Join-Path $Directory 'worker.ps1'
+    Assert-CapriNoLinks $worker
+    if(-not [IO.File]::Exists($worker)){
+        throw 'CAPRI_SETUP_WORKER_MISSING: Setup cannot find worker.ps1. Check your antivirus protection history and compare the Setup SHA-256 with the published release.'
+    }
+    return $worker
+}
 function Resolve-CapriInstallFolder([string]$Directory,[string]$Source,[string]$Version) {
     if([string]::IsNullOrWhiteSpace($Directory) -or -not [IO.Path]::IsPathRooted($Directory) -or $Directory.StartsWith('\\') -or $Directory -match '[\x00-\x1f"<>|?*]'){throw 'Choose an absolute local installation folder.'}
     $selected=[IO.Path]::GetFullPath($Directory)
     Assert-CapriNoLinks $selected
     if(Test-Path -LiteralPath $selected -PathType Leaf){throw 'Choose a folder, not a file.'}
-    # Browse selects a parent. Reuse an explicitly selected Capri folder or
-    # managed installation instead of accidentally nesting Capri inside it.
+    # A fresh parent gets CapriCore. An existing installation keeps its path.
     $leaf=[IO.Path]::GetFileName($selected.TrimEnd('\'))
-    $target=if($leaf -ieq 'Capri' -or (Test-Path -LiteralPath (Join-Path $selected '.capri-install.json'))){$selected}else{Join-Path $selected 'Capri'}
+    $target=if($leaf -in @('Capri','CapriCore') -or (Test-Path -LiteralPath (Join-Path $selected '.capri-install.json'))){$selected}else{Join-Path $selected 'CapriCore'}
+    if($target -ne $selected -and -not (Test-Path -LiteralPath $target)){
+        $legacy=Join-Path $selected 'Capri'
+        if(Test-Path -LiteralPath (Join-Path $legacy '.capri-install.json') -PathType Leaf){$target=$legacy}
+    }
     return (Assert-CapriTarget $target $Source $Version)
 }
 function Assert-CapriTarget([string]$Target,[string]$Source,[string]$Version) {
@@ -72,7 +83,7 @@ function Assert-CapriTarget([string]$Target,[string]$Source,[string]$Version) {
         if (-not (Test-Path -LiteralPath $identityPath -PathType Leaf)) { throw 'The folder contains unrelated files. Choose an empty folder.' }
         $identity=Read-CapriJson $identityPath
         if($identity.productId -ne 'capri.desktop' -or $identity.schemaVersion -ne 1 -or $identity.root -ne $destination -or $identity.version -notmatch '^\d+\.\d+\.\d+$' -or $Version -notmatch '^\d+\.\d+\.\d+$' -or $identity.installId -notmatch '^[a-f0-9-]{36}$') { throw 'Installation identity/version does not match this folder.' }
-        if([version]$Version -lt [version]$identity.version){throw 'A newer Capri version is installed. Downgrades require a separate folder.'}
+        if([version]$Version -lt [version]$identity.version){throw 'A newer CapriCore version is installed. Downgrades require a separate folder.'}
     }
     return $destination
 }

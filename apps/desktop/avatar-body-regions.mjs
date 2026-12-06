@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { avatarGripPose, avatarGripSwing } from './avatar-grip-rig.mjs';
 import { avatarPoseSegments, avatarPoseSwing } from './avatar-pose-motion.mjs';
+import { mannequinFaceLayout } from './avatar-mannequin-geometry.mjs';
 
 export const avatarSeatHinge = Object.freeze([0.58, 0.68]);
 const seatHeadOffset = 94 / 1254;
@@ -27,7 +28,13 @@ export const avatarParts = Object.freeze({
   'right-leg': 'right leg',
   'left-foot': 'left foot',
   'right-foot': 'right foot',
+  guitar: 'guitar',
 });
+
+export function meshClickPart(value) {
+  return value === 'glasses' || value === 'hair' ? 'head' :
+    typeof value === 'string' && Object.hasOwn(avatarParts, value) ? value : null;
+}
 
 export function avatarReactionTone(part) {
   if (part === 'head') return 'affectionate';
@@ -295,8 +302,25 @@ export function avatarBodyPartAt(
   u,
   v,
   opaque,
-  { dock, poseId, now = Date.now(), reducedMotion } = {},
+  { dock, poseId, now = Date.now(), reducedMotion, characterRig, characterGeometry } = {},
 ) {
+  if (characterRig === 'mannequin') {
+    const inBounds = (x, y, [left, top, right, bottom]) =>
+      x * spriteExtent >= left && x * spriteExtent <= right &&
+      y * spriteExtent >= top && y * spriteExtent <= bottom;
+    const segments = reducedMotion ? [] : avatarPoseSegments(poseId, characterRig, characterGeometry);
+    for (const segment of segments) {
+      const [x, y] = beforeRotation(
+        u, v, segment.pivot.map((value) => value / spriteExtent), avatarPoseSwing(now, segment),
+      );
+      if (inBounds(x, y, segment.bounds) && opaque(x, y)) return 'body';
+    }
+    if (segments.some((segment) => inBounds(u, v, segment.bounds)) || !opaque(u, v)) return null;
+    const geometry = characterGeometry ?? undefined;
+    const [x, y, , , scale = 1] = mannequinFaceLayout(poseId, geometry) ?? mannequinFaceLayout('neutral', geometry);
+    return Math.hypot((u * spriteExtent - x) / (144 * scale), (v * spriteExtent - y) / (152 * scale)) <= 1
+      ? 'hair' : 'body';
+  }
   const reviewed = reviewedAliases.get(poseId) ?? poseId;
   const regions = Object.hasOwn(reviewedRegions, reviewed) ? reviewedRegions[reviewed] : null;
   if (regions) {

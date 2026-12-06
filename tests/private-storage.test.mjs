@@ -119,6 +119,20 @@ test('model selection logging is bounded, re-exportable and cannot overwrite lin
   assert.equal(readFileSync(outside, 'utf8'), 'Unchanged');
 });
 
+test('model worker diagnostics retain the stop reason and exit code without private request data', () => {
+  const record = {
+    schemaVersion: 1,
+    event: 'llama-worker-stopped',
+    time: '2026-12-06T18:33:24.921Z',
+    role: 'chat',
+    reason: 'worker-exited',
+    exitCode: 17,
+  };
+  const line = JSON.stringify({ ...record, prompt: 'private fixture', path: 'private directory' });
+  assert.deepEqual(JSON.parse(privateLog(line)), record);
+  assert.equal(privateLogRecord(JSON.stringify({ ...record, reason: 'private fixture' })).reason, undefined);
+});
+
 test('private logging retains useful failure classes but drops prose, unknown JSON, tools, keys and paths', () => {
   const canary = 'SYNTHETIC_PRIVATE_CONTENT';
   const raw = `${canary}\nRuntimeError: ${canary} ECONNRESET\n${JSON.stringify({ event: 'stage', stage: 'voice-runtime', prompt: canary, messages: [{ content: canary }], token: canary, path: canary })}`;
@@ -173,15 +187,29 @@ test('diagnostic state omits new arbitrary text fields, but retains technical co
 test('computer diagnostics retain bounded host actions and stop codes without chat or target data', () => {
   const canary = 'PRIVATE_DISCORD_DESTINATION_AND_MESSAGE';
   const state = diagnosticState({
+    desktopActions: [
+      { tool: 'desktop_control', action: 'launch', outcome: 'rejected', errorCode: 'unknown_app_id' },
+      {
+        tool: 'desktop_control',
+        action: 'run_task',
+        outcome: 'failed',
+        errorCode: 'APPLICATION_ACCESS_PAUSED',
+      },
+      { tool: 'application_control', action: 'calculate', outcome: 'completed', query: canary },
+      { tool: canary, action: canary, errorCode: canary },
+    ],
     computerTask: {
       phase: 'stopped',
       status: 'needs_user',
       steps: 1,
       lastFailure: { reason: 'discord_control_unresolved', code: 'COMPUTER_TARGET_COVERED' },
+      lastOutcome: { reason: 'youtube_recommendation_results_unverified', status: 'needs_user' },
       actions: [
         { action: 'launch', outcome: 'applied' },
         { action: 'enter_text', outcome: 'discord_structured_step_required' },
         { action: canary, outcome: canary, reason: canary },
+        { action: 'launch', outcome: 'application_lookup_failed', code: 'application_not_found' },
+        { action: 'open_url', outcome: 'navigation_unverified', url: canary },
       ],
       text: canary,
       goal: canary,
@@ -198,11 +226,37 @@ test('computer diagnostics retain bounded host actions and stop codes without ch
     { action: 'launch', outcome: 'applied' },
     { action: 'enter_text', outcome: 'discord_structured_step_required' },
   ]);
+  assert.deepEqual(state.desktopActions.slice(0, 3), [
+    { tool: 'desktop_control', action: 'launch', outcome: 'rejected', errorCode: 'unknown_app_id' },
+    {
+      tool: 'desktop_control',
+      action: 'run_task',
+      outcome: 'failed',
+      errorCode: 'APPLICATION_ACCESS_PAUSED',
+    },
+    {
+      tool: 'application_control',
+      action: 'calculate',
+      outcome: 'completed',
+      query: '[PRIVATE DATA OMITTED]',
+    },
+  ]);
   assert.equal(state.computerTask.status, 'needs_user');
   assert.equal(state.computerTask.lastFailure.reason, 'discord_control_unresolved');
   assert.equal(state.computerTask.lastFailure.code, 'COMPUTER_TARGET_COVERED');
+  assert.equal(state.computerTask.lastOutcome.reason, 'youtube_recommendation_results_unverified');
   assert.equal(JSON.stringify(state).includes(canary), false);
   assert.equal(JSON.stringify(state).includes('ab'.repeat(32)), false);
   assert.equal(state.computerTask.text, '[PRIVATE DATA OMITTED]');
   assert.equal(state.computerTask.actions[2].action, '[PRIVATE TEXT OMITTED]');
+  assert.deepEqual(state.computerTask.actions[3], {
+    action: 'launch',
+    outcome: 'application_lookup_failed',
+    code: 'application_not_found',
+  });
+  assert.deepEqual(state.computerTask.actions[4], {
+    action: 'open_url',
+    outcome: 'navigation_unverified',
+    url: '[PRIVATE DATA OMITTED]',
+  });
 });

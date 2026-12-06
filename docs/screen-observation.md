@@ -14,7 +14,7 @@ Analysis uses the selected local Qwen model without tools, owner history or pers
 
 Wait for the first **Last screen update** before asking an ordinary question about the view, or use **Ask Capri** in the panel for a fresh frame immediately.
 
-When you next type or speak, a fresh description accompanies that ordinary request as read-only, untrusted text. Ordinary context contains scene facts and a freshness flag, not a capture date, filename or source label. Explicit questions about capture metadata can receive it separately. Provenance remains in the local capture state and diagnostics. The local transcript displays your actual words. OpenClaw retains the submitted text context as part of that conversation, without a media attachment. Old descriptions in history are past observations, not ongoing access.
+When you ask about the screen or follow up on a screen question, the model receives a fresh read-only description as untrusted text. The description includes scene facts and freshness. A question about the capture can also receive its timestamp and source label. Provenance remains in the local capture state and diagnostics. The conversation stores your original request. The current frame and its description are temporary and do not replay in later requests.
 
 Changed or over-60-second-old descriptions are marked non-current. After 90 seconds without a usable update, no old description is supplied. If no current update exists, Capri should say so rather than invent a scene. You can also enter a question in the screen panel and press **Ask Capri** while observation is active: this captures a fresh frame and uses the existing direct visual-question pipeline, with normal subtitles and the selected voice.
 

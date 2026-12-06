@@ -81,9 +81,8 @@ try {
   });
   await page.goto('http://capri.test/');
   await page.evaluate(async () => {
-    const { loadAvatarFaceRig, composeAvatarFace, avatarFaceState } = await import(
-      '/avatar-face-rig.mjs'
-    );
+    const { loadAvatarFaceRig, composeAvatarFace, avatarFaceState } =
+      await import('/avatar-face-rig.mjs');
     const { beatPoseChannels } = await import('/music-beat-motion.mjs');
     const { MusicPoseLayer } = await import('/music-animation.mjs');
     const { gripArt } = await import('/music-grip-art.mjs');

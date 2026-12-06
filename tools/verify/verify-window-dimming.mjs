@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -231,7 +231,6 @@ async function assertIndividualSurfaces(softness, groups) {
 
 async function shadePixels(preview) {
   const sample = await page.evaluate(() => {
-    const owner = document.getElementById('companion');
     const layer = document.getElementById('window-shade');
     const clone = layer.cloneNode(true);
     const box = layer.getBoundingClientRect();
@@ -343,8 +342,19 @@ async function shadePixels(preview) {
       width: box.width + 'px',
       height: box.height + 'px',
     });
+    // Effects like the holiday lights are separate top-level layers.
+    const surfaces = [...document.body.children].map(({ style }) => [
+      style,
+      style.getPropertyValue('opacity'),
+      style.getPropertyPriority('opacity'),
+    ]);
+    for (const [style] of surfaces) style.setProperty('opacity', '0', 'important');
     document.body.append(clone);
-    owner.style.opacity = '0';
+    window.restoreDimmingPixelSample = () => {
+      clone.remove();
+      for (const [style, value, priority] of surfaces) style.setProperty('opacity', value, priority);
+      delete window.restoreDimmingPixelSample;
+    };
     return { points, width: innerWidth, height: innerHeight };
   });
   let bytes;
@@ -354,10 +364,7 @@ async function shadePixels(preview) {
       path: preview ? path.join(folder, preview + '-mask.png') : undefined,
     });
   } finally {
-    await page.evaluate(() => {
-      document.querySelector('#window-shade[data-fixture]').remove();
-      document.getElementById('companion').style.removeProperty('opacity');
-    });
+    await page.evaluate(() => window.restoreDimmingPixelSample());
   }
   const pixels = await samplePixels(bytes, sample);
   return Object.fromEntries(Object.entries(pixels).map(([name, rgba]) => [name, rgba[3]]));
@@ -673,7 +680,7 @@ try {
     'buttonGap',
     'quickGap',
     'metricsGap',
-    'emptyQuick',
+    ...(Object.hasOwn(hard, 'emptyQuick') ? ['emptyQuick'] : []),
     'toolbarGap',
     'monitorGap',
     'monitorTail',
@@ -846,6 +853,6 @@ try {
   await application?.close();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  writeFileSync(path.join(root, 'logs/dimming-verification.json'), JSON.stringify(report, null, 2));
+  writeFileSync(path.join(folder, 'report.json'), JSON.stringify(report, null, 2));
 }
 console.log(JSON.stringify(report));

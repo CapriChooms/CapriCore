@@ -7,9 +7,12 @@ import {
   copyFileSync,
   statSync,
   existsSync,
+  writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { exportSource } from './source-export.mjs';
+import { writeZip } from './zip-writer.mjs';
 import { buildCamera } from './build-camera.mjs';
 import { root, writeJsonAtomic } from '../../packages/runtime/src/index.mjs';
 import { fetchArtifact, fileHash } from '../../packages/installer/src/download.mjs';
@@ -18,19 +21,33 @@ import { parseVersion, REPOSITORY } from '../../packages/updater/src/releases.mj
 import { validateInstallerCatalog } from '../localization/installer-catalog.mjs';
 import { copyRussianVoicePack } from '../../packages/installer/src/voice-pack.mjs';
 import russianVoice from '../../config/qwen-ru-voice.json' with { type: 'json' };
+import localJohnny from '../../packages/characters/local-johnny.json' with { type: 'json' };
+import { characterReleaseSupported } from '../../packages/characters/src/catalog.mjs';
+import { checkCharacterPathLinks } from '../../packages/characters/src/contracts.mjs';
+import { stageCharacterArtifacts } from './stage-character-artifacts.mjs';
 if (process.platform !== 'win32') throw new Error('The setup launcher is built on Windows');
 const options = process.argv.slice(2);
 const voiceOptions = options.filter((arg) => arg.startsWith('--voice-pack='));
 const russianOptions = options.filter((arg) => arg.startsWith('--test-russian-voice='));
+const characterOptions = options.filter((arg) => arg.startsWith('--character-artifacts='));
+const characterDirectory = characterOptions[0]?.slice('--character-artifacts='.length);
 const signed = options.includes('--sign');
+const includeJohnny = options.includes('--include-local-johnny');
 if (
   voiceOptions.length > 1 ||
   russianOptions.length > 1 ||
+  characterOptions.length > 1 ||
+  (characterOptions.length && !characterDirectory) ||
   (russianOptions.length && !voiceOptions.length) ||
-  options.length !== voiceOptions.length + russianOptions.length + Number(signed)
+  options.length !==
+    voiceOptions.length +
+      russianOptions.length +
+      characterOptions.length +
+      Number(signed) +
+      Number(includeJohnny)
 )
   throw new Error(
-    'Supported options: --sign, --voice-pack=<exported voice folder> and --test-russian-voice=<verified Russian adapter folder>.',
+    'Supported options: --sign, --include-local-johnny, --character-artifacts=<verified pack folder>, --voice-pack=<exported voice folder> and --test-russian-voice=<verified Russian adapter folder>.',
   );
 let signingArguments = [];
 if (signed) {
@@ -80,6 +97,38 @@ using incompleteBuild = {
     if (!complete) build.remove();
   },
 };
+const characterArtifacts = await stageCharacterArtifacts(folder, release.tag, {
+  requireVoices: true,
+  packDirectory: characterDirectory && path.resolve(characterDirectory),
+});
+let johnnyArchive;
+const johnnyVoiceFiles = [];
+if (includeJohnny) {
+  const revision = localJohnny.revisions.find((entry) =>
+    characterReleaseSupported(entry, { version: release.tag }),
+  );
+  if (!revision) throw new Error('This core version does not support the local Johnny package.');
+  const { file, bytes, sha256 } = revision.artifact;
+  const localArchive = path.join(root, '.runtime/character-artifacts', file);
+  checkCharacterPathLinks(localArchive);
+  if (!existsSync(localArchive) || statSync(localArchive).size !== bytes ||
+      (await fileHash(localArchive)) !== sha256)
+    throw new Error('The local Johnny archive is missing or differs from the pinned artifact.');
+  johnnyArchive = path.join(folder, file);
+  copyFileSync(localArchive, johnnyArchive);
+  for (const voice of localJohnny.voices) {
+    if (!characterReleaseSupported(voice, { version: release.tag })) continue;
+    const voiceFile = path.join(root, '.runtime/character-artifacts', voice.artifact.file);
+    checkCharacterPathLinks(voiceFile);
+    if (existsSync(voiceFile)) {
+      if (statSync(voiceFile).size !== voice.artifact.bytes ||
+          (await fileHash(voiceFile)) !== voice.artifact.sha256)
+        throw new Error('The local Johnny voice differs from the pinned artifact.');
+      copyFileSync(voiceFile, path.join(folder, voice.artifact.file));
+      johnnyVoiceFiles.push(voice.artifact.file);
+    }
+  }
+}
 const voice = voiceOptions.length
   ? exportVoicePack({
       source: path.resolve(voiceOptions[0].slice('--voice-pack='.length)),
@@ -97,6 +146,8 @@ const { uv } = JSON.parse(
 ).artifacts;
 const uvArchive = path.join(folder, 'uv-runtime.zip');
 copyFileSync(await fetchArtifact(uv, path.join(root, '.runtime/installer/downloads')), uvArchive);
+// The same payload is published as the source ZIP for Linux and macOS.
+writeZip(path.join(folder, 'source.zip'), source.destination);
 const result = spawnSync(
   'powershell.exe',
   [
@@ -116,7 +167,12 @@ const result = spawnSync(
     camera,
     '-UvArchive',
     uvArchive,
+    ...(characterArtifacts.length
+      ? ['-StagedCharacterFiles', characterArtifacts.map(({ file }) => file).join(',')]
+      : []),
     ...(voice ? ['-VoicePack', voice.directory] : []),
+    ...(johnnyArchive ? ['-JohnnyArchive', johnnyArchive] : []),
+    ...(johnnyVoiceFiles.length ? ['-StagedJohnnyVoiceFiles', johnnyVoiceFiles.join(',')] : []),
     ...signingArguments,
   ],
   { encoding: 'utf8', windowsHide: true },
@@ -124,6 +180,33 @@ const result = spawnSync(
 if (result.error || result.status !== 0)
   throw new Error(result.error?.message || result.stdout + '\n' + result.stderr);
 const executable = path.join(folder, 'CapriSetup-' + version + '.exe');
+const sourceManifest = path.join(source.destination, 'SOURCE_MANIFEST.json');
+const dependencyLocks = Object.fromEntries(
+  JSON.parse(readFileSync(sourceManifest, 'utf8')).files
+    .filter(({ path: file }) =>
+      file === 'package-lock.json' ||
+      file === 'native/desktop-teleport/Cargo.lock' ||
+      file === 'config/upstream-lock.json' ||
+      /^config\/[^/]*requirements[^/]*\.lock(?:\.txt)?$/.test(file),
+    )
+    .map(({ path: file, sha256 }) => [file, sha256]),
+);
+const require = createRequire(import.meta.url);
+const npmCli = path.join(path.dirname(require.resolve('npm/package.json')), 'bin/npm-cli.js');
+const inventory = spawnSync(process.execPath, [npmCli, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx', '--offline'], {
+  cwd: source.destination,
+  encoding: 'utf8',
+  windowsHide: true,
+  timeout: 30000,
+  maxBuffer: 8 * 1024 * 1024,
+});
+if (inventory.error || inventory.status !== 0)
+  throw new Error('Could not generate the release npm SBOM.', { cause: inventory.error || inventory.stderr });
+const npmSbom = JSON.parse(inventory.stdout);
+if (npmSbom.bomFormat !== 'CycloneDX' || npmSbom.metadata?.component?.version !== version || !npmSbom.components?.length)
+  throw new Error('The npm SBOM does not describe the exported release.');
+const npmSbomFile = 'npm-sbom.cdx.json';
+writeFileSync(path.join(folder, npmSbomFile), inventory.stdout);
 let voiceArtifact;
 if (voice) {
   const file = russianOptions.length ? 'capri-test-voices.zip' : voice.manifest.id + '.zip';
@@ -156,7 +239,18 @@ const manifest = {
   executable: path.basename(executable),
   sha256: await fileHash(executable),
   sourcePayloadSha256: await fileHash(path.join(folder, 'source.zip')),
+  sourceManifestSha256: await fileHash(sourceManifest),
+  dependencyLocks,
+  npmSbom: { file: npmSbomFile, sha256: await fileHash(path.join(folder, npmSbomFile)) },
   sourceFiles: source.files,
+  characterArtifacts,
+  bundledCharacterFiles: [
+    ...characterArtifacts.map(({ file }) => file),
+    ...(johnnyArchive ? [path.basename(johnnyArchive)] : []),
+    ...johnnyVoiceFiles,
+  ],
+  ...(johnnyArchive && { bundledCharacter: localJohnny.id }),
+  ...(johnnyVoiceFiles.length && { bundledCharacterVoice: johnnyVoiceFiles[0] }),
   ...(voiceArtifact ? { bundledVoice: voiceArtifact } : {}),
   signature: signed ? 'Authenticode signed and timestamped' : 'unsigned release build',
 };

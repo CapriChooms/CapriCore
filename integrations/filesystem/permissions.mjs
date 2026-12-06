@@ -4,6 +4,7 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 
 export const INSTALLATION_SCOPE_ID = 'ca9f1000-0000-4000-8000-000000000001';
+const directoryIdentity = ({ dev, ino, birthtimeNs }) => [dev, ino, birthtimeNs].join(':');
 
 export const within = (root, target) => {
   const relative = path.relative(root, target);
@@ -24,17 +25,29 @@ export function protectedLocations(root) {
     .filter(Boolean)
     .map((value) => path.resolve(value));
 }
+export function protectedLaunchLocations(root) {
+  return [
+    root,
+    process.env.SystemRoot,
+    process.env.ProgramData,
+    process.env.APPDATA,
+    process.env.LOCALAPPDATA,
+  ]
+    .filter(Boolean)
+    .map((value) => path.resolve(value));
+}
 export class FilePermissions {
   constructor(
     file,
     {
       protectedRoots = [],
+      launchDeniedRoots = protectedRoots,
       privatePaths = [],
       applicationRoot = null,
       computerScopes = () => [],
     } = {},
   ) {
-    Object.assign(this, { file, protectedRoots, computerScopes });
+    Object.assign(this, { file, protectedRoots, launchDeniedRoots, computerScopes });
     this.privatePaths = privatePaths.map((value) => path.resolve(value));
     this.applicationRoot = applicationRoot ? realpathSync(applicationRoot) : null;
     if (
@@ -67,7 +80,9 @@ export class FilePermissions {
           /^[a-f0-9-]{36}$/.test(s.id) &&
           typeof s.root === 'string' &&
           s.root.length < 2048 &&
-          typeof s.write === 'boolean',
+          typeof s.write === 'boolean' &&
+          (s.launchOnly === undefined ||
+            (s.launchOnly === true && !s.write && s.id !== INSTALLATION_SCOPE_ID)),
       )
     )
       throw new Error('Invalid file permissions');
@@ -104,7 +119,7 @@ export class FilePermissions {
     return this.isComputer(scope);
   }
   all() {
-    return [...this.load(), ...this.computerScopes()];
+    return [...this.load().filter((scope) => !scope.launchOnly), ...this.computerScopes()];
   }
   allowedRoot(folder, id) {
     const root = realpathSync(folder);
@@ -127,12 +142,92 @@ export class FilePermissions {
     const id = own ? INSTALLATION_SCOPE_ID : randomUUID();
     const root = this.allowedRoot(folder, id),
       scopes = this.load();
-    if (scopes.some((s) => s.root.toLowerCase() === root.toLowerCase())) return this.snapshot();
+    if (scopes.some((s) => !s.launchOnly && s.root.toLowerCase() === root.toLowerCase()))
+      return this.snapshot();
     if (!own && scopes.filter((s) => s.id !== INSTALLATION_SCOPE_ID).length >= 20)
       throw new Error('Remove a folder before adding another one.');
     scopes.push({ id, root, write: false });
     this.save(scopes);
     return this.snapshot();
+  }
+  grantLaunch(folder) {
+    const root = path.resolve(folder);
+    this.assertLaunchLocation(root);
+    this.assertUnlinked(root);
+    const stat = lstatSync(root, { bigint: true });
+    if (!stat.isDirectory()) throw new Error('Choose a local folder or drive.');
+    const scopes = this.load();
+    const rootIdentity = directoryIdentity(stat);
+    const existing = scopes.find((s) => s.root.toLowerCase() === root.toLowerCase());
+    if (existing) {
+      if (existing.launchOnly && existing.rootIdentity !== rootIdentity) {
+        existing.rootIdentity = rootIdentity;
+        this.save(scopes);
+      }
+      return;
+    }
+    if (scopes.filter((s) => s.id !== INSTALLATION_SCOPE_ID).length >= 20)
+      throw new Error('Remove a folder before adding another one.');
+    scopes.push({
+      id: randomUUID(), root, write: false, launchOnly: true, rootIdentity,
+    });
+    this.save(scopes);
+  }
+  assertLaunchLocation(file) {
+    if (
+      file.startsWith('\\\\') ||
+      [...this.launchDeniedRoots, ...this.privatePaths, this.applicationRoot]
+        .filter(Boolean)
+        .some((denied) => within(denied, file))
+    )
+      throw new Error('Windows and private application data are outside this launch grant.');
+  }
+  assertUnlinked(file) {
+    for (let cursor = file; cursor !== path.dirname(cursor); cursor = path.dirname(cursor)) {
+      if (lstatSync(cursor).isSymbolicLink()) throw new Error('Linked paths are not supported.');
+    }
+    if (path.relative(file, realpathSync(file))) throw new Error('The selected path changed.');
+  }
+  launchTarget(file, grantId) {
+    if (
+      typeof file !== 'string' ||
+      !path.isAbsolute(file) ||
+      path.extname(file).toLowerCase() !== '.exe' ||
+      file.startsWith('\\\\')
+    )
+      return null;
+    const absolute = path.resolve(file);
+    const scope = this.load()
+      .filter((entry) =>
+        entry.id !== INSTALLATION_SCOPE_ID &&
+        entry.kind !== 'computer' &&
+        path.isAbsolute(entry.root) &&
+        (!grantId || entry.id === grantId) &&
+        Boolean(path.relative(entry.root, absolute)) &&
+        within(entry.root, absolute),
+      )
+      .sort((left, right) => right.root.length - left.root.length)[0];
+    if (!scope) return null;
+    this.assertLaunchLocation(absolute);
+    if (/^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)\.exe$/iu.test(path.basename(absolute)))
+      throw new Error('Shell and script launchers are outside this launch grant.');
+    if (scope.launchOnly) {
+      if (scope.rootIdentity !== directoryIdentity(lstatSync(scope.root, { bigint: true })))
+        throw new Error('The approved folder target changed. Select it again.');
+    } else {
+      this.allowedRoot(scope.root, scope.id);
+      if (this.protectedRoots.some((root) => within(root, absolute)))
+        throw new Error('Choose a separate application launch grant for this folder.');
+    }
+    this.assertUnlinked(absolute);
+    const stat = lstatSync(absolute, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n) throw new Error('Choose a regular executable file.');
+    return {
+      file: absolute,
+      grantId: scope.id,
+      scopeRoot: scope.root,
+      identity: [stat.dev, stat.ino, stat.birthtimeNs, stat.mtimeNs, stat.size].join(':'),
+    };
   }
   save(scopes) {
     writeJsonAtomic(this.file, {
@@ -146,22 +241,29 @@ export class FilePermissions {
     const scopes = this.load(),
       scope = scopes.find((s) => s.id === id);
     if (!scope) throw new Error('Folder permission no longer exists');
-    this.allowedRoot(scope.root, scope.id);
-    if (write && this.isInstallation(scope)) throw new Error('The Capri installation is read-only.');
+    if (scope.launchOnly) throw new Error('This folder only allows application launches.');
+    if (write) {
+      this.allowedRoot(scope.root, scope.id);
+      if (this.isInstallation(scope)) throw new Error('The Capri installation is read-only.');
+    }
     scope.write = write;
     this.save(scopes);
     return this.snapshot();
   }
   revoke(id) {
+    if (this.computerScopes().some((scope) => scope.id === id))
+      throw new Error('Use Revoke all access or turn off Full computer access.');
     const scopes = this.load();
     this.save(scopes.filter((s) => s.id !== id));
     return this.snapshot();
   }
-  snapshot() {
-    return this.all().map((s) => ({
+  snapshot({ includeLaunchOnly = false } = {}) {
+    const scopes = includeLaunchOnly ? [...this.load(), ...this.computerScopes()] : this.all();
+    return scopes.map((s) => ({
       ...s,
       label: path.basename(s.root) || s.root,
       ...(this.isInstallation(s) ? { kind: 'installation' } : {}),
+      ...(s.launchOnly ? { kind: 'launch' } : {}),
     }));
   }
   scope(id, write = false) {

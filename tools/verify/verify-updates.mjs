@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 const parent = path.join(root, '.runtime/update-ui-verification');
 mkdirSync(parent, { recursive: true });

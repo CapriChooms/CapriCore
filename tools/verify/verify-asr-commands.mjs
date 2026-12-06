@@ -2,17 +2,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { root } from '../../packages/runtime/src/index.mjs';
 import { ASRWorker } from '../../apps/desktop/asr-worker.mjs';
 import { MicrophoneService } from '../../apps/desktop/microphone-service.mjs';
 import { isClipCommand } from '../../apps/desktop/clip-command.mjs';
 
-const folder = path.join(root, '.runtime/asr-command-evaluation');
+const { values } = parseArgs({
+  options: {
+    'runtime-root': { type: 'string', default: root },
+    fixtures: { type: 'string', default: path.join(root, '.runtime/asr-command-evaluation') },
+  },
+});
+const runtimeRoot = path.resolve(values['runtime-root']);
+const folder = path.resolve(values.fixtures);
 const fixtures = JSON.parse(
   readFileSync(path.join(folder, 'fixtures.json'), 'utf8').replace(/^\uFEFF/, ''),
 );
 const config = JSON.parse(readFileSync(path.join(root, 'config/companion-asr.json'), 'utf8'));
-const worker = new ASRWorker({ root }),
+const worker = new ASRWorker({ root: runtimeRoot }),
   submitted = [],
   events = [];
 const microphone = new MicrophoneService({
@@ -40,7 +48,7 @@ function samples(file) {
   const bytes = readFileSync(file);
   assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
   let data, rate, channels, bits;
-  for (let offset = 12; offset + 8 <= bytes.length; ) {
+  for (let offset = 12; offset + 8 <= bytes.length;) {
     const size = bytes.readUInt32LE(offset + 4),
       tag = bytes.toString('ascii', offset, offset + 4);
     if (tag === 'fmt ') {

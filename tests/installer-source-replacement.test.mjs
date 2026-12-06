@@ -12,6 +12,7 @@ import {
   readFileSync,
   readdirSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -159,7 +160,7 @@ test('installer payload reports missing and unexpected files even if the counts 
   const sha256 = createHash('sha256').update('previous source').digest('hex');
   writeFileSync(
     path.join(f.root, 'SOURCE_MANIFEST.json'),
-    JSON.stringify({ files: [{ path: 'tools/setup/expected.ps1', sha256 }] }),
+    JSON.stringify({ schemaVersion: 1, files: [{ path: 'tools/setup/expected.ps1', sha256 }] }),
   );
   await assert.rejects(
     verifySetupPayload(f.root),
@@ -178,7 +179,7 @@ test(
     const name = 'tools/setup/python-runtime.ps1';
     const manifest = path.join(f.root, 'SOURCE_MANIFEST.json');
     const sha256 = createHash('sha256').update('previous source').digest('hex');
-    writeFileSync(manifest, JSON.stringify({ files: [{ path: name, sha256 }] }));
+    writeFileSync(manifest, JSON.stringify({ schemaVersion: 2, files: [{ path: name, sha256 }] }));
     const unlock = await holdWindowsFile(t, f, 'None');
     assert.throws(() => readFileSync(f.target), { code: /^(EPERM|EACCES|EBUSY)$/ });
     const pending = verifySetupPayload(f.root);
@@ -187,6 +188,24 @@ test(
     assert.deepEqual(await pending, [{ path: name, bytes: 15, sha256 }]);
     writeFileSync(f.target, 'changed source!');
     await assert.rejects(verifySetupPayload(f.root), /Source payload checksum mismatch/);
+  },
+);
+
+test(
+  'installer payload reports a Windows source file removed after enumeration',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const f = fixture();
+    const { signal } = new AbortController();
+    signal.throwIfAborted = () => {
+      if (existsSync(f.target)) unlinkSync(f.target);
+    };
+    await assert.rejects(verifySetupPayload(f.root, signal), {
+      code: 'ENOENT',
+      message:
+        /file disappeared during verification: tools\/setup\/python-runtime\.ps1.*protection history/,
+    });
+    assert.equal(readFileSync(f.source, 'utf8'), 'new source');
   },
 );
 

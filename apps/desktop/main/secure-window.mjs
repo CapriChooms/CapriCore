@@ -12,7 +12,7 @@ export function createSecureWindow(
 ) {
   const options = {
     ...bounds,
-    title: verification ? 'Capri Verification' : 'Capri',
+    title: verification ? 'Capri Verification' : 'CapriCore',
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -24,6 +24,7 @@ export function createSecureWindow(
     skipTaskbar: true,
     alwaysOnTop,
     focusable: !verification,
+    ...(process.platform === 'darwin' && !verification && { acceptFirstMouse: true }),
     autoHideMenuBar: true,
     hasShadow: false,
   };

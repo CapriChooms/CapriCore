@@ -1,4 +1,4 @@
-"""Chatterbox Multilingual v3, conditioned on the verified Capri reference.
+"""Chatterbox Multilingual v3 with a verified reference or standard voice.
 
 The Turbo LoRA is architecture-specific and is deliberately never loaded here.
 All tokenization and inference stay offline; only one voice backend is resident.
@@ -14,8 +14,10 @@ from integrations.multilingual import LANGUAGES, ROOT, verified_model
 from integrations.voice_training.backend import local_environment
 from integrations.voice_training.dataset import digest, inside
 from integrations.voice_training.low_memory import load_multilingual_cpu
+from .initialization import initialization_threads
 from .inference import check_cancelled, SpeechGenerationLimit
 from .model import CapriVoice, DecoderMemoryBudget
+from .multilingual_cuda import acoustic_attention_masks
 from .text import validate_speech_language
 from .catalog import selected_voice
 from .qwen_provision import RUSSIAN_QWEN_ID
@@ -48,8 +50,8 @@ def offline_converter(folder):
 
 
 class MultilingualVoice(DecoderMemoryBudget):
+    @initialization_threads
     def __init__(self, config, component='tts'):
-        torch.set_num_threads(config['cpuThreads'])
         local_environment()
         folder = verified_model(component)
         from chatterbox.models.tokenizers import tokenizer
@@ -61,13 +63,19 @@ class MultilingualVoice(DecoderMemoryBudget):
             self.engine = load_multilingual_cpu(folder, cpu_inference=compute == 'cpu')
         finally:
             tokenizer.ChineseCangjieConverter = original
-        profile_folder = config['profilePath']
-        profile = json.loads((profile_folder / 'voice-profile.json').read_text(encoding='utf-8'))
-        reference = profile['references']['neutral']
-        reference_file = inside(profile_folder, reference['file'])
-        if digest(reference_file) != reference['sha256']:
-            raise ValueError('Capri reference checksum mismatch')
-        self.reference_memory = prepare_reference(self.engine, str(reference_file), exaggeration=.5)
+        if config.get('stockVoice'):
+            from chatterbox.mtl_tts import Conditionals
+            stock = verified_model('tts-stock') / 'conds.pt'
+            self.engine.conds = Conditionals.load(stock, map_location='cpu')
+            self.reference_memory = prepare_reference(self.engine, None)
+        else:
+            profile_folder = config['profilePath']
+            profile = json.loads((profile_folder / 'voice-profile.json').read_text(encoding='utf-8'))
+            reference = profile['references']['neutral']
+            reference_file = inside(profile_folder, reference['file'])
+            if digest(reference_file) != reference['sha256']:
+                raise ValueError('Capri reference checksum mismatch')
+            self.reference_memory = prepare_reference(self.engine, str(reference_file), exaggeration=.5)
         # Half precision applies only to the multilingual Llama backbone. The
         # trained English Turbo and both acoustic decoders retain FP32.
         precision = torch.float32 if compute == 'cpu' else torch.float16
@@ -109,7 +117,8 @@ class MultilingualVoice(DecoderMemoryBudget):
         native = engine.s3gen.inference
         def decode(*, speech_tokens, ref_dict, **kwargs):
             check_cancelled(self.cancelled)
-            return native(speech_tokens=speech_tokens.to(self.decoder_device), ref_dict=ref_dict, **kwargs)
+            with acoustic_attention_masks(self.decoder_device):
+                return native(speech_tokens=speech_tokens.to(self.decoder_device), ref_dict=ref_dict, **kwargs)
         engine.s3gen.inference = decode
         try:
             return engine.generate(text, language_id=language, exaggeration=.5, cfg_weight=.5,
@@ -146,16 +155,20 @@ class VoicePool:
     """Sequential worker ownership prevents two TTS models occupying VRAM."""
     def __init__(self, config):
         self.config, self.voice, self.kind, self.language = config, None, None, 'en'
-        self.profile = json.loads((config['profilePath'] / 'voice-profile.json').read_text(encoding='utf-8'))
+        self.profile = ({'id': 'chatterbox-multilingual-v3'} if config.get('stockVoice') else
+                        json.loads((config['profilePath'] / 'voice-profile.json').read_text(encoding='utf-8')))
         self.last_metrics = {}
 
     def prepare(self, language, cancelled=None):
         if not LANGUAGES.get(language, {}).get('speech'):
             raise ValueError('Unsupported spoken language')
         check_cancelled(cancelled)
-        selected = selected_voice(language)
-        if self.config.get('validateTurbo'):
-            selected = dict(backend='chatterbox-turbo')
+        character = self.config.get('characterId', 'capri')
+        if character == 'johnny' and not self.config.get('stockVoice') and language != self.profile['language']:
+            raise ValueError('The loaded character voice uses a different language')
+        selected = selected_voice(language, character_id=character,
+                                  validate_turbo=self.config.get('validateTurbo', False),
+                                  stock_voice=self.config.get('stockVoice', False))
         if language == 'zh' and self.language != 'zh' and selected['backend'] != 'qwen3-tts':
             # Selected-language installations may omit Chinese-only data.
             verified_model('chinese')

@@ -38,8 +38,8 @@ export function npuPython(root, config) {
 }
 
 export class NpuWorker {
-  constructor({ root, python, backend, spawnImpl = spawn }) {
-    Object.assign(this, { root, python, backend, spawnImpl });
+  constructor({ root, python, backend, spawnImpl = spawn, silenceTimeoutMs = 45_000 }) {
+    Object.assign(this, { root, python, backend, spawnImpl, silenceTimeoutMs });
     this.sequence = 0;
   }
   async start() {
@@ -85,26 +85,30 @@ export class NpuWorker {
     );
     this.child = child;
     let buffer = '';
-    child.stdin.on('error', () => this.stop());
+    const failed = () => this.stopChild(child, failure('CAPRI_NPU_EXECUTION_FAILED'));
+    child.stdin.on('error', failed);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
+      if (this.child !== child) return;
       buffer += chunk;
-      if (buffer.length > 1024 * 1024) return this.stop();
+      if (buffer.length > 1024 * 1024) return failed();
       let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
+      while (this.child === child && (end = buffer.indexOf('\n')) >= 0) {
         const raw = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
         try {
           const packet = JSON.parse(raw),
             pending = this.pending;
-          if (!pending || packet.id !== pending.id) continue;
+          if (!pending || pending.child !== child || packet.id !== pending.id) continue;
+          if (packet.type === 'heartbeat' || packet.type === 'status') pending.activity();
           if (
             packet.type === 'delta' &&
             typeof packet.text === 'string' &&
             packet.text.length <= 65536
-          )
+          ) {
+            pending.activity();
             pending.delta?.(packet.text);
-          else if (packet.type === 'result') {
+          } else if (packet.type === 'result') {
             this.pending = null;
             packet.ok
               ? pending.resolve(packet.data)
@@ -117,14 +121,12 @@ export class NpuWorker {
                 );
           }
         } catch {
-          this.stop();
+          failed();
         }
       }
     });
-    child.once('error', () => this.stop());
-    child.once('exit', () => {
-      if (this.child === child) this.stop();
-    });
+    child.once('error', failed);
+    child.once('exit', failed);
   }
   async request(op, value = {}, { signal, delta, timeoutMs = 120000 } = {}) {
     signal?.throwIfAborted();
@@ -133,28 +135,45 @@ export class NpuWorker {
     signal?.throwIfAborted();
     if (this.pending) throw failure('CAPRI_NPU_BUSY');
     const id = ++this.sequence;
-    let timer, cancel;
+    const child = this.child;
+    if (!child) throw failure('CAPRI_NPU_EXECUTION_FAILED');
+    let timer, silence, cancel;
+    const stopRequest = (reason) => {
+      if (this.pending?.id === id) this.stopChild(child, reason);
+    };
+    const timedOut = () => stopRequest(failure('CAPRI_NPU_TIMEOUT'));
     try {
       return await new Promise((resolve, reject) => {
-        this.pending = { id, resolve, reject, delta };
-        cancel = () => {
-          this.stop(signal.reason);
+        const activity = () => {
+          clearTimeout(silence);
+          silence = setTimeout(timedOut, this.silenceTimeoutMs);
         };
+        this.pending = { id, child, resolve, reject, delta, activity };
+        cancel = () => stopRequest(signal.reason);
         signal?.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(() => this.stop(failure('CAPRI_NPU_TIMEOUT')), timeoutMs);
-        this.child.stdin.write(JSON.stringify({ ...value, id, op }) + '\n');
+        timer = setTimeout(timedOut, timeoutMs);
+        activity();
+        try {
+          child.stdin.write(JSON.stringify({ ...value, id, op }) + '\n');
+        } catch {
+          stopRequest(failure('CAPRI_NPU_EXECUTION_FAILED'));
+        }
       });
     } finally {
       clearTimeout(timer);
+      clearTimeout(silence);
       signal?.removeEventListener('abort', cancel);
     }
   }
   stop(reason = failure('CAPRI_NPU_EXECUTION_FAILED')) {
-    const child = this.child,
-      pending = this.pending;
+    this.stopChild(this.child, reason);
+  }
+  stopChild(child, reason) {
+    if (!child || this.child !== child) return;
+    const pending = this.pending;
     this.child = this.pending = null;
     pending?.reject(reason);
-    child?.kill(); // Only this owned child; a hung native compile cannot trap Escape/shutdown.
+    child.kill(); // Only this owned child; a hung native compile cannot trap Escape/shutdown.
     this.onStop?.();
   }
 }
@@ -177,12 +196,14 @@ export class NpuInference {
   }
   worker() {
     if (!this.client) {
-      this.client = new this.Worker({
+      const client = new this.Worker({
         root: this.root,
         python: npuPython(this.root, this.config),
         backend: this.config.backend,
       });
-      this.client.onStop = () => {
+      this.client = client;
+      client.onStop = () => {
+        if (this.client !== client) return;
         this.loaded = null;
         this.resident = false;
         clearTimeout(this.idleTimer);
@@ -213,7 +234,8 @@ export class NpuInference {
   async ready({ signal } = {}) {
     if (this.loaded) return this.loaded;
     validateNpuModel(this.config);
-    const loading = this.worker().request(
+    const worker = this.worker();
+    const loading = worker.request(
       'load',
       {
         ...this.config,
@@ -230,7 +252,7 @@ export class NpuInference {
       if (this.loaded === loading) this.loaded = null;
       throw error;
     } finally {
-      this.scheduleIdle();
+      if (this.client === worker && (this.loaded === loading || !this.loaded)) this.scheduleIdle();
     }
   }
   setIdleUnload(enabled, seconds = 300) {
@@ -259,6 +281,10 @@ export class NpuInference {
     const signal = options.signal;
     signal?.throwIfAborted();
     await this.ready({ signal });
+    signal?.throwIfAborted();
+    const worker = this.worker();
+    const loading = this.loaded;
+    const current = () => this.client === worker && this.loaded === loading;
     const body = JSON.parse(options.body ?? '{}');
     let messages = body.messages ?? [{ role: 'user', content: body.prompt ?? '' }];
     if (messages.some((row) => typeof row.content !== 'string' || row.images?.length))
@@ -286,7 +312,7 @@ export class NpuInference {
         : cancellation.signal;
       const stream = new ReadableStream({
         start: (controller) => {
-          this.worker()
+          worker
             .request(
               'generate',
               { messages, maxTokens: maximum },
@@ -300,10 +326,11 @@ export class NpuInference {
               controller.close();
             })
             .catch((error) => {
-              this.loaded = null;
               controller.error(error);
             })
-            .finally(() => this.scheduleIdle());
+            .finally(() => {
+              if (current()) this.scheduleIdle();
+            });
         },
         cancel: () => cancellation.abort(),
       });
@@ -312,7 +339,7 @@ export class NpuInference {
       });
     }
     let content = '';
-    await this.worker()
+    await worker
       .request(
         'generate',
         { messages, maxTokens: maximum },
@@ -323,7 +350,9 @@ export class NpuInference {
           },
         },
       )
-      .finally(() => this.scheduleIdle());
+      .finally(() => {
+        if (current()) this.scheduleIdle();
+      });
     return Response.json(
       openai
         ? { choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] }

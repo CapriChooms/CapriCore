@@ -5,8 +5,9 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
+import { INTERFACE_LOCALES, uiText } from '../../apps/desktop/interface-translations.mjs';
 
 const parent = path.join(root, '.runtime/guide-verification');
 mkdirSync(parent, { recursive: true });
@@ -245,9 +246,12 @@ try {
   );
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   await next.click();
   await showStep('settings', ['#settings-open']);
-  assert.equal(await guide.evaluate((root) => root.getAnimations({ subtree: true }).length), 0);
+  await page.waitForFunction(
+    () => !document.getElementById('capri-guide').getAnimations({ subtree: true }).length,
+  );
   await back.click();
   await showStep('replies', ['#history-toggle']);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -271,13 +275,17 @@ try {
   await showStep('api', ['#inference-picker [data-settings="api"]']);
   await openGuideSettings('api');
   await showStep('api', ['#inference-picker [data-settings="api"]']);
+  await next.click();
+  await showStep('characters', ['#settings-open']);
+  await openGuideSettings('characters');
+  await showStep('characters', ['#settings-open']);
   await page.screenshot({ path: path.join(folder, 'guide-en.png') });
   assert.match(await next.innerText(), /finish/i);
   assert.equal(await skip.isVisible(), false);
   await next.click();
   await assertClosed();
   record(
-    'Settings, Local model and API actions open the intended pages; Finish cleans up the tour',
+    'Settings, Local model, API and Characters actions open the intended pages; Finish cleans up the tour',
   );
 
   await setLanguage('ru');
@@ -327,6 +335,27 @@ try {
   await page.keyboard.press('Escape');
   await assertClosed();
   record('Language switches in place, the Russian text fits at 320 px, and Escape restores focus');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await launcher.click();
+  await start.click();
+  await showStep('overview', ['#portrait-panel', '#avatar-viewport', '#handle']);
+  const overviewDescription =
+    'This is my main window. The portrait shows what I’m doing. The toolbar has the model switcher and window controls.';
+  for (const { id, direction } of INTERFACE_LOCALES) {
+    await setLanguage(id);
+    await page.waitForFunction((id) => document.getElementById('capri-guide').lang === id, id);
+    assert.equal(await guide.getAttribute('dir'), direction, id);
+    assert.equal(await description.textContent(), uiText(overviewDescription, id), id);
+  }
+  await setLanguage('ar');
+  await page.keyboard.press('ArrowLeft');
+  await showStep('type', ['.composer']);
+  await page.keyboard.press('ArrowRight');
+  await showStep('overview', ['#portrait-panel', '#avatar-viewport', '#handle']);
+  await page.keyboard.press('Escape');
+  await assertClosed();
+  record('The live tour loads all 51 locales and uses RTL navigation in Arabic');
 
   const after = await page.evaluate(() => window.capri.bootstrap());
   assert.deepEqual(after.messages, before.messages);

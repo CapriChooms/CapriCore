@@ -25,8 +25,12 @@ export function validateAvatarLayout(value) {
   };
 }
 
+function avatarBaseSize(viewport) {
+  return viewport.baseSize ?? Math.min(298, viewport.width, viewport.height);
+}
+
 function panBounds(viewport, zoom) {
-  const base = viewport.baseSize ?? Math.min(298, viewport.width, viewport.height);
+  const base = avatarBaseSize(viewport) * (viewport.spriteScale ?? 1);
   const size = base * zoom;
   const axis = (origin, available, alignEnd = false) => {
     const space = available - size;
@@ -78,9 +82,10 @@ export function registeredAvatarRect(
 }
 
 /** Use the visible artwork for the full-body framing, including transparent sprite padding. */
-export function fitAvatarLayout(layout, viewport, frame) {
+export function fitAvatarLayout(layout, viewport, frame, face) {
   const bounds = frame?.visibleBounds ?? { x: 0, y: 0, width: 1254, height: 1254 };
-  const base = avatarRect({ x: 0.5, y: 0.5, zoom: 1 }, viewport).width;
+  // Fit the original portrait first so the selected sprite size is applied once.
+  const base = avatarBaseSize(viewport);
   const fit = Math.min(
     (viewport.width * 0.93 * 1254) / (bounds.width * base),
     (viewport.height * 0.93 * 1254) / (bounds.height * base),
@@ -92,7 +97,7 @@ export function fitAvatarLayout(layout, viewport, frame) {
     zoom: clamp((fit * layout.zoom) / DEFAULT_AVATAR_LAYOUT.zoom, MIN_AVATAR_ZOOM, MAX_AVATAR_ZOOM),
   };
   const rect = registeredAvatarRect(placement, viewport, frame);
-  return moveAvatar(
+  const fitted = moveAvatar(
     placement,
     viewport,
     viewport.x + viewport.width / 2 - rect.x - ((bounds.x + bounds.width / 2) / 1254) * rect.width,
@@ -101,12 +106,24 @@ export function fitAvatarLayout(layout, viewport, frame) {
       rect.y -
       ((bounds.y + bounds.height / 2) / 1254) * rect.height,
   );
+  if (!face || (viewport.spriteScale ?? 1) <= 1) return fitted;
+  // At larger scales the full figure may crop. Keep room for the eyes before
+  // prioritizing the transparent artwork's full-body center.
+  const point = avatarFacePoint(fitted, viewport, frame, face);
+  const marginX = Math.min(viewport.width / 2, rect.width * 0.08);
+  const marginY = Math.min(viewport.height / 2, rect.height * 0.1);
+  return moveAvatar(
+    fitted,
+    viewport,
+    clamp(point.x, viewport.x + marginX, viewport.x + viewport.width - marginX) - point.x,
+    clamp(point.y, viewport.y + marginY, viewport.y + viewport.height - marginY) - point.y,
+  );
 }
 
 /** Frame the whole sleeping silhouette, with room for the drifting Zs. */
 export function sleepingAvatarRect(viewport, { x, y, width, height }, zoom) {
   const scale = Math.min(
-    (viewport.baseSize * zoom) / 1254,
+    (avatarBaseSize(viewport) * (viewport.spriteScale ?? 1) * zoom) / 1254,
     (viewport.width * 0.94) / width,
     (viewport.height * 0.84) / height,
   );

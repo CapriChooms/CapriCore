@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempDisposableSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { STOCKFISH_VERSION } from '../../apps/desktop/chess/engine-install.mjs';
 import { settingsView } from './settings-view.mjs';

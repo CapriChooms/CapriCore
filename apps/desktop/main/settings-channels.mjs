@@ -2,6 +2,7 @@
 // Capture, raw audio, avatar acknowledgements and companion geometry are excluded.
 export const SETTINGS_CHANNELS = [
   'bootstrap',
+  'characters',
   'skill-settings',
   'native-npu',
   'coding',
@@ -127,6 +128,8 @@ export const SETTINGS_CHANNELS = [
   'voice-enabled',
   'voice-effects',
   'voice-preview',
+  'voice-replay-cache',
+  'voice-delivery',
   'languages',
   'file-folder-add',
   'file-folder-write',

@@ -1,4 +1,4 @@
-# Build Capri on Apple Silicon
+# Build CapriCore on Apple Silicon
 
 Build from a Capri release snapshot on an Apple Silicon Mac. Use the official Darwin arm64 distribution of the Node version in `.node-version`, including its npm CLI and license file. The build uses Apple's command-line tools.
 
@@ -8,9 +8,27 @@ node node_modules/electron/install.js
 node tools/release/build-platform-preview.mjs macos
 ```
 
-Extract the ZIP in `release/platform-previews/`. Open **Capri.app** in Finder or move it to Applications. It includes the pinned Electron, Node, OpenClaw and llama.cpp runtimes. The archive uses an ad hoc signature. Apple notarization requires a Developer ID signature. See [asset terms](character-assets.md) and [redistribution](licensing.md).
+Extract the ZIP in `release/platform-previews/` with Finder, `ditto -x -k` or `unzip`. The source package also needs `unzip` or Finder to extract. Open **CapriCore.app** in Finder or move it to Applications. It includes the pinned Electron, Node, OpenClaw and llama.cpp runtimes. The archive uses an ad hoc signature. Apple notarization requires a Developer ID signature. See [asset terms](character-assets.md) and [redistribution](licensing.md).
+
+Choose a character on first launch. To install from a local archive, keep it beside the app bundle or put it in `~/Library/Application Support/CapriCore/character-artifacts`. Installed characters and preferences live in `~/Library/Application Support/CapriCore`. If a manual upgrade replaced a bundle before CapriCore could import its art, reinstall Capri's package from **Settings → Characters**.
 
 On the first local launch, Capri lists the missing models and asks before downloading them. On a Mac with 8 GiB of memory or less, a fresh installation selects Qwen 0.8B and the existing experimental 16K context preset. This downloads up to 2.18 GB for chat and memory. Larger Macs start with Qwen 2B, up to 3.84 GB. Select **Later** to explore the interface first. Use **Reconnect** to continue setup. An API connection still needs the local embedding model for memory. Chat history, models and settings live in `~/Library/Application Support/CapriCore`. To update, quit Capri and replace the application bundle.
+
+## First launch
+
+If macOS blocks the first launch of the unnotarized preview, open **System Settings → Privacy & Security** and choose **Open Anyway** for CapriCore, then confirm.
+
+Screen observation needs **System Settings → Privacy & Security → Screen & System Audio Recording**. macOS may deny it without asking. Turn CapriCore on there, then restart Capri.
+
+## Command line
+
+The app bundle contains Node and the Capri command-line tools. Run them with the bundled Node. They use the same installation as the app in `~/Library/Application Support/CapriCore`, so open the app once first.
+
+```sh
+APP=/Applications/CapriCore.app/Contents
+"$APP/Helpers/node" "$APP/Resources/capri/packages/runtime/bin/capri.mjs" doctor
+"$APP/Helpers/node" "$APP/Resources/capri/packages/runtime/bin/capri.mjs" models
+```
 
 ## What to try
 
@@ -21,10 +39,10 @@ Native speech packs and wake-word setup, multi-display capture, desktop input, S
 ## Verify a built app
 
 ```sh
-node tools/verify/verify-platform-preview.mjs "/path/to/Capri.app"
+node tools/verify/verify-platform-preview.mjs "/path/to/CapriCore.app"
 ```
 
-This opens the packaged app in a temporary home, sends a message through its interface to a loopback fixture, verifies window recovery on macOS activation, opens Settings and verifies the bundle signature after shutdown.
+This opens the packaged app in a temporary home and sends a message through its interface to a loopback fixture. The verifier checks window recovery, platform updates, and persistence of the active character, history and window setting across a restart. If the matching Johnny archive is beside the app, it verifies the archive checksum, installs the character and checks that the 3D rendering works and the chat histories stay separate. The bundle signature is verified after shutdown.
 
 Two optional checks use pinned Qwen 0.8B and BGE-M3 layers already present in the checkout's `data/models`. Each starts with a fresh test profile and removes its temporary model copies after shutdown.
 

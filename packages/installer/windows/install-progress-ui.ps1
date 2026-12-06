@@ -5,6 +5,7 @@ function Test-CapriUpdateTarget([string]$Target,[version]$Version) {
     return (Test-Path -LiteralPath $identityPath -PathType Leaf) -and ([version](Read-CapriJson $identityPath).version -lt $Version)
 }
 function Get-CapriInstallStage([string]$Step) {
+    if($Step -eq 'character'){return (Text-Capri 'download')+' · '+(Get-CapriSetupCharacterLabel $options.characterId)}
     if($Step -eq 'models' -and (-not $options.downloadModels -or $options.inferenceMode -eq 'api' -or $options.modelSource -eq 'huggingface')){
         return (Text-Capri 'inferenceMemory')
     }

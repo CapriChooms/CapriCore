@@ -8,6 +8,8 @@ const draftMethods = {
   savePersonality: 'companion-settings',
   setLanguages: 'language-panel',
   setVoiceEffects: 'voice-effects-panel',
+  setVoiceReplayCache: 'voice-replay-card',
+  setVoiceDelivery: 'voice-delivery-card',
   setInitiative: 'initiative-panel',
   setComputerAppearance: 'computer-access-panel',
   setMusicSettings: 'music-listening-panel',

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
+import { resolveTeleportStyle } from '../apps/desktop/renderer/teleport-effects.mjs';
 import {
   drawSandevistan,
   prepareSandevistan,
@@ -83,9 +84,13 @@ test('snapshots retain their original positions and hues for their configured li
   assert.equal(at(flight.endMs).length, 0);
 });
 
-test('teleport settings preserve lightning defaults and validate Sandevistan bounds', () => {
+test('teleport settings preserve the character defaults and allow choosing another style', () => {
   const defaults = validateCompanionSettings({});
-  assert.equal(defaults.teleportStyle, 'lightning');
+  assert.equal(defaults.teleportStyle, 'auto');
+  assert.equal(resolveTeleportStyle(defaults.teleportStyle), 'lightning');
+  assert.equal(resolveTeleportStyle(defaults.teleportStyle, true), 'digital');
+  assert.equal(resolveTeleportStyle(validateCompanionSettings({ teleportStyle: 'digital' }).teleportStyle), 'digital');
+  assert.equal(resolveTeleportStyle('lightning', true), 'lightning');
   assert.equal(defaults.teleportTravelMs, 650);
   assert.equal(defaults.sandevistanHoldMs, 500);
   assert.equal(defaults.sandevistanCopies, 12);

@@ -22,6 +22,7 @@ import { listReleases } from '../../updater/src/github.mjs';
 import { downloadUpdate } from '../../updater/src/download.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { processStartedAt } from '../../runtime/src/host/processes.mjs';
+import { johnnyVoiceModel, JOHNNY_STOCK_VOICE } from '../../characters/src/voice-binding.mjs';
 
 export { SPEECH_GPU_UNSUPPORTED } from '../../runtime/src/hardware/voice-gpu.mjs';
 export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
@@ -30,17 +31,18 @@ export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
 export function speechComponentSelection(value) {
   if (
     !value ||
-    Object.keys(value).some((key) => !['speech', 'recognition'].includes(key)) ||
+    Object.keys(value).some((key) => !['speech', 'recognition', 'modelId'].includes(key)) ||
     !['off', ...LANGUAGE_PACKS.filter((p) => p.speechReady).map((p) => p.id)].includes(
       value.speech,
     ) ||
     !['off', 'auto', 'auto-europe', ...LANGUAGE_PACKS.map((p) => p.id)].includes(
       value.recognition,
     ) ||
-    (value.speech === 'off' && value.recognition === 'off')
+    (value.speech === 'off' && value.recognition === 'off') ||
+    (value.modelId !== undefined && johnnyVoiceModel(value.speech, value.modelId)?.id !== value.modelId)
   )
     throw new Error('Choose a supported voice or recognition language.');
-  return { speech: value.speech, recognition: value.recognition };
+  return { speech: value.speech, recognition: value.recognition, ...(value.modelId && { modelId: value.modelId }) };
 }
 
 /** Only the named voice attachment from an actual stable Capri release is accepted. */
@@ -93,9 +95,14 @@ export async function installSpeechComponents(
     recognitionReady = recognitionModelsInstalled,
     ownerStamp = () => processStartedAt(process.pid),
     platform = process.platform,
+    voiceCharacter = 'capri',
+    prepareCharacterVoice,
   } = {},
 ) {
   selection = speechComponentSelection(selection);
+  const stockVoice = selection.modelId === JOHNNY_STOCK_VOICE.id;
+  if (selection.modelId && voiceCharacter !== 'johnny')
+    throw new Error('Choose a voice available for this character in Spoken replies.');
   if (!path.isAbsolute(root))
     throw new Error('Speech installation requires an absolute Capri folder.');
   signal?.throwIfAborted();
@@ -107,7 +114,15 @@ export async function installSpeechComponents(
   const report = (patch) => emit({ stage, ...patch });
   try {
     const config = readJson(path.join(root, 'config/companion-asr.json'));
-    const needVoice = selection.speech !== 'off' && !voiceReady(root, selection.speech);
+    if (selection.speech !== 'off' && prepareCharacterVoice) {
+      stage = 'voice-pack';
+      report({ progress: null, message: null });
+      await prepareCharacterVoice(signal);
+      signal?.throwIfAborted();
+    }
+    const voiceInstalled = () => voiceReady(root, selection.speech, voiceCharacter, platform, selection.modelId);
+    const needVoice = selection.speech !== 'off' && !voiceInstalled();
+    const johnnyRussian = needVoice && !stockVoice && voiceCharacter === 'johnny' && selection.speech === 'ru';
     const needAsr =
       selection.recognition !== 'off' && !recognitionReady(root, selection.recognition, config);
     if (!needVoice && !needAsr) return;
@@ -116,7 +131,7 @@ export async function installSpeechComponents(
         code: 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
       });
     let rocmVoice = false;
-    if (needVoice) {
+    if (needVoice && !johnnyRussian) {
       const detected = await hardware();
       signal?.throwIfAborted();
       const gpuError = windowsVoiceGpuError(detected);
@@ -126,6 +141,8 @@ export async function installSpeechComponents(
     const { requiredBytes } = estimateSpeechStorage(
       {
         speechLanguage: needVoice ? selection.speech : 'off',
+        stockVoice,
+        ...(johnnyRussian && { voiceMode: 'qwen-ru' }),
         recognition: needAsr ? selection.recognition : 'off',
       },
       { rocmVoice },
@@ -163,6 +180,7 @@ export async function installSpeechComponents(
       'packages/installer/windows/archive.ps1': 'archive',
       'tools/setup/setup-voice-training.ps1': 'voice',
       'tools/setup/setup-multilingual-voice.ps1': 'multilingual',
+      'tools/setup/setup-qwen-tts.ps1': 'qwen',
       'tools/setup/setup-streaming-asr.ps1': 'recognition-en',
       'tools/setup/setup-multilingual-asr.ps1': 'recognition-multi',
       'tools/setup/setup-fast-multilingual-asr.ps1': 'recognition-fast-multi',
@@ -249,7 +267,7 @@ export async function installSpeechComponents(
                 : 'setup-multilingual-asr.ps1'),
         ),
       );
-    if (needVoice) {
+    if (needVoice && !prepareCharacterVoice && !stockVoice) {
       await step('voice-pack', async () => {
         const settings = readJson(path.join(root, 'config/companion-voice.json'));
         const expected = readJson(path.join(root, 'config/voice-upstream.json')).model;
@@ -308,20 +326,26 @@ export async function installSpeechComponents(
         settings.profileDir = importVoicePack(folder, root, expected, { bundled: true });
         writeJsonAtomic(path.join(root, 'config/companion-voice.json'), settings);
       });
+    }
+    if (johnnyRussian) {
+      await step('voice-models', () =>
+        ps('tools/setup/setup-qwen-tts.ps1', ['-Russian', '-SharedModelOnly']),
+      );
+    } else if (needVoice) {
       await step('voice-runtime', async () => {
         await runtime('git', '.runtime/git/cmd/git.exe');
         await ps(
           'tools/setup/setup-voice-training.ps1',
-          selection.speech === 'en' ? [] : ['-DependenciesOnly'],
+          selection.speech === 'en' && !stockVoice ? [] : ['-DependenciesOnly'],
         );
       });
-      if (selection.speech !== 'en')
+      if (selection.speech !== 'en' || stockVoice)
         await step('voice-models', () =>
-          ps('tools/setup/setup-multilingual-voice.ps1', ['-Language', selection.speech]),
+          ps('tools/setup/setup-multilingual-voice.ps1', stockVoice ? ['-Language', 'all', '-StockVoice'] : ['-Language', selection.speech]),
         );
     }
     await step('verify', async () => {
-      if (selection.speech !== 'off' && !voiceReady(root, selection.speech))
+      if (selection.speech !== 'off' && !voiceInstalled())
         throw new Error(
           'Voice files are still incomplete. Retry installation or save a diagnostic report.',
         );

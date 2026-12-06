@@ -25,15 +25,15 @@ export function portraitSignature(pixels) {
     for (let column = 0; column < portraitGrid; column++) {
       const index = row * portraitGrid + column;
       if (column + 1 < portraitGrid) {
-        if (values[index] > values[index + 1] + 1) hash[bit >> 3] |= 1 << bit % 8;
+        if (values[index] > values[index + 1] + 1) hash[bit >> 3] |= 1 << (bit % 8);
         bit++;
       }
       if (row + 1 < portraitGrid) {
-        if (values[index] > values[index + portraitGrid] + 1) hash[bit >> 3] |= 1 << bit % 8;
+        if (values[index] > values[index + portraitGrid] + 1) hash[bit >> 3] |= 1 << (bit % 8);
         bit++;
       }
       if (row + 1 < portraitGrid && column + 1 < portraitGrid) {
-        if (values[index] > values[index + portraitGrid + 1] + 1) hash[bit >> 3] |= 1 << bit % 8;
+        if (values[index] > values[index + portraitGrid + 1] + 1) hash[bit >> 3] |= 1 << (bit % 8);
         bit++;
       }
     }

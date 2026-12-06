@@ -6,6 +6,10 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { localTestInference } from './local-test-inference.mjs';
+const inferenceUrl = localTestInference('http://127.0.0.1:11435');
+const models = (process.env.CAPRI_VERIFY_CODING_MODELS ?? 'gemma4:e2b,qwen3.5:9b').split(',');
+assert(models.length <= 5 && models.every((model) => /^[\w][\w.:-]{1,80}$/u.test(model)));
 const root = process.cwd(),
   reports = path.join(root, '.runtime/overnight-coding-models');
 mkdirSync(reports, { recursive: true });
@@ -15,7 +19,7 @@ mkdirSync(projects, { recursive: true });
 const testSource = `const{test}=require('node:test');const assert=require('node:assert/strict');const{clamp}=require('./math.cjs');test('inside',()=>assert.equal(clamp(5,1,10),5));test('low',()=>assert.equal(clamp(-3,0,10),0));test('high',()=>assert.equal(clamp(20,0,10),10));test('invalid',()=>assert.throws(()=>clamp(5,10,1),RangeError));`;
 const hash = (value) => createHash('sha256').update(value).digest('hex'),
   report = { cases: [] };
-for (const model of ['gemma4:e2b', 'qwen3.5:9b']) {
+for (const model of models) {
   const workspace = mkdtempSync(
     path.join(projects, model.startsWith('gemma') ? 'small-' : 'large-'),
   );
@@ -37,7 +41,7 @@ for (const model of ['gemma4:e2b', 'qwen3.5:9b']) {
   report.cases.push(row);
   const agent = new CodingAgent({
     service,
-    url: 'http://127.0.0.1:11435',
+    url: inferenceUrl,
     model,
     params: { num_ctx: 8192, num_thread: 8 },
     observe: ({ action, error }) => {
@@ -80,10 +84,11 @@ for (const model of ['gemma4:e2b', 'qwen3.5:9b']) {
   } finally {
     row.elapsedMs = Math.round(performance.now() - started);
     writeFileSync(path.join(folder, 'report.json'), JSON.stringify(report, null, 2));
-    await fetch('http://127.0.0.1:11435/api/generate', {
+    await fetch(inferenceUrl + '/api/generate', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model, keep_alive: 0, stream: false }),
+      signal: AbortSignal.timeout(6000),
     }).catch(() => {});
   }
   console.log(model + ' · ' + (row.passed ? 'PASSED' : 'FAILED'));

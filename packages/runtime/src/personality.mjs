@@ -68,13 +68,13 @@ export function defaultPersonality(sourceDirectory = path.join(paths.config, 'wo
 }
 
 /** Reads exactly one live source; retired prompt files are never fallback context. */
-export function readPersonality(workspace) {
+export function readPersonality(workspace, factory) {
   const file = path.join(workspace, PERSONALITY_FILE);
-  return existsSync(file) ? readText(file) || defaultPersonality() : defaultPersonality();
+  return (existsSync(file) && readText(file)) || factory || defaultPersonality();
 }
 
-export function savePersonality(workspace, text) {
-  const value = validatePersonality(text) || defaultPersonality();
+export function savePersonality(workspace, text, factory) {
+  const value = validatePersonality(text) || factory || defaultPersonality();
   writePersonality(workspace, value);
   return value;
 }
@@ -95,12 +95,16 @@ export function initializePersonality(
   workspace,
   {
     backupDirectory = path.join(paths.data, 'config-backups/persona'),
-    previousDefaults = [
-      'f8f91991d946041b09b2a7eb0c7bf7aaf6beadb983fda88e09033416173c01ab',
-      '8a6b02747e845dc989bb7f4757d55e24ded11814823bf763bd4f51760f4dfa8d',
-      '5078b2d39296c052ba32a0ac127ab87da724d26b6888fb1d160a719ecda2412a',
-      '96a6efd4e7368adf48032a5f8364f90180924d07b2bc1cbcceefce642f9f291f',
-    ],
+    factory,
+    previousPersonalities = [],
+    previousDefaults = factory
+      ? []
+      : [
+          'f8f91991d946041b09b2a7eb0c7bf7aaf6beadb983fda88e09033416173c01ab',
+          '8a6b02747e845dc989bb7f4757d55e24ded11814823bf763bd4f51760f4dfa8d',
+          '5078b2d39296c052ba32a0ac127ab87da724d26b6888fb1d160a719ecda2412a',
+          '96a6efd4e7368adf48032a5f8364f90180924d07b2bc1cbcceefce642f9f291f',
+        ],
   } = {},
 ) {
   mkdirSync(workspace, { recursive: true });
@@ -128,8 +132,9 @@ export function initializePersonality(
   const stockHash = createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
   // Refresh recognized factory profiles while preserving owner edits.
   const refreshStock =
-    previousDefaults.includes(stockHash) &&
-    text.replace(/\r\n/g, '\n') !== defaultPersonality().replace(/\r\n/g, '\n');
+    (previousPersonalities.includes(text.replace(/\r\n/g, '\n')) ||
+      previousDefaults.includes(stockHash)) &&
+    text.replace(/\r\n/g, '\n') !== (factory ?? defaultPersonality()).replace(/\r\n/g, '\n');
   const original = existsSync(current) && text ? readFileSync(current, 'utf8') : null;
   const updated = original === null ? null : updateFactoryExample(original);
   const refreshExample = updated !== original;
@@ -150,7 +155,7 @@ export function initializePersonality(
   if (created) {
     try {
       if (refreshExample && !refreshStock) writePersonality(workspace, updated);
-      else savePersonality(workspace, refreshStock ? '' : text);
+      else savePersonality(workspace, refreshStock ? '' : text, factory);
     } catch (error) {
       // An optional stock refresh must not prevent startup on a read-only file.
       if (!(refreshStock || refreshExample) || !['EPERM', 'EACCES'].includes(error.code))

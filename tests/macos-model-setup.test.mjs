@@ -58,7 +58,7 @@ test('a local first run displays the pinned chat and memory sizes before downloa
   assert.equal(f.pulls.length, 2);
 });
 
-test('API mode asks only for missing memory, and Later leaves storage untouched', async () => {
+test('API mode asks only for optional memory, and Later permits chat without changing storage', async () => {
   const f = fixture();
   assert.equal(
     await f.run({
@@ -69,12 +69,31 @@ test('API mode asks only for missing memory, and Later leaves storage untouched'
         return { response: options.cancelId };
       },
     }),
-    false,
+    true,
   );
   assert.deepEqual(f.pulls, []);
   assert.deepEqual(f.updates, []);
   assert.equal(await f.run({ localChat: false }), true);
   assert.deepEqual(f.pulls, [settings.embeddingModel]);
+});
+
+test('an API first run with memory disabled requires no local downloads', async () => {
+  const f = fixture();
+  assert.equal(await f.run({ localChat: false, warmMemory: false }), true);
+  assert.deepEqual(f.requests, []);
+  assert.deepEqual(f.pulls, []);
+});
+
+test('LFM3 first-run consent includes the projector only for the vision profile', async () => {
+  for (const [model, size] of [
+    ['lfm3:1.7b-qad', '1.05 GB'],
+    ['lfm3-vl:2b', '1.30 GB'],
+  ]) {
+    const f = fixture([settings.embeddingModel]);
+    assert.equal(await f.run({ settings: { ...settings, model } }), true);
+    assert.deepEqual(f.pulls, [model]);
+    assert.ok(f.requests[0].detail.includes(`${model} · ${size}`));
+  }
 });
 
 test('an existing custom model can start but a missing one is never fetched', async () => {
@@ -111,14 +130,14 @@ test('cancelling the native sheet or pausing a transfer stops subsequent pulls',
   assert.deepEqual(f.pulls, [settings.model]);
 });
 
-test('a failed second transfer can retry without re-downloading completed weights', async () => {
+test('a failed memory transfer permits chat and can retry without re-downloading weights', async () => {
   const f = fixture();
   const pull = f.store.pull;
   f.store.pull = async (name, options) => {
     if (name === settings.embeddingModel) throw new Error('Not enough free disk space.');
     return pull(name, options);
   };
-  await assert.rejects(f.run(), /free disk space.+Reconnect/);
+  assert.equal(await f.run(), true);
   f.store.pull = pull;
   assert.equal(await f.run(), true);
   assert.deepEqual(f.pulls, [settings.model, settings.embeddingModel]);

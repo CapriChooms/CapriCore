@@ -5,19 +5,12 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
-import {
-  root,
-  nodePath,
-  llamaPath,
-  openclawPath,
-  settings,
-  managedProcess,
-  runtime,
-} from '../src/index.mjs';
+import { root, nodePath, llamaPath, openclawPath, settings, runtime } from '../src/index.mjs';
 import { probeHardware } from '../src/hardware/probe.mjs';
 import { MODEL_CHOICES } from '../src/hardware/model-catalog.mjs';
 import { recommendProfile } from '../src/hardware/profiles.mjs';
 import { startDesktop } from '../src/desktop-launcher.mjs';
+import { managedProcesses } from '../src/host/processes.mjs';
 
 const args = process.argv.slice(2),
   command = args[0] ?? 'help';
@@ -43,12 +36,7 @@ try {
       ),
     );
   } else if (command === 'setup') {
-    if (
-      managedProcess('desktop') ||
-      managedProcess('capri') ||
-      managedProcess('llama') ||
-      managedProcess('ollama')
-    )
+    if ((await managedProcesses(['desktop', 'capri', 'llama', 'ollama'])).size)
       throw new Error(
         'Stop Capri with npm stop before changing model profiles. Existing settings were preserved.',
       );
@@ -130,5 +118,5 @@ try {
   else throw new Error('Unknown command: ' + command);
 } catch (error) {
   console.error('Capri: ' + error.message);
-  process.exitCode = 1;
+  process.exitCode = error.code === 'CAPRI_DESKTOP_EXIT' ? error.exitCode : 1;
 }

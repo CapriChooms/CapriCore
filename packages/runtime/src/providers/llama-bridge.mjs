@@ -5,10 +5,12 @@ import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { modelPreparationErrors } from './model-residency.mjs';
+import { isLfm3Model, LFM3_CHAT_SAMPLING } from '../config/context-policy.mjs';
 
 const invalid = (message) => Object.assign(new Error(message), { status: 400 });
 const unavailable = (message) => Object.assign(new Error(message), { status: 503 });
 const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
+const nativeReadFailures = new Set(['CAPRI_LLAMA_CPU_LOAD_FAILED', 'CAPRI_LLAMA_GPU_LOAD_FAILED']);
 
 function json(response, value, status = 200) {
   response.writeHead(status, jsonHeaders).end(JSON.stringify(value));
@@ -106,6 +108,7 @@ function nativeMessages(messages) {
 
 export function llamaChatBody(input, { legacy, config, model }) {
   const options = input.options ?? {};
+  const sampling = isLfm3Model(model.name) ? LFM3_CHAT_SAMPLING : {};
   const body = {
     model: model.name,
     messages: nativeMessages(input.messages),
@@ -127,7 +130,7 @@ export function llamaChatBody(input, { legacy, config, model }) {
     'frequency_penalty',
     'presence_penalty',
   ]) {
-    const value = options[key] ?? input[key] ?? config.generation?.[key];
+    const value = options[key] ?? input[key] ?? sampling[key] ?? config.generation?.[key];
     if (Number.isFinite(value)) body[key] = value;
   }
   const stop = options.stop ?? input.stop;
@@ -153,9 +156,21 @@ export function llamaChatBody(input, { legacy, config, model }) {
 
 function metrics(packet) {
   const { usage, timings } = packet;
+  const processed = timings?.prompt_n;
+  const cached = usage?.prompt_tokens_details?.cached_tokens ?? timings?.cache_n;
+  const hasProcessed = Number.isSafeInteger(processed) && processed >= 0;
+  const hasCached = Number.isSafeInteger(cached) && cached >= 0;
   return {
-    prompt_eval_count: usage?.prompt_tokens ?? timings?.prompt_n ?? 0,
-    eval_count: usage?.completion_tokens ?? timings?.predicted_n ?? 0,
+    ...(Number.isSafeInteger(usage?.prompt_tokens)
+      ? { prompt_eval_count: usage.prompt_tokens }
+      : hasProcessed && hasCached
+        ? { prompt_eval_count: processed + cached }
+        : {}),
+    ...(hasProcessed ? { prompt_processed_count: processed } : {}),
+    ...(hasCached ? { prompt_eval_cached_count: cached } : {}),
+    ...(Number.isSafeInteger(usage?.completion_tokens ?? timings?.predicted_n)
+      ? { eval_count: usage?.completion_tokens ?? timings.predicted_n }
+      : {}),
     ...(Number.isFinite(timings?.prompt_ms)
       ? { prompt_eval_duration: Math.round(timings.prompt_ms * 1e6) }
       : {}),
@@ -194,6 +209,10 @@ async function writeLine(res, value, signal) {
 
 async function legacyStream(upstream, res, model, signal, generate) {
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+  // LFM can emit an orphan </think> after an apparent answer. OpenClaw's final
+  // scrub then drops the prefix, which an append-only chat stream cannot undo.
+  const holdVisible = !generate && isLfm3Model(model);
+  let visible = '';
   let buffer = '',
     finish,
     info = {};
@@ -228,6 +247,12 @@ async function legacyStream(upstream, res, model, signal, generate) {
           throw unavailable('Local tool arguments exceed their limit.');
       }
       const message = legacyMessage({ ...delta, tool_calls: undefined });
+      if (holdVisible && message.content) {
+        visible += message.content;
+        if (visible.length > 2 * 1024 ** 2)
+          throw unavailable('Local model reply exceeds its limit.');
+        message.content = '';
+      }
       if (message.content || message.thinking)
         await writeLine(
           res,
@@ -240,6 +265,15 @@ async function legacyStream(upstream, res, model, signal, generate) {
     }
   }
   if (!finish) throw unavailable('The local model stream ended early.');
+  if (visible) {
+    if (visible.includes('<')) {
+      const { stripReasoningTagsFromText } = await import('openclaw/plugin-sdk/text-chunking');
+      visible = stripReasoningTagsFromText(visible, { recoverUnclosed: false });
+    }
+    if (visible) await writeLine(res, stamp(model, {
+      message: legacyMessage({ content: visible }), done: false,
+    }), signal);
+  }
   if (tools.length)
     await writeLine(
       res,
@@ -295,8 +329,11 @@ export function createLlamaBridge({ store, workers, config, version, configurati
     )
       return json(res, { error: 'Local inference is restricted to Capri.' }, 403);
     const abort = new AbortController();
-    res.on('close', () => abort.abort());
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
     const { signal } = abort;
+    let model;
     try {
       const method = req.method,
         route = req.url;
@@ -325,6 +362,7 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         res.writeHead(200, { 'content-type': 'application/x-ndjson' });
         res.flushHeaders();
         await store.pull(input.model ?? input.name, {
+          repair: input.repair === true,
           signal,
           onProgress: (progress) => {
             if (!signal.aborted) res.write(JSON.stringify(progress) + '\n');
@@ -353,7 +391,7 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         await workers.unload(input.model);
         return json(res, stamp(input.model, { done: true, done_reason: 'unload' }));
       }
-      const model = store.get(input.model);
+      model = store.get(input.model);
       if (route === '/api/show') return json(res, store.describe(model));
       if (['/api/embed', '/api/embeddings', '/v1/embeddings'].includes(route)) {
         const source = input.input ?? input.prompt;
@@ -425,6 +463,19 @@ export function createLlamaBridge({ store, workers, config, version, configurati
       }, () => !res.headersSent && !res.destroyed);
     } catch (error) {
       if (signal.aborted || res.destroyed) return;
+      if (
+        !res.headersSent && model && typeof store.verify === 'function' &&
+        (nativeReadFailures.has(error.code) ||
+          (req.url === '/api/show' && /GGUF (?:header|metadata|array|value)/.test(error.message)))
+      ) {
+        const verification = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+        const verified = await store.verify(model, { signal: verification }).catch(() => null);
+        if (signal.aborted || res.destroyed) return;
+        if (verified && model.files.some(({ sha256 }) => !verified.has(sha256)))
+          error = Object.assign(new Error(modelPreparationErrors.CAPRI_LOCAL_MODEL_CORRUPT), {
+            code: 'CAPRI_LOCAL_MODEL_CORRUPT', status: 503,
+          });
+      }
       const status = Number.isInteger(error.status) ? error.status : 503;
       const message = routeError(error, status, req.url);
       if (res.headersSent) res.end(JSON.stringify({ error: message }) + '\n');

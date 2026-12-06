@@ -23,6 +23,7 @@ const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const binary = (command, args, options) =>
   execFileSync(command, args, { encoding: 'utf8', ...options });
 const id = 'org.caprichooms.capri';
+const productName = 'CapriCore';
 
 function packageSources(payload, candidates) {
   for (const name of candidates) {
@@ -102,8 +103,8 @@ function editPlist(plist, entries) {
 function brandBundle(contents, version) {
   const plist = path.join(contents, 'Info.plist');
   editPlist(plist, {
-    CFBundleDisplayName: 'Capri',
-    CFBundleName: 'Capri',
+    CFBundleDisplayName: productName,
+    CFBundleName: productName,
     CFBundleExecutable: 'Capri',
     CFBundleIdentifier: id,
     CFBundleShortVersionString: version,
@@ -111,9 +112,10 @@ function brandBundle(contents, version) {
     CFBundleIconFile: 'Capri.icns',
     LSApplicationCategoryType: 'public.app-category.productivity',
     LSMinimumSystemVersion: '13.5',
-    NSMicrophoneUsageDescription: 'Capri uses your microphone when you enable voice input.',
-    NSCameraUsageDescription: 'Capri uses your camera when you enable the call camera.',
-    NSAudioCaptureUsageDescription: 'Capri captures system audio when you enable audio listening.',
+    NSMicrophoneUsageDescription: 'CapriCore uses your microphone when you enable voice input.',
+    NSCameraUsageDescription: 'CapriCore uses your camera when you enable the call camera.',
+    NSAudioCaptureUsageDescription:
+      'CapriCore captures system audio when you enable audio listening.',
   });
   binary('/usr/bin/plutil', ['-remove', 'ElectronAsarIntegrity', plist]);
   renameSync(path.join(contents, 'MacOS/Electron'), path.join(contents, 'MacOS/Capri'));
@@ -122,7 +124,8 @@ function brandBundle(contents, version) {
     (name) => name.startsWith('Electron Helper') && name.endsWith('.app'),
   )) {
     const from = path.basename(entry, '.app');
-    const to = from.replace('Electron', 'Capri');
+    // Electron discovers rebranded helper bundles using the main CFBundleName.
+    const to = from.replace(/^Electron/, productName);
     const helper = path.join(frameworks, entry, 'Contents');
     editPlist(path.join(helper, 'Info.plist'), {
       CFBundleIdentifier: id + '.helper' + (from.match(/\((\w+)\)/)?.[1].toLowerCase() ?? ''),
@@ -141,7 +144,7 @@ function brandBundle(contents, version) {
 export function buildMacApp({ llamaArchive, files } = {}) {
   const pin = readFileSync(path.join(root, '.node-version'), 'utf8').trim();
   if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.versions.node !== pin)
-    throw new Error('Build Capri.app natively on Apple Silicon with Node ' + pin);
+    throw new Error('Build CapriCore.app natively on Apple Silicon with Node ' + pin);
   const pkg = json(path.join(root, 'package.json'));
   const dist = path.join(root, 'node_modules/electron/dist');
   if (
@@ -163,7 +166,7 @@ export function buildMacApp({ llamaArchive, files } = {}) {
   if (!lstatSync(release).isDirectory())
     throw new Error('Release staging must be a regular directory');
   const stage = mkdtempSync(path.join(release, 'macos-arm64-'));
-  const app = path.join(stage, 'Capri.app');
+  const app = path.join(stage, productName + '.app');
   const contents = path.join(app, 'Contents');
   const resources = path.join(contents, 'Resources');
   const payload = path.join(resources, 'capri');
@@ -197,7 +200,7 @@ export function buildMacApp({ llamaArchive, files } = {}) {
       path.join(entry, 'package.json'),
       JSON.stringify({
         name: 'capri',
-        productName: 'Capri',
+        productName,
         version: pkg.version,
         type: 'module',
         main: 'macos-bootstrap.mjs',

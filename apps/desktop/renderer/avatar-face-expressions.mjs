@@ -127,6 +127,30 @@ const dozing = face([1, 1], 'softSmile');
 const sleepy = faceFrames.sleepy;
 const winkOpen = { ...face([0, 0], 'smirk', [1.2, 0]), wink: true };
 
+const sulking = face([0.3, 0.48], 'frown', [-5.1, 3.8]);
+export const tapExpressions = { sulking };
+export const tapAnimations = {
+  tapAnnoyed: timeline([
+    [0, faceFrames.neutral],
+    [145, face([0.55, 0.72], 'pressed', [1.5, -0.7])],
+    [320, faceFrames.annoyed],
+    [780, faceFrames.annoyed],
+    [1050, faceFrames.neutral],
+  ]),
+  tapSulk: timeline([
+    [0, faceFrames.annoyed],
+    [150, face([0.54, 0.62], 'pressed', [2.4, -0.4])],
+    [300, face([1, 1], 'frown', [-0.8, 1.2])],
+    [570, sulking],
+  ]),
+  tapRecover: timeline([
+    [0, sulking],
+    [200, face([0.63, 0.63], 'softSmile', [-1, 1.2])],
+    [395, faceFrames.happy],
+    [680, faceFrames.neutral],
+  ]),
+};
+
 export const faceAnimations = {
   blink: { duration: layeredBlinkDuration, sample: layeredBlinkPose },
   speech: animate([

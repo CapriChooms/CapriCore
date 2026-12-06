@@ -26,6 +26,7 @@ export const voiceApiErrorMessage = (error) =>
 export class ExternalTtsPanel {
   constructor({ api, ui }) {
     Object.assign(this, { api, ui });
+    this.characterId = 'capri';
     this.previewGeneration = 0;
     this.outputDevice = '';
     this.panel = document.createElement('section');
@@ -51,7 +52,7 @@ export class ExternalTtsPanel {
           <div><label for="tts-api-model">Provider model ID</label><input id="tts-api-model" type="text" placeholder="gpt-4o-mini-tts" spellcheck="false" autocomplete="off" maxlength="200"></div>
           <div><label for="tts-api-voice">Voice name or ID</label><input id="tts-api-voice" type="text" placeholder="coral" spellcheck="false" autocomplete="off" maxlength="128"></div>
         </div>
-        <p class="settings-help" data-inline-help>Use a voice supported by your provider. A cloud voice may sound different from Capri.</p>
+        <p id="tts-api-voice-help" class="settings-help" data-inline-help>Use a voice supported by your provider. A cloud voice may sound different from Capri.</p>
         <details id="tts-api-advanced" class="tts-advanced"><summary>Server address</summary>
           <label for="tts-api-url">API base URL</label><input id="tts-api-url" type="url" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off">
           <p class="settings-help" data-inline-help>Use the provider's API address, not its website address.</p>
@@ -87,7 +88,7 @@ export class ExternalTtsPanel {
       this.get('voice').value = provider === 'openai' ? EXTERNAL_TTS_DEFAULTS.voice : '';
       this.get('key').value = '';
       this.get('advanced').open = provider === 'compatible';
-      this.get('voice-options').open = provider !== 'openai';
+      this.get('voice-options').open = this.characterId !== 'capri' || provider !== 'openai';
       this.examples();
       this.edited();
     };
@@ -310,7 +311,8 @@ export class ExternalTtsPanel {
     ])
       this.get(field).value = value[key];
     this.get('advanced').open = this.get('provider').value === 'compatible';
-    this.get('voice-options').open = this.get('provider').value !== 'openai';
+    this.get('voice-help').hidden = this.characterId !== 'capri';
+    this.get('voice-options').open = this.characterId !== 'capri' || this.get('provider').value !== 'openai';
     this.get('key').value = '';
     this.notice = value.loadError
       ? { text: 'Saved voice API access could not be read. Save the key again.', tone: 'error' }

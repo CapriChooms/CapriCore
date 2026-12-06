@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -61,7 +61,7 @@ async function tourTargets(settings) {
         catalog: Boolean(target?.closest('#catalog-list')),
         permission: Boolean(
           target?.matches('#catalog-list input[type="checkbox"]') &&
-            !dialog.querySelector('.guide-spotlight').hidden,
+          !dialog.querySelector('.guide-spotlight').hidden,
         ),
       });
       next.click();

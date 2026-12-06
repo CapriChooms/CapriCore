@@ -12,6 +12,10 @@ export async function request(
     if (error) throw error;
     throw new Error(`HTTP ${response.status} from ${new URL(url).origin}`);
   }
+  return readResponseJson(response, maxBytes);
+}
+
+export async function readResponseJson(response, maxBytes) {
   const reader = response.body?.getReader();
   if (!reader) return null;
   const chunks = [];
@@ -27,6 +31,8 @@ export async function request(
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
+  } finally {
+    reader.releaseLock();
   }
   const text = Buffer.concat(chunks).toString('utf8');
   return text ? JSON.parse(text) : null;

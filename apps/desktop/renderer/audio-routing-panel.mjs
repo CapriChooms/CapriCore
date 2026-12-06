@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { readInterfaceSoundVolume, saveInterfaceSoundVolume } from './interface-sounds.mjs';
+
 const routeNames = ['microphone', 'speaker', 'music', 'system', 'call'];
 
 function audioOption(value, label) {
@@ -9,7 +11,7 @@ function audioOption(value, label) {
 }
 
 export class AudioRoutingPanel {
-  constructor({ api, ui, onError, onOpenSettings }) {
+  constructor({ api, ui, onError, onOpenSettings, interfaceSounds }) {
     Object.assign(this, { api, ui, onError, onOpenSettings });
     this.panel = document.createElement('section');
     this.panel.id = 'audio-routing-panel';
@@ -23,6 +25,13 @@ export class AudioRoutingPanel {
           <button type="button" id="audio-routing-refresh">Refresh devices</button>
           <p id="audio-routing-status" role="status" data-untranslated></p>
         </div>
+        <section class="settings-card">
+          <div class="call-voice-volume">
+            <label for="interface-sound-volume">Interface sound volume</label>
+            <output for="interface-sound-volume" id="interface-sound-volume-value" data-untranslated></output>
+            <input type="range" id="interface-sound-volume" min="0" max="100" step="1">
+          </div>
+        </section>
         <section class="settings-card">
           <h3>Microphone</h3>
           <label for="audio-route-microphone">Microphone input</label>
@@ -67,6 +76,19 @@ export class AudioRoutingPanel {
     this.volumeValue = this.panel.querySelector('#audio-route-volume-value');
     this.volume.oninput = () => this.renderVolumeValue();
     this.volume.onchange = () => void this.saveVolume(this.volume.valueAsNumber);
+    this.interfaceVolume = this.panel.querySelector('#interface-sound-volume');
+    this.interfaceVolumeValue = this.panel.querySelector('#interface-sound-volume-value');
+    this.interfaceVolume.value = readInterfaceSoundVolume();
+    this.interfaceVolume.oninput = () => {
+      interfaceSounds.setVolume(this.interfaceVolume.valueAsNumber);
+      this.renderVolumeValue();
+    };
+    this.interfaceVolume.onchange = () => {
+      const value = this.interfaceVolume.valueAsNumber;
+      saveInterfaceSoundVolume(value);
+      interfaceSounds.setVolume(value);
+      void interfaceSounds.play('button-press');
+    };
     this.refresh.onclick = () => void this.open();
     for (const [route, select] of Object.entries(this.selects))
       select.onchange = () => void this.save(route, select.value);
@@ -135,17 +157,15 @@ export class AudioRoutingPanel {
       ? [this.ui.text(readiness), callOutput.ready && callDevice].filter(Boolean).join(' · ')
       : '';
     this.volumeControl.hidden = !Number.isFinite(voiceVolume) || !this.api.setVoiceVolume;
-    if (!this.volumeControl.hidden) {
-      this.volume.value = voiceVolume;
-      this.renderVolumeValue();
-    }
+    if (!this.volumeControl.hidden) this.volume.value = voiceVolume;
+    this.renderVolumeValue();
     this.renderPending();
   }
 
   renderVolumeValue() {
-    this.volumeValue.value = new Intl.NumberFormat(this.ui.language, { style: 'percent' }).format(
-      this.volume.valueAsNumber / 100,
-    );
+    const percent = new Intl.NumberFormat(this.ui.language, { style: 'percent' });
+    this.volumeValue.value = percent.format(this.volume.valueAsNumber / 100);
+    this.interfaceVolumeValue.value = percent.format(this.interfaceVolume.valueAsNumber / 100);
   }
 
   renderPending() {

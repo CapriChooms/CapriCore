@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   LANGUAGE_PACKS,
+  LINUX_VOICE_SETUP,
   NON_WINDOWS_SPEECH_SETUP,
   canRecoverVoiceOnCpu,
 } from './language-settings.mjs';
@@ -11,7 +12,8 @@ import {
 } from './local-audio-output.mjs';
 
 const usesVoiceCatalogInstaller = (model) =>
-  model?.backend === 'qwen3-tts' || model?.backend === 'breeze-tts';
+  model?.voiceIdentity !== 'character-adapter' &&
+  (model?.backend === 'qwen3-tts' || model?.backend === 'breeze-tts');
 
 export function voiceModelInstallLanguage(model, language) {
   // English Multilingual still needs the shared multilingual weights, not Turbo.
@@ -57,6 +59,7 @@ export class VoiceModelPanel {
       <label for="voice-model-language">Voice language</label><select id="voice-model-language"></select>
       <label for="voice-model-choice">Voice model</label><select id="voice-model-choice"></select>
       <p id="voice-model-details" class="settings-help"></p>
+      <button id="voice-model-open-api" type="button" hidden>Voice API</button>
       <div id="voice-model-breeze" hidden>
         <p class="settings-help" data-inline-help>Breeze supports English and Mandarin on Windows x64 with AVX2. Vulkan can use a compatible AMD, NVIDIA or Intel GPU. A graphics driver with Vulkan support is required.</p>
         <p id="voice-model-breeze-profile" class="settings-help" role="status" data-untranslated></p>
@@ -72,6 +75,7 @@ export class VoiceModelPanel {
       <div id="voice-model-rocm-actions" class="settings-actions" hidden><button id="voice-model-rocm" type="button">Install AMD ROCm acceleration</button></div>
       <p id="voice-model-rocm-help" class="settings-help" hidden></p>
       <p id="voice-model-install-status" role="status" aria-live="polite"></p>
+      <p id="voice-model-background-install" class="settings-help" hidden>Keep Capri open during installation. You can close this panel and return to view progress.</p>
       <button id="voice-model-cpu-alternative" type="button" data-untranslated hidden></button>
       <div id="voice-model-training">
         <h4>Capri voice training</h4>
@@ -100,6 +104,7 @@ export class VoiceModelPanel {
     this.get('choice').onchange = () => this.details();
     this.get('breeze-accept').onchange = () => this.details();
     this.get('cpu-alternative').onclick = () => this.openCpuVoice(this.get('language').value);
+    this.get('open-api').onclick = () => this.openVoiceApi?.();
     const action = (name, work) =>
       (this.get(name).onclick = async () => {
         this.get(name).disabled = true;
@@ -137,7 +142,8 @@ export class VoiceModelPanel {
     action('install', async () => {
       const requested = selection();
       const model = this.value.models.find((item) => item.id === requested.modelId);
-      if (model?.backend === 'espeak-ng' || !this.canInstall) return;
+      if (!model || model.backend === 'espeak-ng' ||
+          (!this.canInstall && !this.canInstallCharacterModel(model))) return;
       if (usesVoiceCatalogInstaller(model)) {
         if (model.backend === 'breeze-tts') {
           if (!this.get('breeze-accept').checked) return;
@@ -149,6 +155,7 @@ export class VoiceModelPanel {
           await api.installSpeech({
             speech: voiceModelInstallLanguage(model, requested.language),
             recognition: 'off',
+            ...(['standard', 'character-adapter'].includes(model.voiceIdentity) && { modelId: model.id }),
           }),
         );
     });
@@ -309,10 +316,25 @@ export class VoiceModelPanel {
   show(value) {
     const previousChoice = this.get('choice').value;
     this.value = value;
+    this.panel.hidden = value.characterId !== undefined && value.characterId !== 'capri' && !value.models.length;
     this.choices(previousChoice);
   }
   get canInstall() {
-    return (this.value?.platform ?? 'win32') === 'win32';
+    return (this.value?.platform ?? 'win32') === 'win32' &&
+      (this.value?.characterId === undefined || this.value.characterId === 'capri');
+  }
+  canInstallCharacterModel(model) {
+    return this.value?.platform === 'win32' && (model?.voiceIdentity === 'standard' ||
+      (model?.voiceIdentity === 'character-adapter' && model.packAvailable));
+  }
+  focusLanguage(language) {
+    const select = this.get('language');
+    if ([...select.options].some(({ value }) => value === language)) {
+      select.value = language;
+      this.choices();
+    }
+    this.panel.scrollIntoView({ block: 'nearest' });
+    select.focus({ preventScroll: true });
   }
   cpuVoice(language) {
     if (!this.canInstall) return undefined;
@@ -338,16 +360,18 @@ export class VoiceModelPanel {
     const choices = this.value.models.filter(
       (model) =>
         model.languages.includes(language) &&
-        (this.canInstall || model.backend === 'espeak-ng' || model.installed),
+        (this.canInstall || model.backend === 'espeak-ng' || model.installed || this.canInstallCharacterModel(model)),
     );
     this.get('choice').replaceChildren(
       ...choices.map((model) => {
-        const label = model.backend === 'espeak-ng' ? this.ui.text(model.name) : model.name;
+        const label = model.backend === 'espeak-ng' || model.voiceIdentity === 'standard'
+          ? this.ui.text(model.name) : model.name;
         const option = new Option(label ?? model.id, model.id);
         option.dataset.untranslated = '';
         return option;
       }),
     );
+    if (!choices.length) this.get('choice').append(new Option(this.ui.text('Unavailable'), ''));
     const desired =
       (choices.some(({ id }) => id === previousChoice) ? previousChoice : null) ??
       this.value.selections[language] ??
@@ -380,7 +404,7 @@ export class VoiceModelPanel {
     this.get('select').disabled =
       busy || !model?.installed || breezeUnavailable || (breeze && !this.value.breezeVoice);
     this.get('language').disabled = busy;
-    this.get('choice').disabled = busy;
+    this.get('choice').disabled = busy || !model;
     this.get('install').disabled =
       busy ||
       !model ||
@@ -388,7 +412,10 @@ export class VoiceModelPanel {
       Boolean(blocked) ||
       breezeUnavailable ||
       (breeze && !this.get('breeze-accept').checked);
-    this.get('install').hidden = Boolean(model?.installed || blocked) || !this.canInstall;
+    this.get('install').hidden = !model || Boolean(model.installed || blocked) ||
+      !(this.canInstall || this.canInstallCharacterModel(model));
+    this.get('open-api').hidden = Boolean(model?.installed || this.canInstallCharacterModel(model)) ||
+      (this.canInstall && Boolean(model));
     this.get('install-cancel').hidden = !installing;
     this.get('breeze').hidden = !breeze;
     this.get('training').hidden = breeze || !this.canInstall;
@@ -404,11 +431,13 @@ export class VoiceModelPanel {
           : 'Import a .breeze voice profile to use this model.',
       { name },
     );
-    const russianVoiceInstalled = model?.installed && model.id === 'qwen3-tts-1.7b-capri-ru';
+    const canAccelerate = this.canInstall ||
+      (this.value.platform === 'win32' && model?.voiceIdentity === 'character-adapter');
+    const russianVoiceInstalled = model?.installed && model.id === 'qwen3-tts-1.7b-capri-ru' && canAccelerate;
     const accelerated = russianVoiceInstalled && this.value.russianQwenCudaReady;
     const qwen = model?.backend === 'qwen3-tts';
     const rocmInstalled = qwen && this.value.qwenRocmReady;
-    const rocmOffered = qwen && this.canInstall && this.value.qwenRocmSupported;
+    const rocmOffered = qwen && canAccelerate && this.value.qwenRocmSupported;
     this.get('rocm-actions').hidden = !model?.installed || !rocmOffered || rocmInstalled;
     this.get('rocm').disabled = busy;
     this.get('rocm-help').hidden = !rocmInstalled && !rocmOffered;
@@ -433,12 +462,12 @@ export class VoiceModelPanel {
         : requiresGpuToInstall
           ? model.devices.filter((device) => device !== 'cpu')
           : model?.devices;
-    const identity = breeze
+    const identity = breeze || model?.voiceIdentity === 'standard'
       ? ''
       : ' · ' +
         (model?.training
           ? this.ui.text('Fine-tuning supported')
-          : model?.voiceIdentity === 'trained-capri-adapter'
+          : ['character-adapter', 'trained-capri-adapter'].includes(model?.voiceIdentity)
             ? 'LoRA'
             : this.ui.text('Capri reference voice'));
     this.get('details').textContent = system
@@ -448,10 +477,12 @@ export class VoiceModelPanel {
             : 'Install eSpeak NG with your Linux package manager, then reopen Spoken replies.',
         )
       : model
-        ? `${model.repository} · ${this.ui.text(model.installed ? 'Installed' : 'Not installed')}${identity} · ${devices.join(' / ')}${model.downloadBytes ? ` · ${this.ui.text('Model weights')} ≈ ${(model.downloadBytes / 1e9).toFixed(2)} GB` : ''}${model.minimumFreeBytes ? ` · ${this.ui.text('Required free space')} ≈ ${(model.minimumFreeBytes / 1e9).toFixed(1)} GB` : ''}${qwen && !accelerated && !rocmInstalled ? '. ' + this.ui.text('CPU speech is experimental and can be slower than real time.') : ''}`
-        : this.canInstall
-          ? ''
-          : this.ui.text(NON_WINDOWS_SPEECH_SETUP);
+        ? `${model.repository} · ${this.ui.text(model.installed ? 'Installed' : model.voiceIdentity === 'character-adapter' && !model.packAvailable ? 'Unavailable' : 'Not installed')}${identity} · ${devices.join(' / ')}${model.downloadBytes ? ` · ${this.ui.text('Model weights')} ≈ ${(model.downloadBytes / 1e9).toFixed(2)} GB` : ''}${model.minimumFreeBytes ? ` · ${this.ui.text('Required free space')} ≈ ${(model.minimumFreeBytes / 1e9).toFixed(1)} GB` : ''}${qwen && !accelerated && !rocmInstalled ? '. ' + this.ui.text('CPU speech is experimental and can be slower than real time.') : ''}`
+        : this.ui.text(this.value.platform === 'linux'
+          ? LINUX_VOICE_SETUP
+          : this.value.platform === 'darwin'
+            ? NON_WINDOWS_SPEECH_SETUP
+            : 'This language uses text replies. No matching spoken voice is available or voice is disabled.');
     const trainable = model?.id === 'chatterbox-turbo' && language === 'en';
     this.get('approve-train').hidden = !trainable;
     this.updateReviewButtons(busy);
@@ -467,9 +498,14 @@ export class VoiceModelPanel {
     this.get('apply').hidden = this.training?.phase !== 'review';
     this.get('preview').disabled = busy;
     this.get('apply').disabled = busy;
-    const install = this.canInstall
-      ? voiceModelInstallState(this.value, this.speech, model, language)
-      : { phase: 'idle' };
+    const accelerationInstall = (this.value.cuda || this.value.rocm) &&
+      this.value.installingModelId === model?.id && this.value.installingLanguage === language;
+    const install = accelerationInstall
+      ? this.value
+      : canAccelerate || this.canInstallCharacterModel(model)
+        ? voiceModelInstallState(this.value, this.speech, model, language) : { phase: 'idle' };
+    this.get('background-install').hidden =
+      this.value.phase !== 'installing' || !(this.value.cuda || this.value.rocm);
     const stages = {
       checking: 'Checking speech components…',
       python: 'Preparing speech installer…',

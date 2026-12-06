@@ -73,7 +73,7 @@ export function voiceApiPcm(bytes) {
   if (bytes.subarray(0, 4).toString() === 'RIFF') {
     if (bytes.subarray(8, 12).toString() !== 'WAVE') throw invalid();
     let format, audio;
-    for (let offset = 12; offset + 8 <= bytes.length; ) {
+    for (let offset = 12; offset + 8 <= bytes.length;) {
       const id = bytes.toString('ascii', offset, offset + 4),
         size = bytes.readUInt32LE(offset + 4);
       const start = offset + 8;

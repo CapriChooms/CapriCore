@@ -80,7 +80,7 @@ test('earlier messages are withheld only in fresh context mode', () => {
   assert.equal(turnHistory('true', snapshot), snapshot);
 });
 
-function service(freshContext) {
+function service(freshContext, options = {}) {
   const messages = [
     { role: 'user', turnId: 'a', text: 'earlier question', status: 'complete' },
     { role: 'assistant', turnId: 'a', text: 'earlier answer', status: 'complete' },
@@ -93,6 +93,7 @@ function service(freshContext) {
     persona: () => 'persona',
     store: { snapshot: () => messages, put() {}, warning: null },
     ...(freshContext ? { freshContext } : {}),
+    ...options,
   });
 }
 
@@ -107,10 +108,36 @@ test('the chat service follows the setting live, without a restart', () => {
   assert.equal(chat.turnHistory().length, 2);
 });
 
+test('fresh requests leave prior messages out of both model routes', async () => {
+  const text = 'What was the earlier question I told you?';
+  const answer = () => new Response(
+    'data: {"choices":[{"delta":{"content":"Fixture reply."}}]}\n\ndata: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+  for (const direct of [false, true]) {
+    let enabled = false;
+    let resets = 0;
+    const prompts = [];
+    const capture = (body) => {
+      prompts.push(JSON.stringify(body));
+      return answer();
+    };
+    const chat = service(() => enabled, {
+      ...(direct ? { npuDialogue: capture } : { fetchImpl: (_url, request) => capture(JSON.parse(request.body)) }),
+      resetContext: () => { resets++; },
+    });
+    await chat.send({ id: '00000000-0000-4000-8000-000000000001', text }, () => {});
+    enabled = true;
+    await chat.send({ id: '00000000-0000-4000-8000-000000000002', text }, () => {});
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[0], /earlier answer/u);
+    assert.doesNotMatch(prompts[1], /earlier answer/u);
+    assert.equal(resets, direct ? 0 : 1);
+  }
+});
+
 test('the model request and the settings panel are wired to the mode', () => {
   const chat = source('chat-service.mjs');
-  assert.match(chat, /desktopTurnContext\(interfaceState, this\.turnHistory\(fresh\)/);
-  assert.match(chat, /history: directSmallTalk \? \[\] : this\.turnHistory\(fresh\)/);
   assert.match(chat, /await this\.resetContext\?\.\(requestSignal\)[\s\S]+?const response = directDialogue/);
   const main = source('main.mjs');
   assert.match(main, /resetContext: resetFreshContext/);

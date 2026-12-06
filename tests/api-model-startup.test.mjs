@@ -36,18 +36,29 @@ async function fixture(options, verify) {
     startLlama: async (_rt, value) => {
       calls.push({ name: 'startLlama', options: value });
       options.afterOllama?.();
+      if (options.localStartError) throw options.localStartError;
       return { version: 'fixture' };
     },
-    startGateway: async () => calls.push({ name: 'startGateway' }),
-    stopManaged: () => assert.fail('Stopping services is outside startup verification'),
+    startGateway: async () => {
+      calls.push({ name: 'startGateway' });
+      if (options.gatewayError) throw options.gatewayError;
+    },
+    stopManaged: async (service) => {
+      calls.push({ name: 'stop:' + service });
+      if (!options.shutdownFailures)
+        assert.fail('Stopping services is outside startup verification');
+      if (options.shutdownFailures.includes(service))
+        throw new Error('Synthetic ' + service + ' shutdown failure');
+    },
     ensureNativeLanguageModel: async () => calls.push({ name: 'ensureNativeLanguageModel' }),
     ensureEmbeddingModel: async (_rt, value) => {
       calls.push({ name: 'ensureEmbeddingModel', options: value });
+      if (options.memoryError) throw options.memoryError;
       return value.inventory;
     },
-    managedProcess: () => {
+    managedProcess: (name) => {
       calls.push({ name: 'managedProcess' });
-      return null;
+      return name === 'llama' ? options.localMarker : null;
     },
     runCli: () => assert.fail('No real or synthetic CLI should be required'),
     readFileSync: () => assert.fail('No primed marker or owner file should be read'),
@@ -86,8 +97,14 @@ async function fixture(options, verify) {
     ['../context.mjs', 'export const runtime = () => f.rt; export const headers = () => ({});'],
     ['./services.mjs', functions('startLlama', 'startGateway', 'stopManaged')],
     ['../http.mjs', functions('request')],
-    ['./llama-admin.mjs', 'export const llamaAdminHeaders = () => ({ authorization: "Bearer fixture" });'],
-    ['../host/processes.mjs', functions('managedProcess')],
+    [
+      './llama-admin.mjs',
+      'export const llamaAdminHeaders = () => ({ authorization: "Bearer fixture" });',
+    ],
+    [
+      '../host/processes.mjs',
+      'export const managedProcessAsync = async (...args) => f.managedProcess(...args);',
+    ],
     ['../client.mjs', functions('runCli')],
     ['../host/paths.mjs', 'export const root = "C:/capri-isolated-no-files";'],
     ['node:fs', functions('readFileSync', 'writeFileSync')],
@@ -139,6 +156,35 @@ function noLanguageOrAgent(calls) {
     false,
   );
 }
+
+test('startup diagnostics distinguish a local service failure from a later gateway failure', async () => {
+  const localStartError = new Error('Synthetic local service failure');
+  const gatewayError = new Error('Synthetic gateway failure');
+  for (const [failure, options, expected] of [
+    [localStartError, { localStartError }, ['local-service']],
+    [
+      gatewayError,
+      { gatewayError },
+      ['local-service', 'language-model', 'model-inventory', 'memory-model', 'gateway-start'],
+    ],
+  ]) {
+    await fixture(
+      {
+        ...options,
+        remote: { enabled: false },
+        installed: ['fixture-language:latest', 'fixture-memory:latest'],
+      },
+      async ({ core, rt }) => {
+        const steps = [];
+        await assert.rejects(
+          core.startCore(rt, { onStep: (step) => steps.push(step) }),
+          (error) => error === failure,
+        );
+        assert.deepEqual(steps, expected);
+      },
+    );
+  }
+});
 
 test('default and enabled API skip starts core without local language preparation or agent priming', async () => {
   for (const skipLocalModelOnApi of [undefined, true]) {
@@ -236,7 +282,7 @@ test('API skip does not unload memory, similar aliases or unrelated resident mod
   }
 });
 
-test('failed or unconfirmed release aborts startup before gateway and warmups', async () => {
+test('failed or unconfirmed standby release leaves API chat usable and skips additional prewarming', async () => {
   for (const failure of [
     { releaseError: true },
     { releaseResponse: {} },
@@ -245,11 +291,73 @@ test('failed or unconfirmed release aborts startup before gateway and warmups', 
     await fixture(
       { ...failure, resident: [{ name: 'fixture-language:latest' }] },
       async ({ core, rt, calls, names }) => {
-        await assert.rejects(core.startCore(rt), /Synthetic unload failure|could not be unloaded/);
-        assert.deepEqual(names(), ['startLlama', '/api/ps', '/api/generate']);
+        const capabilities = new Map();
+        await core.startCore(rt, { onCapability: (id, value) => capabilities.set(id, value) });
+        assert.deepEqual(names(), [
+          'startLlama',
+          '/api/ps',
+          '/api/generate',
+          '/api/tags',
+          'ensureEmbeddingModel',
+          'startGateway',
+        ]);
+        assert.deepEqual(capabilities.get('local-inference'), {
+          phase: 'unavailable',
+          code: 'CAPRI_LOCAL_MODEL_RELEASE_FAILED',
+        });
+        assert.deepEqual(capabilities.get('memory'), { phase: 'ready' });
         noLanguageOrAgent(calls);
       },
     );
+  }
+});
+
+test('API readiness is independent of missing local runtime, disabled memory and failed embeddings', async () => {
+  const memoryError = Object.assign(new Error('Synthetic missing embeddings'), {
+    code: 'CAPRI_MEMORY_MODEL_MISSING',
+  });
+  const localStartError = Object.assign(new Error('Synthetic unavailable llama'), {
+    code: 'CAPRI_LLAMA_BUNDLE_INCOMPLETE',
+  });
+  for (const options of [
+    { localStartError },
+    { memoryError },
+    { localStartError, warmMemory: false },
+  ]) {
+    await fixture(options, async ({ core, rt, names }) => {
+      const capabilities = new Map();
+      await core.startCore(rt, {
+        warmMemory: options.warmMemory ?? true,
+        onCapability: (id, value) => capabilities.set(id, value),
+      });
+      assert.ok(names().includes('startGateway'));
+      assert.ok(!names().includes('/api/embed'));
+      assert.equal(
+        capabilities.get('memory').phase,
+        options.warmMemory === false ? 'off' : 'unavailable',
+      );
+      assert.equal(names().includes('startLlama'), options.warmMemory !== false);
+    });
+  }
+});
+
+test('shutdown continues when voice fails and keeps inference available if the gateway cannot drain', async () => {
+  for (const service of ['companion-voice', 'fixture-gateway']) {
+    await fixture({ shutdownFailures: [service] }, async ({ core, rt, names }) => {
+      await assert.rejects(core.stopCore(rt, { companion: false }), (error) => {
+        assert.ok(error instanceof AggregateError);
+        assert.deepEqual(
+          error.errors.map(({ service }) => service),
+          [service],
+        );
+        return true;
+      });
+      assert.deepEqual(names(), [
+        'stop:companion-voice',
+        'stop:fixture-gateway',
+        ...(service === 'companion-voice' ? ['stop:llama', 'stop:ollama'] : []),
+      ]);
+    });
   }
 });
 

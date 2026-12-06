@@ -16,11 +16,11 @@
     "spriteSha256": "6cc8436659c5bc7cb48efb041eb6de73522680fc32468556acc9bc9c10390c56"
   },
   "llama": {
-    "version": "b12317",
-    "source": "https://github.com/ggml-org/llama.cpp/releases/tag/b12317",
-    "windowsArchiveSha256": "968a487604622f4194d0451d77a92b6a7cff1c29338e88841dd38472c81013ca",
-    "macosArm64ArchiveSha256": "ac453373fa09110df9edab032a00936dd834f85421c5333cb3a1ff9cbdc410ea",
-    "macosArm64ArchiveBytes": 16896114
+    "version": "b13030",
+    "source": "https://github.com/ggml-org/llama.cpp/releases/tag/b13030",
+    "windowsArchiveSha256": "339bb9549e724218c1b662e8989bca1b99f2dc2b8280e4dfd46d84f922916e15",
+    "macosArm64ArchiveSha256": "0cb651f80c1dbc149292790f7f530b28083bbee1b1c0b5a55077f6a8a650bd98",
+    "macosArm64ArchiveBytes": 17195387
   },
   "python": {
     "version": "3.11.17",

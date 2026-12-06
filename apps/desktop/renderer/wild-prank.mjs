@@ -13,8 +13,12 @@ export function playWildPrankEffect(prank, { anchorX, anchorY, dx, dy, variant, 
 const desktopPrank = globalThis.document?.getElementById('prank');
 if (desktopPrank)
   globalThis.playWildPrank = async (options) => {
-    const image = desktopPrank.querySelector('.avatar img');
-    image.src = withArtKey('/sprite.png', options.artKey);
-    await image.decode();
+    const avatar = desktopPrank.querySelector('.avatar');
+    avatar.hidden = options.cursorOnly === true;
+    if (!avatar.hidden) {
+      const image = avatar.querySelector('img');
+      image.src = withArtKey('/sprite.png', options.artKey);
+      await image.decode();
+    }
     return playWildPrankEffect(desktopPrank, options);
   };

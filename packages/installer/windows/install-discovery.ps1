@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-only
 function Get-CapriDefaultTarget {
-    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/Capri'
+    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/CapriCore'
 }
 function Select-CapriInitialInstallation($Installations,[version]$SetupVersion) {
     $Installations | Where-Object{[version]$_.version -le $SetupVersion} |
         Sort-Object @{Expression={[version]$_.version};Descending=$true},path | Select-Object -First 1
 }
 function Initialize-CapriProgramFilesTarget([string]$Target) {
-    if($Target -ine (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Capri')){return}
+    $programFiles=[Environment]::GetFolderPath('ProgramFiles')
+    $folderName=if($Target -ieq (Join-Path $programFiles 'CapriCore')){'CapriCore'}
+        elseif($Target -ieq (Join-Path $programFiles 'Capri')){'Capri'}
+    if(-not $folderName){return}
     if(-not (Test-Path -LiteralPath $Target -PathType Container)){
         if($env:CAPRI_SETUP_LAUNCHER){
             $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             try {
-                $process=Start-Process -FilePath $env:CAPRI_SETUP_LAUNCHER -ArgumentList @('--provision-default-target',$sid) -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+                $process=Start-Process -FilePath $env:CAPRI_SETUP_LAUNCHER -ArgumentList @('--provision-default-target',$sid,$folderName) -Verb RunAs -WindowStyle Hidden -Wait -PassThru
             } catch { throw (Text-Capri 'programFilesPermission') }
             try{if($process.ExitCode -ne 0){throw (Text-Capri 'programFilesPermission')}}
             finally{$process.Dispose()}
@@ -36,7 +39,9 @@ function Get-CapriInstallations {
             try{$entry=Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction Stop;if($entry.InstallLocation){$null=$paths.Add([string]$entry.InstallLocation)}}catch{}
         }
         $null=$paths.Add((Get-CapriDefaultTarget))
+        $null=$paths.Add((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/Capri'))
         $null=$paths.Add((Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Capri'))
+        $null=$paths.Add((Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CapriCore'))
     }
     foreach($candidate in $paths){try{
         if(-not [IO.Path]::IsPathRooted($candidate) -or $candidate.StartsWith('\\')){continue}
@@ -47,6 +52,20 @@ function Get-CapriInstallations {
         }
     }catch{}}
 }
+function Get-CapriCompletedUpdateTarget([string]$Target,[string]$Source,[string]$Version) {
+    if($Target -notmatch '^[A-Za-z]:[\\/]' -or $Target -match '[\x00-\x1f"<>|?*]'){return}
+    $folder=[IO.Path]::GetFullPath($Target).TrimEnd('\')
+    foreach($relative in @('.capri-install.json','.runtime/installer/state.json','config/core.local.json')){
+        $file=Join-Path $folder $relative
+        Assert-CapriNoLinks $file
+        if(-not [IO.File]::Exists($file)){return}
+    }
+    $folder=Assert-CapriTarget $folder $Source $Version
+    $journal=Read-CapriJson (Join-Path $folder '.runtime/installer/state.json')
+    if($journal.schemaVersion -eq 1 -and $journal.status -eq 'complete' -and $journal.plan.target -eq $folder){
+        return $folder
+    }
+}
 function Save-CapriFirstLaunchChoice([string]$Target,[bool]$PreloadModels) {
     $file=Join-Path $Target 'data/desktop/first-start.json'
     Assert-CapriNoLinks $file
@@ -56,7 +75,7 @@ function Start-CapriInstalledApp {
     param([string]$Target,[int]$TimeoutSeconds=25)
     Assert-CapriNoLinks $Target
     $exe=Join-Path $Target 'Capri.exe'
-    if(-not(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'The installed Capri launcher is missing. Repair the installation.'}
+    if(-not(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'The installed CapriCore launcher is missing. Repair the installation.'}
     $nonce=[Guid]::NewGuid().ToString('N');$receipt=Join-Path $Target ('data/run/launch-'+$nonce+'.json')
     $start=New-Object Diagnostics.ProcessStartInfo
     $start.FileName=$exe;$start.WorkingDirectory=$Target;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
@@ -73,9 +92,9 @@ function Start-CapriInstalledApp {
                     return @{pid=$value.pid;phase='window-ready'}
                 }
             }
-            if($process.HasExited -and $process.ExitCode -ne 0){throw ('Capri launcher exited '+$process.ExitCode)}
+            if($process.HasExited -and $process.ExitCode -ne 0){throw ('CapriCore launcher exited '+$process.ExitCode)}
             [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 100
         }
-        throw 'Capri was installed, but its window did not confirm startup. Retry opening Capri or save a diagnostic report.'
+        throw 'CapriCore was installed, but its window did not confirm startup. Retry opening CapriCore or save a diagnostic report.'
     }finally{$process.Dispose()}
 }

@@ -59,7 +59,7 @@ function edgePattern(length, inset, edge, quality) {
   const segments = [[], [], []];
   const streaks = [];
   const span = (end - inset) / quality.spanCount;
-  for (let x = inset; x < end; ) {
+  for (let x = inset; x < end;) {
     const next = Math.min(end, x + span * (0.35 + random() * 1.65));
     const brightness = random();
     segments[brightness < 0.23 ? 0 : brightness < 0.77 ? 1 : 2].push([x, next]);

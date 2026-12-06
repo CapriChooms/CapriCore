@@ -13,6 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
@@ -99,6 +100,7 @@ export class AttachmentHistory {
   constructor({
     directory,
     references,
+    pruneReferences = references,
     normalizeImage,
     maximumBytes = MAX_ARCHIVE,
     canPrune = () => true,
@@ -106,6 +108,7 @@ export class AttachmentHistory {
   }) {
     this.directory = path.resolve(directory);
     this.references = references;
+    this.pruneReferences = pruneReferences;
     this.normalizeImage = normalizeImage;
     this.canPrune = canPrune;
     this.privacy = privacy;
@@ -181,7 +184,7 @@ export class AttachmentHistory {
     if (!this.canPrune()) return;
     try {
       const ids = new Set(
-        this.references().flatMap((message) =>
+        this.pruneReferences().flatMap((message) =>
           historyAttachments(message.attachments)
             .filter((v) => v.preview)
             .map((v) => v.id),
@@ -271,7 +274,7 @@ export class AttachmentHistory {
       })
       .filter(Boolean);
   }
-  read(id, variant) {
+  previewFile(id, variant) {
     const metadata = this.metadata(id);
     if (!metadata?.preview || !['thumb', 'preview'].includes(variant)) return null;
     try {
@@ -282,12 +285,45 @@ export class AttachmentHistory {
       const maximum = variant === 'thumb' ? MAX_THUMB : MAX_PREVIEW;
       if (!info.isFile() || info.nlink !== 1 || info.size > maximum + PRIVATE_STORAGE_OVERHEAD)
         return null;
-      let bytes = readFileSync(file);
-      if (isLegacySealed(bytes)) {
-        if (!this.privacy) return null;
-        bytes = this.privacy.open(bytes, `attachment:${id}:${variant}`);
+      return { file, info, maximum };
+    } catch {
+      return null;
+    }
+  }
+  previewBytes(bytes, id, variant, maximum) {
+    if (isLegacySealed(bytes)) {
+      if (!this.privacy) return null;
+      bytes = this.privacy.open(bytes, `attachment:${id}:${variant}`);
+    }
+    return png(bytes, maximum) ? bytes : null;
+  }
+  read(id, variant) {
+    const preview = this.previewFile(id, variant);
+    if (!preview) return null;
+    try {
+      return this.previewBytes(readFileSync(preview.file), id, variant, preview.maximum);
+    } catch {
+      return null;
+    }
+  }
+  async readAsync(id, variant) {
+    const preview = this.previewFile(id, variant);
+    if (!preview) return null;
+    try {
+      await using handle = await open(preview.file, 'r');
+      const current = await handle.stat();
+      if (!current.isFile() || current.nlink !== 1 || current.ino !== preview.info.ino ||
+          current.dev !== preview.info.dev || current.size !== preview.info.size)
+        return null;
+      const bytes = Buffer.alloc(current.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+        if (!bytesRead) return null;
+        offset += bytesRead;
       }
-      return png(bytes, maximum) ? bytes : null;
+      if (!this.metadata(id)?.preview) return null;
+      return this.previewBytes(bytes, id, variant, preview.maximum);
     } catch {
       return null;
     }

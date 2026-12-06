@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 const appRoot = process.argv[2] ?? root;
 const parent = path.join(appRoot, '.runtime/maintenance-offline-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'case-'));
-mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+mkdirSync(path.join(folder, 'data', 'desktop'), { recursive: true });
 writeFileSync(
-  path.join(folder, 'desktop/inference-api.json'),
+  path.join(folder, 'data', 'desktop', 'inference-api.json'),
   JSON.stringify({ setupRequired: true }),
 );
 const env = {
@@ -41,7 +41,14 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   assert.equal(snapshot.backend.phase, 'offline');
+  assert.equal(snapshot.backend.code, 'CAPRI_INFERENCE_API_SETUP_REQUIRED');
   assert.equal(snapshot.activeTurnId, null);
+  const firstSettings = await settingsView(application, 'api', async () => {});
+  await firstSettings.getByRole('button', { name: 'Close settings' }).click();
+  await settingsView(application, 'api', () =>
+    page.getByRole('button', { name: 'API connections', exact: true }).click(),
+  );
+  report.checks.push('The offline connection button reopens API setup after closing Settings');
   const settings = await settingsView(application, 'updates');
   const error = await settings.evaluate(() =>
     window.capri.installUpdate().then(

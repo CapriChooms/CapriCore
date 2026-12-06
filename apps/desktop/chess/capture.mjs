@@ -229,8 +229,8 @@ export class ChessCapture {
   inView(frame, rect, view) {
     return Boolean(
       view &&
-        frame.display &&
-        chessRectInside(this.screen.dipToScreenRect(null, this.dip(frame, rect)), view.bounds),
+      frame.display &&
+      chessRectInside(this.screen.dipToScreenRect(null, this.dip(frame, rect)), view.bounds),
     );
   }
 

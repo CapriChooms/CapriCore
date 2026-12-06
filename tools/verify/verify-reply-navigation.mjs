@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 
 const root = process.cwd();
 const parent = path.join(root, '.runtime/reply-navigation-verification');
@@ -32,11 +32,11 @@ app.whenReady().then(async()=>{
  if(!resources.has('/reply-pages.mjs'))throw Error('ReplyPages must be in the actual renderer resource allowlist.');
  protocol.handle('capri',request=>resourceResponse(request,resources));
  const window=new BrowserWindow({x:0,y:0,width:1000,height:900,frame:false,show:false,backgroundColor:'#08131d',webPreferences:{contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
- const fixture=globalThis.replyFixture={window,pointer:{x:0,y:0},clicks:0,pats:0,drags:0,updates:[],ignores:[]};
+ const fixture=globalThis.replyFixture={window,pointer:{x:0,y:0},clicks:0,pats:0,drags:0,updates:[],ignores:[],replays:[]};
  const ignore=window.setIgnoreMouseEvents.bind(window);
  window.setIgnoreMouseEvents=(...args)=>{fixture.ignores.push(args[0]);return ignore(...args)};
  const area=()=>({x:0,y:0,...Object.fromEntries(['width','height'].map(key=>[key,window.getContentBounds()[key]]))});
- const control=fixture.control=new AvatarDetach({BrowserWindow,owner:window,screen:{getCursorScreenPoint:()=>fixture.pointer,getDisplayMatching:()=>({id:1,bounds:area(),workArea:area()})},verification:true,onPhase:()=>{},onClick:()=>fixture.clicks++,onHeadpat:()=>fixture.pats++,onDragDrop:()=>fixture.drags++});
+ const control=fixture.control=new AvatarDetach({BrowserWindow,owner:window,screen:{getCursorScreenPoint:()=>fixture.pointer,getDisplayMatching:()=>({id:1,bounds:area(),workArea:area()})},verification:true,onPhase:()=>{},onClick:()=>fixture.clicks++,onHeadpat:()=>fixture.pats++,onDragDrop:()=>fixture.drags++,onReplyReplay:id=>fixture.replays.push(id)});
  control.phase='detached';control.overlay=window;
  control.session={area:area(),point:{x:500,y:700,scale:600},anchor:{x:641/1254,y:1164/1254},mask:null};
  const update=control.updateParked.bind(control);
@@ -67,6 +67,7 @@ const env = {
 };
 delete env.ELECTRON_RUN_AS_NODE;
 let application;
+const errors = [];
 try {
   application = await _electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
@@ -75,7 +76,6 @@ try {
     timeout: 30000,
   });
   const page = await application.firstWindow();
-  const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForFunction(() => Boolean(globalThis.capriAvatarDetach?.stepReply));
   await application.evaluate(async () => {
@@ -90,6 +90,7 @@ try {
     await f.reply({
       text: 'Third reply',
       turnId: '3',
+      replayable: ['1', '2', '3'],
       history: [
         { id: '1', text: 'First reply' },
         { id: '2', text: 'Second reply' },
@@ -107,8 +108,12 @@ try {
   assert.equal(await page.locator('#avatar-reply-next').isDisabled(), true);
   await click('previous');
   assert.equal(await text(), 'Second reply');
+  await click('replay');
   await click('previous');
   assert.equal(await text(), 'First reply');
+  await click('replay');
+  assert.deepEqual(await application.evaluate(() => globalThis.replyFixture.replays), ['2', '1']);
+  report.checks.push('Native replay clicks select the historical reply by its stored identifier.');
   assert.equal(await page.locator('#avatar-reply-previous').isDisabled(), true);
   assert.equal(
     await application.evaluate(() =>
@@ -152,6 +157,7 @@ try {
 
   await click('toggle');
   assert.equal(await page.locator('#avatar-reply').isVisible(), false);
+  assert.equal(await page.locator('#avatar-reply-replay').isVisible(), false);
   await application.evaluate(async () => {
     const f = globalThis.replyFixture,
       c = f.control;
@@ -202,7 +208,8 @@ try {
     '日本語の長い説明と絵文字 🛰️✨。 العربية نص تجريبي طويل. 한글 설명을 확인합니다. '.repeat(26);
   await application.evaluate(async (_electron, unicode) => {
     const f = globalThis.replyFixture;
-    await f.park({ x: 250, y: 180, scale: 600 }, 600, 700);
+    await f.park({ x: 300, y: 180, scale: 600 }, 600, 700);
+    await f.control.updateParked('setStatus', { text: 'CAPRI // ONLINE', color: '#8ef5ed' });
     await f.reply({
       text: 'A short live cue.',
       turnId: 'live',
@@ -238,6 +245,7 @@ try {
           buttons: boxes.map((rect) => ({ right: rect.right, bottom: rect.bottom })),
           previous: !previous.disabled,
           position: document.getElementById('avatar-reply-position').textContent,
+          side: document.getElementById('avatar-reply-toggle').dataset.side,
         };
       }),
     );
@@ -254,7 +262,10 @@ try {
     unicode.replace(/\s/gu, ''),
     'History pagination must preserve every Unicode character.',
   );
-  assert.ok(pages[0].bubble.width < 300, 'The fixture must exercise the narrow side placement.');
+  assert.ok(
+    pages[0].bubble.width < 300,
+    `The fixture must exercise a narrow side placement (${pages[0].side}, ${JSON.stringify(pages[0].bubble)}).`,
+  );
   for (const state of pages) {
     assert.ok(
       state.scrollHeight <= state.clientHeight + 1,
@@ -303,6 +314,7 @@ try {
   report.passed = true;
 } catch (error) {
   report.error = error.stack || String(error);
+  if (errors.length) report.rendererErrors = errors;
   process.exitCode = 1;
 } finally {
   await application?.close().catch(() => {});

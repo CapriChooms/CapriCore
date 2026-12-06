@@ -58,10 +58,12 @@ def verified_qwen(root=ROOT, russian=False):
     return verify_files(root, specification(root, russian))
 
 
-def provision(root=ROOT, download=download_verified, emit=print, russian=False):
+def provision(root=ROOT, download=download_verified, emit=print, russian=False, shared_model_only=False):
+    if shared_model_only and not russian:
+        raise ValueError('A shared model-only installation requires the Russian Qwen voice.')
     spec = specification(root, russian)
     groups = (spec, spec['accent']) if russian else (spec,)
-    if russian:
+    if russian and not shared_model_only:
         verify_files(root, spec['pack'])
     files = [(group, item) for group in groups for item in group['files']]
     total = sum(item['bytes'] for _, item in files)
@@ -93,4 +95,6 @@ def provision(root=ROOT, download=download_verified, emit=print, russian=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--russian', action='store_true')
-    provision(russian=parser.parse_args().russian)
+    parser.add_argument('--shared-model-only', action='store_true')
+    options = parser.parse_args()
+    provision(russian=options.russian, shared_model_only=options.shared_model_only)

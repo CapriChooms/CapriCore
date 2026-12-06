@@ -10,9 +10,8 @@ import {
   rmSync,
 } from 'node:fs';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { verifySetupPayload } from './payload.mjs';
-import { requireCapriAvatar } from '../../../apps/desktop/avatar-catalog.mjs';
 import {
   LANGUAGE_DEFAULTS,
   validateLanguages,
@@ -23,7 +22,10 @@ import voiceCatalog from '../../../config/tts-catalog.json' with { type: 'json' 
 import { apiSettings } from '../../../apps/desktop/inference-api.mjs';
 import { writeJsonAtomic } from '../../runtime/src/atomic-json.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
+import { pruneUpdateCache } from '../../updater/src/cache.mjs';
 import { probeHardware } from '../../runtime/src/hardware/probe.mjs';
+import { processStartedAt } from '../../runtime/src/host/processes.mjs';
+import { savedCharacterId } from '../../runtime/src/character-context.mjs';
 import {
   deviceSettingsFile,
   readModelDevices,
@@ -44,23 +46,32 @@ import {
   planFingerprint,
   noLinks,
 } from './policy.mjs';
-import { nodeBootstrapBytes } from './storage-estimate.mjs';
 import {
   BUNDLED_VOICE_LOCATIONS,
   validateVoicePack,
   importVoicePack,
   cacheBundledVoicePack,
+  copyRussianVoicePack,
   validateRussianVoicePack,
 } from './voice-pack.mjs';
 import russianVoice from '../../../config/qwen-ru-voice.json' with { type: 'json' };
 import { prepareVoiceCatalog } from './voice-catalog-prepare.mjs';
 import { findFreePort } from './ports.mjs';
 import { installationLock } from './lock.mjs';
+import { beginSetup, recoverSetup } from './setup-transaction.mjs';
 import { waitWhilePaused } from './pause.mjs';
 import { llamaBundleReady, LLAMA_VULKAN_FILES } from '../../runtime/src/host/llama-bundle.mjs';
 import { electronBundleReady } from '../../runtime/src/host/electron-bundle.mjs';
+import { verifiedElectronBundle, writeElectronBundleReceipt } from './electron-runtime.mjs';
 import { applyInstallerModelSelection } from './model-selection.mjs';
 import { prepareBundledCamera } from './camera-package.mjs';
+import {
+  installSetupCharacter,
+  retainSetupCharacterArchive,
+  setupCharacterCatalog,
+} from './character-selection.mjs';
+import { openCharacterStore } from '../../characters/src/store.mjs';
+import { migrateLegacyCapri } from '../../characters/src/migrate.mjs';
 
 export async function install(
   request,
@@ -80,23 +91,25 @@ export async function install(
 ) {
   if (process.platform !== 'win32') throw new Error('The installer currently supports Windows x64');
   const version = readJson(path.join(sourceRoot, 'package.json')).version;
+  const releaseFile = path.join(sourceRoot, 'config/release.json');
+  const nextTag = existsSync(releaseFile) ? readJson(releaseFile).tag : undefined;
   const hardware = providedHardware ?? (await probeHardware());
   const plan = validateRequest(request, {
     sourceRoot,
     version,
     hardware,
   });
-  let restoreModelSelection;
-  let restoreModelDevices;
-  let restoreLanguages;
-  let restoreCameraBundle;
+  let recovery;
   const russianQwen = plan.voiceMode === 'qwen-ru';
   const qwen = plan.voiceMode === 'qwen' || russianQwen;
-  const needsVoice = Boolean(plan.voicePack || qwen);
+  const johnnyVoice = plan.characterVoice?.characterId === 'johnny';
+  const needsVoice = Boolean(plan.voicePack || plan.characterVoice || qwen);
+  let installedVoicePack = plan.voicePack;
   let addedRecognition = false;
   const needsPython = plan.recognition || plan.router || needsVoice;
   const stages = [
     'node',
+    ...(plan.character?.characterId ? ['character'] : []),
     'source',
     'dependencies',
     'ollama',
@@ -107,20 +120,12 @@ export async function install(
     ...(needsVoice ? ['voice-runtime', 'voice-pack'] : []),
     'models',
     'verify',
-    ...(register ? ['shortcuts'] : []),
     'finalize',
+    ...(register ? ['shortcuts'] : []),
   ];
   const manifest = readJson(path.join(sourceRoot, 'config/installer.json'));
-  // Setup.exe already reserved this space and bootstrapped its owned Node before invoking us.
-  const ownedNode = path.join(
-    plan.target,
-    '.runtime',
-    manifest.artifacts.node.directory,
-    'node.exe',
-  );
-  const bootstrapBytes =
-    path.resolve(nodeExecutable).toLowerCase() === ownedNode.toLowerCase() ? nodeBootstrapBytes : 0;
-  assertDiskSpace(plan.target, free(plan.target), plan.requiredBytes - bootstrapBytes);
+  // The estimate probes the target after Setup.exe bootstraps the owned Node.
+  assertDiskSpace(plan.target, free(plan.target), plan.requiredBytes);
   if (plan.voicePack)
     validateVoicePack(
       plan.voicePack,
@@ -144,7 +149,7 @@ export async function install(
     ).profile.id !== 'capri-en-v1'
   )
     throw new Error('The included Capri voice reference is incompatible with this Setup.');
-  if (russianQwen) {
+  if (russianQwen && !plan.characterVoice) {
     const packaged = path.join(includedReference, 'russian');
     validateRussianVoicePack(
       hasIncludedReference && existsSync(packaged)
@@ -155,6 +160,11 @@ export async function install(
   const root = plan.target,
     cache = path.join(root, '.runtime/installer'),
     journalFile = path.join(cache, 'state.json');
+  const characterStore = openCharacterStore(root, {
+    version: nextTag ?? version,
+    catalog: setupCharacterCatalog,
+  });
+  const character = plan.character;
   for (const name of [
     '.runtime/installer',
     '.runtime/tmp',
@@ -167,36 +177,10 @@ export async function install(
     'data/desktop',
     'data/speech',
     'data/voices',
+    'Characters',
   ])
     noLinks(path.join(root, name));
   const inferenceFile = path.join(root, 'data/desktop/inference-api.json');
-  for (const name of [
-    'desktop',
-    'capri',
-    'llama',
-    'llama-chat',
-    'llama-embedding',
-    'ollama',
-    'companion-voice',
-  ]) {
-    const marker = path.join(root, 'data/run', name + '.json');
-    if (!existsSync(marker)) continue;
-    const saved = readJson(marker);
-    if (Number.isInteger(saved.pid) && saved.pid > 0) {
-      try {
-        process.kill(saved.pid, 0);
-      } catch (error) {
-        if (error.code === 'ESRCH') continue;
-        throw new Error('Unable to verify running installation; stop it before repair');
-      }
-      throw Object.assign(
-        new Error(
-          'Capri is still running from this installation folder. In Capri, choose Quit and unload models. Keep this Setup window open, then click Retry here. Your settings, history and downloaded models will be preserved.',
-        ),
-        { code: 'CAPRI_INSTALL_RUNNING' },
-      );
-    }
-  }
   mkdirSync(cache, { recursive: true });
   const journal = {
     schemaVersion: 1,
@@ -259,6 +243,7 @@ export async function install(
   // component budget, excluding user pauses. Local work keeps the shorter cap.
   const downloadSteps = new Set([
     'dependencies',
+    'character',
     'recognition',
     'router',
     'voice-runtime',
@@ -399,6 +384,8 @@ export async function install(
             return false;
         }
       }
+      if (name === 'electron')
+        return verifiedElectronBundle(path.dirname(path.dirname(executable)), spec, signal);
       return true;
     };
     if (await currentRuntime()) {
@@ -416,33 +403,35 @@ export async function install(
     let sourceHost = new URL(spec.url).hostname;
     let archive;
     try {
-      archive = bundledArchive ?? await download(spec, path.join(cache, 'downloads'), {
-        signal,
-        pauseFile,
-        onSource: ({ host, index }) => {
-          sourceHost = host;
-          emit({
-            type: 'log',
-            step: currentStep,
-            message:
-              name +
-              ' ' +
-              spec.version +
-              ': ' +
-              (index ? 'Trying download mirror' : 'Connecting to download source') +
-              ' (' +
-              host +
-              ').',
-          });
-        },
-        progress: (value) =>
-          emit({
-            type: 'download',
-            step: currentStep,
-            file: path.posix.basename(new URL(spec.url).pathname),
-            ...value,
-          }),
-      });
+      archive =
+        bundledArchive ??
+        (await download(spec, path.join(cache, 'downloads'), {
+          signal,
+          pauseFile,
+          onSource: ({ host, index }) => {
+            sourceHost = host;
+            emit({
+              type: 'log',
+              step: currentStep,
+              message:
+                name +
+                ' ' +
+                spec.version +
+                ': ' +
+                (index ? 'Trying download mirror' : 'Connecting to download source') +
+                ' (' +
+                host +
+                ').',
+            });
+          },
+          progress: (value) =>
+            emit({
+              type: 'download',
+              step: currentStep,
+              file: path.posix.basename(new URL(spec.url).pathname),
+              ...value,
+            }),
+        }));
     } catch (error) {
       signal?.throwIfAborted();
       const failure = new Error(
@@ -462,6 +451,8 @@ export async function install(
       noLinks(staged);
       if (existsSync(staged)) throw new Error('Runtime staging folder is occupied.');
     }
+    if (!staged)
+      recovery.replaceDirectory(path.relative(root, destination).split(path.sep).join('/'));
     activity('extractRuntime', component);
     try {
       await ps('packages/installer/windows/archive.ps1', [
@@ -475,30 +466,25 @@ export async function install(
       if (!verified(candidate))
         throw new Error(name + ' runtime is incomplete. Retry Setup to repair the download.');
       const executableSha256 = await fileHash(candidate, signal);
+      if (name === 'electron')
+        await writeElectronBundleReceipt(path.dirname(path.dirname(candidate)), spec, signal);
       if (staged) {
         const files = {};
         for (const file of LLAMA_VULKAN_FILES) {
           signal?.throwIfAborted();
           files[file] = await fileHash(path.join(staged, file), signal);
         }
-        const backup = path.join(cache, 'backups', 'llama-' + randomUUID());
-        noLinks(backup);
-        mkdirSync(path.dirname(backup), { recursive: true });
-        const replacing = existsSync(destination);
-        if (replacing) renameRuntime(destination, backup);
-        try {
-          renameRuntime(staged, destination);
-          writeJsonAtomic(stamp, {
-            sha256: spec.sha256,
-            version: spec.version,
-            executableSha256,
-            files,
-          });
-        } catch (error) {
-          if (existsSync(destination) && !existsSync(staged)) renameRuntime(destination, staged);
-          if (replacing) renameRuntime(backup, destination);
-          throw error;
-        }
+        recovery.replaceDirectory(
+          path.relative(root, destination).split(path.sep).join('/'),
+          renameRuntime,
+        );
+        renameRuntime(staged, destination);
+        writeJsonAtomic(stamp, {
+          sha256: spec.sha256,
+          version: spec.version,
+          executableSha256,
+          files,
+        });
       } else {
         writeJsonAtomic(stamp, { sha256: spec.sha256, version: spec.version, executableSha256 });
       }
@@ -512,8 +498,72 @@ export async function install(
     }
   }
   let journalStarted = false;
+  let committed = false;
+  let runtimeWorkStarted = false;
+  let stopAttempt;
+  const assertInstallationStopped = () => {
+    for (const name of [
+      'desktop',
+      'capri',
+      'llama',
+      'llama-chat',
+      'llama-embedding',
+      'ollama',
+      'companion-voice',
+    ]) {
+      const marker = path.join(root, 'data/run', name + '.json');
+      if (!existsSync(marker)) continue;
+      const saved = readJson(marker);
+      if (!Number.isInteger(saved.pid) || saved.pid <= 0) continue;
+      try {
+        process.kill(saved.pid, 0);
+      } catch (error) {
+        if (error.code === 'ESRCH') continue;
+        throw new Error('Unable to verify running installation; stop it before repair');
+      }
+      if (/^\d{1,32}$/u.test(saved.startedAt ?? '')) {
+        const observed = processStartedAt(saved.pid);
+        if (observed && observed !== saved.startedAt) continue;
+      }
+      throw Object.assign(
+        new Error(
+          'Capri is still running from this installation folder. In Capri, choose Quit and unload models. Keep this Setup window open, then click Retry here. Your settings, history and downloaded models will be preserved.',
+        ),
+        { code: 'CAPRI_INSTALL_RUNNING' },
+      );
+    }
+  };
+  const stopSetupCore = async () => {
+    if (runtimeWorkStarted) {
+      stopAttempt ??= execute(
+        nodeExecutable,
+        [path.join(root, 'packages/runtime/bin/core.mjs'), 'stop'],
+        { cwd: root, env, timeoutMs: 120000 },
+      );
+      await stopAttempt;
+    }
+    assertInstallationStopped();
+  };
   const releaseLock = installationLock(cache);
   try {
+    assertInstallationStopped();
+    if (await recoverSetup(root)) {
+      emit({ type: 'log', step: 'source', message: 'Recovered an interrupted Setup transaction.' });
+      // Recovery can restore an older runtime or remove assets left by a failed update.
+      const { requiredBytes, speechPackages } = validateRequest(request, { sourceRoot, version, hardware });
+      assertDiskSpace(root, free(root), requiredBytes);
+      Object.assign(plan, { requiredBytes, speechPackages });
+      journal.fingerprint = planFingerprint(plan, readFileSync(path.join(sourceRoot, 'package-lock.json')));
+    }
+    try {
+      pruneUpdateCache(root);
+    } catch {
+      emit({
+        type: 'log',
+        step: 'source',
+        message: 'Older Setup cache entries could not be removed.',
+      });
+    }
     noLinks(identityFile(root));
     const identity = existsSync(identityFile(root))
       ? readJson(identityFile(root))
@@ -527,6 +577,14 @@ export async function install(
         // An incomplete or obsolete setup receipt requires a full dependency repair.
       }
     }
+    recovery = await beginSetup(root, signal);
+    const activeCharacter = savedCharacterId(path.join(root, 'data')) ?? 'no-character';
+    await recovery.snapshotFiles(
+      [activeCharacter, character?.characterId ?? activeCharacter].map(
+        (id) => `data/characters/${id}/openclaw/openclaw.json`,
+      ),
+      signal,
+    );
     writeJsonAtomic(identityFile(root), identity);
     save();
     journalStarted = true;
@@ -545,22 +603,74 @@ export async function install(
       }
     }
     emit({ type: 'stage-plan', stages });
+    async function migratePreviousCharacter() {
+      const sourceReceipt = path.join(cache, 'source-files.json');
+      const legacyReceipt = path.join(cache, 'legacy-source-files.json');
+      if (compareVersions(identity.version, '1.4.0') < 0) {
+        noLinks(legacyReceipt);
+        noLinks(sourceReceipt);
+        if (!existsSync(legacyReceipt) && existsSync(sourceReceipt))
+          copyFileSync(sourceReceipt, legacyReceipt);
+        await migrateLegacyCapri(root, { sourceRoot: root, activate: false });
+      }
+    }
+    // Finish acquiring the selected package before replacing a working core.
+    if (character?.characterId)
+      await step('character', async () => {
+        await migratePreviousCharacter();
+        const selection = { characterId: character.characterId, revision: character.revision };
+        const report =
+          (file) =>
+          ({ phase, received, total }) => {
+            if (phase === 'downloading')
+              emit({ type: 'download', step: currentStep, file, received, total });
+          };
+        await installSetupCharacter(characterStore, selection, {
+          file: character.file,
+          sourceRoot,
+          target: root,
+          ...(existsSync(path.join(sourceRoot, '.git')) && { legacyRoot: sourceRoot }),
+          signal,
+          pauseFile,
+          onProgress: report(character.file),
+        });
+        if (plan.characterVoice) {
+          const { characterId, voiceId, revision, file } = plan.characterVoice;
+          const voiceSelection = { characterId, voiceId, revision };
+          await installSetupCharacter(characterStore, voiceSelection, {
+            file,
+            sourceRoot,
+            target: root,
+            legacyRoot: root,
+            signal,
+            pauseFile,
+            onProgress: report(file),
+          });
+          // Johnny's runtime binds directly to his verified character revision.
+          if (johnnyVoice) return;
+          const stockVoice = characterStore.resolve(voiceSelection).root;
+          if (russianQwen)
+            copyRussianVoicePack(stockVoice, path.join(root, russianVoice.pack.directory));
+          else if (qwen)
+            cacheBundledVoicePack(
+              stockVoice,
+              root,
+              readJson(path.join(sourceRoot, 'config/voice-upstream.json')).model,
+            );
+          else installedVoicePack = stockVoice;
+        }
+      });
     let activateCameraBundle;
     await step('source', async () => {
       activity('checkSource');
-      requireCapriAvatar(sourceRoot, { source: true });
       const files = await verifySetupPayload(sourceRoot, signal);
+      if (!character?.characterId) await migratePreviousCharacter();
       if (plan.camera) activateCameraBundle = await prepareBundledCamera(sourceRoot, root, signal);
-      activity('copySource');
-      let processed = 0;
+      const changed = [];
       for (const file of files) {
         signal?.throwIfAborted();
-        if (processed % 100 === 0)
-          emit({ type: 'fraction', step: currentStep, fraction: processed / files.length });
-        processed++;
         const target = path.join(root, file.path);
         noLinks(target);
-        mkdirSync(path.dirname(target), { recursive: true });
         if (existsSync(target)) {
           if (
             [
@@ -576,22 +686,29 @@ export async function install(
             } catch (error) {
               if (!(error instanceof SyntaxError)) throw error;
             }
-            // Back up malformed preferences before restoring verified factory bytes.
           }
-          const old = createHash('sha256').update(readFileSync(target)).digest('hex');
-          if (old === file.sha256) continue;
-          const backup = path.join(cache, 'backups', Date.now().toString(), file.path);
-          mkdirSync(path.dirname(backup), { recursive: true });
-          copyFileSync(target, backup);
+          if ((await fileHash(target, signal)) === file.sha256) continue;
         }
+        changed.push(file);
+      }
+      await recovery.snapshotFiles(
+        changed.map(({ path: name }) => name),
+        signal,
+      );
+      activity('copySource');
+      let processed = 0;
+      for (const file of changed) {
+        signal?.throwIfAborted();
+        if (processed % 100 === 0)
+          emit({ type: 'fraction', step: currentStep, fraction: processed / changed.length });
+        processed++;
+        const target = path.join(root, file.path);
+        mkdirSync(path.dirname(target), { recursive: true });
         reuseDependencies = false;
         await replaceSourceFile(path.join(sourceRoot, file.path), target, { root, signal });
       }
       writeJsonAtomic(path.join(cache, 'source-files.json'), { files });
-      requireCapriAvatar(root);
-      // Retain the small included profile even in text mode, so adding speech
-      // later never asks the user to find a ZIP or authenticate to GitHub.
-      if (hasIncludedReference)
+      if (needsVoice && hasIncludedReference)
         cacheBundledVoicePack(
           includedReference,
           root,
@@ -610,6 +727,7 @@ export async function install(
       activity('installDependencies');
       await installNpmDependencies({
         reuseInstalled: reuseDependencies,
+        beforeInstall: () => recovery.replaceDirectory('node_modules'),
         nodeExecutable,
         command,
         signal,
@@ -648,13 +766,26 @@ export async function install(
       manifest.artifacts.llama.directory,
       'llama-server.exe',
     );
-    await step('ollama', () => runtime('llama', llamaExecutable));
+    await step('ollama', async () => {
+      await runtime('llama', llamaExecutable);
+      if (plan.inferenceMode !== 'local' || plan.modelSetupRequired) return;
+      try {
+        await command(llamaExecutable, ['--version'], { timeoutMs: 10000 });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!Number.isInteger(error.exitCode) || error.exitCode >>> 0 !== 0xc0000135) throw error;
+        throw new Error(
+          'llama.cpp could not load a required Windows library (0xC0000135). Install or repair the Microsoft Visual C++ Redistributable (x64), then retry Setup.',
+          { cause: error },
+        );
+      }
+    });
     env.CAPRI_LLAMA_PATH = llamaExecutable;
     await step('configuration', async () => {
       if (plan.languageDevice) {
         const { language, voice } = readModelDevices(root);
         if (language !== plan.languageDevice || !existsSync(deviceSettingsFile(root)))
-          restoreModelDevices = saveModelDevices(root, { language: plan.languageDevice, voice });
+          saveModelDevices(root, { language: plan.languageDevice, voice });
       }
       if (!existsSync(path.join(root, 'config/core.local.json'))) {
         const reserved = new Set(),
@@ -674,7 +805,7 @@ export async function install(
         writeJsonAtomic(path.join(root, 'config/companion-voice.json'), voice);
       }
       if (plan.inferenceMode === 'local' && !plan.modelSetupRequired)
-        restoreModelSelection = applyInstallerModelSelection({
+        applyInstallerModelSelection({
           root,
           plan,
           hardware: installerLanguageHardware(root, hardware, plan.languageDevice),
@@ -692,7 +823,7 @@ export async function install(
           plan.languages.conversation,
           readJson(path.join(root, 'config/companion-asr.json')),
         );
-        if (reuseDependencies && !addedRecognition) return;
+        if (!plan.speechPackages.asr) recovery.replaceDirectory('.runtime/asr-venv');
         await ps(
           'tools/setup/' +
             (plan.languages.conversation === 'en'
@@ -700,12 +831,14 @@ export async function install(
               : plan.languages.conversation === 'pt-BR'
                 ? 'setup-fast-multilingual-asr.ps1'
                 : 'setup-multilingual-asr.ps1'),
+          plan.speechPackages.asr ? ['-ReusePackages'] : [],
         );
       });
     if (plan.router)
       await step('router', async () => {
         try {
-          await ps('tools/setup/setup-request-router.ps1');
+          if (!plan.speechPackages.router) recovery.replaceDirectory('.runtime/router-venv');
+          await ps('tools/setup/setup-request-router.ps1', plan.speechPackages.router ? ['-ReusePackages'] : []);
         } catch (error) {
           signal?.throwIfAborted();
           if (
@@ -733,17 +866,24 @@ export async function install(
             profileDir: relative,
           });
         }
-        await prepareVoiceCatalog({
-          root,
-          env,
-          signal,
-          pauseFile,
-          download,
-          execute,
-          onReferenceDownload: (progress) =>
-            emit({ type: 'download', step: 'voice-runtime', file: 'Capri voice pack', ...progress }),
-        });
-        await ps('tools/setup/setup-qwen-tts.ps1', ['-DependenciesOnly']);
+        if (!johnnyVoice)
+          await prepareVoiceCatalog({
+            root,
+            env,
+            signal,
+            pauseFile,
+            download,
+            execute,
+            onReferenceDownload: (progress) =>
+              emit({
+                type: 'download',
+                step: 'voice-runtime',
+                file: 'Capri voice pack',
+                ...progress,
+              }),
+          });
+        if (!plan.speechPackages.qwen) recovery.replaceDirectory('.runtime/qwen-tts-venv');
+        await ps('tools/setup/setup-qwen-tts.ps1', ['-DependenciesOnly', ...(plan.speechPackages.qwen ? ['-ReusePackages'] : [])]);
       });
       await step('voice-pack', () =>
         command(
@@ -752,22 +892,32 @@ export async function install(
             '-m',
             'integrations.voice_runtime.qwen_provision',
             ...(russianQwen ? ['--russian'] : []),
+            ...(johnnyVoice ? ['--shared-model-only'] : []),
           ],
           { timeoutMs: 8 * 60 * 60 * 1000 },
         ),
       );
-    } else if (plan.voicePack) {
+    } else if (installedVoicePack || johnnyVoice) {
       await step('voice-runtime', async () => {
         await runtime('git', path.join(root, '.runtime/git/cmd/git.exe'));
         activity('installDependencies');
+        if (!plan.speechPackages.voiceProfile) recovery.replaceDirectory('.runtime/voice-training-venv');
         await ps(
           'tools/setup/setup-voice-training.ps1',
-          plan.languages.conversation === 'en' ? [] : ['-DependenciesOnly'],
+          [
+            ...(plan.languages.conversation === 'en' ? [] : ['-DependenciesOnly']),
+            ...(plan.speechPackages.voiceProfile ? ['-ReusePackages', '-VoiceRuntime', plan.speechPackages.voiceProfile] : []),
+          ],
         );
       });
       await step('voice-pack', async () => {
+        if (johnnyVoice) {
+          if (!characterStore.resolve(plan.characterVoice))
+            throw new Error('The selected character voice is missing after installation.');
+          return;
+        }
         const relative = importVoicePack(
-          plan.voicePack,
+          installedVoicePack,
           root,
           readJson(path.join(root, 'config/voice-upstream.json')).model,
           { bundled: plan.voiceMode === 'bundled' },
@@ -784,15 +934,23 @@ export async function install(
     }
     // Memory retrieval always needs its small local embedding model, even when
     // the user defers the text model or chooses an external provider.
-    await step('models', () =>
-      node('packages/runtime/bin/capri.mjs', [
+    await step('models', () => {
+      runtimeWorkStarted = true;
+      return node('packages/runtime/bin/capri.mjs', [
         'models',
         ...(!plan.downloadModels || plan.installedModel ? ['--embedding-only'] : []),
         ...(plan.installedModel && plan.inferenceMode !== 'api' ? ['--repair-selected'] : []),
-      ]),
-    );
+      ]);
+    });
     await step('verify', async () => {
-      requireCapriAvatar(root);
+      if (
+        character?.characterId &&
+        !characterStore.resolve({
+          characterId: character.characterId,
+          revision: character.revision,
+        })
+      )
+        throw new Error('The selected character is missing after verification.');
       await node('packages/runtime/bin/capri.mjs', ['doctor']);
       for (const name of ['electron', 'openclaw'])
         if (!existsSync(path.join(root, 'node_modules', name, 'package.json')))
@@ -817,8 +975,7 @@ export async function install(
             throw new Error('A required model is not ready: ' + model);
       }
     });
-    const releaseFile = path.join(sourceRoot, 'config/release.json');
-    const nextTag = existsSync(releaseFile) ? readJson(releaseFile).tag : undefined;
+    recovery.verified();
     try {
       const previousTag = identity.releaseTag ?? identity.version;
       const change = compareVersions(nextTag ?? version, previousTag);
@@ -830,15 +987,6 @@ export async function install(
     identity.version = version;
     if (nextTag) identity.releaseTag = nextTag;
     writeJsonAtomic(identityFile(root), identity);
-    if (register)
-      await step('shortcuts', () =>
-        ps('packages/installer/windows/register.ps1', [
-          '-InstallRoot',
-          root,
-          ...(plan.desktopShortcut ? ['-DesktopShortcut'] : []),
-          ...(plan.startMenuShortcut ? ['-StartMenuShortcut'] : []),
-        ]),
-      );
     await step('finalize', async () => {
       const languageFile = path.join(root, 'data/desktop/languages.json');
       noLinks(languageFile);
@@ -855,13 +1003,15 @@ export async function install(
           addedRecognition && previous?.recognition === 'off'
             ? 'follow'
             : (previous?.recognition ?? plan.languages.recognition),
+        // Setup may omit voice provisioning while updating an existing character.
+        // Keep the user's choice independent of that operation and of availability.
         speech:
           needsVoice ||
           (!['off', 'follow'].includes(speech) && speech !== plan.languages.conversation)
             ? 'follow'
             : speech,
       });
-      if (needsVoice) {
+      if (needsVoice && !johnnyVoice) {
         const language = plan.languages.conversation;
         const selections = readVoiceSelections(root, voiceCatalog.models);
         if (qwen)
@@ -904,12 +1054,39 @@ export async function install(
         writeJsonAtomic(localFile, { ...local, modelSetupRequired: plan.modelSetupRequired });
       }
       writeJsonAtomic(languageFile, { schemaVersion: 1, settings: languages });
-      restoreLanguages = () => {
-        if (savedLanguages) writeJsonAtomic(languageFile, savedLanguages);
-        else unlinkSync(languageFile);
-      };
-      restoreCameraBundle = activateCameraBundle?.();
+      activateCameraBundle?.();
+      await retainSetupCharacterArchive(sourceRoot, root, nextTag ?? version, signal);
+      if (character) {
+        await characterStore.activate({
+          characterId: character.characterId,
+          revision: character.revision,
+        });
+      }
     });
+    await stopSetupCore();
+    recovery.commit();
+    committed = true;
+    // Windows shell registration publishes paths outside the installation.
+    // It may be retried, but shall always refer to a verified generation.
+    if (register) {
+      try {
+        await step('shortcuts', () =>
+          ps('packages/installer/windows/register.ps1', [
+            '-InstallRoot',
+            root,
+            ...(plan.desktopShortcut ? ['-DesktopShortcut'] : []),
+            ...(plan.startMenuShortcut ? ['-StartMenuShortcut'] : []),
+          ]),
+        );
+      } catch (error) {
+        journal.status = 'failed';
+        save();
+        throw new Error(
+          'CapriCore files were installed and verified. Windows shortcuts or registration were incomplete. Retry Setup to finish.',
+          { cause: error },
+        );
+      }
+    }
     journal.status = 'complete';
     save();
     emit({
@@ -924,23 +1101,23 @@ export async function install(
     });
     return { target: root, modelsReady: plan.downloadModels };
   } catch (error) {
-    // A failed download must leave the user's previous model usable. All stages
-    // rerun on retry, so restoring these settings cannot skip the next switch.
+    if (committed || !recovery) throw error;
+    try {
+      await stopSetupCore();
+      await recovery.rollback();
+    } catch (rollbackError) {
+      throw new AggregateError(
+        [error, rollbackError],
+        'Setup failed and recovery could not finish. Close CapriCore and retry Setup.',
+        { cause: error },
+      );
+    }
     if (!journalStarted) throw error;
-    restoreCameraBundle?.();
-    restoreModelSelection?.();
-    restoreModelDevices?.();
-    restoreLanguages?.();
     journal.status = signal?.aborted ? 'cancelled' : 'failed';
     save();
     emit({ type: journal.status, step: currentStep, message: error.message.slice(0, 2500) });
     throw error;
   } finally {
-    if (journalStarted && existsSync(path.join(root, 'packages/runtime/bin/core.mjs')))
-      await command(nodeExecutable, [path.join(root, 'packages/runtime/bin/core.mjs'), 'stop'], {
-        signal: undefined,
-        timeoutMs: 120000,
-      }).catch(() => {});
     releaseLock();
   }
 }

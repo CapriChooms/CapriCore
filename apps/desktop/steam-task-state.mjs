@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { canClickTarget } from './computer-click-target.mjs';
+import { normalizeSteamTitle } from './steam-library.mjs';
 
 const libraryLabel =
   /^(?:library|(?:my|the) library|steam library|(?:ma |la )?biblioth[eè]que|библиотек\p{L}*|мо[яю] библиотек\p{L}*)$/iu;
@@ -10,13 +11,6 @@ export const isSteamPlayLabel = (value) => playLabel.test(value?.trim() ?? '');
 
 export const isSteamClient = (executable) =>
   /(?:^|[\\/])steam(?:webhelper)?\.exe$/iu.test(executable ?? '');
-
-const normalized = (value) =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/gu, ' ')
-    .trim();
 
 function gameName(value) {
   const name = value.replace(/^["«“]|["»”]$/gu, '').trim();
@@ -47,13 +41,13 @@ export function explicitSteamGame(goal) {
       '',
     );
   const name =
-    /^(?:open|play|launch|start)\s+(?:the game\s+)?([^,;!?]{1,90}?)\s+(?:in|on|via|through|from)\s+steam(?:(?:[,;]\s*|\s+)(?:and(?:\s+then)?|then)\s+(?:(?:uh|um|please)\s+)*(?:play|launch|start)\s+(?:it|the game))?[.!?]*$/iu.exec(
+    /^(?:open|play|launch|start)\s+(?:the game\s+)?([^,;!?]{1,90}?)\s+(?:in|on|via|through|from)\s+(?:(?:my|the)\s+)?steam(?:\s+library)?(?:(?:[,;]\s*|\s+)(?:and(?:\s+then)?|then)\s+(?:(?:uh|um|please)\s+)*(?:play|launch|start)\s+(?:it|the game))?[.!?]*$/iu.exec(
       text,
     )?.[1] ??
-    /^(?:open|start|launch)\s+(?:the\s+)?steam(?:\s+library)?(?:\s*[,.;]\s*(?:(?:and(?:\s+then)?|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?:launch|start|play)\s+(?:the game\s+)?("[^"\r\n]{1,90}"|“[^”\r\n]{1,90}”|[^,;.!?\r\n]{1,90})[.!?]*$/iu.exec(
+    /^(?:open|start|launch)\s+(?:(?:my|the)\s+)?steam(?:\s+library)?(?:\s*[,.;]\s*(?:(?:and(?:\s+then)?|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?:launch|start|play)\s+(?:the game\s+)?("[^"\r\n]{1,90}"|“[^”\r\n]{1,90}”|[^,;.!?\r\n]{1,90})[.!?]*$/iu.exec(
       text,
     )?.[1] ??
-    /^(?:открой|запусти)\s+(?:игру\s+)?([^,;!?]{1,90}?)\s+(?:в|через|из)\s+(?:steam|стим[ае]?)(?:(?:[,;]\s*|\s+)(?:и|затем|потом)\s+запусти\s+(?:игру|его|её|ее))?[.!?]*$/iu.exec(
+    /^(?:открой|запусти)\s+(?:мне\s+)?(?:игру\s+)?([^,;!?]{1,90}?)\s+(?:в|через|из)\s+(?:(?:(?:моей\s+)?библиотек[еиу]\s+)?(?:steam|стим[ае]?))(?:(?:[,;]\s*|\s+)(?:и|затем|потом)\s+запусти\s+(?:игру|его|её|ее))?[.!?]*$/iu.exec(
       text,
     )?.[1] ??
     /^(?:открой|запусти)\s+(?:приложение\s+)?(?:steam|стим)\s*(?:[,.;]\s*|\s+(?:и|затем|потом)\s+)найди\s+(?:там\s+)?(?:игру\s+)?([^,;!?]{1,90}?)(?:[,;]\s*|\s+)(?:и|затем|потом)\s+запусти\s+(?:игру|его|её|ее)[.!?]*$/iu.exec(
@@ -121,16 +115,16 @@ export function steamGameGoal(goal) {
 export function steamGamePage(goal, view) {
   return Boolean(
     goal &&
-      view.window?.applicationKind === 'steam' &&
-      !view.window.modal &&
-      view.steamLibrary?.page === 'game' &&
-      normalized(view.steamLibrary.gameTitle) === normalized(goal.name),
+    view.window?.applicationKind === 'steam' &&
+    !view.window.modal &&
+    view.steamLibrary?.page === 'game' &&
+    normalizeSteamTitle(view.steamLibrary.gameTitle) === normalizeSteamTitle(goal.name),
   );
 }
 
 export function steamMilestones(goal, view, history) {
   if (!goal) return null;
-  const wanted = normalized(goal.name);
+  const wanted = normalizeSteamTitle(goal.name);
   const steamWindow = view.window?.applicationKind === 'steam' && !view.window.modal;
   const inLibrary = steamWindow && ['library', 'game'].includes(view.steamLibrary?.page);
   const gamePage = steamGamePage(goal, view);
@@ -157,7 +151,7 @@ export function steamMilestones(goal, view, history) {
       ? target(
           (item) =>
             item.steamRole === 'game_row' &&
-            normalized(item.untrustedLabel) === wanted &&
+            normalizeSteamTitle(item.untrustedLabel) === wanted &&
             canClickTarget(item),
         )
       : null;
@@ -222,11 +216,11 @@ export function steamActionAllowed(state, step, view) {
   if (step.action === 'click')
     return Boolean(
       target &&
-        (step.button ?? 'left') === 'left' &&
-        (step.clickCount ?? 1) === 1 &&
-        [state.libraryTarget, state.gameTarget, state.searchTarget, state.playTarget].includes(
-          target.targetId,
-        ),
+      (step.button ?? 'left') === 'left' &&
+      (step.clickCount ?? 1) === 1 &&
+      [state.libraryTarget, state.gameTarget, state.searchTarget, state.playTarget].includes(
+        target.targetId,
+      ),
     );
   return (
     step.action === 'enter_text' &&

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { pointInRect, resizeWindowBounds, spriteDragHit, spritePressKind } from '../geometry.mjs';
 import { ignoreMouseOptions } from './mouse-forwarding.mjs';
+import { MeshOrbitCapture } from './mesh-orbit-capture.mjs';
 
 const activePointerInterval = 8;
 const idlePointerInterval = 32;
@@ -35,6 +36,7 @@ export class PointerController {
     this.drag = null;
     this.avatarPress = null;
     this.ignored = true;
+    this.orbit = new MeshOrbitCapture();
   }
   beginWindow(resize, frameDriven = false, pressedAt) {
     if (this.drag) return false;
@@ -72,11 +74,13 @@ export class PointerController {
     this.updateWindowDrag(this.screen.getCursorScreenPoint());
     return true;
   }
-  beginAvatar(point, sprite, mask, headpat) {
+  beginAvatar(point, sprite, mask, headpat, meshPart) {
     if (this.drag || this.avatarPress || !point) return false;
-    const kind = spritePressKind(point, sprite, mask, headpat);
+    const mesh = meshPart !== undefined;
+    if (mesh && (sprite.enabled === false || !pointInRect(point, sprite))) return false;
+    const kind = mesh ? meshPart : spritePressKind(point, sprite, mask, headpat);
     if (!kind && !spriteDragHit(point, sprite, mask)) return false;
-    this.avatarPress = { at: this.now(), point, sprite, mask, kind, headpat };
+    this.avatarPress = { at: this.now(), point, sprite, mask, kind, headpat, mesh };
     if (this.timer) this.scheduleTick(activePointerInterval);
     return true;
   }
@@ -95,12 +99,15 @@ export class PointerController {
       Number.isFinite(point?.x) &&
       Number.isFinite(point?.y) &&
       Math.hypot(point.x - press.point.x, point.y - press.point.y) < 5 &&
-      spritePressKind(point, press.sprite, press.mask, press.headpat) === press.kind
+      (press.mesh
+        ? pointInRect(point, press.sprite)
+        : spritePressKind(point, press.sprite, press.mask, press.headpat) === press.kind)
     )
       onClick?.(press.kind, point);
     return true;
   }
   cancel() {
+    this.orbit.until = 0;
     this.drag = null;
     this.endAvatar();
     this.invalidateHitTest();
@@ -129,13 +136,13 @@ export class PointerController {
       this.drag.last = bounds;
     }
   }
-  setInteractive(interactive) {
-    if (this.ignored === interactive) {
-      this.ignored = !interactive;
-      this.window.setIgnoreMouseEvents(this.ignored, ignoreMouseOptions());
-    }
+  setInteractive(interactive, forceNative = false) {
+    const ignored = !interactive;
+    if (!forceNative && this.ignored === ignored) return;
+    this.window.setIgnoreMouseEvents(ignored, ignoreMouseOptions());
+    this.ignored = ignored;
   }
-  tick() {
+  tick(forceNative = false) {
     if (this.verification || this.window.isDestroyed() || !this.window.isVisible()) return;
     const cursor = this.screen.getCursorScreenPoint(),
       time = this.now();
@@ -144,15 +151,24 @@ export class PointerController {
       if (time - this.drag.started > gestureTimeout) this.endWindow();
       else {
         if (!this.drag.frameDriven) this.updateWindowDrag(cursor);
-        if (this.getRegions()) this.setInteractive(true);
+        if (this.getRegions()) this.setInteractive(true, forceNative);
         return;
       }
     }
     const regions = this.getRegions();
-    if (!regions) return;
+    if (!regions) {
+      if (forceNative) this.setInteractive(false, true);
+      return;
+    }
     const mask = this.getMask();
+    if (this.orbit.active) {
+      this.invalidateHitTest();
+      this.setInteractive(true, forceNative);
+      return;
+    }
     const previous = this.hitTest;
     if (
+      !forceNative &&
       !this.avatarPress &&
       previous?.x === cursor.x &&
       previous.y === cursor.y &&
@@ -167,7 +183,9 @@ export class PointerController {
     this.setInteractive(
       this.avatarPress !== null ||
         regions.controls.some((rect) => pointInRect(point, rect)) ||
+        (mask.characterRig === 'mesh3d' && regions.sprite.enabled && pointInRect(point, regions.sprite)) ||
         spriteDragHit(point, regions.sprite, mask),
+      forceNative,
     );
   }
   scheduleTick(delay) {
@@ -183,6 +201,8 @@ export class PointerController {
     this.timer.unref();
   }
   start() {
+    // Showing or restoring the native window can invalidate its click-through state.
+    this.tick(true);
     if (!this.timer && !this.verification) this.scheduleTick(idlePointerInterval);
   }
   stop() {

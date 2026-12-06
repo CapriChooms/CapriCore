@@ -116,6 +116,34 @@ test(
 );
 
 test(
+  'launcher removes extracted setup files only after the last launcher and active session release them',
+  { skip: !windows },
+  () => {
+    const fixture = folder();
+    const result = spawnSync(launcherHarness(fixture), ['payload-cleanup', fixture], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 8000,
+    });
+    assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
+  },
+);
+
+test(
+  'launcher recognizes an older updater only within the exact managed download cache',
+  { skip: !windows },
+  () => {
+    const fixture = folder();
+    const result = spawnSync(launcherHarness(fixture), ['update-origin', fixture], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 8000,
+    });
+    assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
+  },
+);
+
+test(
   'folder provisioning grants inherited write access only to the setup user and preserves existing ACLs',
   { skip: !windows },
   () => {

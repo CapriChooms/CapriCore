@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Read only owned metadata. Never start Ollama, load a model, or query the network.
-function Get-CapriSetupModels([string]$Target,$CatalogProfiles) {
+function Get-CapriSetupModels([string]$Target,$CatalogProfiles,$Registry=$null) {
     $script:installedModelNames=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $inventory=Join-Path $Target 'data/model-inventory.json'
     try {
@@ -13,6 +13,20 @@ function Get-CapriSetupModels([string]$Target,$CatalogProfiles) {
     }catch{} # A damaged inventory must not prevent selecting a repair/download.
     $profiles=@($CatalogProfiles)
     foreach($profile in $CatalogProfiles){
+        $pin=if($Registry){$Registry.PSObject.Properties[$profile.model]}
+        if($pin -and $pin.Value.PSObject.Properties['nativeModel']){
+            [long]$bytes=$pin.Value.nativeModel.bytes
+            if($pin.Value.PSObject.Properties['extraWeights']){
+                foreach($weight in $pin.Value.extraWeights){$bytes+=$weight.bytes}
+            }
+            if($pin.Value.PSObject.Properties['extraProjector']){$bytes+=$pin.Value.extraProjector.bytes}
+            if((Get-CapriRegistryDownloadBytes $Target $pin.Value $bytes) -eq 0L){
+                $null=$script:installedModelNames.Add($profile.model)
+            }else{
+                $null=$script:installedModelNames.Remove($profile.model)
+            }
+            continue
+        }
         $alias=if($profile.model -like 'qwen3.5:*'){'capri-'+$profile.model}else{$profile.model}
         foreach($name in @($profile.model,$alias)){
             $parts=$name.Split(':');$tag=if($parts.Count -gt 1){$parts[1]}else{'latest'}
@@ -45,8 +59,9 @@ function Get-CapriSetupModels([string]$Target,$CatalogProfiles) {
     }catch{}
     return $profiles
 }
-function Get-CapriSetupProfileForConfig($Config,$Profiles) {
-    foreach($key in @('model','upstreamModel')){
+function Get-CapriSetupProfileForConfig($Config,$Profiles,[switch]$Exact) {
+    $keys=if($Exact){'model'}else{@('model','upstreamModel')}
+    foreach($key in $keys){
         $value=$Config.PSObject.Properties[$key]
         if(-not $value){continue}
         foreach($profile in $Profiles){
@@ -54,5 +69,5 @@ function Get-CapriSetupProfileForConfig($Config,$Profiles) {
             if($value.Value -ceq $alias -or $value.Value -ceq $profile.model){return $profile.id}
         }
     }
-    if($Config.PSObject.Properties['resourceProfile'] -and $Config.resourceProfile -in @($Profiles.id)){return $Config.resourceProfile}
+    if(-not $Exact -and $Config.PSObject.Properties['resourceProfile'] -and $Config.resourceProfile -in @($Profiles.id)){return $Config.resourceProfile}
 }

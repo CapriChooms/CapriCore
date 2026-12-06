@@ -1,6 +1,6 @@
 {
   "name": "capri",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "private": true,
   "description": "Local Windows backend for Capri, powered by OpenClaw and llama.cpp",
   "type": "module",
@@ -26,8 +26,11 @@
     "pdfjs-dist": "6.5.438"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
     "npm": "12.2.2",
+    "tar": "8.0.2",
     "undici@8": "8.12.2",
+    "ws@8": "8.23.0",
     "zod@4": "4.6.6"
   },
   "scripts": {
@@ -39,10 +42,13 @@
     "test": "node tools/checks/test.mjs",
     "verify": "node tools/verify/verify.mjs",
     "desktop": "node packages/runtime/bin/capri.mjs desktop",
+    "studio:3d": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/character-studio/launch.ps1",
     "build:camera": "node tools/release/build-camera.mjs",
     "build:desktop-teleport": "node scripts/build-desktop-teleport.mjs",
     "verify:desktop": "node tools/verify/verify-desktop.mjs",
     "verify:settings": "node tools/verify/verify-settings.mjs",
+    "verify:characters": "node tools/verify/verify-characters.mjs",
+    "verify:character-3d": "node tools/verify/verify-character-3d.mjs",
     "verify:desktop:real": "node tools/verify/verify-desktop.mjs --real",
     "benchmark:latency": "node tools/benchmarks/benchmark-latency.mjs",
     "verify:routing": "node tools/verify/verify-request-routing.mjs",
@@ -99,7 +105,7 @@
   "devDependencies": {
     "electron": "45.5.0",
     "playwright-core": "1.63.0",
-    "prettier": "3.6.2"
+    "prettier": "3.10.1"
   },
   "license": "GPL-3.0-only",
   "workspaces": [

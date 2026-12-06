@@ -4,6 +4,8 @@ const labels = {
   model: 'Preparing the model',
   routing: 'Request routing',
   intent: 'Intent classification',
+  web_search_selection: 'Web search decision',
+  web_search_retrieval: 'Searching the web…',
   context: 'Preparing context',
   gateway: 'Waiting for gateway text',
   stream: 'Receiving the reply',
@@ -20,6 +22,10 @@ const stages = {
   routing_ready: 'Routing finished',
   intent_start: 'Intent classification started',
   intent_ready: 'Intent classification finished',
+  web_search_selection_start: 'Web search decision started',
+  web_search_selection_ready: 'Web search decision finished',
+  web_search_retrieval_start: 'Web search started',
+  web_search_retrieval_ready: 'Web search finished',
   context_start: 'Context preparation started',
   context_ready: 'Context ready',
   gateway_dispatch: 'Sent to gateway',
@@ -60,54 +66,12 @@ function element(tag, text, className) {
 }
 
 export class DeveloperPanel {
-  constructor({ api, ui, onError, host = document.getElementById('settings-forms') }) {
+  constructor({ api, ui, onError, panel }) {
     Object.assign(this, { api, ui, onError });
     this.visible = false;
     this.generation = 0;
     this.followLatest = true;
-    this.panel = element('section', undefined, 'preferences-panel');
-    this.panel.id = 'developer-panel';
-    this.panel.hidden = true;
-    this.panel.dataset.panelCut = '12';
-    this.panel.innerHTML = `<h2>For developers</h2><div class="preferences-content">
-      <section class="settings-card" id="developer-refresh-card">
-        <div class="developer-toolbar settings-actions">
-          <button type="button" id="developer-refresh">Refresh</button>
-          <label><input type="checkbox" id="developer-live" checked> Live refresh</label>
-        </div>
-        <p class="settings-help" data-inline-help>Technical counters only. Conversations, memory, images and API keys are not shown.</p>
-        <p id="developer-status" class="settings-help" role="status"></p>
-      </section>
-      <section class="settings-card" aria-labelledby="developer-timing-title">
-        <h3 id="developer-timing-title">Response timing</h3>
-        <label for="developer-turn">Recent requests</label>
-        <select id="developer-turn"></select>
-        <p id="developer-empty" class="settings-help">No measurements yet. Send a message to Capri, then refresh.</p>
-        <div id="developer-turn-details" hidden>
-          <p id="developer-turn-meta" class="settings-help" data-untranslated></p>
-          <div id="developer-metrics" class="developer-metrics"></div>
-          <div class="settings-actions"><button id="developer-copy-turn" type="button">Copy timing summary</button></div>
-          <h4>Pipeline stages</h4>
-          <p class="settings-help" data-inline-help>Some stages overlap. Missing measurements are shown as a dash; stage times should not be added together.</p>
-          <div id="developer-phases"></div>
-          <h4>Model calls</h4>
-          <p class="settings-help" data-inline-help>Model-reported load, prompt evaluation and generation times are available for local Ollama. External APIs may not provide these counters.</p>
-          <div id="developer-calls"></div>
-          <details class="developer-events"><summary>All timing events</summary>
-            <p class="settings-help" data-inline-help>Event offsets across processes use system timestamps. Paired stage durations use each process's own clock.</p>
-            <div id="developer-events"></div>
-          </details>
-        </div>
-      </section>
-      <section class="settings-card" aria-labelledby="developer-logs-title">
-        <h3 id="developer-logs-title">Logs</h3>
-        <label for="developer-log">Log file</label><select id="developer-log"></select>
-        <p id="developer-log-status" class="settings-help" role="status"></p>
-        <pre id="developer-log-content" tabindex="0" aria-label="Technical log" data-untranslated></pre>
-        <p class="settings-help" data-inline-help>Only the latest log tail is shown. Private text and unknown fields are omitted. Nothing is uploaded.</p>
-        <div class="settings-actions"><button type="button" id="developer-folder">Open logs folder</button></div>
-      </section></div>`;
-    host.append(this.panel);
+    this.panel = panel;
     this.get('refresh').onclick = () => void this.refresh();
     this.get('folder').onclick = () => void this.api.openDeveloperLogs().catch(() => this.error());
     this.get('live').onchange = () => this.schedule();

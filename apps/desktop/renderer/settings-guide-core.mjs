@@ -1,5 +1,75 @@
 // SPDX-License-Identifier: GPL-3.0-only
+const localizedStep = (target, title, description, russianTitle, russianDescription, options) => [
+  target,
+  [title, description],
+  [russianTitle, russianDescription],
+  { interfaceCopy: true, ...options },
+];
+
 export const coreGuides = {
+  characters: [
+    localizedStep(
+      '#characters-title',
+      'Choose a character',
+      'Browse with the arrows or swipe. Use an installed character, or choose Install and enable to download and switch to a new one.',
+      'Выбери персонажа',
+      'Листай стрелками или свайпом. Выбери установленного персонажа или нажми «Установить и включить», чтобы скачать нового и переключиться на него.',
+      { spotlight: '.character-stage' },
+    ),
+    localizedStep(
+      '.character-package-header h3',
+      'Manage character files and voices',
+      'Repair character restores missing files. Remove frees space and keeps conversations and settings. Install or remove individual voices in the voice list.',
+      'Управляй файлами и голосами',
+      'Восстановление скачивает недостающие файлы. Удаление освобождает место и сохраняет диалоги и настройки. Отдельные голоса можно установить или удалить в списке голосов.',
+    ),
+    localizedStep(
+      '#characters-title',
+      'Switch between separate conversations',
+      'Each character has separate conversations, saved memories and personality settings. Return to a character to continue where you left off.',
+      'Переключайся между отдельными диалогами',
+      'У каждого персонажа свои диалоги, сохранённые воспоминания и настройки личности. Чтобы продолжить разговор, вернись к нужному персонажу.',
+    ),
+    localizedStep(
+      '[data-mesh-option="quality"]',
+      'Adjust the 3D model',
+      'Select Johnny to change model detail, frame rate, edge smoothing or accessories. Lower detail or fewer frames per second can reduce GPU load.',
+      'Настрой 3D-модель',
+      'Выбери Джонни, чтобы настроить детализацию, частоту кадров, сглаживание и аксессуары. Более низкая детализация или частота кадров может снизить нагрузку на GPU.',
+      { help: '[data-mesh-option="fps"], [data-mesh-option="edgeSmoothing"]' },
+    ),
+    localizedStep(
+      '.character-lighting',
+      'Scene lighting',
+      'Drag lights in Top view to place them, then set their height, color and brightness. Ambient light has its own switch, color and brightness.',
+      'Освещение сцены',
+      'Расположи источники на схеме «Вид сверху» и настрой их высоту, цвет и яркость. У фонового света свои цвет, яркость и переключатель.',
+      { interfaceCopy: false, help: '[data-mesh-option="ambientEnabled"], [data-mesh-option="lightCount"]' },
+    ),
+    localizedStep(
+      '[data-named-presets="lighting"] [data-preset-action="name"]',
+      'Save a scene lighting preset',
+      'Name your current lighting and select Save preset. To remove it later, select it in Preset and click Delete preset.',
+      'Сохрани пресет освещения',
+      'Введи название текущей схемы освещения и нажми «Сохранить пресет». Чтобы удалить сохранённую схему, выбери её в списке пресетов и нажми «Удалить пресет».',
+      { interfaceCopy: false, help: '[data-named-presets="lighting"] button[data-preset-action]' },
+    ),
+    localizedStep(
+      '[data-mesh-option="guitarStyle"]',
+      'Guitar playing style',
+      'Choose Wrist-led or Broad strokes for manual guitar playing. In Avatar gallery → Animations, you can preview both styles standing or sitting on the floor.',
+      'Стиль игры на гитаре',
+      'Для игры по запросу выбери «Движение кистью» или «Размашистые взмахи». В разделе «Галерея аватара → Анимации» есть оба стиля стоя и сидя на полу.',
+      { interfaceCopy: false },
+    ),
+    localizedStep(
+      '[data-mesh-option="quality"]',
+      'Rotate the 3D scene',
+      'Hold the right mouse button and drag to rotate. Double-click it to reset the view.',
+      'Поверни 3D-сцену',
+      'Зажми среднюю кнопку мыши и перетащи, чтобы повернуть сцену. Двойное нажатие вернёт исходный вид.',
+    ),
+  ],
   resources: [
     [
       '[data-memory="RAM"] .resource-card-heading h3',
@@ -49,20 +119,23 @@ export const coreGuides = {
       ],
       { interfaceCopy: true },
     ],
+    localizedStep(
+      '[data-memory="RAM"] .resource-details',
+      'Reduce memory use',
+      'Select a CapriCore process to see recommendations and shortcuts. The Resource monitoring button in a low-memory warning opens these charts.',
+      'Снизь расход памяти',
+      'Выбери процесс CapriCore, чтобы увидеть рекомендации и кнопки перехода к настройкам. Диаграммы также открываются кнопкой мониторинга в предупреждении о нехватке памяти.',
+    ),
   ],
   'avatar-gallery': [
-    [
+    localizedStep(
       '#avatar-gallery-title',
-      [
-        'Explore Capri’s poses and animations',
-        'Choose Poses, Expressions or Animations. Select an item in the list to preview it.',
-      ],
-      [
-        'Посмотри позы и анимации Капри',
-        'Открой «Позы», «Выражения» или «Анимации». Выбери элемент в списке, чтобы увидеть его в предпросмотре.',
-      ],
-      { spotlight: '.avatar-gallery-categories' },
-    ],
+      'Preview the active character',
+      'Choose an item in Animations, Expressions or Poses to preview the current character. Johnny’s Poses include sitting cross-legged on the floor and lying on his back on a window edge.',
+      'Посмотри активного персонажа',
+      'Выбери элемент в «Анимациях», «Выражениях» или «Позах», чтобы посмотреть текущего персонажа. В позах Джонни может сидеть на полу со скрещёнными ногами или лежать на спине на краю окна.',
+      { interfaceCopy: false, spotlight: '.avatar-gallery-categories' },
+    ),
     [
       '#avatar-gallery-reset',
       [
@@ -87,6 +160,14 @@ export const coreGuides = {
       ],
       { spotlight: '#avatar-gallery-loop:not([hidden]), [data-gallery-category="animations"]' },
     ],
+    localizedStep(
+      '#avatar-gallery-title',
+      'Ask for a gesture',
+      'Try asking the character to wave. With Johnny selected, you can also ask him to play guitar and preview his animations here.',
+      'Попроси показать жест',
+      'Попробуй попросить персонажа помахать. Джонни также можно попросить сыграть на гитаре, а его анимации доступны здесь.',
+      { spotlight: '.avatar-gallery-categories' },
+    ),
   ],
   general: [
     [
@@ -100,6 +181,13 @@ export const coreGuides = {
         'Окно исчезнет, а Капри продолжит работать. Верни её через значок в области уведомлений Windows.',
       ],
     ],
+    localizedStep(
+      '#general-login-startup',
+      'Launch at login',
+      'Turn on startup to open CapriCore automatically when you sign in. It is off by default. On macOS, allow the app in Login Items if prompted.',
+      'Запускать CapriCore при входе',
+      'Включи автозапуск, чтобы CapriCore открывался при входе в систему. По умолчанию он выключен. На macOS при необходимости разреши запуск в настройках объектов входа.',
+    ),
     [
       '[data-window-action="reset-avatar"]',
       [
@@ -226,22 +314,22 @@ export const coreGuides = {
       '#language-conversation',
       [
         'Choose the language of replies',
-        'The selected model uses this language for subsequent replies. Choose Custom to enter another language. Voice input and spoken replies have their own controls.',
+        'The selected model uses this language for future replies. Choose Custom to enter another language. When Voice models appears, it opens Spoken replies with the new language selected so you can set up a voice for the active character.',
       ],
       [
         'Выбери язык ответов',
-        'Выбранная модель следует этому языку в следующих ответах. Для другого языка выбери «Другой язык». Голосовой ввод и озвучка настраиваются отдельно.',
+        'Текущая модель использует этот язык в следующих ответах. Для другого языка выбери «Другой язык». Если появилась кнопка «Голосовые модели», она откроет «Озвучку ответов» с новым языком, чтобы ты мог настроить голос выбранного персонажа.',
       ],
     ],
     [
       '#language-custom',
       [
         'Name the language',
-        'Enter the name of the language you want Capri to use. The selected model must understand it.',
+        'Enter the name of the language you want the character to use. Check that the selected model understands it.',
       ],
       [
         'Укажи название языка',
-        'Впиши название языка, на котором хочешь общаться с Капри. Текущая модель должна его понимать.',
+        'Впиши название языка, на котором хочешь общаться с персонажем. Убедись, что выбранная модель его понимает.',
       ],
     ],
     [
@@ -257,6 +345,13 @@ export const coreGuides = {
     ],
   ],
   audio: [
+    localizedStep(
+      '#interface-sound-volume',
+      'Interface sound volume',
+      'Adjust the sounds of buttons and switches independently of spoken replies. Set the volume to zero to mute the interface.',
+      'Громкость звуков интерфейса',
+      'Настрой звуки кнопок и тумблеров отдельно от озвучки ответов. Нулевая громкость отключает звуки интерфейса.',
+    ),
     [
       '#audio-routing-refresh',
       [
@@ -348,6 +443,29 @@ export const coreGuides = {
     ],
   ],
   personality: [
+    localizedStep(
+      '#abbreviation-language',
+      'Abbreviations and slang',
+      'Choose the conversation language for your dictionary. Add a short form and its full wording, then save changes. Abbreviations are shared across characters and replies use full words.',
+      'Сокращения и сленг',
+      'Выбери язык диалога для словаря. Добавь сокращение и полную форму, затем сохрани изменения. Словарь общий для всех персонажей, а в ответах используются полные слова.',
+      { help: '#abbreviation-term, #abbreviation-meaning' },
+    ),
+    localizedStep(
+      '.conversation-lexicon summary',
+      'Built-in Night City slang',
+      'Open the glossary to look up words such as “choom” and “gonk”. The character can use these meanings to understand your message.',
+      'Встроенный сленг Найт-Сити',
+      'Открой словарь, чтобы узнать значения слов вроде «чум» и «гонк». Персонаж учитывает эти значения, когда разбирает твоё сообщение.',
+    ),
+    localizedStep(
+      '#personality-heading',
+      'Customize the active character',
+      'Save a personality for the character you are using. The communication style changes the tone of the next reply while keeping that character’s identity.',
+      'Настрой личность активного персонажа',
+      'Сохрани описание личности персонажа, который сейчас выбран. Стиль общения меняет тон следующего ответа и сохраняет индивидуальность персонажа.',
+      { spotlight: '#communication-style' },
+    ),
     [
       '#communication-style',
       [
@@ -393,15 +511,13 @@ export const coreGuides = {
       ],
       { interfaceCopy: true },
     ],
-    [
+    localizedStep(
       '#wild-pranks-preview',
-      ['Preview a prank', 'Cursor pranks require Full computer access. Press Esc to stop.'],
-      [
-        'Предпросмотр розыгрыша',
-        'Для розыгрышей с курсором нужен полный доступ к компьютеру. Нажмите Esc, чтобы остановить розыгрыш.',
-      ],
-      { interfaceCopy: true },
-    ],
+      'Preview a prank',
+      'With Full computer access enabled, start the preview and wait for the countdown. The effect uses your real pointer. Press Esc to cancel the countdown or stop the prank.',
+      'Предпросмотр розыгрыша',
+      'При включённом полном доступе к компьютеру запусти предпросмотр и дождись обратного отсчёта. Эффект использует настоящий курсор. Нажми Esc, чтобы отменить отсчёт или остановить розыгрыш.',
+    ),
     [
       '#companion-fresh-context',
       [
@@ -506,17 +622,37 @@ export const coreGuides = {
     ],
   ],
   appearance: [
-    [
+    localizedStep(
+      '#avatar-size[aria-describedby="avatar-size-help"]',
+      'Avatar size',
+      'Use Avatar size to scale the character in the portrait and on the desktop. Use Portrait zoom for the view inside the character panel.',
+      'Размер аватара',
+      'Настрой размер персонажа в рамке и на рабочем столе ползунком «Размер аватара». Масштаб портрета меняет вид внутри рамки.',
+    ),
+    localizedStep(
+      '#johnny-desktop-size',
+      'Desktop avatar size',
+      'With Johnny selected, adjust his size outside the main window with Desktop avatar size. Use Avatar size to adjust him inside the portrait.',
+      'Размер аватара на рабочем столе',
+      'Выбери Джонни и настрой его размер вне главного окна ползунком «Размер аватара на рабочем столе». Для рамки главного окна используй «Размер аватара».',
+      { interfaceCopy: false },
+    ),
+    localizedStep(
+      '#avatar-colors-enabled',
+      'Change the original character’s colors',
+      'Enable custom colors, then choose Hair, Body 1 and Body 2. Original colors restores the original palette.',
+      'Измени цвета Капри',
+      'Включи пользовательские цвета и настрой волосы, «Тело 1» и «Тело 2». Кнопка «Исходные цвета» восстановит исходную палитру.',
+      { help: '#avatar-color-hair, #avatar-color-green, #avatar-color-red, #avatar-colors-reset' },
+    ),
+    localizedStep(
       '#theme-preset',
-      [
-        'Choose an interface palette',
-        'Pick a preset or choose Custom. The three swatches show the accent, background and panel colors.',
-      ],
-      [
-        'Выбери палитру интерфейса',
-        'Выбери готовую тему или свою палитру. Три образца показывают цвета акцента, фона и панелей.',
-      ],
-    ],
+      'Choose an interface palette',
+      'Pick a preset or choose Custom to adjust the accent, background and panel colors. Save preset keeps your palette by name. Select a saved palette and click Delete preset to remove it.',
+      'Выбери палитру интерфейса',
+      'Выбери готовую тему или «Свой», чтобы настроить цвета акцента, фона и панелей. Нажми «Сохранить пресет», чтобы сохранить палитру под своим названием. Выбери сохранённую палитру и нажми «Удалить пресет», чтобы её убрать.',
+      { interfaceCopy: false, help: '#theme-preset-controls [data-preset-action]' },
+    ),
     [
       '#theme-hue',
       [
@@ -698,15 +834,69 @@ export const coreGuides = {
       '#detached-style',
       [
         'Choose the detached appearance',
-        'Show the character sprite or dialogue only when the avatar is out of frame. Moving and attachment controls are under Avatar interaction.',
+        'Show the character sprite or dialogue only when the avatar is out of frame.',
       ],
       [
         'Выбери вид Капри вне рамки',
-        'Показывай спрайт персонажа или только диалог вне рамки. Перемещение и прикрепление настраиваются во вкладке взаимодействия с аватаром.',
+        'Показывай спрайт персонажа или только диалог вне рамки.',
       ],
     ],
   ],
   window: [
+    localizedStep(
+      '#interface-animation-sync',
+      'Match monitor refresh rate',
+      'Sync interface animations to the display refresh rate. Turn syncing off to set a manual frame rate under Animation smoothness.',
+      'Синхронизируй анимации с монитором',
+      'Синхронизируй анимации интерфейса с частотой обновления монитора. Отключи синхронизацию, чтобы вручную задать частоту кадров в настройке плавности.',
+      { help: '#interface-animation-fps' },
+    ),
+    localizedStep(
+      '#show-toolbar-model',
+      'Choose toolbar readouts',
+      'Show or hide the model switcher and context indicator on the second toolbar row. These switches only change which controls are visible.',
+      'Настрой вторую строку панели',
+      'Показывай или скрывай переключатель модели и индикатор контекста во второй строке панели. Эти настройки меняют только видимость кнопок.',
+      { help: '#show-toolbar-context' },
+    ),
+    localizedStep(
+      '#companion-motion-heading',
+      'Resize the reply bubble',
+      'Drag the lower edge of the reply bubble to change its height. In the main window, the conversation history opens over the existing layout.',
+      'Измени высоту облачка ответа',
+      'Потяни нижний край облачка, чтобы изменить его высоту. История диалога открывается поверх основного интерфейса.',
+    ),
+    localizedStep(
+      '#holiday-lights',
+      'Holiday lights',
+      'Turn on lights around the character panel, reply bubble and message box. The light button on the portrait cycles through the effects.',
+      'Новогодняя гирлянда',
+      'Включи гирлянду вокруг панели персонажа, облачка ответа и строки ввода. Кнопка на панели персонажа переключает эффекты.',
+    ),
+    localizedStep(
+      '#holiday-light-mode',
+      'Holiday light mode',
+      'Choose an effect, brightness and speed. Music sync follows the beat when Music listening detects playback.',
+      'Режим гирлянды',
+      'Выбери эффект, яркость и скорость. В режиме синхронизации гирлянда следует ритму, когда навык прослушивания музыки распознаёт воспроизведение.',
+      { help: '#holiday-light-brightness, #holiday-light-speed' },
+    ),
+    localizedStep(
+      '#holiday-snow',
+      'Snowfall',
+      'Enable snow inside the character panel. Set its intensity, fall speed and flake size independently of the lights.',
+      'Снегопад',
+      'Включи снег внутри панели персонажа. Интенсивность, скорость падения и размер снежинок настраиваются отдельно от гирлянды.',
+      { help: '#holiday-snow-intensity, #holiday-snow-speed, #holiday-snow-size' },
+    ),
+    localizedStep(
+      '#holiday-light-bloom',
+      'Light bloom',
+      'Bloom adds a soft halo around each bulb. Glare adds a star-shaped highlight on bright bulbs. Set either to zero to switch off that effect.',
+      'Ореол лампочек',
+      'Ореол добавляет мягкое свечение вокруг лампочки. Блик рисует световые лучи на ярких лампочках. Чтобы убрать любой из эффектов, задай ему нулевое значение.',
+      { help: '#holiday-light-glare' },
+    ),
     [
       '#companion-window-layout',
       [
@@ -770,12 +960,12 @@ export const coreGuides = {
     [
       '#dimming-enabled',
       [
-        'Dim the desktop behind Capri',
-        'Darkens the backdrop of each panel, including the whole toolbar and resource monitor. The space between panels stays clear.',
+        'Dim the desktop behind CapriCore',
+        'The backdrop follows the character panel, reply bubble and message box. Toolbar buttons and resource readouts get separate shaded areas so the gaps between them stay clear.',
       ],
       [
-        'Затемни рабочий стол за Капри',
-        'Затемняется фон целых панелей, в том числе верхней панели и мониторинга ресурсов. Промежутки между ними остаются прозрачными.',
+        'Затемни рабочий стол за CapriCore',
+        'Затемнение повторяет контуры панели персонажа, облачка ответа и строки ввода. У каждой кнопки и каждого показателя ресурсов свой затемнённый участок, а зазоры между ними прозрачны.',
       ],
     ],
     [
@@ -787,15 +977,22 @@ export const coreGuides = {
       '#dimming-softness',
       [
         'Soften the dimming edge',
-        'A larger value blends the dark area with more of the surrounding desktop.',
+        'Softness is a percentage of each shaded area. Small buttons get a narrower fade than large panels.',
       ],
       [
         'Сделай границу затемнения мягче',
-        'Большее значение растягивает переход между затемнённым участком и рабочим столом.',
+        'Мягкость задаётся в процентах от размера каждого затемнённого участка. У маленьких кнопок переход уже, чем у больших панелей.',
       ],
     ],
   ],
   models: [
+    localizedStep(
+      '#models-choice',
+      'Try the LFM3 models',
+      'Choose LFM3 for text chat or LFM3-VL for images and screenshots. The QAD text option has a smaller download. Select Use local model to prepare your choice.',
+      'Попробуй модели LFM3',
+      'Выбери LFM3 для текста или LFM3-VL для изображений и скриншотов. У текстового варианта QAD меньше объём загрузки. Нажми «Использовать локальную модель», чтобы подготовить выбранную модель.',
+    ),
     [
       '#models-idle-unload',
       [
@@ -862,11 +1059,11 @@ export const coreGuides = {
       '#models-context',
       [
         'Choose the context window',
-        '32K is the recommended starting point. 16K leaves less room for long chats and images. Larger contexts use more RAM and GPU memory. Apply and restart to save.',
+        'Larger contexts use more RAM and GPU memory. Apply and restart to save.',
       ],
       [
         'Подбери контекстное окно',
-        'Начни с рекомендуемых 32K. При 16K вмещается меньше текста и изображений. Большой контекст расходует больше RAM и VRAM. Чтобы сохранить выбор, нажми «Применить и перезапустить».',
+        'Большой контекст расходует больше RAM и VRAM. Чтобы сохранить выбор, нажми «Применить и перезапустить».',
       ],
       {
         help: '#models-context-apply',
@@ -887,22 +1084,22 @@ export const coreGuides = {
       '#model-device-voice',
       [
         'Choose where the voice model runs',
-        'Voice and language model devices can differ. If both use one GPU, they share its memory.',
+        'The Voice model device control in Spoken replies → Local changes the same setting. This list shows devices supported by the active voice engine. Voice and language model devices can differ. If both use one GPU, they share its memory.',
       ],
       [
         'Выбери устройство для голоса',
-        'Озвучка и языковая модель могут работать на разных устройствах. Если они используют одну видеокарту, то делят её память.',
+        'Настройка «Устройство озвучки» в разделе «Озвучка ответов» → «Локально» меняет тот же выбор. В списке указаны устройства, доступные текущему движку озвучки. Озвучка и языковая модель могут работать на разных устройствах. Если они используют одну видеокарту, то делят её память.',
       ],
     ],
     [
       '#model-device-refresh',
       [
         'Read device availability',
-        'Refresh the device list and read the status beside each selection. Save and restart Capri to apply changes.',
+        'Refresh the device list after installing acceleration. Choose an available device, then save and restart CapriCore. After the voice starts, the status below its device shows whether speech uses the CPU or GPU.',
       ],
       [
         'Проверь доступные устройства',
-        'Обнови список устройств и посмотри статус рядом с каждым полем. Сохрани изменения и перезапусти Капри.',
+        'Обнови список устройств после установки ускорения. Выбери доступное устройство, сохрани изменения и перезапусти CapriCore. После запуска голоса строка под настройкой покажет, работает озвучка на CPU или GPU.',
       ],
       {
         help: '#model-device-apply',
@@ -1287,6 +1484,13 @@ export const coreGuides = {
     ],
   ],
   microphone: [
+    localizedStep(
+      '#skill-show-button',
+      'Call the active character by name',
+      'Turn on the toolbar microphone and say the active character’s name. Switching characters also changes the name used to start listening.',
+      'Позови активного персонажа по имени',
+      'Включи микрофон на панели и произнеси имя активного персонажа. При переключении персонажа меняется и имя для голосовой активации.',
+    ),
     [
       '#skill-show-button',
       [
@@ -1431,6 +1635,27 @@ export const coreGuides = {
     ],
   ],
   voice: [
+    localizedStep(
+      '#voice-replay-count',
+      'Reply audio cache',
+      'Use Listen again on a reply bubble in the main window or on the desktop. Keep recent audio in memory for replay, or set the cache size to zero to synthesize it again each time.',
+      'Кэш озвучки ответов',
+      'Нажми «Прослушать ещё раз» на облачке в главном окне или на рабочем столе. Сохраняй последние записи для повтора или задай нулевой размер кэша, чтобы озвучивать их заново.',
+    ),
+    localizedStep(
+      '#language-speech',
+      'Choose a voice for the active character',
+      'Choose a spoken voice offered for your character. If the voice is missing, use Install in Spoken replies, then apply the selection.',
+      'Выбери голос активного персонажа',
+      'Выбери один из голосов активного персонажа. Если голос не скачан, нажми «Установить» в озвучке ответов, затем примени выбор.',
+    ),
+    localizedStep(
+      '#voice-delivery-mode',
+      'Breeze TTS playback',
+      'Preparing the whole reply adds a longer wait before speech, then plays it without waiting for each sentence.',
+      'Озвучка Breeze TTS',
+      'Подготовка всего ответа увеличивает ожидание перед озвучкой. Когда звук готов, он проигрывается без ожидания генерации каждого предложения.',
+    ),
     [
       '#voice-source-local',
       [
@@ -1471,15 +1696,27 @@ export const coreGuides = {
       '#language-install-speech',
       [
         'Install the missing voice',
-        'Install and enable downloads the voice for your chosen language. Keep Capri open while the download runs.',
+        'Install downloads the voice for the selected speech language. In the Voice unavailable warning, Characters opens voice pack management and Spoken replies opens voice setup.',
       ],
       [
         'Установи недостающий голос',
-        'Кнопка скачивает и включает голос для выбранного языка. Оставь Капри открытой до конца установки.',
+        'Кнопка «Установить» скачивает голос для выбранного языка. В предупреждении «Голос недоступен» кнопка «Персонажи» открывает управление голосовыми пакетами, а «Озвучка ответов» — настройки голоса.',
       ],
       {
         help: '#language-install-details > summary, #language-install-cancel, #language-install-report',
       },
+    ],
+    [
+      '#spoken-device-voice',
+      [
+        'Choose where the voice model runs',
+        'Choose an available device for local speech, then save and restart CapriCore. If the saved GPU is incompatible with the active voice engine, speech uses Automatic and keeps the saved selection. Local · CPU or Local · GPU shows the device in use after the voice starts.',
+      ],
+      [
+        'Выбери устройство для голоса',
+        'Выбери доступное устройство для локальной озвучки, сохрани изменения и перезапусти CapriCore. Если выбранная видеокарта несовместима с текущим движком, озвучка запускается в режиме «Автоматически». Сохранённый выбор остаётся в настройках. После запуска строка «Локально · CPU» или «Локально · GPU» показывает используемое устройство.',
+      ],
+      { help: '#spoken-device-refresh, #spoken-device-apply' },
     ],
     [
       '#voice-model-language',
@@ -1507,15 +1744,27 @@ export const coreGuides = {
       '#voice-model-details',
       [
         'Check voice hardware requirements',
-        'Check CPU and GPU requirements for the selected voice. When available, install NVIDIA or AMD acceleration or select the suggested CPU-compatible voice.',
+        'Check which devices the selected voice supports. Breeze can use Vulkan on compatible GPUs. Russian Qwen can use the CPU or a GPU with the appropriate NVIDIA CUDA or AMD ROCm runtime installed.',
       ],
       [
         'Проверь требования к оборудованию',
-        'Проверь требования выбранного голоса к процессору и видеокарте. Если доступно, установи ускорение NVIDIA или AMD либо выбери предложенную модель для CPU.',
+        'Проверь, какие устройства поддерживает выбранный голос. Breeze может использовать Vulkan на совместимой видеокарте. Русский Qwen работает на CPU или на GPU с установленным движком NVIDIA CUDA либо AMD ROCm.',
       ],
       {
-        help: '#voice-model-cuda, #voice-model-rocm, #voice-model-cpu-alternative',
+        help: '#voice-model-rocm, #voice-model-cpu-alternative',
       },
+    ],
+    [
+      '#voice-model-cuda-help',
+      [
+        'Enable NVIDIA acceleration for Russian Qwen',
+        'Select the installed Russian Qwen voice in Voice models. For Johnny, choose Johnny Silverhand · Qwen3-TTS 1.7B. Select Install NVIDIA acceleration, then refresh devices and choose an available NVIDIA CUDA GPU or Automatic. Automatic can use a supported GPU with at least 6 GiB of available VRAM.',
+      ],
+      [
+        'Включи ускорение NVIDIA для русского Qwen',
+        'В разделе «Голосовые модели» выбери установленный русский голос Qwen. Для Джонни выбери Johnny Silverhand · Qwen3-TTS 1.7B. Нажми «Установить ускорение NVIDIA», обнови список устройств и выбери доступную видеокарту NVIDIA с CUDA или режим «Автоматически». Автоматический режим может использовать совместимую видеокарту при наличии как минимум 6 ГиБ свободной VRAM.',
+      ],
+      { help: '#voice-model-cuda' },
     ],
     [
       '#voice-model-install',
@@ -1837,11 +2086,11 @@ export const coreGuides = {
       '#web-search-engine',
       [
         'Choose the search engine',
-        'DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. The search service receives the query.',
+        'DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. Keenable searches the web through its own service. The search service receives the query. Keenable logs queries under its default policy with or without an API key. Zero-data retention requires an Enterprise agreement.',
       ],
       [
         'Выбери поисковик',
-        'DuckDuckGo ищет по разным сайтам, Wikipedia — по энциклопедическим статьям. Поисковая служба получает текст запроса.',
+        'DuckDuckGo ищет по разным сайтам, Wikipedia — по энциклопедическим статьям. Keenable ищет в интернете через собственный сервис. Поисковая служба получает текст запроса. Keenable по умолчанию сохраняет запросы с ключом API и без него. Для поиска без хранения данных нужно корпоративное соглашение.',
       ],
     ],
     [

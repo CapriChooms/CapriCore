@@ -69,6 +69,10 @@ fn post(thread: u32, message: u32, wparam: usize) {
 
 pub fn run(args: Vec<String>) -> i32 {
     match args.as_slice() {
+        [mode] if mode == "--protocol-version" => {
+            emit("capri-teleport/1");
+            0
+        }
         [mode, token] if protocol::valid_token(token) => match mode.as_str() {
             "--watch" => watch(&protocol::pipe_name(token)),
             "--teleport" => {

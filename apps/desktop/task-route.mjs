@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { conversationOnly } from './conversation-route.mjs';
+import { conversationOnly, factualQuestion, ownerContextStatement } from './conversation-route.mjs';
 import {
   computerModeRequest,
   dedicatedMusicRequest,
@@ -14,13 +14,25 @@ const root = new RegExp(
   String.raw`^(?:(?:square root of|квадратный корень(?: из)?)\s+(${number})|(?:sqrt|√)\s*\(\s*(${number})\s*\)|√\s*(${number}))$`,
   'iu',
 );
+const openCalculator =
+  /^(?:please\s+|пожалуйста[, ]+)?(?:(?:open|launch|start)\s+(?:the\s+)?(?:Windows\s+)?calculator\s+and\s+|(?:открой|запусти)\s+калькулятор(?:\s+Windows)?\s+и\s+|use\s+(?:the\s+)?Windows\s+calculator\s+(?:and|to)\s+)/iu;
+const inCalculator =
+  /\s+(?:(?:in|on)\s+(?:the\s+)?(?:Windows\s+)?calculator|(?:using|with)\s+(?:the\s+)?Windows\s+calculator|(?:в|на)\s+калькуляторе(?:\s+Windows)?)!?$/iu;
 
 /** Route only a complete standalone expression. Mixed requests still go through the model. */
-export function standaloneCalculation(text) {
+export function standaloneCalculationRequest(text) {
   if (text.length > 280) return null;
-  const value = text
+  const request = text
     .trim()
-    .replace(/^(?:capri|капри)[, ]+\s*/iu, '')
+    .replace(
+      /^(?:capr[ie]|капри|johnny(?:\s+silver\s*hand)?|джон+и(?:\s+сильверхенд)?)[,.!\s:]+/iu,
+      '',
+    )
+    .replace(/[.?]+$/u, '');
+  const showWindow = openCalculator.test(request) || inCalculator.test(request);
+  const value = request
+    .replace(openCalculator, '')
+    .replace(inCalculator, '')
     .replace(
       /^(?:(?:please\s+)?use\s+(?:the\s+)?calculator|(?:пожалуйста[, ]+)?используй\s+калькулятор)(?:\s+and\s+|\s+и\s+|[,.:]\s*|\s+)/iu,
       '',
@@ -31,14 +43,20 @@ export function standaloneCalculation(text) {
     )
     .replace(/[.?]+$/u, '')
     .replace(
-      /\s+(?:(?:via|using|with)\s+(?:the\s+)?calculator|через\s+калькулятор|на\s+калькуляторе|с\s+помощью\s+калькулятора)$/iu,
+      /\s+(?:(?:via|using|with)\s+(?:the\s+)?calculator|через\s+калькулятор|с\s+помощью\s+калькулятора)$/iu,
       '',
     )
     .trim()
     .replace(/\s+/gu, ' ');
   const match = root.exec(value);
-  if (match) return `sqrt(${match[1] ?? match[2] ?? match[3]})`;
-  return /[+*/^!%()×÷π²³-]|\bmod\b/u.test(value) && isScientificExpression(value) ? value : null;
+  if (match) return { expression: `sqrt(${match[1] ?? match[2] ?? match[3]})`, showWindow };
+  return /[+*/^!%()×÷π²³-]|\bmod\b/u.test(value) && isScientificExpression(value)
+    ? { expression: value, showWindow }
+    : null;
+}
+
+export function standaloneCalculation(text) {
+  return standaloneCalculationRequest(text)?.expression ?? null;
 }
 
 function computerAccessDiscussion(text) {
@@ -138,6 +156,7 @@ export function toolDomain(text, state, routing) {
     /\b(?:open|launch|start|type|write|enter|search|find|look up)\b|откро|откры|запуст|напиш|введи|найди|поищи/iu.test(
       value,
     );
+  if (browserTask && factualQuestion(value)) return 'conversation';
   if (
     browserTask &&
     state.spotify?.enabled &&
@@ -154,5 +173,5 @@ export function toolDomain(text, state, routing) {
     return 'calculator';
   // A music topic is not a player action. Only an actual request above may
   // require a Spotify receipt; otherwise the normal model path can discuss it.
-  return conversationOnly(value, routing) ? 'conversation' : null;
+  return conversationOnly(value, routing) || ownerContextStatement(value) ? 'conversation' : null;
 }

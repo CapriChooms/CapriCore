@@ -40,6 +40,12 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 MIN_AUDIO_RMS = 0.0003
 CLASSIFIER_TARGET_RMS = 0.04
 CLASSIFIER_MAX_GAIN = 24.0
+ACTIVE_MUSIC = (
+    "rock music", "heavy metal", "punk rock", "grunge", "rock and roll", "disco", "house music", "techno",
+    "dubstep", "drum and bass", "electronic dance music", "trance music",
+    "dance music", "exciting music", "angry music",
+)
+CALM_MUSIC = ("ambient music", "new-age music", "lullaby", "tender music", "sad music")
 
 
 class MusicClassifier:
@@ -63,6 +69,9 @@ class MusicClassifier:
             for name, index in self.config["classes"].items()
         ):
             raise ValueError("Music class map verification failed")
+        indexes = {label.lower(): index for index, label in enumerate(labels)}
+        self.active_music = [indexes[label] for label in ACTIVE_MUSIC]
+        self.calm_music = [indexes[label] for label in CALM_MUSIC]
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
@@ -140,6 +149,7 @@ class MusicClassifier:
                 for name, index in self.config["classes"].items()
             },
             "rms": round(rms, 6),
+            "activityScore": round(float(mean[self.active_music].max() - mean[self.calm_music].max()), 6),
             **self.tempo.estimate(
                 music=bool(
                     mean[self.config["classes"]["music"]] >= 0.6

@@ -93,6 +93,55 @@ test('submission failure diagnostics preserve only a known technical reason', ()
   assert.equal(responseTimingRecord({ ...event, reason: 'private' }).reason, undefined);
 });
 
+test('response failure history preserves a bounded error type when a later turn succeeds', () => {
+  const event = record({
+    stage: 'failed',
+    failureCode: 'CAPRI_GATEWAY_STREAM_INCOMPLETE',
+    httpStatus: 502,
+    replyDeadlineKind: 'first-text',
+    replyDeadlineMs: 120000,
+  });
+  assert.deepEqual(privateLogRecord(JSON.stringify({ ...event, message: 'private' })), {
+    schemaVersion: 1,
+    ...event,
+  });
+  for (const stage of ['completed', 'gateway_headers']) {
+    const result = responseTimingRecord({ ...event, stage });
+    for (const field of ['failureCode', 'httpStatus', 'replyDeadlineKind', 'replyDeadlineMs'])
+      assert.equal(result[field], undefined);
+  }
+  const invalid = responseTimingRecord({
+    ...event,
+    failureCode: 'private',
+    httpStatus: 612,
+    replyDeadlineMs: 999999,
+  });
+  assert.equal(invalid.failureCode, undefined);
+  assert.equal(invalid.httpStatus, undefined);
+  assert.equal(invalid.replyDeadlineMs, undefined);
+});
+
+test('compaction diagnostics record native trigger and thresholds without conversation text', () => {
+  const event = record({
+    source: 'gateway',
+    stage: 'gateway_compaction',
+    compactionTrigger: 'tokens',
+    maxActiveTranscriptBytes: 0,
+    activeTranscriptBytes: 43192,
+    projectedPromptTokens: 31450,
+    thresholdTokens: 30720,
+  });
+  assert.deepEqual(privateLogRecord(JSON.stringify({ ...event, text: 'private transcript' })), {
+    schemaVersion: 1,
+    ...event,
+  });
+  assert.equal(
+    responseTimingRecord({ ...event, compactionTrigger: 'private' }).compactionTrigger,
+    undefined,
+  );
+  assert.equal(responseTimingRecord({ ...event, source: 'desktop' }).compactionTrigger, undefined);
+});
+
 test('YouTube Music diagnostics report the action and player outcome without the query or track', () => {
   const start = record({ stage: 'youtube_music_start', action: 'play' });
   const result = record({
@@ -137,6 +186,8 @@ test('the provider tap handles split UTF-8 and reports server timing without exp
       JSON.stringify({
         done: true,
         prompt_eval_count: 55,
+        prompt_processed_count: 20,
+        prompt_eval_cached_count: 35,
         eval_count: 2,
         load_duration: 1e6,
         prompt_eval_duration: 3e6,
@@ -154,6 +205,8 @@ test('the provider tap handles split UTF-8 and reports server timing without exp
   );
   assert.equal(events[2].promptEvalMs, 3);
   assert.equal(events[2].promptTokens, 55);
+  assert.equal(events[2].processedPromptTokens, 20);
+  assert.equal(events[2].cachedPromptTokens, 35);
   assert(!JSON.stringify(events).includes('Приватный'));
   assert.equal(tap.pending, '');
 });
@@ -204,9 +257,8 @@ test('hidden reasoning and visible text are timed separately and only lengths su
 test('the real native gateway adapter emits correlated timings without replacing guarded fetch', async () => {
   const { applyOpenClawCompatibility } = await import('../scripts/openclaw-compat.mjs');
   applyOpenClawCompatibility(path.resolve('.'));
-  const { createOllamaStreamFn } = await import(
-    '../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs'
-  );
+  const { createOllamaStreamFn } =
+    await import('../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs');
   const events = [],
     hook = Symbol.for('capri.providerTiming'),
     old = globalThis[hook];

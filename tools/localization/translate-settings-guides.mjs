@@ -9,7 +9,7 @@ import { coreGuides } from '../../apps/desktop/renderer/settings-guide-core.mjs'
 import { skillGuides } from '../../apps/desktop/renderer/settings-guide-skills.mjs';
 import { advancedGuides } from '../../apps/desktop/renderer/settings-guide-advanced.mjs';
 import { settingsGuideSteps } from '../../apps/desktop/renderer/settings-guide.mjs';
-import { validateLocaleTranslation, placeholders } from './interface-locale-validation.mjs';
+import { numericValues, placeholders, validateLocaleTranslation } from './interface-locale-validation.mjs';
 import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,7 +92,7 @@ if (check) {
   process.exit();
 }
 const protectedText =
-  /\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|\b(?:Capri Camera|Capri|CAPRI|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen|NVIDIA|AMD|Intel|CUDA|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
+  /\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|\b(?:Capri Camera|CapriCore|Capri|CAPRI|Johnny Silverhand|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen3-TTS|Qwen|Chatterbox|Breeze|NVIDIA|AMD|Intel|CUDA|ROCm|Vulkan|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
 const provider = process.argv.includes('--provider=bing') ? 'bing' : 'google';
 let bingSession;
 async function bingTranslate(locale, query) {
@@ -201,8 +201,11 @@ async function translate(locale, batch) {
     }
   }
   const joined = data.replace(
-    /([⟦⟬])\s*(\d+)\s*([⟧⟭])/g,
-    (_, begin, number, end) => begin + number.padStart(3, '0') + end,
+    /([⟦⟬])\s*(\p{Nd}+)\s*([⟧⟭])/gu,
+    (marker, begin, digits, end) => {
+      const [number] = numericValues(digits);
+      return number === undefined ? marker : begin + String(number).padStart(3, '0') + end;
+    },
   );
   return batch.map((source, index) => {
     const begin = `⟦${String(index).padStart(3, '0')}⟧`;

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computerPlanner, computerActionSchema } from '../apps/desktop/computer-planner.mjs';
+import { cyberpunkSeriesTitleHint } from '../apps/desktop/cyberpunk-lore.mjs';
 import { matchesPlannerSchema, nativePlannerFormatError } from '../apps/desktop/planner-json.mjs';
 
 const nativeError =
@@ -31,6 +32,215 @@ const step = () => ({
 });
 const planner = (fetchImpl) =>
   computerPlanner({ url: 'http://127.0.0.1:1234', model: 'fixture', fetchImpl });
+
+test('a fragmented franchise title is a search hint without rewriting the owner goal', async () => {
+  const goal = 'Open Chrome, then uh Google Cyber Package Runners too and find the trailer on Netflix.';
+  assert.equal(cyberpunkSeriesTitleHint(goal), 'Cyberpunk: Edgerunners 2');
+  assert.equal(cyberpunkSeriesTitleHint('Look for the Cyber Punk Edge Runners trailer on Netflix.'), 'Cyberpunk: Edgerunners');
+  assert.equal(cyberpunkSeriesTitleHint('Find the The Package trailer on Netflix.'), '');
+  assert.equal(cyberpunkSeriesTitleHint('Search exactly for "Cyber Package Runners too" on Netflix.'), '');
+  const plan = planner(async (_url, { body }) => {
+    const last = JSON.parse(body).messages.at(-1).content;
+    assert.ok(last.includes(goal));
+    assert.match(last, /POSSIBLE SPOKEN TITLE: Cyberpunk: Edgerunners 2/u);
+    return packet(step());
+  });
+  await plan({ ...state(), originalOwnerGoal: goal, webAllowed: true });
+});
+
+test('a visible matching source takes precedence over unrelated results for a misheard title', async () => {
+  const search = 'Cyber Package Runners Netflix trailer';
+  const title = 'Trailer: Cyberpunk: Edgerunners 2';
+  const plan = planner(async (_url, { body }) => {
+    const schema = JSON.parse(body).format;
+    const alternatives = schema.anyOf.map(({ properties }) => properties);
+    assert.ok(!alternatives.some(({ action }) => action.const === 'finish'));
+    assert.deepEqual(
+      alternatives.find(({ action }) => action.const === 'click').targetId.enum,
+      [title + ' [official]'],
+    );
+    return packet({ action: 'click', targetId: title + ' [official]', summary: 'Open the source.' });
+  });
+  const result = await plan({
+    originalOwnerGoal: 'Google Cyber Package Runners too and find the trailer on Netflix.',
+    webAllowed: true,
+    currentObservation: {
+      window: { windowId: '44', untrustedTitle: search + ' - Google Search' },
+      targets: [
+        { targetId: 'url', browserAddress: true, untrustedValue: 'https://www.google.com/search?q=' + encodeURIComponent(search) },
+        { targetId: 'other', role: 'ControlType.Hyperlink', untrustedLabel: 'The Package — Netflix', untrustedValue: 'https://www.netflix.com/title/80175147' },
+        { targetId: 'official', role: 'ControlType.Hyperlink', untrustedLabel: title, untrustedValue: 'https://www.netflix.com/title/81054853' },
+      ],
+    },
+  });
+  assert.equal(result.targetId, 'official');
+});
+
+const siteQuery = 'Cyberpunk: Edgerunners 2';
+const siteSearch = (phase, fields = {}) => ({ site: 'youtube', query: siteQuery, phase, ...fields });
+const siteField = {
+  targetId: 'site-field',
+  untrustedLabel: 'Search on YouTube',
+  browserSearch: true,
+  editable: true,
+  pageContent: true,
+};
+const omnibox = {
+  targetId: 'omnibox',
+  untrustedLabel: 'Address and search bar',
+  browserAddress: true,
+  editable: true,
+  focused: true,
+};
+const actionFields = (view) =>
+  Object.fromEntries(
+    computerActionSchema(view, { type: 'string' }).anyOf.map(({ properties }) => [
+      properties.action.const,
+      properties,
+    ]),
+  );
+
+test('a scoped YouTube goal pins the next route, field, and requested query', async () => {
+  const entry = actionFields({
+    siteSearch: siteSearch('open', { browser: 'Google Chrome' }),
+  });
+  assert.deepEqual(Object.keys(entry), ['open_url', 'observe', 'wait', 'ask_user']);
+  assert.deepEqual(entry.open_url.query.enum, ['Google Chrome']);
+  assert.deepEqual(entry.open_url.url.enum, ['https://www.youtube.com/']);
+
+  const hidden = actionFields({
+    siteSearch: siteSearch('find_control', { revealId: 'show' }),
+    targets: [omnibox, { targetId: 'show', untrustedLabel: 'Search', pageContent: true }],
+  });
+  assert.deepEqual(Object.keys(hidden), ['click', 'observe', 'wait', 'ask_user']);
+  assert.deepEqual(hidden.click.targetId.enum, ['show']);
+  assert.equal(hidden.click.button.const, 'left');
+  assert.equal(hidden.click.clickCount.const, 1);
+
+  const originalOwnerGoal = 'Open YouTube and look for Cyberpunk: Edgerunners 2.';
+  const plan = planner(async (_url, { body }) => {
+    const request = JSON.parse(body);
+    const fields = request.format.anyOf.find(({ properties }) =>
+      properties.action.const === 'enter_text').properties;
+    assert.deepEqual(fields.targetId.enum, ['Search on YouTube [site-field]']);
+    assert.deepEqual(fields.text.enum, [siteQuery]);
+    assert.equal(fields.mode.const, 'replace');
+    assert.ok(!request.format.anyOf.some(({ properties }) =>
+      ['open_url', 'browser_input', 'browser_search', 'finish'].includes(properties.action.const)));
+    const prompt = request.messages.at(-1).content;
+    const compact = JSON.parse(prompt.slice(0, prompt.indexOf('\n\n')));
+    assert.ok(prompt.includes(originalOwnerGoal));
+    assert.equal(compact.actualSteps[0].action, 'open_url');
+    assert.equal(compact.currentObservation.siteSearch.fieldId, 'Search on YouTube [site-field]');
+    return packet({
+      action: 'enter_text',
+      targetId: 'Search on YouTube [site-field]',
+      text: siteQuery,
+      mode: 'replace',
+      summary: 'Enter the YouTube search query.',
+    });
+  });
+  const result = await plan({
+    originalOwnerGoal,
+    webAllowed: true,
+    actualSteps: [{ action: 'open_url', url: 'https://www.youtube.com/', ok: true }],
+    currentObservation: {
+      window: { windowId: '44', untrustedTitle: 'YouTube' },
+      targets: [omnibox, siteField],
+    },
+    siteSearch: siteSearch('type', { fieldId: siteField.targetId }),
+  });
+  assert.equal(result.targetId, siteField.targetId);
+  assert.equal(result.text, siteQuery);
+});
+
+test('YouTube submit and completion require evidence from the named page', async () => {
+  const submit = siteSearch('submit', {
+    fieldId: siteField.targetId,
+    submitId: 'search',
+    enterKey: true,
+  });
+  const button = { targetId: 'search', untrustedLabel: 'Search', pageContent: true };
+  const focusedField = { ...siteField, focused: true, untrustedValue: siteQuery };
+  const fields = actionFields({
+    siteSearch: submit,
+    targets: [{ ...omnibox, focused: false }, focusedField, button],
+  });
+  assert.deepEqual(fields.click.targetId.enum, ['search']);
+  assert.deepEqual(fields.press_keys.keys, {
+    type: 'array',
+    items: { const: 'ENTER' },
+    minItems: 1,
+    maxItems: 1,
+  });
+  assert.equal(fields.press_keys.holdMs.const, 0);
+
+  const stale = actionFields({
+    siteSearch: submit,
+    targets: [{ ...omnibox, untrustedValue: siteQuery }, { ...siteField, untrustedValue: 'old query' }, button],
+  });
+  assert.deepEqual(Object.keys(stale), ['observe', 'wait', 'ask_user']);
+  const unfocused = actionFields({
+    siteSearch: submit,
+    targets: [omnibox, { ...siteField, untrustedValue: siteQuery }, button],
+  });
+  assert.equal(unfocused.press_keys, undefined);
+  assert.ok(unfocused.click);
+  const ambiguous = actionFields({ siteSearch: submit, targets: [omnibox, focusedField, button] });
+  assert.equal(ambiguous.press_keys, undefined);
+
+  const plan = planner(async () => assert.fail('An incomplete search cannot reach final review'));
+  const blocked = await plan({ ...state(), siteSearch: siteSearch('verify') }, { review: true });
+  assert.equal(blocked.action, 'continue');
+  const missing = await plan(
+    { ...state(), siteSearch: siteSearch('verify', { pageMissing: true }) },
+    { review: true },
+  );
+  assert.match(missing.summary, /restore its window/u);
+  const complete = actionFields({ siteSearch: siteSearch('complete'), targets: [siteField] });
+  assert.ok(complete.finish);
+  assert.equal(complete.browser_input, undefined);
+  assert.equal(complete.browser_search, undefined);
+  assert.ok(actionFields({ targets: [omnibox] }).browser_input);
+});
+
+test('the creator review sends only the topic and observed titles and verifies the returned index', async () => {
+  const first = { name: 'Flight Channel', evidence: 'Flight Channel', videoTitle: 'War Thunder aviation for beginners', url: 'https://www.youtube.com/@FlightChannel' };
+  const second = { name: 'City Builder', evidence: 'Go to channel City Builder', videoTitle: 'Road layout for beginners', url: 'https://www.youtube.com/@CityBuilder' };
+  const state = {
+    originalOwnerGoal: 'Find me a creator for War Thunder aviation on YouTube.',
+    siteSearch: { site: 'youtube', query: 'War Thunder aviation', phase: 'complete', recommendation: 'creator' },
+    youtubeCreatorCandidates: [first, second],
+    currentObservation: {
+      targets: [{ untrustedLabel: 'Unrelated toolbar and non-task browser state' }],
+    },
+    actualSteps: [{ text: 'Prior observations are not part of this choice' }],
+  };
+  let choice = 1;
+  const planner = computerPlanner({
+    url: 'http://127.0.0.1:1234', model: 'fixture',
+    fetchImpl: async (_url, { body }) => {
+      const { messages, options, format } = JSON.parse(body);
+      assert.equal(options.num_predict, 40);
+      assert.deepEqual(format.properties.choice.enum, [0, 1, 2]);
+      assert.deepEqual(JSON.parse(messages[1].content), {
+        request: state.originalOwnerGoal,
+        topic: 'War Thunder aviation',
+        choices: [
+          { choice: 1, name: first.name, videoTitle: first.videoTitle },
+          { choice: 2, name: second.name, videoTitle: second.videoTitle },
+        ],
+      });
+      assert.doesNotMatch(body, /youtube\.com\/@|Unrelated toolbar|Prior observations/);
+      return Response.json({ done: true, message: { content: JSON.stringify({ choice }) } });
+    },
+  });
+  assert.deepEqual(await planner(state, { review: true }), {
+    action: 'finish', evidence: first.evidence, summary: first.name,
+  });
+  choice = 0;
+  assert.equal((await planner(state, { review: true })).action, 'continue');
+});
 
 test('the initial outline has a separate required final deliverable and sends no desktop data', async () => {
   const requests = [];

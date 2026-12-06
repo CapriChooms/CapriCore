@@ -77,8 +77,12 @@ def run():
                 session_id = command['sessionId']
                 if not isinstance(session_id, str) or len(session_id) > 80:
                     raise ValueError('Invalid session')
+                wake_character = command.get('wakeCharacter', 'capri')
+                if wake_character not in ('capri', 'johnny'):
+                    raise ValueError('Invalid wake character')
                 config['trailingSilenceSeconds'] = validate_pause(command.get('trailingSilenceSeconds', config['trailingSilenceSeconds']))
-                session = RecognitionSession(detector.session(config['trailingSilenceSeconds']), session_id, config, queue, emit)
+                session = RecognitionSession(detector.session(config['trailingSilenceSeconds']), session_id,
+                                             dict(config, wakeCharacter=wake_character), queue, emit)
                 session.set_attention(command.get('attention', not config.get('wakeWord', {}).get('enabled', False)))
             elif kind == 'stop':
                 if command.get('sessionId') and command['sessionId'] != session_id:

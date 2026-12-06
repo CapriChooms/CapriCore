@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { avatarBodyPartAt, avatarParts } from '../../apps/desktop/avatar-body-regions.mjs';
 import { requireCapriAvatar } from '../../apps/desktop/avatar-catalog.mjs';
 import { avatarDockFrame } from '../../apps/desktop/avatar-docking.mjs';
@@ -75,6 +75,8 @@ try {
 
 const bodyReply = 'Hey, easy with the poking.';
 const headReply = 'Okay, my hair is officially a mess.';
+const detachedHeadReply = 'There goes my good hair day.';
+const detachedHandReply = 'Easy with that hand, choom.';
 const requests = [];
 const synthesis = [];
 const sampleRate = 24000;
@@ -98,7 +100,14 @@ const gateway = createServer(async (request, response) => {
       .end(pcm);
   }
   requests.push(payload);
-  const content = payload.messages[1].content.includes('patted') ? headReply : bodyReply;
+  const prompt = payload.messages[0].content;
+  let content = requests.length === 4 ? detachedHandReply : bodyReply;
+  if (prompt.includes('despite your warning'))
+    content = 'I need a break. Say sorry and then we can talk.';
+  else if (prompt.includes('after you already reacted'))
+    content = 'Hey, I need you to stop poking me.';
+  else if (payload.messages[1].content.includes('patted'))
+    content = requests.length === 1 ? headReply : detachedHeadReply;
   response
     .writeHead(200, { 'content-type': 'application/json' })
     .end(JSON.stringify({ message: { content } }));
@@ -140,16 +149,20 @@ async function spritePoints(page, selector, attached = false) {
         alpha[
           (Math.floor(v * canvas.height) * canvas.width + Math.floor(u * canvas.width)) * 4 + 3
         ];
+      const poseId = /\/sprites\/(pose-[a-z-]+|music-(?:floor|window))\.png(?:\?|$)/u.exec(
+        image.src,
+      )?.[1];
       const candidates = [];
       let clear;
-      for (let v = 0.16; v < 0.94; v += 0.012) {
-        for (let u = 0.07; u < 0.94; u += 0.012) {
+      const step = poseId ? 0.004 : 0.012;
+      for (let v = poseId ? 0.025 : 0.16; v < 0.97; v += step) {
+        for (let u = 0.07; u < 0.94; u += step) {
           const point = { x: Math.round(x + u * width), y: Math.round(y + v * height) };
           if (attached && !region.contains(document.elementFromPoint(point.x, point.y))) continue;
           const projected = screenSample(point, lens);
           const sourceX = (projected.x - x) / width;
           const sourceY = (projected.y - y) / height;
-          const radius = sourceY > 0.605 ? 0.003 : 0.008;
+          const radius = poseId?.startsWith('pose-') ? 0 : sourceY > 0.605 ? 0.003 : 0.008;
           const offsets = [-radius, 0, radius];
           const samples = offsets.flatMap((dy) =>
             offsets.map((dx) => at(sourceX + dx, sourceY + dy)),
@@ -160,7 +173,6 @@ async function spritePoints(page, selector, attached = false) {
             clear ??= point;
         }
       }
-      const poseId = /\/sprites\/(music-(?:floor|window))\.png$/.exec(image.src)?.[1];
       return { clear, candidates, poseId };
     },
     { selector, attached },
@@ -338,12 +350,19 @@ async function verifyRasterRegions(page) {
             if (part) found.add(part);
           }
         }
-        const absent = parts.filter((part) => !found.has(part));
+        const exposed =
+          poseId === 'pose-sleep'
+            ? ['head', 'hair', 'torso', 'right-hand', 'right-leg', 'right-foot']
+            : parts;
+        const absent = exposed.filter((part) => !found.has(part));
         if (absent.length) gaps.push({ url, absent });
       }
       return gaps;
     },
-    { frames, parts: Object.keys(avatarParts).filter((part) => part !== 'body') },
+    {
+      frames,
+      parts: Object.keys(avatarParts).filter((part) => !['body', 'guitar'].includes(part)),
+    },
   );
   assert.deepEqual(missing, []);
   return frames.length;
@@ -394,9 +413,213 @@ async function verifySpokenReaction(page, count, cue, text) {
   assert.deepEqual(reactionAudio.at(-1), { text, language: 'en', requestId: `${turnId}:0` });
 }
 
+async function verifyEscalation(app, page) {
+  await page.evaluate(() => {
+    window.__avatarTapLevels = [];
+    window.__avatarTapCount = 0;
+    window.capri.onEvent((event) => {
+      if (event.type !== 'avatar.tap') return;
+      if (event.level === undefined) window.__avatarTapCount++;
+      else window.__avatarTapLevels.push(event.level);
+    });
+  });
+  const { 'left-hand': attachedHand } = await spritePoints(page, '#sprite', true);
+  assert.ok(attachedHand);
+  for (let count = 1; count <= 10; count++) {
+    await page.mouse.click(attachedHand.x, attachedHand.y);
+    await page.waitForFunction((count) => window.__avatarTapCount === count, count);
+  }
+  await page.waitForFunction(() => window.__avatarTapLevels.at(-1) === 1);
+  await page.locator('#avatar-detach').click({ force: true });
+  await page.waitForFunction(() => document.body.dataset.avatarDetach === 'detached');
+  const overlay = app.windows().find((item) => item.url() === overlayUrl);
+  assert.ok(overlay);
+  await overlay.emulateMedia({ reducedMotion: 'reduce' });
+  const parked = '#parked-avatar .avatar-portrait > img';
+  await overlay.waitForFunction(
+    (selector) => document.querySelector(selector)?.naturalWidth,
+    parked,
+  );
+  const { 'left-hand': point } = await spritePoints(overlay, parked);
+  assert.ok(point);
+  const tap = () =>
+    app.evaluate(
+      ({ BrowserWindow }, { url, point }) => {
+        const contents = BrowserWindow.getAllWindows().find(
+          (item) => item.webContents.getURL() === url,
+        ).webContents;
+        // The test overlay is click-through. Deliver the native callbacks directly.
+        contents.emit('before-mouse-event', {}, { ...point, type: 'mouseDown', button: 'left' });
+        contents.emit('before-mouse-event', {}, { ...point, type: 'mouseUp', button: 'left' });
+      },
+      { url: overlayUrl, point },
+    );
+  for (const level of [2, 3]) {
+    for (let i = 0; i < 10; i++) await tap();
+    await page.waitForFunction((level) => window.__avatarTapLevels.at(-1) === level, level);
+  }
+  assert.equal(await page.evaluate(async () => (await window.capri.bootstrap()).avatarTapLevel), 3);
+  assert.equal(requests.length, 3, 'Each qualified escalation should run inference');
+  assert.match(requests[1].messages[0].content, /after you already reacted/);
+  assert.match(requests[2].messages[0].content, /despite your warning/);
+  const send = (text) =>
+    page.evaluate(async (text) => {
+      const id = crypto.randomUUID();
+      const result = await window.capri.send({ id, text });
+      const snapshot = await window.capri.bootstrap();
+      return {
+        ok: result.ok,
+        level: snapshot.avatarTapLevel,
+        reply: snapshot.messages.find(({ turnId, role }) => turnId === id && role === 'assistant')
+          ?.text,
+      };
+    }, text);
+  const blocked = await send('How are you?');
+  assert.equal(blocked.ok, true);
+  assert.equal(blocked.level, 3);
+  assert.match(blocked.reply, /say “sorry”/iu);
+  const forgiven = await send('Sorry for poking you.');
+  assert.equal(forgiven.ok, true);
+  assert.equal(forgiven.level, 0);
+  assert.match(forgiven.reply, /we’re good/iu);
+  assert.equal(requests.length, 3, 'Typed boundary and forgiveness still use the host state');
+  console.log(
+    'PASS framed and detached clicks share the same count, and a chat apology restores conversation',
+  );
+}
+
+async function verifyReplyReplay(app, page) {
+  await page.evaluate(() => {
+    window.__voiceReplay = { taps: 0, turns: [], previews: [], audio: [], generated: [] };
+    window.capri.onEvent((event) => {
+      const state = window.__voiceReplay;
+      if (event.type === 'avatar.tap' && event.level === undefined) state.taps++;
+      if (event.type === 'turn.completed' && event.assistant.status === 'complete')
+        state.turns.push(event.turnId);
+      if (event.type === 'voice.preview-started') state.previews.push(event.turnId);
+      if (event.type === 'voice.audio')
+        state.audio.push({
+          turnId: event.turnId,
+          pcm: event.pcm instanceof Uint8Array ? event.pcm : Uint8Array.from(event.pcm),
+          sequence: event.sequence,
+        });
+      if (event.type === 'voice.generated') state.generated.push(event.turnId);
+    });
+  });
+  const { 'left-hand': point } = await spritePoints(page, '#sprite', true);
+  assert.ok(point);
+  for (let count = 1; count <= 10; count++) {
+    await page.mouse.click(point.x, point.y);
+    await page.waitForFunction((count) => window.__voiceReplay.taps === count, count);
+  }
+  await page.waitForFunction(() => {
+    const state = window.__voiceReplay;
+    return (
+      state.turns.length === 1 &&
+      state.generated.includes(state.turns[0]) &&
+      document.body.dataset.voiceBusy === 'false'
+    );
+  });
+  assert.equal(synthesis.length, 1);
+  if (await page.locator('#subtitle-reveal').isVisible())
+    await page.locator('#subtitle-reveal').click({ force: true });
+  await page.locator('#subtitle-replay').waitFor({ state: 'visible', timeout: 5000 });
+
+  const clickAttached = () => page.locator('#subtitle-replay').click({ force: true });
+  async function checkReplay(click, count) {
+    await click();
+    await page.waitForFunction((count) => {
+      const state = window.__voiceReplay;
+      return (
+        state.previews.length === count &&
+        state.generated.includes(state.previews.at(-1)) &&
+        document.body.dataset.voiceBusy === 'false'
+      );
+    }, count);
+    const state = await page.evaluate(() => window.__voiceReplay);
+    const audio = (id) =>
+      state.audio
+        .filter(({ turnId }) => turnId === id)
+        .map(({ pcm, sequence }) => ({ pcm, sequence }));
+    assert.deepEqual(audio(state.previews.at(-1)), audio(state.turns[0]));
+    assert.equal(requests.length, 1, 'Replay must not submit an LLM request');
+  }
+  await checkReplay(clickAttached, 1);
+  assert.equal(synthesis.length, 1);
+
+  await page.locator('#avatar-detach').click({ force: true });
+  await page.waitForFunction(() => document.body.dataset.avatarDetach === 'detached');
+  const overlay = app.windows().find((item) => item.url() === overlayUrl);
+  assert.ok(overlay);
+  await overlay.locator('#avatar-reply-replay').waitFor({ state: 'visible' });
+  await checkReplay(
+    () =>
+      app.evaluate(() => {
+        const avatar = globalThis.avatarFixture;
+        const { x, y, width, height } = avatar.replyControls.find(
+          ({ action }) => action === 'replay',
+        );
+        const point = { x: x + width / 2, y: y + height / 2, button: 'left' };
+        avatar.mouse({ ...point, type: 'mouseDown' });
+        avatar.mouse({ ...point, type: 'mouseUp' });
+      }),
+    2,
+  );
+  assert.equal(synthesis.length, 1);
+
+  await page.evaluate(() => window.capri.openSettings('voice'));
+  const settings = app.windows().find((item) => item.url().includes('/settings'));
+  assert.ok(settings);
+  const count = settings.locator('#voice-replay-count');
+  await count.waitFor();
+  assert.equal(await count.inputValue(), '8');
+  await count.evaluate((input) => {
+    input.value = '0';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settings.waitForFunction(() => {
+    const input = document.getElementById('voice-replay-count');
+    return input.value === '0' && !input.disabled;
+  });
+  assert.equal(
+    await page.evaluate(async () => (await window.capri.bootstrap()).voice.replyCacheSize),
+    0,
+  );
+  await checkReplay(
+    () =>
+      page.evaluate(() => {
+        const id = window.__voiceReplay.turns[0];
+        return window.capri
+          .bootstrap()
+          .then(({ messages }) =>
+            window.capri.replayVoice(
+              messages.find((message) => message.turnId === id && message.role === 'assistant').id,
+            ),
+          );
+      }),
+    3,
+  );
+  assert.equal(synthesis.length, 2);
+  console.log(
+    'PASS attached and detached replay use identical cached PCM; changing Spoken replies cache to zero resynthesizes without a chat request',
+  );
+}
+
 let app;
 try {
   initialize(rt);
+  const desktopState = path.join(fixture, 'desktop');
+  mkdirSync(desktopState, { recursive: true });
+  writeFileSync(
+    path.join(desktopState, 'skills.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      settings: {
+        'capri.voice-output': { enabled: true },
+        'capri.avatar-interaction': { enabled: true },
+      },
+    }),
+  );
   const env = {
     ...environment(rt),
     CAPRI_DESKTOP_VERIFICATION_DIR: fixture,
@@ -440,7 +663,11 @@ try {
     );
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  if (process.argv.includes('--music-taps-only')) {
+  if (process.argv.includes('--replay-only')) {
+    await verifyReplyReplay(app, page);
+  } else if (process.argv.includes('--escalation-only')) {
+    await verifyEscalation(app, page);
+  } else if (process.argv.includes('--music-taps-only')) {
     await verifyFramedMusicTaps(app, page);
     console.log(
       'PASS framed music-floor head and body hearts preserve pose, held presses, motion and notes',
@@ -450,17 +677,13 @@ try {
       window.__avatarTaps = [];
       window.__avatarPartTaps = [];
       window.__headpats = 0;
-      window.__avatarCue = { id: null, text: null };
       window.__avatarSpeech = { turns: [], completed: [], generated: [], audio: [] };
       window.capri.onEvent((event) => {
-        if (event.type === 'avatar.tap') {
+        if (event.type === 'avatar.tap' && event.level === undefined) {
           window.__avatarTaps.push(event.count);
           window.__avatarPartTaps.push(event.part);
         }
         if (event.type === 'avatar.headpat') window.__headpats++;
-        if (event.type === 'voice.preview-started') window.__avatarCue.id = event.turnId;
-        if (event.type === 'voice.audio' && event.turnId === window.__avatarCue.id)
-          window.__avatarCue.text = event.text;
         if (event.type === 'turn.started' && event.source === 'avatar-click')
           window.__avatarSpeech.turns.push(event.turnId);
         if (event.type === 'turn.completed' && window.__avatarSpeech.turns.includes(event.turnId))
@@ -502,10 +725,6 @@ try {
     for (let i = 1; i <= 3; i++) {
       await page.mouse.click(moved.head.x, moved.head.y);
       await page.waitForFunction((count) => window.__headpats === count, i);
-      if (i === 1) {
-        await page.waitForFunction(() => Boolean(window.__avatarCue.text));
-        assert.match(await page.evaluate(() => window.__avatarCue.text), /^(?:Aww|Easy)\./);
-      }
     }
     await verifyHeadpat(page, '#sprite', 'avatar-headpat-heart');
     await page.locator('.avatar-headpat-hearts').waitFor({ state: 'detached' });
@@ -513,8 +732,10 @@ try {
     assert.deepEqual(requests, []);
     assert.deepEqual(await page.evaluate(() => window.__avatarTaps), [1, 2, 3]);
 
-    for (let i = 0; i < 7; i++) await page.mouse.click(moved.head.x, moved.head.y);
-    await page.waitForFunction(() => window.__headpats === 10);
+    for (let count = 4; count <= 10; count++) {
+      await page.mouse.click(moved.head.x, moved.head.y);
+      await page.waitForFunction((count) => window.__headpats === count, count);
+    }
     await verifyHeadpat(page, '#sprite', 'avatar-headpat-heart');
     await verifySpokenReaction(page, 1, /patted .*many times/, headReply);
     const tapSeries = Array.from({ length: 10 }, (_, index) => index + 1);
@@ -522,9 +743,34 @@ try {
 
     // Use the production cooldown so separate gestures exercise the real gate.
     await delay(8500);
+    const bodyPart = (await spritePoints(page, '#sprite', true)).bodyPart;
+    assert.ok(bodyPart, 'Current pose has an opaque body target after the headpat reply.');
     for (let i = 1; i <= 10; i++) {
-      await page.mouse.click(moved.body.x, moved.body.y);
-      await page.waitForFunction((count) => window.__avatarTaps.length === count, 10 + i);
+      // The reply bubble and avatar reactions can move the framed art between taps.
+      const point = (await spritePoints(page, '#sprite', true))[bodyPart];
+      assert.ok(point, bodyPart + ' should remain clickable during the reaction.');
+      await page.mouse.click(point.x, point.y);
+      try {
+        await page.waitForFunction((count) => window.__avatarTaps.length === count, 10 + i, {
+          timeout: 2500,
+        });
+      } catch (error) {
+        const state = await page.evaluate(
+          ({ x, y }) => ({
+            taps: window.__avatarTaps.slice(-12),
+            parts: window.__avatarPartTaps.slice(-12),
+            frame: document.querySelector('#sprite').dataset.frame,
+            hit: document.elementFromPoint(x, y)?.id,
+            bounds: document.querySelector('#sprite').getBoundingClientRect().toJSON(),
+          }),
+          point,
+        );
+        throw new Error(
+          'Framed body click was not delivered ' +
+            JSON.stringify({ click: i, point, bodyPart, requests: requests.length, state }),
+          { cause: error },
+        );
+      }
     }
     await page.waitForFunction(() =>
       document.getElementById('subtitle-text').textContent.includes('easy with the poking'),
@@ -533,7 +779,7 @@ try {
     await verifySpokenReaction(
       page,
       2,
-      new RegExp(`^The user tapped your ${avatarParts[moved.bodyPart]} many times`),
+      new RegExp(`The user tapped your ${avatarParts[bodyPart]} many times`),
       bodyReply,
     );
 
@@ -591,25 +837,31 @@ try {
     for (let i = 0; i < 9; i++) await desktopPress(desktop.head);
     assert.equal(requests.length, 2);
     await desktopPress(desktop.head);
-    await verifySpokenReaction(page, 3, /patted .*many times/, headReply);
+    await verifySpokenReaction(page, 3, /patted .*many times/, detachedHeadReply);
     assert.deepEqual(await page.evaluate(() => window.__avatarTaps.slice(-10)), tapSeries);
     await delay(8500);
     const detachedHand = (await spritePoints(overlay, parked))['left-hand'];
     assert.ok(detachedHand);
     for (let i = 0; i < 10; i++) await desktopPress(detachedHand);
-    await verifySpokenReaction(page, 4, /^The user tapped your left hand many times/, bodyReply);
+    await verifySpokenReaction(
+      page,
+      4,
+      /The user tapped your left hand many times/,
+      detachedHandReply,
+    );
     const coveredFrames = await verifyRasterRegions(overlay);
     const catalog = requireCapriAvatar(root);
     const dockFrames = new Map(catalog.desktopPoseFrames.map((frame) => [frame.id, frame]));
     const gripRegions = [
-      [{ kind: 'left', edge: 'left', display: true }, 209, 421, 'right-hand'],
-      [{ kind: 'left', edge: 'left' }, 1029, 373, 'left-hand'],
-      [{ kind: 'ceiling', edge: 'top', display: true }, 565, 89, 'right-foot'],
-      [{ kind: 'ceiling', edge: 'bottom' }, 737, 81, 'left-hand'],
-      [{ kind: 'seat', edge: 'top' }, 365, 745, 'right-hand'],
+      [{ kind: 'left', edge: 'left', display: true }, 'right-hand'],
+      [{ kind: 'left', edge: 'left' }, 'left-hand'],
+      [{ kind: 'ceiling', edge: 'top', display: true }, 'right-foot'],
+      [{ kind: 'ceiling', edge: 'bottom' }, 'left-hand'],
+      [{ kind: 'seat', edge: 'top' }, 'right-hand'],
     ];
     await app.evaluate(() => {
       const controller = globalThis.avatarFixture;
+      controller.sendReply({ turnId: null, text: '', autoCollapsed: true });
       const updateFrame = controller.updateFrame;
       globalThis.poseQualification = { updateFrame, ignored: 0 };
       // Real perching owns its pose through main's perch record. This raster
@@ -625,7 +877,7 @@ try {
     });
     let ignoredStandingUpdates;
     try {
-      for (const [dock, x, y, part] of gripRegions) {
+      for (const [dock, part] of gripRegions) {
         const frame = avatarDockFrame(dockFrames, dock);
         assert.equal(
           await app.evaluate(
@@ -645,12 +897,16 @@ try {
         await overlay
           .locator(`#parked-avatar[data-dock="${frame.anchor.name}"] img[src$="/${frame.id}.png"]`)
           .waitFor();
-        const box = await overlay.locator('#parked-avatar').boundingBox();
         const count = await page.evaluate(() => window.__avatarPartTaps.length);
-        await desktopPress({
-          x: box.x + box.width * (x / catalog.canvas.width),
-          y: box.y + box.height * (y / catalog.canvas.height),
-        });
+        const point = (await spritePoints(overlay, parked))[part];
+        assert.ok(point, `${frame.id}: no drawn pixels for ${part}`);
+        const { target, reply } = await app.evaluate((_electron, point) => {
+          const controller = globalThis.avatarFixture;
+          return { target: controller.spriteTarget(point), reply: controller.replyTarget(point) };
+        }, point);
+        assert.equal(target, part, `${frame.id}: hit target at ${JSON.stringify(point)}`);
+        assert.equal(reply, null, `${frame.id}: reply target at ${JSON.stringify(point)}`);
+        await desktopPress(point);
         await page.waitForFunction(
           (expected) => window.__avatarPartTaps.length === expected,
           count + 1,

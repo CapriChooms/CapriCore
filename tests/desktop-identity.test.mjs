@@ -20,7 +20,7 @@ test('Windows application identity is stable per installation, independent of le
 });
 
 test(
-  'private desktop executable has Capri metadata and never modifies the original Electron',
+  'private desktop executable has CapriCore metadata and never modifies the original Electron',
   { skip: process.platform !== 'win32' },
   async () => {
     // Never rebuild the owner's running desktop or its identity receipt.
@@ -67,7 +67,7 @@ test(
         encoding: 'utf8',
       }),
     );
-    assert.equal(info.FileDescription, 'Capri');
-    assert.equal(info.ProductName, 'Capri');
+    assert.equal(info.FileDescription, 'CapriCore');
+    assert.equal(info.ProductName, 'CapriCore');
   },
 );

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { COMPANION_DEFAULTS } from '../../apps/desktop/companion-settings.mjs';
 import { settingsView, saveSettings } from './settings-view.mjs';

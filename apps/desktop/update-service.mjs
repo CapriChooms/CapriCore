@@ -17,6 +17,7 @@ import { Preferences } from './preferences.mjs';
 import { PatchNotes } from './patch-notes.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
+import { installationLock } from '../../packages/installer/src/lock.mjs';
 import {
   installedUpdateVersion,
   managedInstallation,
@@ -35,6 +36,7 @@ import {
 } from '../../packages/updater/src/releases.mjs';
 import { downloadUpdate } from '../../packages/updater/src/download.mjs';
 import { stageUpdate } from '../../packages/updater/src/stage.mjs';
+import { rememberPreparedUpdate } from '../../packages/updater/src/cache.mjs';
 import { fileHash } from '../../packages/installer/src/download.mjs';
 import { prepareUpdateHost } from '../../packages/updater/src/launcher.mjs';
 
@@ -530,7 +532,9 @@ export class UpdateService {
       notification: null,
     });
     const asset = releaseAsset(this.selected, this.assetKind);
+    let releaseStorage;
     try {
+      releaseStorage = installationLock(path.join(this.root, '.runtime/installer'));
       const token =
         this.selected.downloadSource === 'gitlab' ? null : await this.optionalCredential();
       this.controller.signal.throwIfAborted();
@@ -585,6 +589,7 @@ export class UpdateService {
         copyFileSync(archive, executable);
         this.prepared = { executable, asset, archive };
       }
+      rememberPreparedUpdate(this.root, this.prepared);
       return this.publish({
         phase: 'ready',
         progress: null,
@@ -599,6 +604,7 @@ export class UpdateService {
       });
     } finally {
       this.controller = null;
+      releaseStorage?.();
     }
   }
   cancel() {
@@ -632,8 +638,14 @@ export class UpdateService {
     if (prepared.executable) {
       if ((await fileHash(prepared.executable)) !== prepared.asset.sha256)
         throw new Error('Installer checksum verification failed.');
+      // Older installers reject extra arguments. A process-local hint lets a
+      // compatible Setup prefill this installation while older ones still open.
+      const env = { ...process.env };
+      delete env.CAPRI_SETUP_UPDATE_TARGET;
+      if (this.mode === 'managed') env.CAPRI_SETUP_UPDATE_TARGET = this.root;
       const child = this.launch(prepared.executable, [], {
         cwd: this.root,
+        env,
         detached: true,
         windowsHide: true,
         stdio: 'ignore',

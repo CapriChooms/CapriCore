@@ -6,6 +6,8 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { noLinks } from '../huggingface/artifacts.mjs';
+import { isQwen4Model } from '../config/context-policy.mjs';
+import { readResponseJson } from '../http.mjs';
 
 function allocatePort() {
   const server = createServer();
@@ -52,11 +54,17 @@ const bounded = (value, fallback, min, max) =>
 const illegalInstruction = 'CAPRI_LLAMA_ILLEGAL_INSTRUCTION';
 const accessViolation = 'CAPRI_LLAMA_ACCESS_VIOLATION';
 const embeddingIdleSeconds = 90;
+const cancellationDrainMs = 1800;
+export const QWEN4_STARTUP_TIMEOUT_MS = 180000;
 
 async function workerFailure(error, worker, signal) {
   signal.throwIfAborted();
   const exitCode = error.exitCode ?? (await worker?.exitCode?.());
   signal.throwIfAborted();
+  if (Number.isInteger(exitCode) && exitCode >>> 0 === 0xc0000135)
+    return Object.assign(new Error('The local engine could not load a required Windows library.'), {
+      code: 'CAPRI_LLAMA_WINDOWS_DLL_MISSING',
+    });
   if (Number.isInteger(exitCode) && exitCode >>> 0 === 0xc000001d)
     return Object.assign(new Error('The local engine stopped on an illegal CPU instruction.'), {
       code: illegalInstruction,
@@ -74,26 +82,30 @@ export class LlamaWorkers {
     start,
     config,
     device,
+    hasAutomaticGpu,
     overheadMiB = 768,
     startupTimeoutMs = 160000,
     automaticGpuStartupTimeoutMs = 75000,
     canRetryIllegalInstruction = false,
     idlePolicy,
+    onStop,
   }) {
     Object.assign(this, {
       root,
       start,
       config,
       device,
+      hasAutomaticGpu,
       overheadMiB,
       startupTimeoutMs,
       automaticGpuStartupTimeoutMs,
       canRetryIllegalInstruction,
       idlePolicy,
+      onStop,
     });
     this.slots = {
-      chat: { queue: Promise.resolve() },
-      embedding: { queue: Promise.resolve() },
+      chat: { role: 'chat', queue: Promise.resolve() },
+      embedding: { role: 'embedding', queue: Promise.resolve() },
     };
     this.shutdown = new AbortController();
     this.baselineModes = new Set();
@@ -104,15 +116,50 @@ export class LlamaWorkers {
     slot.queue = next.catch(() => {});
     return next;
   }
-  async stopSlot(slot) {
+  async stopSlot(slot, reason) {
     clearTimeout(slot.timer);
     if (!slot.worker) return;
     const worker = slot.worker;
+    const exitCode = worker.process.alive() ? undefined : await worker.process.exitCode?.();
     await worker.process.stop();
     slot.worker = undefined;
     worker.dispose();
+    this.onStop?.({ role: slot.role, reason, exitCode });
+  }
+  async idleAfterCancellation(worker) {
+    if (!worker.url || !worker.process.alive()) return false;
+    const deadline = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(cancellationDrainMs)]);
+    // The local worker runs a single slot. Keep it only after the cancel has
+    // propagated and the slot remains idle while this role's queue is held.
+    let idle = false;
+    try {
+      while (worker.process.alive()) {
+        await wait(100, undefined, { signal: deadline });
+        const response = await fetch(worker.url + '/slots?fail_on_no_slot=1', {
+          redirect: 'error',
+          signal: deadline,
+          headers: { authorization: 'Bearer ' + worker.token },
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (response.status !== 503) return false;
+          idle = false;
+          continue;
+        }
+        const slots = await readResponseJson(response, 16 * 1024);
+        if (!Array.isArray(slots) || slots.length !== 1 || typeof slots[0]?.is_processing !== 'boolean')
+          return false;
+        const settled = !slots[0].is_processing;
+        if (idle && settled) return true;
+        idle = settled;
+      }
+    } catch {
+      // An unavailable or still-busy worker is replaced before the next request.
+    }
+    return false;
   }
   async open(model, role, options, signal, allowGpu, baseline = false) {
+    const qwen4 = role === 'chat' && isQwen4Model(model.name);
     const modelFiles = modelPaths(this.root, model);
     const port = await allocatePort().catch((error) => {
       modelFiles.dispose();
@@ -138,6 +185,9 @@ export class LlamaWorkers {
       '--no-webui',
       '--no-context-shift',
       '--jinja',
+      // The separate engram shard is intentionally larger than the RAM used
+      // by inference. Keep its embeddings mapped and read rows on demand.
+      ...(qwen4 ? ['--load-mode', 'mmap', '--lazy-mode', 'on'] : []),
       ...(allowGpu
         ? [
             '--n-gpu-layers',
@@ -172,8 +222,10 @@ export class LlamaWorkers {
       child = await this.start(role, args, { LLAMA_API_KEY: token }, { allowGpu, baseline });
       // In Automatic mode leave time for a CPU attempt in the caller's normal
       // preparation window if a Vulkan driver stalls instead of exiting.
+      const startupTimeoutMs =
+        allowGpu && !this.device ? this.automaticGpuStartupTimeoutMs : this.startupTimeoutMs;
       const deadline = AbortSignal.timeout(
-        allowGpu && !this.device ? this.automaticGpuStartupTimeoutMs : this.startupTimeoutMs,
+        qwen4 ? Math.max(QWEN4_STARTUP_TIMEOUT_MS, startupTimeoutMs) : startupTimeoutMs,
       );
       const timeout = AbortSignal.any([signal, deadline]);
       while (child.alive() && !timeout.aborted) {
@@ -259,12 +311,20 @@ export class LlamaWorkers {
         worker.threads !== options.threads ||
         worker.cpu !== options.cpu
       ) {
-        await this.stopSlot(slot);
+        if (worker) {
+          const reason = !worker.process.alive()
+            ? 'worker-exited'
+            : worker.model.name !== model.name ? 'model-changed' : 'configuration-changed';
+          await this.stopSlot(slot, reason);
+        }
+        const allowGpu =
+          !options.cpu && (Boolean(this.device) || (await this.hasAutomaticGpu?.()) !== false);
+        requestSignal.throwIfAborted();
         try {
-          worker = await this.openCompatible(model, role, options, requestSignal, !options.cpu);
+          worker = await this.openCompatible(model, role, options, requestSignal, allowGpu);
         } catch (error) {
           requestSignal.throwIfAborted();
-          if (options.cpu || this.device) throw error;
+          if (!allowGpu || this.device) throw error;
           worker = await this.openCompatible(model, role, options, requestSignal, false);
         }
         slot.worker = worker;
@@ -282,7 +342,7 @@ export class LlamaWorkers {
             throw failure;
           this.baselineModes.add(worker.allowGpu);
           const { allowGpu } = worker;
-          await this.stopSlot(slot);
+          await this.stopSlot(slot, 'compatibility-retry');
           if (!canRetry()) throw failure;
           worker = await this.open(model, role, options, requestSignal, allowGpu, true);
           slot.worker = worker;
@@ -293,10 +353,14 @@ export class LlamaWorkers {
           }
         }
       } finally {
-        slot.requestedKeepAlive = input.keep_alive;
-        const keep = this.keepAlive(slot.requestedKeepAlive, role);
-        if (keep === 0) await this.stopSlot(slot);
-        else this.armIdle(role, slot, keep);
+        const keep = this.keepAlive(input.keep_alive, role);
+        if (keep === 0) await this.stopSlot(slot, 'keep-alive');
+        else if (!this.shutdown.signal.aborted && slot.worker) {
+          const settled = !signal.aborted || (await this.idleAfterCancellation(slot.worker));
+          if (!this.shutdown.signal.aborted && !settled)
+            await this.stopSlot(slot, 'cancelled-busy');
+          else this.armIdle(role, slot, keep);
+        }
       }
     });
   }
@@ -306,9 +370,11 @@ export class LlamaWorkers {
     if (!slot.worker || seconds <= 0 || this.shutdown.signal.aborted) return;
     const worker = slot.worker;
     const timer = setTimeout(() => {
-      void this.enqueue(role, (current) =>
-        current.timer === timer && current.worker === worker ? this.stopSlot(current) : undefined,
-      ).catch(() => {});
+      void this.enqueue(role, (current) => {
+        if (current.timer !== timer || current.worker !== worker) return;
+        if (!this.idlePolicy || this.idlePolicy().unloadIdle) return this.stopSlot(current, 'idle');
+        current.timer = undefined;
+      }).catch(() => {});
     }, seconds * 1000);
     slot.timer = timer;
     timer.unref();
@@ -316,10 +382,7 @@ export class LlamaWorkers {
   refreshIdlePolicy() {
     return Promise.all(
       Object.keys(this.slots).map((role) =>
-        this.enqueue(role, (slot) => {
-          if (slot.requestedKeepAlive === undefined)
-            this.armIdle(role, slot, this.keepAlive(undefined, role));
-        }),
+        this.enqueue(role, (slot) => this.armIdle(role, slot, this.keepAlive(undefined, role))),
       ),
     );
   }
@@ -330,7 +393,8 @@ export class LlamaWorkers {
     }
     if (this.idlePolicy) {
       const { unloadIdle, idleMinutes } = this.idlePolicy();
-      return bounded(value, unloadIdle ? idleMinutes * 60 : -1, -1, 86400);
+      if (value === 0) return 0; // Explicit manual unload remains available.
+      return unloadIdle ? idleMinutes * 60 : -1;
     }
     const configured = this.config.keepAlive;
     const idle =
@@ -358,7 +422,7 @@ export class LlamaWorkers {
     await Promise.all(
       Object.keys(this.slots).map((role) =>
         this.enqueue(role, (slot) =>
-          slot.worker?.model.name === model ? this.stopSlot(slot) : undefined,
+          slot.worker?.model.name === model ? this.stopSlot(slot, 'explicit') : undefined,
         ),
       ),
     );
@@ -366,7 +430,7 @@ export class LlamaWorkers {
   async close() {
     this.shutdown.abort();
     await Promise.all(
-      Object.keys(this.slots).map((role) => this.enqueue(role, (slot) => this.stopSlot(slot))),
+      Object.keys(this.slots).map((role) => this.enqueue(role, (slot) => this.stopSlot(slot, 'shutdown'))),
     );
   }
 }

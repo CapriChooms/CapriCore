@@ -14,7 +14,10 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ChatService } from '../apps/desktop/chat-service.mjs';
+import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import {
   InferenceApi,
   apiSettings,
@@ -2129,6 +2132,55 @@ test('Lemonade Gemma uses the canonical ID, keeps vision and sends a minimal Ryz
     { type: 'text', text: 'Describe' },
     { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
   ]);
+});
+
+test('a refused Lemonade loopback connection is reported separately from a model failure', async (t) => {
+  const listener = createTcpServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const port = listener.address().port;
+  await new Promise((resolve) => listener.close(resolve));
+
+  const root = mkdtempSync(path.join(os.tmpdir(), 'capri-lemonade-refused-'));
+  const options = { root, storage: { available: async () => false } };
+  const profiles = new InferenceApi(options);
+  await profiles.selectProfile(
+    await profiles.saveProfile({
+      settings: {
+        enabled: true,
+        model: 'Phi-4-mini-instruct-NPU',
+        baseUrl: 'http://127.0.0.1:' + port + '/api/v1',
+        contextTokens: 8192,
+        tools: false,
+        vision: false,
+      },
+    }),
+  );
+  const api = new InferenceApi(options);
+  await api.start(0);
+  t.after(() => api.close());
+  const chat = new ChatService({
+    gatewayUrl: api.url,
+    agentId: 'capri',
+    sessionKey: 'agent:capri:main',
+    token: () => 'test-token',
+    persona: () => 'Capri',
+    externalInference: true,
+    store: new TranscriptStore(path.join(root, 'transcript.json')),
+    npuDialogue: (payload, signal) =>
+      api.localFetch(api.url + '/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
+      }),
+  });
+  const events = [];
+  await chat.send({ id: randomUUID(), text: 'Привет!' }, (event) => events.push(event));
+  assert.equal(api.diagnostics().lastFailure.networkCode, 'ECONNREFUSED');
+  assert.equal(chat.diagnostics().lastFailure.code, 'CAPRI_NPU_CONNECTION_FAILED');
+  assert.match(events.at(-1).message, /start the local server.*API connections/iu);
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(events.at(-1).assistant.text, '');
 });
 
 test('Lemonade-style HTTP profiles can save and run keyless, with no model tool calls', async (t) => {

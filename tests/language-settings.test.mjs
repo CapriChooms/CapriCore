@@ -21,6 +21,8 @@ test('missing spoken language requires an explicit install or text-only choice b
         installed = [];
       const draft = { ...LANGUAGE_DEFAULTS, conversation: speech };
       const panel = {
+        characterId: 'capri',
+        canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
         platform: 'win32',
         value: LANGUAGE_DEFAULTS,
         api: {
@@ -49,6 +51,8 @@ test('missing spoken language requires an explicit install or text-only choice b
 test('installed language applies normally and leaving settings waits for a missing-voice decision', async () => {
   let saved;
   const panel = {
+    characterId: 'capri',
+    canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
     platform: 'win32',
     value: LANGUAGE_DEFAULTS,
     api: {
@@ -78,6 +82,8 @@ test('Linux and macOS save the spoken language before configuring system voice o
     const draft = { ...LANGUAGE_DEFAULTS, conversation: 'pt' };
     let saved;
     const panel = {
+      characterId: 'capri',
+      canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
       platform,
       value: LANGUAGE_DEFAULTS,
       api: {
@@ -116,6 +122,32 @@ test('changing only the interface language saves with a missing voice', async (t
   assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
   assert.deepEqual(saved, draft);
   assert.equal(load.mock.callCount(), 1);
+});
+
+test('saving languages during GPU acceleration does not wait for or start another voice install', async () => {
+  const saved = [];
+  const value = LANGUAGE_DEFAULTS;
+  let draft = value;
+  const panel = {
+    value,
+    voiceAccelerationInstalling: true,
+    installScope: 'voice',
+    api: {
+      speechAvailability: () => assert.fail('Queried an incomplete runtime'),
+      setLanguages: async (settings) => {
+        saved.push(settings);
+        return settings;
+      },
+    },
+    draft: () => draft,
+    confirm: { ask: () => assert.fail('Prompted for another install') },
+    show: (settings) => (panel.value = settings),
+  };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
+  assert.deepEqual(saved, []);
+  draft = { ...value, conversation: 'ru' };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
+  assert.deepEqual(saved, [draft]);
 });
 
 test('language settings preserve English and resolve multilingual capability limits explicitly', () => {
@@ -172,6 +204,7 @@ test('custom text language cannot inject instructions or silently select an unsu
   assert.match(russian, /"Russian"/);
   assert.match(russian, /translate/);
   assert.match(russian, /shared memories/);
+  assert.doesNotMatch(russian, /Capri|Johnny/);
   for (const p of LANGUAGE_PACKS.filter((p) => p.speechReady)) assert.ok(VOICE_PREVIEWS[p.id]);
 });
 

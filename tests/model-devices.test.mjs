@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   modelDevice,
   parseLlamaDevices,
+  probeManagedLlamaDevices,
   parseVoiceDevices,
   resolveModelDevice,
   languageDeviceLaunch,
@@ -19,6 +20,9 @@ import {
   unrestrictedDeviceEnvironment,
 } from '../packages/runtime/src/model-device-settings.mjs';
 import { ModelDeviceService } from '../apps/desktop/model-device-service.mjs';
+import { compatibleVoiceDevice, voiceRuntime } from '../apps/desktop/voice-catalog-service.mjs';
+import { johnnyVoiceModel } from '../packages/characters/src/voice-binding.mjs';
+import { readBreezeDevice } from '../apps/desktop/breeze-devices.mjs';
 import { loadCoreSettings } from '../packages/runtime/src/config/settings.mjs';
 import { saveInferenceSettings } from '../packages/runtime/src/hardware/model-profile.mjs';
 import { createGatewayConfiguration } from '../packages/runtime/src/context.mjs';
@@ -29,6 +33,38 @@ mkdirSync(parent, { recursive: true });
 const fixture = () => mkdtempSync(path.join(parent, 'case-'));
 const cuda = modelDevice('cuda', 0, 'NVIDIA QA'),
   amd = modelDevice('vulkan', 1, 'AMD Radeon QA');
+
+test('a managed llama probe distinguishes an empty device list from an unknown result', async () => {
+  const executable = path.join(fixture(), 'llama-server.exe');
+  writeFileSync(executable, '');
+  const env = { PATH: 'fixture' };
+  const probe = (stdout, stderr = '') =>
+    probeManagedLlamaDevices(executable, {
+      env,
+      runImpl: async (target, args, options) => {
+        assert.equal(target, executable);
+        assert.deepEqual(args, ['--list-devices']);
+        assert.deepEqual(options.env, env);
+        return { stdout, stderr };
+      },
+    });
+  assert.deepEqual(await probe('Available devices:\r\n', 'driver returned no GPUs'), []);
+  assert.equal(await probe('unexpected driver output'), undefined);
+  assert.equal(await probe('Available devices:\n  FutureGPU0: unrecognized output\n'), undefined);
+  assert.equal(
+    (await probe('Available devices:\n  Vulkan0: NVIDIA QA (8192 MiB, 4096 MiB free)\n'))[0].id,
+    modelDevice('vulkan', 0, 'NVIDIA QA').id,
+  );
+  assert.equal(
+    await probeManagedLlamaDevices(executable, {
+      env,
+      runImpl: async () => {
+        throw new Error('device probe timed out');
+      },
+    }),
+    undefined,
+  );
+});
 
 test('CPU profiles scale conservative preset budgets to the available cores', () => {
   const base = {
@@ -208,7 +244,8 @@ test('manual devices are verified again at launch; missing or reordered cards ca
   assert.throws(() => resolveModelDevice(cuda.id, [{ ...cuda, available: false }]), /unavailable/);
 });
 
-test('device catalogs show unavailable cards and validate fresh availability without loading any model', async () => {
+test('device catalogs show unavailable cards and validate fresh availability without loading any model', async (t) => {
+  t.mock.property(process, 'platform', 'win32');
   const root = fixture();
   let current = [cuda];
   const service = new ModelDeviceService({
@@ -227,6 +264,156 @@ test('device catalogs show unavailable cards and validate fresh availability wit
   current = [];
   await assert.rejects(service.validate({ language: amd.id, voice: cuda.id }), /unavailable/);
   assert.equal(service.current().voice, cuda.id);
+});
+
+test('Breeze lists and saves its own Vulkan GPU independently of the LLM and Python voices', async () => {
+  const root = fixture();
+  const selections = path.join(root, 'data/speech/voice-selections.json');
+  mkdirSync(path.dirname(selections), { recursive: true });
+  writeFileSync(
+    selections,
+    JSON.stringify({
+      schemaVersion: 1,
+      languages: { en: 'breeze-tts-2-q4-k' },
+    }),
+  );
+  const radeon = modelDevice('vulkan', 2, 'AMD Radeon RX 7700 XT');
+  saveModelDevices(root, { language: 'auto', voice: 'cpu' });
+  let detected = [radeon];
+  const service = new ModelDeviceService({
+    root,
+    languageProbe: async () => [],
+    voiceProbe: async () => assert.fail('Python must not probe Breeze devices'),
+    breezeInstalled: () => true,
+    breezeProbe: async () => detected,
+    hardware: async () => ({ gpus: [{ name: radeon.name }] }),
+  });
+  const first = await service.refresh('en');
+  assert.equal(first.current.voice, 'cpu');
+  assert.deepEqual(
+    first.options.voice.map(({ id }) => id),
+    ['auto', 'cpu', radeon.id],
+  );
+  const selection = await service.validate({ language: 'auto', voice: radeon.id }, 'en');
+  const restore = service.save(selection);
+  assert.equal((await service.refresh('en')).current.voice, radeon.id);
+  assert.deepEqual(readModelDevices(root), { schemaVersion: 1, language: 'auto', voice: 'cpu' });
+  assert.equal(readBreezeDevice(root), radeon.id);
+  restore();
+  assert.equal(existsSync(path.join(root, 'data/desktop/breeze-device.json')), false);
+  assert.equal(readBreezeDevice(root), 'cpu');
+  service.save(selection);
+  saveModelDevices(root, { language: 'auto', voice: cuda.id });
+  assert.equal(readBreezeDevice(root), radeon.id);
+  assert.equal(readModelDevices(root).voice, cuda.id);
+  detected = [];
+  await assert.rejects(
+    service.validate({ language: 'auto', voice: radeon.id }, 'en'),
+    /unavailable/,
+  );
+  const removed = await service.refresh('en');
+  assert.equal(removed.current.voice, radeon.id);
+  assert.equal(removed.options.voice.find(({ name }) => name === radeon.name).available, false);
+});
+
+test('Johnny offers only the GPU backend of his actual voice and a legacy choice can recover on Automatic', async (t) => {
+  t.mock.property(process, 'platform', 'win32');
+  const root = fixture();
+  saveModelDevices(root, { language: amd.id, voice: cuda.id });
+  const probes = [];
+  const service = new ModelDeviceService({
+    root,
+    languageProbe: async () => [amd],
+    voiceProbe: async (_root, _python, { qwen }) => {
+      probes.push(qwen);
+      return [cuda];
+    },
+    hardware: async () => ({ gpus: [{ name: cuda.name }] }),
+  });
+  const [capri, johnny] = await Promise.all([service.refresh('ru'), service.refresh('ru', 'johnny')]);
+  assert.equal(capri.voiceBackend, 'chatterbox-multilingual-v3');
+  assert.equal(capri.options.voice.some(({ id, available }) => id === cuda.id && available), true);
+  assert.equal(johnny.voiceBackend, 'qwen3-tts');
+  assert.equal(johnny.voiceFallback, true);
+  assert.equal(johnny.options.voice.some(({ backend, available }) => backend === 'cuda' && available), false);
+  assert.deepEqual(probes, [false]);
+  await assert.rejects(service.validate({ voice: cuda.id }, 'ru', 'johnny'), /unavailable/);
+  const model = johnnyVoiceModel('ru');
+  const effective = compatibleVoiceDevice(root, model, cuda.id);
+  assert.equal(effective, 'auto');
+  assert.equal(voiceRuntime(root, model, effective).backend, 'cpu');
+  assert.equal((await voiceDeviceLaunch(root, 'fixture', {}, { deviceKey: effective })).env.CAPRI_VOICE_COMPUTE_DEVICE, 'auto');
+  assert.equal(readModelDevices(root).voice, cuda.id);
+  assert.deepEqual(await service.validate({ voice: 'cpu' }, 'ru', 'johnny'), {
+    language: amd.id,
+    voice: 'cpu',
+  });
+
+  const folder = path.join(root, '.runtime/qwen-tts-cuda-venv');
+  mkdirSync(path.join(folder, 'Scripts'), { recursive: true });
+  writeFileSync(path.join(folder, 'Scripts/python.exe'), 'fixture');
+  writeFileSync(path.join(folder, 'cuda-ready.json'), JSON.stringify({ schemaVersion: 1, backend: 'cu128' }));
+  const accelerated = await service.refresh('ru', 'johnny');
+  assert.equal(probes.at(-1), true);
+  assert.equal(accelerated.voiceFallback, false);
+  assert.equal(accelerated.options.voice.some(({ id, available }) => id === cuda.id && available), true);
+  assert.equal(compatibleVoiceDevice(root, model, cuda.id), cuda.id);
+});
+
+test('a failed Breeze preference write rolls back the paired language-device choice', () => {
+  const root = fixture();
+  saveModelDevices(root, { language: 'auto', voice: 'cpu' });
+  mkdirSync(path.join(root, 'data/desktop/breeze-device.json'));
+  const service = new ModelDeviceService({ root });
+  assert.throws(
+    () => service.save({ language: amd.id, voice: 'cpu', breezeVoice: 'auto' }),
+    /Breeze device settings are unavailable/,
+  );
+  assert.deepEqual(readModelDevices(root), { schemaVersion: 1, language: 'auto', voice: 'cpu' });
+});
+
+test('a Qwen NVIDIA device can be set up, then resolves to the CUDA runtime device', async (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows CUDA runtime layout');
+  const root = fixture();
+  saveModelDevices(root, { language: amd.id, voice: 'cpu' });
+  const nvidia = { name: cuda.name, cudaCandidate: true };
+  const gpus = [{ name: nvidia.name }, nvidia, { name: amd.name }];
+  let cudaDeviceNames = [nvidia.name];
+  let devices = [cuda];
+  const service = new ModelDeviceService({
+    root,
+    languageProbe: async () => [amd],
+    voiceProbe: async () => devices,
+    hardware: async () => ({ platform: 'win32', arch: 'x64', gpus, cudaDeviceNames }),
+  });
+  const options = (await service.refresh('ru', 'johnny')).options.voice;
+  const candidate = options.find((option) => option.name === nvidia.name);
+  assert.equal(candidate.voiceSetup, 'cuda');
+  assert.equal(candidate.available, false);
+  assert.equal(options.find((option) => option.name === amd.name).voiceSetup, undefined);
+  const state = await service.validate({ voice: candidate.id }, 'ru', 'johnny');
+  assert.equal(state.voice, 'cpu');
+  assert.equal(state.voiceSetup.modelId, johnnyVoiceModel('ru').id);
+  assert.throws(() => service.save(state), /Invalid model device selection/);
+  cudaDeviceNames = [nvidia.name, nvidia.name];
+  await assert.rejects(service.validate({ voice: candidate.id }, 'ru', 'johnny'), /unavailable/);
+  cudaDeviceNames = [nvidia.name];
+  await assert.rejects(service.resolveVoiceSetup(state.voiceSetup, 'johnny'), /unavailable/);
+
+  const folder = path.join(root, '.runtime/qwen-tts-cuda-venv');
+  mkdirSync(path.join(folder, 'Scripts'), { recursive: true });
+  writeFileSync(path.join(folder, 'Scripts/python.exe'), 'fixture');
+  writeFileSync(path.join(folder, 'cuda-ready.json'), JSON.stringify({ schemaVersion: 1, backend: 'cu128' }));
+  const resolved = await service.resolveVoiceSetup(state.voiceSetup, 'johnny');
+  assert.equal(resolved, cuda.id);
+  service.save(await service.validate({ voice: resolved }, 'ru', 'johnny'));
+  assert.equal(service.current().voice, cuda.id);
+
+  devices = [cuda, modelDevice('cuda', 1, cuda.name)];
+  await assert.rejects(service.resolveVoiceSetup(state.voiceSetup, 'johnny'), /unavailable/);
+  devices = [{ ...cuda, available: false }];
+  await assert.rejects(service.resolveVoiceSetup(state.voiceSetup, 'johnny'), /unavailable/);
+  assert.equal((await service.refresh('ru', 'johnny')).options.voice.some(x => x.voiceSetup), false);
 });
 
 test('CPU to GPU switching removes old CPU-only gateway options and preserves unrelated settings', () => {
@@ -281,7 +468,8 @@ test('an unsupported voice language cannot block language devices or CPU/Automat
   );
 });
 
-test('a failed device probe leaves the other model inventory usable and refreshing can recover', async () => {
+test('a failed device probe leaves the other model inventory usable and refreshing can recover', async (t) => {
+  t.mock.property(process, 'platform', 'win32');
   let failedRole = 'voice';
   const service = new ModelDeviceService({
     root: fixture(),

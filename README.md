@@ -1,20 +1,22 @@
 <img src="assets/default/icon-source.png" alt="CapriCore lightning logo" width="72" align="right">
 
-# CapriCore · Capri 1.3.1
+# CapriCore
 
-Capri is an AI desktop companion powered by OpenClaw. Run a bundled local model, import a compatible Hugging Face GGUF model, or connect to an OpenAI-compatible API. Capri supports text and voice chat, persistent memory, an animated desktop avatar, and optional tools for working with apps and files.
+CapriCore is an AI desktop companion powered by OpenClaw. Run a bundled local model, import a compatible Hugging Face GGUF model, or connect to an OpenAI-compatible API. The app supports text and voice chat, persistent memory, animated characters and optional tools for working with apps and files.
 
 [Website](https://capri-core.com/) · [Discord](https://discord.gg/capricore) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
-**[Download Capri for Windows, Linux or macOS](https://github.com/CapriChooms/CapriCore/releases/latest)** · [1.3.1 release notes](docs/releases/v1.3.1.md) · [Report a bug](https://github.com/CapriChooms/CapriCore/issues/new/choose)
+**[Download the latest public Windows build](https://github.com/CapriChooms/CapriCore/releases/latest)** · [Release notes](https://github.com/CapriChooms/CapriCore/releases) · [Report a bug](https://github.com/CapriChooms/CapriCore/issues/new/choose)
 
 The public repository and releases are **CapriChooms/CapriCore**. Downloads and update checks do not require a GitHub account, invitation or token.
 
-Capri is available on Windows x64, Linux x86-64 and Apple Silicon. Some desktop integrations require Windows. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
+Preview builds are available on Linux x86-64 and Apple Silicon. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
 
-## What's new in 1.3.1
+## What's new in 1.4
 
-See the [1.3.1 release notes](docs/releases/v1.3.1.md) for the changes and download options.
+- Install and switch character packs in **Settings → Characters**. Each character keeps its own voice, personality and memory.
+- Compare local model families in Setup, including Qwen4 35B-A3B in the experimental catalog.
+- Review RAM and VRAM use by component in **Resource monitoring**.
 
 ## What Capri can do
 
@@ -34,6 +36,8 @@ Capabilities depend on the selected model, its tool/image support and your permi
 
 On Windows 10 22H2/11 x64, run the **CapriSetup** executable for your release, or extract the source package and double-click **Install Capri.cmd**. The wizard installs private runtimes, selected models and optional speech components. The CPU request classifier is included. Choose local LLMs, Hugging Face model selection, or API mode (BETA). API mode skips local conversation-model downloads and, by default, startup loading. No global Python/Node installation or terminal is required.
 
+In CapriCore 1.4, choose an available character near the beginning of Setup. The selected character downloads after you confirm the installation. For local or offline art installation, put the matching character and optional voice archives beside the installer. Setup verifies their sizes and checksums. The shared runtime and any missing language models still need their own downloads. After setup, **Settings → Characters** lets you install, switch, repair or remove downloaded characters and voices.
+
 For a first installation, complete this wizard before opening **Capri.exe**. Use
 the same wizard and installation folder to repair missing runtimes or dependencies.
 
@@ -43,12 +47,12 @@ For voice replies on a supported GPU, choose your **Conversation language** and 
 
 Capri starts with the microphone and voice replies **off** on every launch. Their models stay unloaded until you enable the microphone or speaker button. Installing a speech pack does not turn it on automatically at startup; your selected languages and downloaded models are kept.
 
-License/download consent, hardware profiles, language choices, progress, cancellation, repair and selective uninstall are explained in the [wizard guide](docs/installation-wizard.md). The installer is unsigned; publisher signing and broader clean-machine qualification remain release work. Capri has read-only access to its installation folder by default. You can revoke it in **Settings → File access**. Other folders, microphone and screen access require separate grants.
+The [wizard guide](docs/installation-wizard.md) covers license and download consent, hardware profiles, language choices, progress, cancellation, repair, and selective uninstall. The installer is unsigned. CapriCore has read-only access to its installation folder by default. Manage that grant and grants for other folders in **Settings → File access**. Microphone and screen access have separate controls.
 
 ## Start from source
 
 For manual local-model development on Windows 10/11 x64, install Node.js 24.22.3
-(or a compatible later 24.x), npm and the [llama.cpp Windows x64 Vulkan runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b12317). Set `CAPRI_LLAMA_PATH` to the full path of `llama-server.exe` before starting Capri. Open the
+(or a compatible later 24.x), npm and the [llama.cpp Windows x64 Vulkan runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13030). Set `CAPRI_LLAMA_PATH` to the full path of `llama-server.exe` before starting Capri. Open the
 extracted or cloned folder containing **package.json** and run:
 
 ```powershell
@@ -71,6 +75,12 @@ installation above. [Detailed setup and repair](docs/installation.md).
 Setup explains hardware profiles and saves an ignored local override. The model command downloads the selected text model and memory embedding model. Allow several GB of disk space. Capri manages `llama-server` locally and can reuse compatible weights from an existing model store. `npm stop` releases managed resources.
 
 The source package includes the reviewed Capri sprites and animations, plus a procedural fallback avatar. Recordings and trained voice weights remain separate optional packs. Missing speech packs leave text chat available. [Installation](docs/installation.md).
+
+## 3D character studio
+
+The desktop app supports the optional **Johnny Silverhand · 3D** companion when a compatible local pack is available. The public download includes the Capri pack. In **Settings → Characters**, the Johnny card offers quality, frame rate, aviators, and guitar controls when his pack is installed. [Desktop model and performance check](docs/johnny-desktop-3d.md).
+
+On Windows, open [Character Studio 3D](<Character Studio 3D.cmd>) to inspect a character model, combine body and facial animations, and edit poses in Blender 5. The studio opens Johnny Silverhand when his local scene is available. [Studio controls and supported files](tools/character-studio/README.md).
 
 ## System requirements
 
@@ -115,9 +125,9 @@ to the provider; selected screen images are sent when vision is enabled and used
 API mode skips downloading the local conversation LLM and skips loading it by
 default. Keep **Skip local language model when using an API** enabled to retain
 that startup behavior; turning it off can warm an already installed local model.
-Capri's interface,
-local embedding model and CPU request classifier still run locally. Recognition
-remains local. TTS is local by default; **Settings → Voice API** can independently
+The interface, semantic memory embeddings and CPU request classifier use local resources.
+API chat can run if the local inference runtime or embedding weights are unavailable.
+Recognition remains local. TTS is local by default, and **Settings → Voice API** can independently
 offload speech to an external provider and unload the local voice model.
 See [external voice](docs/external-tts.md) for setup and privacy details. A model
 served by Lemonade on the same PC still consumes that PC's resources.

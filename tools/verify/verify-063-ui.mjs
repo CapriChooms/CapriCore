@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { COMPANION_DEFAULTS } from '../../apps/desktop/companion-settings.mjs';
 import { CREDITS_TEAM } from '../../apps/desktop/credits-team.mjs';
@@ -85,8 +85,8 @@ try {
     if (response.status() === 404) report.missingResources.push(response.url());
   });
   await owner.waitForFunction(() => document.body.dataset.initialized === 'true');
-  await application.evaluate(({ BrowserWindow }) => {
-    const companion = BrowserWindow.getAllWindows().find((view) =>
+  await application.evaluate(({ BaseWindow }) => {
+    const companion = BaseWindow.getAllWindows().find((view) =>
       view.webContents.getURL().endsWith('/index.html'),
     );
     companion.webContents.send('capri:event', { type: 'startup-intro.skip' });
@@ -125,7 +125,7 @@ try {
           function tick(now) {
             const frame = sample();
             frames.push(frame);
-            if (reverse && before.height - frame.height > 6) {
+            if (reverse && before.slotHeight - frame.slotHeight > 6) {
               reverse = false;
               started = now;
               reveal.click();
@@ -141,9 +141,8 @@ try {
     );
 
   const checkAnimation = async (name, { vertical, open }) => {
-    // Chromium can report the new screenY while still painting the previous viewport.
-    await application.evaluate(({ BrowserWindow }) => {
-      const companion = BrowserWindow.getAllWindows().find((view) =>
+    await application.evaluate(({ BaseWindow }) => {
+      const companion = BaseWindow.getAllWindows().find((view) =>
         view.webContents.getURL().endsWith('/index.html'),
       );
       const bounds = [companion.getBounds()];
@@ -168,25 +167,18 @@ try {
       frames.some(({ opacity }) => opacity > 0.1 && opacity < 0.9),
       name + ' fades',
     );
-    const heights = new Set(frames.map(({ height }) => height));
+    assert.equal(new Set(frames.map(({ height }) => height)).size, 1, name + ' retains viewport height');
+    assert(bounds.every((value) => JSON.stringify(value) === JSON.stringify(bounds[0])), name + ' retains native bounds');
     if (vertical) {
-      assert(heights.size >= 4, name + ' interpolates native heights');
+      assert(new Set(frames.map(({ slotHeight }) => slotHeight)).size >= 4, name + ' animates the reply height');
       const shown = open ? after : before;
       assert.ok(shown.slotHeight < 148, name + ' uses less than the full reply reserve');
       assert.ok(Math.abs(shown.slotHeight - shown.stageHeight - 22) <= 1, name + ' fits the reply');
       assert.ok(
-        Math.abs(Math.abs(after.height - before.height) - shown.slotHeight) <= 1,
-        name + ' changes physical size by the fitted reply height',
+        frames.every(({ portraitTop }) => Math.abs(portraitTop - before.portraitTop) <= 1),
+        name + ' keeps the portrait anchored',
       );
-      assert(
-        bounds.every(({ y, height }) => Math.abs(y + height - bounds[0].y - bounds[0].height) <= 1),
-        name + ' anchors the bottom edge',
-      );
-      assert(
-        frames.every(({ portraitTop }) => Math.abs(portraitTop - before.portraitTop) < 50),
-        name + ' avoids shifting the portrait by the full reply height',
-      );
-    } else assert.equal(heights.size, 1, name + ' retains physical height');
+    }
     return after;
   };
   const checkInstantReply = async (vertical) => {
@@ -195,11 +187,10 @@ try {
       report.samples.push({ name: `instant ${vertical ? 'vertical' : 'horizontal'} ${open ? 'reveal' : 'collapse'}`, frames });
       assert.equal(frames.at(-1).hidden, !open);
       assert.equal(frames.at(-1).focused, open ? 'subtitle-collapse' : 'subtitle-reveal');
-      assert.equal(new Set(frames.map(({ height }) => height)).size, vertical ? 2 : 1);
+      assert.equal(new Set(frames.map(({ height }) => height)).size, 1);
       assert.ok(frames.every(({ opacity }) => opacity === 0 || opacity === 1));
       if (vertical) {
-        const minHeight = Math.min(frames[0].height, frames.at(-1).height);
-        assert.ok(frames.every(({ opacity, height }) => opacity === Number(height > minHeight)));
+        assert.ok(frames.every(({ opacity, slotHeight }) => opacity === Number(slotHeight > 0)));
       }
       for (const frame of frames) {
         assert.ok(Math.abs(frame.portraitWidth - frames[0].portraitWidth) <= 1);
@@ -217,23 +208,23 @@ try {
     assert.equal(await owner.evaluate(async () => (await window.capri.bootstrap()).companion.replyAnimation), enabled);
   };
   await checkInstantReply(true);
-  report.checks.push('Default vertical reply updates instantly and resizes the window');
+  report.checks.push('Default vertical reply updates instantly at a fixed window size');
   await setReplyAnimation(true);
   const collapsed = await checkAnimation('vertical collapse', { vertical: true, open: false });
   assert.equal(collapsed.stageHeight, 0);
   await owner.screenshot({ path: path.join(folder, 'reply-collapsed.png'), omitBackground: true });
   await checkAnimation('vertical reveal', { vertical: true, open: true });
   const reversed = await captureReply(false, true);
-  assert(Math.min(...reversed.map(({ height }) => height)) < reversed[0].height);
-  assert.equal(reversed.at(-1).height, reversed[0].height);
+  assert(Math.min(...reversed.map(({ slotHeight }) => slotHeight)) < reversed[0].slotHeight);
+  assert.equal(reversed.at(-1).slotHeight, reversed[0].slotHeight);
   assert.equal(reversed.at(-1).hidden, false);
   report.checks.push(
-    'Vertical reveal and collapse interpolate native size and reply opacity, preserve the bottom edge and support reversal',
+    'Vertical reveal and collapse interpolate reply height and opacity, keep the portrait anchored and support reversal',
   );
 
   await owner.emulateMedia({ reducedMotion: 'reduce' });
   await checkInstantReply(true);
-  report.checks.push('Reduced motion keeps the reply and native size in sync in one step');
+  report.checks.push('Reduced motion updates the reply in one step');
 
   await owner.locator('#history-toggle').click();
   await owner.waitForFunction(() => !document.getElementById('history-panel').hidden);
@@ -328,7 +319,7 @@ try {
   report.checks.push('Horizontal reveal and collapse are instant with reply animation disabled');
   await switchLayout('vertical');
 
-  const avatarSettings = await settingsView(application, 'avatar-skill');
+  const avatarSettings = await settingsView(application, 'teleport');
   const color = avatarSettings.locator('#avatar-drag-tether-color');
   assert.equal(await color.inputValue(), DRAG_LIGHTNING_COLOR);
   await color.fill('#21c9a6');

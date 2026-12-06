@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { root, findExecutable } from '../packages/runtime/src/host/paths.mjs';
 import { musicArtworkSourceFiles } from '../apps/desktop/music-artwork.mjs';
+import { needsArtwork, SPRITE_SET } from './artwork.mjs';
 
 test('source export rejects bare Hugging Face credentials while allowing format documentation', () => {
   const canary = 'hf_' + 'SyntheticCredentialCanary'.repeat(2);
@@ -95,9 +96,13 @@ test('source export includes its own tooling and every Node command, excluding i
   assert.ok(files.includes('packages/runtime/bin/capri.mjs'));
   assert.ok(files.includes('config/core.local.schema.json'));
   assert.ok(files.includes('assets/default/screenshot-capture.mp3'));
-  assert.ok(files.includes(ACTIVE_AVATAR_CATALOG));
-  assert.ok(files.includes(ACTIVE_AVATAR_POSES));
-  assert.equal(files.filter((file) => file.startsWith('assets/capri/sprites/poses-v2/')).length, 9);
+  assert.ok(files.includes('packages/characters/catalog.json'));
+  assert.ok(files.includes('packages/characters/previews/capri.webp'));
+  assert.ok(files.includes('packages/characters/previews/johnny.png'));
+  assert.ok(!files.some((file) => /(?:^|\/)lucy[./-]/iu.test(file)));
+  assert.ok(!files.includes(ACTIVE_AVATAR_CATALOG));
+  assert.ok(!files.includes(ACTIVE_AVATAR_POSES));
+  assert.ok(!files.some((file) => file.startsWith('assets/capri/')));
   assert.deepEqual(
     files.filter((file) => file.startsWith('docs/audit/')),
     ['docs/audit/npm-sbom.cdx.json'],
@@ -111,8 +116,8 @@ test('source export includes its own tooling and every Node command, excluding i
   );
   assert.equal(validateSource(files).length, files.length);
   assert.throws(
-    () => validateSource(files.filter((file) => !file.startsWith('assets/capri/'))),
-    /Missing required Capri artwork/,
+    () => validateSource([...files, ACTIVE_AVATAR_CATALOG]),
+    /outside the source boundary/,
   );
   assert.throws(
     () => validateSource(files.filter((file) => file !== 'README.md')),
@@ -163,74 +168,87 @@ test('the source manifest survives checkout of a release with mixed line endings
     assert.deepEqual(readFileSync(path.join(extracted, name)), bytes);
 });
 
-test('standard Git source archives include the validated avatar and keep private directories excluded', (t) => {
-  const git = findExecutable('git', { extra: [path.join(root, '.runtime/git/cmd/git.exe')] });
-  if (!git) return t.skip('Git is needed to exercise its real export-ignore behavior');
-  const folder = archiveFixture();
-  const repository = path.join(folder, 'repo'),
-    extracted = path.join(folder, 'extracted');
-  mkdirSync(repository);
-  mkdirSync(extracted);
-  const run = (exe, args) => {
-    // The fixture can inherit an administrator-owned workspace ACL on Windows.
-    // Trust only this newly-created repository, without changing global Git settings.
-    const commandArgs = exe === git ? ['-c', 'safe.directory=' + repository, ...args] : args;
-    const result = spawnSync(exe, commandArgs, {
-      cwd: repository,
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 30000,
-    });
-    assert.equal(result.status, 0, result.error?.message || result.stderr || result.stdout);
-    return result.stdout.trim();
-  };
-  copyFileSync(path.join(root, '.gitattributes'), path.join(repository, '.gitattributes'));
-  const catalog = requireCapriAvatar(root);
-  const required = [
-    ACTIVE_AVATAR_CATALOG,
-    ACTIVE_AVATAR_POSES,
-    ...musicArtworkSourceFiles(root),
-    ...catalog.frames.map((frame) => path.relative(root, frame.file).split(path.sep).join('/')),
-  ];
-  for (const file of required) {
-    const target = path.join(repository, file);
-    mkdirSync(path.dirname(target), { recursive: true });
-    copyFileSync(path.join(root, file), target);
-  }
-  // Track private canaries deliberately: archive policy must exclude them even
-  // if someone accidentally stages one. No real personal data enters this fixture.
-  for (const directory of [
-    'archive',
-    'data',
-    'logs',
-    '.runtime',
-    'vendor',
-    'release',
-    'docs/audit',
-  ]) {
-    mkdirSync(path.join(repository, directory), { recursive: true });
-    writeFileSync(
-      path.join(repository, directory, 'private-canary.txt'),
-      'fixture-only private data',
-    );
-  }
-  writeFileSync(path.join(repository, 'docs/audit/npm-sbom.cdx.json'), '{}');
-  run(git, ['init', '--quiet']);
-  run(git, ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', 'add', '--force', '--', '.']);
-  const tree = run(git, ['write-tree']);
-  const archive = path.join(folder, 'source.tar');
-  run(git, ['archive', '--format=tar', '--output=' + archive, tree]);
-  const entries = run('tar', ['-tf', archive]).split(/\r?\n/);
-  for (const file of required) assert.ok(entries.includes(file), 'Git archive omitted ' + file);
-  assert.ok(!entries.some((file) => file.endsWith('/private-canary.txt')));
-  assert.ok(entries.includes('docs/audit/npm-sbom.cdx.json'));
-  run('tar', ['-xf', archive, '-C', extracted]);
-  const restored = requireCapriAvatar(extracted);
-  assert.equal(restored.frames.length, 38);
-  for (const file of required)
-    assert.deepEqual(
-      readFileSync(path.join(extracted, file)),
-      readFileSync(path.join(root, file)),
-      file,
-    );
-});
+test(
+  'standard Git source archives include the validated avatar and keep private directories excluded',
+  { skip: needsArtwork(SPRITE_SET) },
+  (t) => {
+    const git = findExecutable('git', { extra: [path.join(root, '.runtime/git/cmd/git.exe')] });
+    if (!git) return t.skip('Git is needed to exercise its real export-ignore behavior');
+    const folder = archiveFixture();
+    const repository = path.join(folder, 'repo'),
+      extracted = path.join(folder, 'extracted');
+    mkdirSync(repository);
+    mkdirSync(extracted);
+    const run = (exe, args) => {
+      // The fixture can inherit an administrator-owned workspace ACL on Windows.
+      // Trust only this newly-created repository, without changing global Git settings.
+      const commandArgs = exe === git ? ['-c', 'safe.directory=' + repository, ...args] : args;
+      const result = spawnSync(exe, commandArgs, {
+        cwd: repository,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 30000,
+      });
+      assert.equal(result.status, 0, result.error?.message || result.stderr || result.stdout);
+      return result.stdout.trim();
+    };
+    copyFileSync(path.join(root, '.gitattributes'), path.join(repository, '.gitattributes'));
+    const catalog = requireCapriAvatar(root);
+    const required = [
+      ACTIVE_AVATAR_CATALOG,
+      ACTIVE_AVATAR_POSES,
+      ...musicArtworkSourceFiles(root),
+      ...catalog.frames.map((frame) => path.relative(root, frame.file).split(path.sep).join('/')),
+    ];
+    for (const file of required) {
+      const target = path.join(repository, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(path.join(root, file), target);
+    }
+    // Track private canaries deliberately: archive policy must exclude them even
+    // if someone accidentally stages one. No real personal data enters this fixture.
+    for (const directory of [
+      'archive',
+      'data',
+      'logs',
+      '.runtime',
+      'vendor',
+      'release',
+      'docs/audit',
+    ]) {
+      mkdirSync(path.join(repository, directory), { recursive: true });
+      writeFileSync(
+        path.join(repository, directory, 'private-canary.txt'),
+        'fixture-only private data',
+      );
+    }
+    writeFileSync(path.join(repository, 'docs/audit/npm-sbom.cdx.json'), '{}');
+    run(git, ['init', '--quiet']);
+    run(git, [
+      '-c',
+      'core.autocrlf=false',
+      '-c',
+      'core.safecrlf=false',
+      'add',
+      '--force',
+      '--',
+      '.',
+    ]);
+    const tree = run(git, ['write-tree']);
+    const archive = path.join(folder, 'source.tar');
+    run(git, ['archive', '--format=tar', '--output=' + archive, tree]);
+    const entries = run('tar', ['-tf', archive]).split(/\r?\n/);
+    for (const file of required) assert.ok(entries.includes(file), 'Git archive omitted ' + file);
+    assert.ok(!entries.some((file) => file.endsWith('/private-canary.txt')));
+    assert.ok(entries.includes('docs/audit/npm-sbom.cdx.json'));
+    run('tar', ['-xf', archive, '-C', extracted]);
+    const restored = requireCapriAvatar(extracted);
+    assert.equal(restored.frames.length, 38);
+    for (const file of required)
+      assert.deepEqual(
+        readFileSync(path.join(extracted, file)),
+        readFileSync(path.join(root, file)),
+        file,
+      );
+  },
+);

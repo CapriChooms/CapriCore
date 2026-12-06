@@ -28,6 +28,14 @@ import {
   stopProcess,
 } from '../packages/runtime/src/host/processes.mjs';
 
+// Service logs belong to the real installation; the Save report ZIP includes them.
+function removeServiceLogs(name) {
+  for (const stream of ['stdout', 'stderr']) {
+    const file = path.join(paths.logs, name + '.' + stream + '.log');
+    if (existsSync(file)) unlinkSync(file);
+  }
+}
+
 test('the detached Gateway host retains a recognized startup failure and exit without raw output', () => {
   const base = path.join(paths.cache, 'shutdown-test');
   mkdirSync(base, { recursive: true });
@@ -85,10 +93,7 @@ test(
     const savedPath = process.env.PATH;
     t.after(async () => {
       await stopProcess(name);
-      for (const stream of ['stdout', 'stderr']) {
-        const file = path.join(paths.logs, name + '.' + stream + '.log');
-        if (existsSync(file)) unlinkSync(file);
-      }
+      removeServiceLogs(name);
     });
     try {
       process.env.PATH = path.dirname(process.execPath);
@@ -113,6 +118,76 @@ test(
   },
 );
 
+test(
+  'Windows launcher exit leaves only explicitly independent services running',
+  { skip: process.platform !== 'win32', timeout: 25000 },
+  async () => {
+    const base = path.join(paths.cache, 'shutdown-test');
+    mkdirSync(base, { recursive: true });
+    using fixture = mkdtempDisposableSync(path.join(base, 'launcher-lifetime-'));
+    assert.equal(path.dirname(fixture.path), base);
+    const runtimeDir = path.join(fixture.path, 'packages/runtime/src');
+    cpSync(path.join(root, 'packages/runtime/src'), runtimeDir, { recursive: true });
+    mkdirSync(path.join(fixture.path, 'config'));
+    for (const name of ['core.json', 'core.schema.json', 'core.local.schema.json'])
+      copyFileSync(path.join(root, 'config', name), path.join(fixture.path, 'config', name));
+    const launcher = path.join(fixture.path, 'launcher.mjs');
+    const worker = path.join(fixture.path, 'worker.mjs');
+    writeFileSync(
+      launcher,
+      `import { existsSync } from 'node:fs';
+       import { setTimeout as delay } from 'node:timers/promises';
+       import { launch } from './packages/runtime/src/host/processes.mjs';
+       const [name, worker, ready, release, completed] = process.argv.slice(2);
+       const marker = await launch(name, process.execPath, [worker, ready, release, completed], null, {
+         cleanEnv: true, env: process.env, surviveLauncher: name === 'independent',
+       });
+       for (let count = 0; count < 100 && !existsSync(ready); count++) await delay(20);
+       if (!existsSync(ready)) throw new Error('Fixture did not start');
+       console.log(JSON.stringify(marker));`,
+    );
+    writeFileSync(
+      worker,
+      `import { existsSync, writeFileSync } from 'node:fs';
+       const [ready, release, completed] = process.argv.slice(2);
+       const deadline = setTimeout(() => process.exit(1), 12000);
+       const timer = setInterval(() => {
+         if (!existsSync(release)) return;
+         clearInterval(timer);
+         clearTimeout(deadline);
+         if (existsSync(ready)) writeFileSync(completed, '');
+       }, 20);
+       writeFileSync(ready, '');`,
+    );
+    for (const independent of [false, true]) {
+      const name = independent ? 'independent' : 'attached';
+      const [ready, release, completed] = ['ready', 'release', 'completed'].map((suffix) =>
+        path.join(fixture.path, `${name}.${suffix}`),
+      );
+      const result = spawnSync(
+        process.execPath,
+        [launcher, name, worker, ready, release, completed],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 8000,
+        },
+      );
+      assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+      const { pid, startedAt } = JSON.parse(result.stdout);
+      assert.equal(existsSync(ready), true);
+      if (independent) {
+        assert.equal(processStartedAt(pid), startedAt);
+        writeFileSync(release, '');
+        for (let count = 0; count < 100 && !existsSync(completed); count++) await delay(20);
+        assert.equal(existsSync(completed), true);
+      } else {
+        assert.notEqual(processStartedAt(pid), startedAt);
+      }
+    }
+  },
+);
+
 test('a transient start-time lookup failure is retried before writing an ownership marker', async (t) => {
   const name = 'shutdown-retry-' + randomUUID();
   let probes = 0;
@@ -123,13 +198,18 @@ test('a transient start-time lookup failure is retried before writing an ownersh
       return ++probes === 1 ? null : processStartedAt(pid);
     },
   });
-  t.after(() => stopProcess(name));
+  t.after(async () => {
+    await stopProcess(name);
+    removeServiceLogs(name);
+  });
   assert.equal(probes, 2);
   assert.equal(processStartedAt(marker.pid), marker.startedAt);
 });
 
-test('startup failure distinguishes a child exit code from inability to identify a running service', async () => {
+test('startup failure distinguishes a child exit code from inability to identify a running service', async (t) => {
   const exited = 'shutdown-exited-' + randomUUID();
+  const unidentified = 'shutdown-unverified-' + randomUUID();
+  t.after(() => [exited, unidentified].forEach(removeServiceLogs));
   await assert.rejects(
     launch(exited, process.execPath, ['-e', 'process.exit(23)'], null, {
       cleanEnv: true,
@@ -144,7 +224,6 @@ test('startup failure distinguishes a child exit code from inability to identify
   );
   assert.equal(existsSync(markerPath(exited)), false);
 
-  const unidentified = 'shutdown-unverified-' + randomUUID();
   const stopped = Promise.withResolvers();
   await assert.rejects(
     launch(unidentified, process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], null, {
@@ -199,6 +278,7 @@ test('managed shutdown waits for the lifeline drain and removes its own marker',
       process.kill(child.pid);
     } catch {}
     for (const file of [markerPath(name), stop]) if (existsSync(file)) unlinkSync(file);
+    removeServiceLogs(name);
   });
   const start = performance.now();
   await stopProcess(name);
@@ -285,6 +365,7 @@ test('a fresh stop during gateway host startup prevents the upstream process fro
       if (child && processStartedAt(child.pid) === child.startedAt) process.kill(child.pid);
     } catch {}
     for (const file of [markerPath(name), stop]) if (existsSync(file)) unlinkSync(file);
+    removeServiceLogs(name);
   });
   child = await launch(name, nodePath, [script, name, stop], rt, {
     probeStartedAt(pid) {
@@ -302,3 +383,26 @@ test('a fresh stop during gateway host startup prevents the upstream process fro
   assert.equal(readFileSync(stop, 'utf8'), 'stop\n');
   assert.equal(existsSync(markerPath(name)), false);
 });
+
+test(
+  'a POSIX service that ignores SIGTERM is killed after the stop deadline',
+  { skip: process.platform === 'win32', timeout: 45000 },
+  async (t) => {
+    const name = 'shutdown-stubborn-' + randomUUID();
+    const marker = await launch(
+      name,
+      process.execPath,
+      ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"],
+      null,
+      { cleanEnv: true, env: process.env },
+    );
+    t.after(() => {
+      if (processStartedAt(marker.pid) === marker.startedAt) process.kill(marker.pid, 'SIGKILL');
+      removeServiceLogs(name);
+    });
+    await delay(300);
+    await stopProcess(name);
+    assert.equal(processStartedAt(marker.pid), null);
+    assert.equal(existsSync(markerPath(name)), false);
+  },
+);

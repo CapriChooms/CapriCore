@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { settingsView } from './settings-view.mjs';
 
 const root = process.cwd(),
@@ -269,11 +269,19 @@ try {
     restartEntry,
     `import { app, ipcMain, session } from 'electron';
 const installMusicSink = ${installMusicSink.toString()};
-app.on('browser-window-created', (_event, window) => {
-  const contents = window.webContents;
+app.on('web-contents-created', (_event, contents) => {
+  // Even if the startup hook is missed, this session must never receive a real source.
+  if (!globalThis.musicIntegrationFixture)
+    contents.session.setDisplayMediaRequestHandler((_request, respond) => respond({}), {
+      useSystemPicker: false,
+    });
   const execute = contents.executeJavaScript.bind(contents);
   contents.executeJavaScript = async (source, gesture) => {
-    if (source === 'window.capriStartMusicListening()' && !globalThis.musicIntegrationFixture) {
+    if (
+      contents.getURL() === 'capri://desktop/index.html' &&
+      source === 'window.capriStartMusicListening()' &&
+      !globalThis.musicIntegrationFixture
+    ) {
       installMusicSink({ ipcMain, session }, true);
       await execute(${JSON.stringify(`(${installSyntheticSource.toString()})(true)`)}, false);
     }

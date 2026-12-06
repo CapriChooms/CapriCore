@@ -10,7 +10,13 @@ import {
   assertPrivatePath,
   writePrivateBytesAtomic,
 } from '../../packages/runtime/src/safe-file.mjs';
-import { readModelDevices } from '../../packages/runtime/src/model-device-settings.mjs';
+import { resolveModelDevice } from '../../packages/runtime/src/hardware/model-devices.mjs';
+import {
+  breezeRuntimeEnvironment,
+  breezeUsedVulkanDevice,
+  probeBreezeDevices,
+  readBreezeDevice,
+} from './breeze-devices.mjs';
 import { voiceApiPcm } from './external-tts.mjs';
 
 export const BREEZE_MODEL = 'breeze-tts-2-q4-k';
@@ -125,8 +131,8 @@ export function saveBreezeProfile(root, { name, bytes }) {
 }
 
 export class BreezeVoice {
-  constructor({ root, installed = installedBreezeTts, run = execute }) {
-    Object.assign(this, { root, installed, run });
+  constructor({ root, installed = installedBreezeTts, run = execute, probe = probeBreezeDevices }) {
+    Object.assign(this, { root, installed, run, probe });
     this.controller = new AbortController();
   }
   assets() {
@@ -170,7 +176,11 @@ export class BreezeVoice {
     if (typeof text !== 'string' || !text.trim() || text.length > 1200 || text.includes('\0'))
       throw new Error('Breeze TTS 2 needs a short line of text.');
     const { engine, profile } = this.assets();
-    const device = readModelDevices(this.root).voice;
+    const preference = readBreezeDevice(this.root);
+    const device = resolveModelDevice(
+      preference,
+      preference.startsWith('vulkan:') ? await this.probe(this.root, { signal }) : [],
+    );
     const parent = path.join(this.root, '.runtime/breeze-voice-tmp');
     assertPrivatePath(parent);
     await mkdir(parent, { recursive: true, mode: 0o700 });
@@ -192,14 +202,13 @@ export class BreezeVoice {
         '550',
         '--output',
         wav,
-        ...(device === 'cpu' ? ['--cpu'] : []),
+        ...(device.id === 'cpu' ? ['--cpu'] : []),
         '--text',
         text,
       ];
-      const env = { TEMP: folder, TMP: folder };
-      for (const key of ['SystemRoot', 'WINDIR', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA'])
-        if (process.env[key]) env[key] = process.env[key];
-      await this.run(engine.executable, options, {
+      const env = breezeRuntimeEnvironment(folder);
+      if (device.backend === 'vulkan') env.GGML_VK_VISIBLE_DEVICES = String(device.ordinal);
+      const result = await this.run(engine.executable, options, {
         cwd: engine.cwd,
         env,
         signal,
@@ -208,6 +217,8 @@ export class BreezeVoice {
         maxBuffer: 256 * 1024,
       });
       signal?.throwIfAborted();
+      if (device.backend === 'vulkan' && !breezeUsedVulkanDevice(result, device))
+        throw new Error('Breeze did not use the requested Vulkan device.');
       const wave = readBounded(wav, maxWaveBytes);
       if (wave.toString('ascii', 0, 4) !== 'RIFF') throw new Error();
       return new Response(voiceApiPcm(wave), {

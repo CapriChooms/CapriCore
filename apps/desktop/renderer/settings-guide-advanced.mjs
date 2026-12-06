@@ -16,30 +16,30 @@ export const advancedGuides = {
     step(
       '#computer-access-toggle',
       'Grant or revoke full access',
-      'Grant full access only for tasks that need broader control, then confirm it. Windows permissions still apply. Revoking it stops the current task and returns Capri to your individual app and folder grants.',
+      'Grant full access for tasks that need broader control and confirm the request. Windows permissions still apply. Revoking full access stops the current task and restores your individual app and folder grants.',
       'Предоставь или отзови полный доступ',
-      'Давай полный доступ только для задач, которым нужно широкое управление, и подтверди его отдельно. Разрешения Windows продолжают действовать. Отзыв остановит задачу и вернёт Капри к отдельным разрешениям на приложения и папки.',
+      'Давай полный доступ для задач, которым нужно широкое управление, и подтверди запрос. Разрешения Windows продолжают действовать. Отзыв полного доступа остановит текущую задачу и вернёт отдельные разрешения на приложения и папки.',
     ),
     step(
       '#computer-access-resume',
       'Resume access to applications',
-      'A paused Application access setting also blocks new computer tasks. Resume it here. Full computer access still requires separate confirmation.',
+      'If Application access is paused, resume it here before starting a computer task. Full computer access is a separate permission.',
       'Возобнови доступ к приложениям',
-      'Пауза доступа к приложениям также блокирует новые задачи на компьютере. Сними её здесь. Полный доступ по-прежнему запрашивается отдельно.',
+      'Если доступ к приложениям приостановлен, возобнови его здесь перед запуском задачи. Полный доступ к компьютеру выдаётся отдельно.',
     ),
     step(
       '#computer-task-goal',
       'Describe the result you want',
-      'Name the app, the item to act on and the result you want. If there are several similar windows, include the window title.',
+      'Name the app and the result you want. Try “Open YouTube and recommend a video”. CapriCore checks the YouTube feed or search results and can share a verified title and link. Include a topic or channel for a more specific search.',
       'Опиши нужный результат',
-      'Назови приложение, объект действия и желаемый результат. Если открыто несколько похожих окон, добавь заголовок нужного.',
+      'Назови приложение и желаемый результат. Попробуй «Открой YouTube и найди что-нибудь интересное». CapriCore проверит ленту YouTube или результаты поиска и сможет прислать название и ссылку на найденный ролик. Для более точного поиска укажи тему или канал.',
     ),
     step(
       '#computer-task-run',
       'Run the task and follow its progress',
-      'Test runs the task on your computer. Capri observes the active window, acts and checks the result. An external model can receive task screenshots when image input is enabled.',
+      'Test runs the task on your computer. CapriCore checks the active window before acting and verifies the result. An external model can receive task screenshots when image input is enabled.',
       'Запусти задачу и следи за ходом работы',
-      'Кнопка проверки запускает задачу на компьютере. Капри смотрит на активное окно, действует и проверяет результат. При включённой поддержке изображений внешний провайдер может получить скриншоты задачи.',
+      'Кнопка проверки запускает задачу на компьютере. CapriCore проверяет активное окно перед действием, а затем проверяет результат. При включённой поддержке изображений внешняя модель может получить скриншоты задачи.',
     ),
     step(
       '#computer-task-stop',
@@ -51,9 +51,9 @@ export const advancedGuides = {
     step(
       '#computer-fx-enabled',
       'Show effects at the screen edges',
-      'Edge effects indicate when Capri is controlling the computer. The center stays clear.',
+      'Edge effects show when CapriCore is controlling the computer and leave the center of the screen clear.',
       'Покажи подсветку по краям экрана',
-      'Эффекты по краям показывают, когда Капри управляет компьютером. Центр экрана остаётся свободным.',
+      'Подсветка по краям показывает, когда CapriCore управляет компьютером. Центр экрана остаётся свободным.',
     ),
     step(
       '#computer-fx-theme',
@@ -65,10 +65,10 @@ export const advancedGuides = {
     ),
     step(
       '#computer-fx-cursor',
-      'Show Capri’s pointer and trail',
-      'Show where Capri is pointing, with a trail as the pointer moves. This switch is separate from the edge effects.',
-      'Покажи указатель Капри и его след',
-      'Так видно, куда указывает Капри и как перемещается её курсор. Переключатель работает отдельно от подсветки по краям.',
+      'Show the pointer and its trail',
+      'Follow the pointer and its trail while CapriCore controls the computer. This switch is independent of the edge effects.',
+      'Покажи указатель и его след',
+      'Так видно, куда CapriCore перемещает указатель. Переключатель работает отдельно от подсветки по краям.',
     ),
     step(
       '#computer-fx-motion',
@@ -189,7 +189,7 @@ export const advancedGuides = {
     step(
       '#file-access-clear',
       'Revoke folder permissions',
-      'Use the button beside a folder to revoke that grant. Revoke all access clears every shared folder.',
+      'Use the button beside a folder to revoke that grant. Revoke all access clears shared folders and turns off Full computer access.',
       'Отзови разрешения на папки',
       'Кнопка рядом с папкой отзывает доступ к ней. Кнопка отзыва всего доступа убирает разрешения для всех папок.',
       '#file-access-list .file-scope button.danger-action',
@@ -557,12 +557,12 @@ export const advancedGuides = {
   ],
   support: [
     step(
-      '#support-donation-open',
+      '#support-donation-title',
       'Choose a way to support Capri',
       'Boosty and Lava.top open in your default browser, where the provider shows the available payment methods.',
       'Выбери способ поддержать Капри',
       'Boosty и Lava.top открываются в браузере по умолчанию. Доступные способы оплаты покажет платёжная площадка.',
-      '.support-donation-browser, [data-community="boosty-donate"]',
+      '#support-donation-open, .support-donation-browser, [data-community="boosty-donate"]',
       '.support-donation-card',
     ),
     step(

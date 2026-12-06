@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$StartedAt,
     [Parameter(Mandatory=$true)][string]$StopFile,
     [Parameter(Mandatory=$true)][int]$WaitMilliseconds,
-    [switch]$Graceful
+    [switch]$Graceful,
+    [switch]$ForceAfterGrace
 )
 $ErrorActionPreference = 'Stop'
 # One process handle and one wait replace repeated PowerShell launches. The
@@ -21,6 +22,10 @@ try {
         Stop-Process -InputObject $capriTarget -ErrorAction Stop
     }
     if (-not $capriTarget.WaitForExit($WaitMilliseconds)) {
+        if ($Graceful -and $ForceAfterGrace) {
+            try { $capriTarget.Kill() } catch { if (-not $capriTarget.HasExited) { throw } }
+            if ($capriTarget.WaitForExit(5000)) { exit 0 }
+        }
         throw 'The managed service did not finish its shutdown. Its process marker was preserved.'
     }
 } finally {

@@ -76,6 +76,12 @@ export class KnowledgePanel {
     this.show(await this.api.brainAction({ action: 'status' }));
     if (privateMemory) await this.privateMemory.open();
   }
+  clear() {
+    this.panel.querySelector('#brain-query').value = '';
+    this.panel.querySelector('#brain-results').replaceChildren();
+    this.panel.querySelector('#brain-status').textContent = '';
+    this.privateMemory.clear();
+  }
   show(value) {
     this.panel.querySelector('#brain-enabled').checked = value.enabled;
     this.panel.querySelector('#brain-api').checked = value.shareWithApi;

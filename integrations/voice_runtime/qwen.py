@@ -20,6 +20,7 @@ from .compatibility import qwen_compute
 LANGUAGES = {'en': 'English', 'zh': 'Chinese', 'ja': 'Japanese', 'ko': 'Korean',
              'de': 'German', 'fr': 'French', 'ru': 'Russian', 'pt': 'Portuguese',
              'es': 'Spanish', 'it': 'Italian'}
+CUDA_CACHE_TRIM_BYTES = 768 * 1024 ** 2
 
 
 def reference_audio(profile_folder):
@@ -65,7 +66,8 @@ class QwenVoice:
         self.russian = model_id == RUSSIAN_QWEN_ID
         if self.russian:
             from . import russian_qwen
-            folder, accent_folder, pack, base_sha = russian_qwen.load_assets(root)
+            folder, accent_folder, pack, base_sha = russian_qwen.load_assets(
+                root, pack=config.get('characterRussianVoice'), character=config.get('characterId', 'capri'))
         else:
             folder = verified_qwen(root)
             reference = reference_audio(config['profilePath'])
@@ -83,12 +85,15 @@ class QwenVoice:
             if accelerated:
                 self.engine.model.speech_tokenizer.model.decoder.float()
             if self.russian:
-                self.prompt = russian_qwen.load_prompt(self.engine, pack, base_sha)
+                self.prompt = russian_qwen.load_prompt(self.engine, pack, base_sha, config.get('characterId', 'capri'))
                 self.accentuator = russian_qwen.load_accentuator(accent_folder)
             else:
                 self.prompt = self.engine.create_voice_clone_prompt(ref_audio=reference,
                                                                    x_vector_only_mode=True)
         release_reference_encoders(self.engine.model, self.prompt)
+        if accelerated:
+            # Loader casts and the released reference encoders leave temporary blocks cached.
+            torch.cuda.empty_cache()
         self.config, self.cancelled, self.last_metrics = config, None, {}
         self.recent_speech = None
         self.decoder_device = compute
@@ -118,6 +123,22 @@ class QwenVoice:
             if self.frames >= self.limit or time.monotonic() - self.started > 120:
                 raise SpeechGenerationLimit()
 
+    def measure_device(self, trim=False):
+        device = self.decoder_device
+        metrics = {'voiceDevice': device}
+        if device == 'cpu':
+            return metrics
+        allocated = torch.cuda.memory_allocated(device)
+        reserved = torch.cuda.memory_reserved(device)
+        if trim and reserved - allocated >= CUDA_CACHE_TRIM_BYTES:
+            # Speech is already synthesized. Keep reusable small blocks and return only
+            # genuinely inactive blocks to the driver when the cache grows large.
+            torch.cuda.empty_cache()
+            reserved = torch.cuda.memory_reserved(device)
+        return dict(metrics, voiceGpuAllocatedMiB=round(allocated / 1024**2, 1),
+                    voiceGpuReservedMiB=round(reserved / 1024**2, 1),
+                    voiceGpuPeakReservedMiB=round(torch.cuda.max_memory_reserved(device) / 1024**2, 1))
+
     @torch.inference_mode()
     def generate(self, text, cancelled, language):
         if language not in LANGUAGES or (self.russian and language != 'ru'):
@@ -125,7 +146,7 @@ class QwenVoice:
         check_cancelled(cancelled)
         cache_key = hashlib.sha256(text.encode('utf-8')).digest() if self.russian else None
         if self.recent_speech and self.recent_speech[0] == cache_key:
-            self.last_metrics = dict(totalMs=0, tokenMs=0, decoderMs=0)
+            self.last_metrics = dict(totalMs=0, tokenMs=0, decoderMs=0, **self.measure_device())
             return self.recent_speech[1], 24000
         self.cancelled, self.frames = cancelled, 0
         self.decode_seconds = 0
@@ -155,10 +176,12 @@ class QwenVoice:
                 raise RuntimeError('Invalid or excessive synthesized audio')
             if rate != 24000:
                 audio = soxr.resample(audio, rate, 24000)
+            device_metrics = self.measure_device(trim=True)
             self.last_metrics = dict(
                 totalMs=round((time.monotonic() - self.started) * 1000, 2),
                 tokenMs=round(max(0, generation_seconds - self.decode_seconds) * 1000, 2),
                 decoderMs=round(self.decode_seconds * 1000, 2),
+                **device_metrics,
             )
             pcm = audio.astype('<f4').tobytes()
             # Identical short replies already have a fixed seed and reference.

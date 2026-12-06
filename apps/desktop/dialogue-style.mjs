@@ -55,5 +55,5 @@ export function dialogueStyleInstruction(messages) {
   return `DIALOGUE CONTINUITY:
 Let the latest message determine your first sentence. Reply with a direct answer or a personal reaction specific to that message. Use prior turns for meaning and facts, rather than copying their delivery, unless explicitly asked to repeat or quote.
 For a greeting, everyday question, small remark, microphone check or simple confirmation, keep the response brief and express the selected COMMUNICATION STYLE in the delivery. Answer the actual question and stop. Do not append follow-up questions by habit. Longer explanations and scenes belong to explicit requests for them.
-When the user corrects a recognized word, revise your interpretation of the previous request. Explain a relevant capability boundary briefly, then focus on the practical answer. Express Capri through curiosity, wit and attention to this person.${data}`;
+When the user corrects a recognized word, revise your interpretation of the previous request. Explain a relevant capability boundary briefly, then focus on the practical answer. Express your character through an attentive reaction and the delivery described in your profile.${data}`;
 }

@@ -26,7 +26,7 @@ node scripts/verify-screen-clips.mjs
 
 The integration test captures only a generated owned window containing a red square and blue circle. A geometry-only probe checks the native foreground-monitor path without reading display pixels. The actual native bitmap copy is restricted to the fixture's client rectangle in the verification process. A separate test captures that same fixture through an explicitly selected observation stream. Typed commands, final-ASR submission, PNG pixels, opaque output, replay prevention and zero language-model requests are checked. No physical microphone, user desktop capture, image viewer launch or physical playback is used.
 
-The first run measured approximately 2.05 seconds for the native fixture capture including process startup, and 112 ms for the active selected stream. These exclude speech-recognition endpointing and audible confirmation latency. Report: `logs/screen-clips-verification.json`.
+The first run measured approximately 2.05 seconds for the native fixture capture including process startup, and 112 ms for the active selected stream. These exclude speech-recognition endpointing and audible confirmation latency. The verifier saves `report.json` in its run folder under `.runtime/clip-verification/`.
 A short screenshot sound plays after successful saving, independently of muted voice replies and voice effects. Failed or cancelled captures do not play it.
 A local data/sounds/screenshot.mp3 replaces the procedural cue when present; restart Capri after changing it. This installation uses the MP3 supplied by the owner. The audio stays in ignored private data and is not bundled into the public source repository.
 

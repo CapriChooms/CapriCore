@@ -313,6 +313,7 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
   unicode-bidi: plaintext;
 }
 .settings-window #companion {
+  --settings-pane-padding: 14px;
   position: relative;
   inset: auto;
   width: auto;
@@ -322,7 +323,7 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
   transform: none;
   isolation: isolate;
   overflow: auto;
-  padding: 14px;
+  padding: var(--settings-pane-padding);
 }
 #settings-header {
   height: var(--settings-header-height);
@@ -335,9 +336,32 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
   background: #0b202b;
   -webkit-app-region: drag;
 }
-#settings-header strong {
-  letter-spacing: 3px;
-  color: #80f9e9;
+.settings-heading-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.settings-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  font-size: clamp(20px, 4.5vw, 29px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+.settings-wordmark img {
+  inline-size: 1.24em;
+  block-size: 1.24em;
+}
+.settings-wordmark-capri {
+  color: #00f452;
+}
+.settings-wordmark-core {
+  color: #ff003d;
 }
 #settings-header small {
   font-size: 11px;
@@ -407,6 +431,9 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
   #settings-header:has(#settings-draft-actions:not([hidden])) {
     padding-inline: 10px;
     gap: 6px;
+  }
+  #settings-header:has(#settings-draft-actions:not([hidden])) .settings-wordmark {
+    font-size: clamp(15px, 4vw, 21px);
   }
   #settings-header #settings-apply,
   #settings-header #settings-discard,
@@ -1061,9 +1088,81 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 .settings-window .settings-card > [role='status']:empty {
   display: none;
 }
+.holiday-settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 6px;
+}
+.settings-window .holiday-settings-heading h3 {
+  margin: 0;
+}
+.holiday-settings-lights {
+  flex: 0 0 clamp(40px, 22%, 100px);
+  block-size: 15px;
+  opacity: var(--holiday-preview-brightness, 0.7);
+  background:
+    radial-gradient(circle at 12% 48%, #fff8cc 1px, #ffd371 2px, #ffd37100 6px),
+    radial-gradient(circle at 37% 56%, #fbdcf5 1px, #ff6a99 2px, #ff6a9900 6px),
+    radial-gradient(circle at 63% 56%, #e5fff2 1px, #5ef2af 2px, #5ef2af00 6px),
+    radial-gradient(circle at 88% 48%, #e9fcff 1px, #67dfff 2px, #67dfff00 6px),
+    linear-gradient(90deg, transparent, var(--settings-card-line), transparent) center / 100% 1px no-repeat;
+}
+.holiday-setting-controls {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.holiday-setting-controls + .general-toggle {
+  border-block-start: 1px solid var(--settings-card-line);
+  padding-block-start: 10px;
+}
+.settings-window #companion-settings .holiday-slider label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.holiday-slider output {
+  flex: 0 0 auto;
+  min-inline-size: 4ch;
+  text-align: end;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#companion-settings .holiday-slider input {
+  inline-size: 100%;
+}
 .settings-window .settings-actions {
   gap: 7px;
   margin-block: 8px 0;
+}
+.named-preset-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 8px;
+}
+.named-preset-controls > label {
+  display: grid;
+  flex: 1 1 112px;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.named-preset-controls input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.settings-window .named-preset-controls .settings-actions {
+  margin: 0;
+}
+.named-preset-controls > .settings-help {
+  flex: 1 0 100%;
+  margin: 0;
 }
 #coding-panel .coding-activity {
   display: grid;
@@ -1585,14 +1684,7 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 .settings-window :is(.settings-help-row, summary, legend) > .settings-info-button {
   --info-frame: color-mix(in srgb, var(--settings-control-ink) 28%, var(--settings-control-line));
   --info-surface: var(--settings-panel-surface);
-  --info-shape: polygon(
-    4px 0,
-    100% 0,
-    100% calc(100% - 4px),
-    calc(100% - 4px) 100%,
-    0 100%,
-    0 4px
-  );
+  --info-shape: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
   position: relative;
   isolation: isolate;
   flex: 0 0 20px;
@@ -1867,6 +1959,43 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
     24px 24px,
     24px 24px;
 }
+.drag-lightning-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  direction: ltr;
+  touch-action: none;
+  cursor: crosshair;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--cyan) 11%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--cyan) 11%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.drag-lightning-preview:active {
+  cursor: grabbing;
+}
+.drag-lightning-preview :is(.drag-lightning-preview-origin, .drag-lightning-preview-target) {
+  position: absolute;
+  z-index: 9;
+  inline-size: 5px;
+  block-size: 5px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--cyan) 62%, transparent);
+  pointer-events: none;
+}
+.drag-lightning-preview-origin {
+  inset-inline-start: 14%;
+  inset-block-start: 62%;
+}
+.drag-lightning-preview-target {
+  inset-inline-start: 86%;
+  inset-block-start: 38%;
+}
+.teleport-preview-strip #avatar-drag-tether-preview-help {
+  margin: 0;
+}
 .teleport-effects-controls,
 .teleport-effects-footer {
   display: grid;
@@ -1916,7 +2045,7 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 .teleport-effects :is(.teleport-slider, .teleport-effects-footer) :is(input, select, label) {
   scroll-margin-block-start: calc(var(--teleport-preview-height) + 50px);
 }
-:is(#teleport-color, #avatar-drag-tether-color) {
+:is(#teleport-color, #avatar-drag-tether-color, #avatar-drag-tether-glow-color) {
   flex: none;
   inline-size: 44px;
   block-size: 26px;
@@ -1947,6 +2076,14 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 .settings-window #companion-settings .drag-lightning-control output {
   color: var(--cyan);
   font-variant-numeric: tabular-nums;
+}
+#johnny-desktop-size-control:not([hidden]) {
+  display: grid;
+  gap: 6px;
+}
+#johnny-desktop-size {
+  width: 100%;
+  margin-inline: 0;
 }
 .avatar-zone-preview .zone-outline {
   fill: var(--ui-raised, #122530);
@@ -2232,7 +2369,7 @@ textarea:disabled {
     font-size: 11px;
   }
   .settings-window #companion {
-    padding: 10px;
+    --settings-pane-padding: 10px;
   }
   .settings-window .preferences-panel {
     padding: 13px;
@@ -2254,4 +2391,43 @@ textarea:disabled {
 }
 .model-device-card .model-device-error {
   color: var(--danger, #ff6687);
+}
+.conversation-lexicon select,
+.conversation-lexicon input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.conversation-lexicon .abbreviation-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.conversation-lexicon .abbreviation-entries:empty {
+  display: none;
+}
+.conversation-lexicon .abbreviation-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 7px 0;
+  border-block-start: 1px solid var(--settings-card-line);
+  overflow-wrap: anywhere;
+}
+.conversation-lexicon .abbreviation-entries li > div {
+  display: flex;
+  gap: 4px;
+}
+.conversation-lexicon dl {
+  margin: 8px 0 0;
+}
+.conversation-lexicon dt {
+  color: var(--settings-title);
+  font-weight: 700;
+}
+.conversation-lexicon dd {
+  margin-inline-start: 0;
+  margin-block-end: 8px;
 }

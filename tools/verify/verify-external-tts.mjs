@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 import { uiText } from '../../apps/desktop/interface-translations.mjs';
@@ -78,7 +78,8 @@ try {
   await page.waitForFunction(() => document.body.dataset.phase === 'ready', null, {
     timeout: 30000,
   });
-  const settings = await settingsView(application, 'voice-api');
+  const settings = await settingsView(application, 'voice');
+  await settings.locator('#voice-source-api').click();
   const control = (id) => settings.locator('#tts-api-' + id);
   const screenshot = async (name) => {
     await settings.waitForFunction(
@@ -150,6 +151,7 @@ try {
   await control('source').filter({ hasText: 'Cloud voice' }).waitFor();
   await ready();
   assert.equal(requests.length, 2);
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-output', enabled: true }));
   await settings.evaluate(() => window.capri.setVoiceEnabled(true));
   await settings.waitForFunction(async () => (await window.capri.bootstrap()).voice.ready);
   assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'api');
@@ -276,7 +278,8 @@ try {
   );
   await settings.waitForFunction(() => document.documentElement.lang === 'ru');
   await settingsView(application, 'general');
-  await settingsView(application, 'voice-api');
+  await settingsView(application, 'voice');
+  await settings.locator('#voice-source-api').click();
   await control('status')
     .filter({ hasText: uiText('Enter an API key to continue.', 'ru') })
     .waitFor();

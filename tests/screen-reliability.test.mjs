@@ -96,7 +96,7 @@ function watching(t, api = {}) {
     api: {
       screenWatchSample: async () => ({ active: true, analyse: true }),
       screenWatchFrame: async (value) => calls.push(value),
-      stopScreenWatch: async (id) => calls.push({ stop: id }),
+      stopScreenWatch: async (id, failure) => calls.push({ stop: id, ...(failure && { failure }) }),
       ...api,
     },
     video: { pause() {}, srcObject: {}, hidden: false },
@@ -136,6 +136,7 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   };
   const priorDocument = globalThis.document;
   const priorDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  let unreadable = true;
   globalThis.document = { createElement: () => ({}) };
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
@@ -145,6 +146,7 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
         if (typeof constraints.frameRate === 'object' && 'max' in constraints.frameRate)
           throw new DOMException('Capture device could not start', 'NotReadableError');
         assert.equal(constraints.frameRate, 5);
+        if (unreadable) throw new DOMException('Private capture device detail', 'NotReadableError');
         return stream;
       },
     },
@@ -155,10 +157,11 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
     else delete navigator.mediaDevices;
   });
   const errors = [];
+  const stopped = [];
   const watch = new ScreenWatch({
     api: {
       prepareScreenWatch: async () => ({ id: 'selected-window' }),
-      stopScreenWatch: async () => {},
+      stopScreenWatch: async (id, failure) => stopped.push({ id, failure }),
       releaseScreen: async () => {},
     },
     video,
@@ -167,6 +170,14 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   });
   watch.tick = async () => {};
   t.after(() => watch.stop());
+  await watch.start({ sourceId: 'source' });
+  assert.equal(watch.run, null);
+  assert.deepEqual(stopped, [
+    { id: 'selected-window', failure: { stage: 'capture', name: 'NotReadableError' } },
+  ]);
+  assert.deepEqual(errors.splice(0), ['The selected source could not be observed. Choose it again.']);
+
+  unreadable = false;
   await watch.start({ sourceId: 'source' });
   assert.deepEqual(errors, []);
   assert.equal(watch.run?.id, 'selected-window');
@@ -209,7 +220,7 @@ test('three consecutive screen failures stop the stream instead of retrying fore
   await f.tick();
   assert.equal(f.watch.run, null);
   assert.equal(f.stopped(), 1);
-  assert.deepEqual(f.calls, [{ stop: 'lease' }]);
+  assert.deepEqual(f.calls, [{ stop: 'lease', failure: { stage: 'sample' } }]);
   assert.equal(f.errors.at(-1), 'Screen observation stopped. Select the source again.');
 });
 

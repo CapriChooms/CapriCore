@@ -101,6 +101,9 @@ body {
   height: 100%;
   object-fit: fill;
 }
+:is(.character-mesh, .character-pose-teleport) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.avatar-portrait.mesh-ready > :is(img,.avatar-mouth-plate) { visibility: hidden; }
+.avatar-portrait.mesh-ready { pointer-events: auto; touch-action: none; }
 #parked-avatar > .avatar-wave {
   position: absolute;
   inset: 0;
@@ -185,6 +188,38 @@ body {
 
 #avatar-reply[hidden] {
   display: none;
+}
+
+#avatar-reply-replay {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  box-sizing: border-box;
+  color: var(--reply-text, #c8fff4);
+  border: 1px solid var(--reply-line, #8ef5ed9e);
+  background: var(--reply-surface, #091218);
+  cursor: pointer;
+}
+
+#avatar-reply-replay[hidden] {
+  display: none;
+}
+
+#avatar-reply-replay svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+}
+
+#avatar-reply[data-playable] #avatar-reply-text {
+  padding-inline-end: 36px;
 }
 
 #avatar-reply-toggle {

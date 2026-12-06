@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { findWakePhrase, WakePhraseGate } from '../apps/desktop/wake-phrase.mjs';
+import { characterWakeAddress, findWakePhrase, WakePhraseGate } from '../apps/desktop/wake-phrase.mjs';
 import { MicrophoneService } from '../apps/desktop/microphone-service.mjs';
 import { MicrophoneClient } from '../apps/desktop/renderer/microphone.mjs';
 import { PresenceModel } from '../apps/desktop/renderer/presence-model.mjs';
 
 const options = { enabled: true, commandWindowMs: 3000, ambiguityHoldMs: 15 };
-async function fixture() {
+async function fixture(address) {
   const worker = new EventEmitter();
   worker.send = async () => {};
   worker.close = () => {};
@@ -17,7 +17,7 @@ async function fixture() {
     interrupted = [];
   const service = new MicrophoneService({
     worker,
-    config: { wakeWord: options, autoSend: true, bargeIn: true },
+    config: { wakeWord: { ...options, address }, autoSend: true, bargeIn: true },
     emit: (event) => events.push(event),
     submit: async (value) => submitted.push(value),
     interrupt: () => interrupted.push(true),
@@ -35,6 +35,35 @@ async function fixture() {
     });
   return { worker, service, events, submitted, interrupted, emit, sessionId: capture.sessionId };
 }
+
+test('only the active character responds to a wake address', async () => {
+  const johnny = characterWakeAddress('johnny', 'Johnny Silverhand');
+  for (const address of [
+    'Johnny',
+    'Hey, Johnny Silver Hand',
+    'HeyJohnny Silver Hand',
+    'Джонни Сильверхенд',
+    'Джонни Сильверхинт',
+    'Join me, Silver Hand',
+  ]) {
+    assert.equal(findWakePhrase(`${address}, play music.`, false, johnny)?.body, 'play music.', address);
+    assert.equal(findWakePhrase(address), null, address);
+  }
+  for (const phrase of ['Hey Capri', 'Join me in the lobby', 'I saw Johnny Silverhand'])
+    assert.equal(findWakePhrase(phrase, false, johnny), null, phrase);
+  const f = await fixture(johnny);
+  assert.equal(f.service.snapshot().wakeName, 'Johnny');
+  f.emit(0, 'Hey Capri, play music.', { final: true });
+  assert.equal(f.service.snapshot().wakeState, 'waiting');
+  f.emit(1, 'Hey Johnny Silverhand, play music.', { final: true });
+  await delay(0);
+  assert.equal(f.submitted[0]?.text, 'play music.');
+  f.service.setWakeAddress(characterWakeAddress('capri'));
+  f.emit(2, 'Johnny, stop.', { final: true });
+  assert.equal(f.service.snapshot().wakeName, 'Capri');
+  assert.equal(f.submitted.length, 1);
+  f.service.stop();
+});
 
 test('wake matcher tolerates phonetic and spacing errors but rejects ordinary near phrases', () => {
   for (const phrase of [

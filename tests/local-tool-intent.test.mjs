@@ -13,6 +13,7 @@ import {
 } from '../apps/desktop/local-tool-intent.mjs';
 import { ChatService } from '../apps/desktop/chat-service.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
+import { WEB_SEARCH_SKILL_ID } from '../packages/skills/src/web-search/index.mjs';
 
 const TOOL = { name: 'alpha-tool', mode: 'tool', keywords: ['gizmo', 'widget'] };
 const CONTEXT = { name: 'beta-context', mode: 'context', keywords: ['sprocket'] };
@@ -117,10 +118,20 @@ function client(seen, options = {}) {
 }
 const system = (request) => request.body.messages[0].content;
 const user = (request) => request.body.messages[1].content;
+const context = (request) => request.body.capriTurnContext ?? '';
+const webState = () => ({ activeSkills: new Set([WEB_SEARCH_SKILL_ID]) });
 
-test('with web search on, a tool question takes the tool route and skips the web', async () => {
+test('with web search enabled, a local tool question takes the tool route without a search decision', async () => {
   const seen = { requests: [], searches: 0 };
-  const service = client(seen, { localTools: () => TOOLS });
+  let selections = 0;
+  const service = client(seen, {
+    localTools: () => TOOLS,
+    interfaceState: webState,
+    selectWebSearch: async ({ text }) => {
+      selections++;
+      return text;
+    },
+  });
   await service.send({ id: randomUUID(), text: 'check the gizmo', internet: true }, () => {});
   assert.equal(seen.requests.length, 1);
   assert.equal(seen.requests[0].headers['x-capri-tools-once'], undefined);
@@ -129,23 +140,36 @@ test('with web search on, a tool question takes the tool route and skips the web
     /owner-enabled tool "alpha-tool"\. Access to it is enabled/,
   );
   assert.doesNotMatch(system(seen.requests[0]), /web search references are supplied/i);
+  assert.equal(selections, 0);
   assert.equal(seen.searches, 0);
 });
 
-test('with web search on, an ordinary question still takes the web route', async () => {
+test('with local tools enabled, a model-selected public lookup still takes the web route', async () => {
   const seen = { requests: [], searches: 0 };
-  const service = client(seen, { localTools: () => TOOLS });
-  await service.send({ id: randomUUID(), text: 'how tall is the tower', internet: true }, () => {});
+  const service = client(seen, {
+    localTools: () => TOOLS,
+    interfaceState: webState,
+    selectWebSearch: async () => 'official height of the fixture tower',
+  });
+  await service.send({ id: randomUUID(), text: 'how tall is the tower' }, () => {});
   assert.equal(seen.requests[0].headers['x-capri-tools-once'], 'conversation');
   assert.doesNotMatch(system(seen.requests[0]), /owner-enabled tool/);
+  assert.equal(seen.searches, 1);
 });
 
-test('without enabled tools the routing is unchanged', async () => {
+test('disabled local tools do not override a model-selected public lookup', async () => {
   const seen = { requests: [], searches: 0 };
-  const service = client(seen);
-  await service.send({ id: randomUUID(), text: 'check the gizmo', internet: true }, () => {});
+  const service = client(seen, {
+    interfaceState: webState,
+    selectWebSearch: async () => 'latest public gizmo announcement',
+  });
+  await service.send(
+    { id: randomUUID(), text: 'Find the latest public report on the gizmo.' },
+    () => {},
+  );
   assert.equal(seen.requests[0].headers['x-capri-tools-once'], 'conversation');
   assert.doesNotMatch(system(seen.requests[0]), /owner-enabled tool/);
+  assert.equal(seen.searches, 1);
 });
 
 test('a tool question classed as chat is not sent down the no-tools dialogue route', async () => {
@@ -169,8 +193,9 @@ test('a context tool answered from its fetched output takes the small route and 
   await service.send({ id: randomUUID(), text: 'what is the sprocket count' }, () => {});
   assert.equal(seen.requests[0].headers['x-capri-tools-once'], 'conversation');
   assert.match(system(seen.requests[0]), /Live results for this question appear below/);
-  assert.match(user(seen.requests[0]), /User context script output/);
-  assert.match(user(seen.requests[0]), /"count":3/);
+  assert.equal(user(seen.requests[0]), 'what is the sprocket count');
+  assert.match(context(seen.requests[0]), /User context script output/);
+  assert.match(context(seen.requests[0]), /"count":3/);
 });
 
 test('a dialogue-only turn without a tool keyword does not carry tool output', async () => {
@@ -180,7 +205,7 @@ test('a dialogue-only turn without a tool keyword does not carry tool output', a
     requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
   });
   await service.send({ id: randomUUID(), text: 'what is the sprocket count' }, () => {});
-  assert.doesNotMatch(user(seen.requests[0]), /User context script output/);
+  assert.doesNotMatch(context(seen.requests[0]), /User context script output/);
 });
 
 test('a question that names a context tool and a tool keeps the full tool route', async () => {
@@ -193,5 +218,6 @@ test('a question that names a context tool and a tool keeps the full tool route'
   assert.equal(seen.requests[0].headers['x-capri-tools-once'], undefined);
   assert.match(system(seen.requests[0]), /tools "alpha-tool" and "beta-context"/);
   assert.match(system(seen.requests[0]), /Otherwise call the tool now/);
-  assert.match(user(seen.requests[0]), /User context script output/);
+  assert.equal(user(seen.requests[0]), 'sprocket and gizmo status');
+  assert.match(context(seen.requests[0]), /User context script output/);
 });

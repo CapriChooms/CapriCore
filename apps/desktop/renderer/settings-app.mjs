@@ -6,8 +6,6 @@ import { WorkflowsPanel } from './workflows-panel.mjs';
 import { CodingPanel } from './coding-panel.mjs';
 import { ChessPanel } from './chess-panel.mjs';
 import { UserToolsPanel } from './user-tools-panel.mjs';
-import { CreditsPanel } from './credits-panel.mjs';
-import { DeveloperPanel } from './developer-panel.mjs';
 import { inferencePrivacy } from './inference-privacy.mjs';
 import { DiscordPanel } from './discord-panel.mjs';
 import { MusicListeningPanel } from './music-listening-panel.mjs';
@@ -19,6 +17,7 @@ import { prepareInterfaceLocale } from './interface-translations.mjs';
 import { LanguagePanel } from './language-panel.mjs';
 import { CompanionPanel } from './companion-panel.mjs';
 import { ModelsPanel } from './models-panel.mjs';
+import { ModelDevicePanel } from './model-device-panel.mjs';
 import { UpdatesPanel } from './updates-panel.mjs';
 import { VoiceEffectsPanel } from './voice-effects-panel.mjs';
 import { FileAccessPanel } from './file-access-panel.mjs';
@@ -39,6 +38,8 @@ import {
   FRAME_ATTACHMENTS,
 } from '../../../packages/skills/src/attachment-formats.mjs';
 import { ButtonFeedback } from './button-feedback.mjs';
+import { InterfaceSounds } from './interface-sounds.mjs';
+import { revealPanel } from './panel-reveal.mjs';
 import { PanelFrames } from './panel-frames.mjs';
 import {
   SETTINGS_GROUPS,
@@ -50,13 +51,15 @@ import { findSettings, indexSettings } from './settings-search.mjs';
 import { avatarArtKey } from './avatar-colors.mjs';
 import { SettingsLocation } from './settings-location.mjs';
 import { SettingsGuide } from './settings-guide.mjs';
+import { activeCharacterCopy } from './settings-copy.mjs';
 import { interferenceFrame } from './presence-model.mjs';
 import { CALL_VOICE_VOLUME_DEFAULT } from './call-audio-settings.mjs';
 import { dimmingFeatherRatio } from './dimming-settings.mjs';
 import { CAMERA_BACKGROUND_COLOR, CAMERA_HEIGHT, CAMERA_WIDTH } from '../call-camera-protocol.mjs';
 
+let activeCharacterName = 'Capri';
 const raw = window.capri,
-  ui = new InterfaceLanguage(),
+  ui = new InterfaceLanguage({ copy: (...args) => activeCharacterCopy(...args, activeCharacterName) }),
   dirty = new Set(),
   writes = new Set();
 const $ = (id) => document.getElementById(id);
@@ -102,7 +105,11 @@ let closeRequested = false,
   previewTail = Promise.resolve(),
   lastPreview;
 const deferred = new Map();
-new ButtonFeedback();
+const interfaceSounds = new InterfaceSounds();
+new ButtonFeedback((button, sound) => {
+  const section = button.dataset.section ?? button.dataset.resultSection;
+  if (!section || section === current) void interfaceSounds.play(sound);
+});
 function notice(message = '') {
   message = String(message).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   clearTimeout(noticeTimer);
@@ -134,6 +141,8 @@ async function close() {
   if (applyingDraft || resettingSettings || document.querySelector('dialog[open]')) return;
   stopMicrophoneMonitor();
   companion.stopWakePreview();
+  companion.stopTeleportPreviewSound();
+  companion.stopDragLightningPreview();
   await Promise.allSettled([...writes]);
   closeRequested = true;
   if (!syncDraftActions().length) {
@@ -232,6 +241,10 @@ language = new LanguagePanel({
   onChange: () => renderNavigation(),
   cpuVoice: (languageId) => models.voices.cpuVoice(languageId),
   openCpuVoice: async (languageId) => models.voices.openCpuVoice(languageId),
+  openVoiceModels: async (languageId) => {
+    await navigate('voice', 'local');
+    if (current === 'voice') models.voices.focusLanguage(languageId);
+  },
 });
 companion = new CompanionPanel({
   ...shared,
@@ -251,6 +264,7 @@ const audioRouting = new AudioRoutingPanel({
   api: raw,
   ui,
   onError: notice,
+  interfaceSounds,
   onOpenSettings: async (section) => {
     await navigate(section);
     if (section === 'calls' && audioRouting.value?.routes?.call) {
@@ -269,8 +283,10 @@ function showAudioRouting(snapshot) {
     if (audioPlaybackDevice !== id) {
       stopMicrophoneMonitor();
       companion.stopWakePreview();
+      companion.stopTeleportPreviewSound();
     }
     audioPlaybackDevice = id;
+    interfaceSounds.setOutputDevice(id);
     voiceApi.setOutputDevice(id);
     models.voices.setOutputDevice(id);
     time.setOutputDevice(id);
@@ -280,13 +296,8 @@ const knowledge = new KnowledgePanel({ api, ui, onError: notice });
 const workflows = new WorkflowsPanel({ api, ui, onError: notice });
 const coding = new CodingPanel({ api, ui, onError: notice });
 const userTools = new UserToolsPanel({ api, ui, onError: notice });
-const credits = new CreditsPanel({
-  ui,
-  openProfile: (id) => api.communityLink(id).catch((error) => notice(error.message)),
-});
-let avatarGallery, resourceMonitor;
+let credits, developer, avatarGallery, charactersPanel, resourceMonitor;
 let galleryArtKey = '';
-const developer = new DeveloperPanel({ api, ui, onError: notice });
 const discord = new DiscordPanel(shared);
 const music = new MusicListeningPanel({
   api,
@@ -361,7 +372,8 @@ skillPanel('reasoning', reasoningSettings);
 const webSearchOptions = document.createElement('div');
 webSearchOptions.className = 'settings-card';
 webSearchOptions.innerHTML = `<label for="web-search-engine">Search engine</label>
-  <select id="web-search-engine"><option value="duckduckgo">DuckDuckGo</option><option value="wikipedia">Wikipedia</option></select>
+  <select id="web-search-engine" aria-describedby="web-search-engine-help"><option value="duckduckgo">DuckDuckGo</option><option value="wikipedia">Wikipedia</option><option value="keenable">Keenable</option></select>
+  <p id="web-search-engine-help" class="settings-help">Keenable uses its keyless public service by default. To use your own API key, set KEENABLE_API_KEY before launch. The default Keenable data policy logs searches in both modes.</p>
   <label for="web-search-sort">Result order</label>
   <select id="web-search-sort"><option value="relevance">Relevance</option><option value="title">Title (A–Z)</option></select>`;
 const webSearchFilter = document.createElement('div');
@@ -483,6 +495,59 @@ $('brain-enabled').closest('label').setAttribute('aria-hidden', 'true');
 $('discord-enabled').closest('label').hidden = true;
 $('discord-enabled').closest('label').setAttribute('aria-hidden', 'true');
 const voiceContent = effects.panel.querySelector('.preferences-content');
+const deliveryCard = document.createElement('section');
+deliveryCard.id = 'voice-delivery-card';
+deliveryCard.className = 'settings-card';
+deliveryCard.hidden = true;
+deliveryCard.innerHTML = `
+  <label for="voice-delivery-mode">Breeze TTS playback</label>
+  <select id="voice-delivery-mode" aria-describedby="voice-delivery-help">
+    <option value="stream">Sentence by sentence</option>
+    <option value="buffered">Prepare all audio first</option>
+    <option value="synchronized">Start text and voice together</option>
+  </select>
+  <p id="voice-delivery-help" class="settings-help">Preparing the whole reply adds a longer wait before speech, then plays it without waiting for each sentence.</p>`;
+const deliveryMode = deliveryCard.querySelector('#voice-delivery-mode');
+function showVoiceDelivery(mode) {
+  const available = [...deliveryMode.options].some((option) => option.value === mode);
+  deliveryMode.value = available ? mode : 'stream';
+}
+deliveryMode.onchange = async () => {
+  deliveryMode.disabled = true;
+  try {
+    showVoiceDelivery(await api.setVoiceDelivery(deliveryMode.value));
+  } catch (error) {
+    showVoiceDelivery(latest?.voice?.breezeDeliveryMode);
+    notice(error.message);
+  } finally {
+    deliveryMode.disabled = false;
+  }
+};
+const replayCard = document.createElement('section');
+replayCard.id = 'voice-replay-card';
+replayCard.className = 'settings-card';
+replayCard.innerHTML = `
+  <h3>Reply audio cache</h3>
+  <label for="voice-replay-count">Recent replies to keep</label>
+  <input id="voice-replay-count" type="number" min="0" max="20" step="1"
+         aria-describedby="voice-replay-help" />
+  <p id="voice-replay-help" class="settings-help">Keep generated audio until the app closes. Set to 0 to turn off caching.</p>`;
+$('voice-effects-card').before(replayCard);
+const replayCount = $('voice-replay-count');
+function showReplayCache(count) {
+  if (Number.isInteger(count)) replayCount.value = String(count);
+}
+replayCount.onchange = async () => {
+  replayCount.disabled = true;
+  try {
+    showReplayCache(await api.setVoiceReplayCache(replayCount.valueAsNumber));
+  } catch (error) {
+    showReplayCache(latest?.voice?.replyCacheSize);
+    notice(error.message);
+  } finally {
+    replayCount.disabled = false;
+  }
+};
 function moveLanguageControls(id, host) {
   const card = $('language-' + id + '-controls');
   const apply = document.createElement('button');
@@ -535,10 +600,43 @@ localVoicePanel.className = 'settings-stack';
 localVoicePanel.innerHTML =
   '<div class="settings-actions" id="voice-use-local-actions" hidden><button id="voice-use-local" type="button">Use local voice</button></div>';
 voiceLanguageControls.before(voiceSources, localVoicePanel, voiceApi.panel);
-localVoicePanel.append(voiceLanguageControls, models.voices.panel);
+localVoicePanel.append(voiceLanguageControls);
+const spokenDevices = new ModelDevicePanel({
+  api, ui, host: localVoicePanel, onError: notice, voiceOnly: true,
+});
+localVoicePanel.append(deliveryCard, models.voices.panel);
 voiceApi.panel.classList.remove('preferences-panel');
 voiceApi.panel.classList.add('skill-embedded-panel');
 delete voiceApi.panel.dataset.panelCut;
+function preferredVoiceSource() {
+  if (voiceApi.value?.enabled) return 'api';
+  if (language.platform === 'darwin') return 'api';
+  if (language.characterId === 'capri') return 'local';
+  const id = language.draft().conversation;
+  return language.localVoiceLabel?.(id) || language.characterVoice?.(id) ? 'local' : 'api';
+}
+language.localVoiceLabel = (id) => {
+  const catalog = models.voices.value;
+  if (!catalog || catalog.characterId !== language.characterId) return '';
+  const choices = catalog.models.filter((m) => m.installed && m.languages.includes(id));
+  const selected = catalog.selections[id];
+  const model = catalog.characterId === 'johnny'
+    ? choices.find((m) => m.id === (selected ?? catalog.defaults[id] ?? catalog.defaults.multilingual))
+    : choices.find((m) => m.id === selected) ?? choices[0];
+  return model?.name ?? '';
+};
+language.characterVoice = (id) => {
+  const catalog = models.voices.value;
+  if (catalog?.characterId === language.characterId) {
+    const selected = catalog.selections[id] ?? catalog.defaults[id] ?? catalog.defaults.multilingual;
+    const standard = catalog.models.find(
+      (model) => model.voiceIdentity === 'standard' && model.id === selected && model.languages.includes(id),
+    );
+    if (standard) return standard;
+  }
+  return latest?.characters?.entries?.find((entry) => entry.id === language.characterId)
+    ?.voices.find(({ language }) => language === id);
+};
 function showVoiceSource(page) {
   $('voice-source-local').setAttribute('aria-pressed', String(page === 'local'));
   $('voice-source-api').setAttribute('aria-pressed', String(page === 'api'));
@@ -547,6 +645,10 @@ function showVoiceSource(page) {
 }
 $('voice-source-local').onclick = () => showVoiceSource('local');
 $('voice-source-api').onclick = () => showVoiceSource('api');
+models.voices.openVoiceApi = () => {
+  showVoiceSource('api');
+  $('voice-source-api').focus();
+};
 $('voice-use-local').onclick = () => void voiceApi.setEnabled(false);
 voiceApi.onSourceChange = (cloud, busy) => {
   $('voice-source-status').textContent =
@@ -609,6 +711,8 @@ function queuePreview(immediate = false) {
   let value;
   try {
     value = Object.assign({}, ...syncDraftActions().map(({ preview }) => preview?.()));
+    if (Object.hasOwn(value, 'personality') || Object.hasOwn(value, 'style'))
+      value.characterEpoch = companion.personalityEpoch;
   } catch (error) {
     return Promise.reject(error);
   }
@@ -628,7 +732,7 @@ function queuePreview(immediate = false) {
   return previewTail;
 }
 async function finishClose() {
-  developer.close();
+  developer?.close();
   rememberLocation();
   locationSuspended = true;
   inference.clear();
@@ -694,6 +798,11 @@ const groups = new Map(
     group,
   ]),
 );
+const avatarColorsCard = groups.get('Capri colors');
+const johnnyDesktopSize = $('johnny-desktop-size-control');
+const companionSettingAvailable = (node) =>
+  (language.characterId === 'capri' || !avatarColorsCard.contains(node)) &&
+  (language.characterId === 'johnny' || !johnnyDesktopSize.contains(node));
 companion.replySettings = $('reply-visibility-settings');
 const replyCard = document.createElement('section');
 replyCard.className = 'settings-card general-group';
@@ -721,15 +830,11 @@ const companionSections = new Map(
       'Desktop presentation',
       'System resource usage',
     ],
-    window: ['Window layout', 'Window motion'],
+    window: ['Window layout', 'Window motion', 'Holiday decorations'],
+    teleport: ['Teleport effects', 'Drag lightning', 'Avatar attachment zones'],
     personality: ['Conversation', 'Hands-free conversation', 'Personality'],
     dialogue: ['Saved memories', 'Memory controls'],
-    'avatar-skill': [
-      'Teleport effects',
-      'Drag lightning',
-      'Avatar click reactions',
-      'Avatar attachment zones',
-    ],
+    'avatar-skill': ['Avatar click reactions'],
     microphone: ['Wake acknowledgement'],
   }).map(([section, headings]) => [
     section,
@@ -748,7 +853,17 @@ automaticMemoryHelp.className = 'settings-help';
 automaticMemoryHelp.textContent =
   'The active model may check short statements about your preferences after a reply. You can edit or delete saved facts here.';
 const savedMemory = groups.get('Saved memories');
-savedMemory.querySelector('h3').after(automaticMemory, automaticMemoryHelp);
+const memoryReadiness = document.createElement('p');
+memoryReadiness.className = 'settings-help';
+memoryReadiness.hidden = true;
+memoryReadiness.setAttribute('role', 'status');
+savedMemory.querySelector('h3').after(automaticMemory, automaticMemoryHelp, memoryReadiness);
+function showMemoryReadiness(capabilities) {
+  memoryReadiness.hidden = capabilities?.memory?.phase !== 'unavailable';
+  memoryReadiness.textContent = memoryReadiness.hidden
+    ? ''
+    : ui.text('Conversation memory') + ' · ' + ui.text('Local') + ' · ' + ui.text('Unavailable');
+}
 const micGroup = document.createElement('div');
 micGroup.className = 'settings-card';
 micGroup.innerHTML = `
@@ -1594,21 +1709,30 @@ function refreshScreenText() {
   $('screen-watch-status').textContent = screenObservationText(ui, screenState.status);
   $('screen-watch-status').dataset.severity = screenState.status.warning ? 'warning' : '';
 }
+let appliedSettingsLocale = ui.language;
 function applyLanguage(locale) {
-  const changed = ui.language !== locale;
+  // LanguagePanel.show may translate the document before the other panels refresh.
+  const changed = appliedSettingsLocale !== locale;
   ui.apply(locale);
+  appliedSettingsLocale = ui.language;
+  showMemoryReadiness(latest.coreCapabilities);
   settingsGuide.refresh();
   audioRouting.render();
   if (changed) speech.renderValue();
   if (changed) {
     avatarGallery?.translate();
+    charactersPanel?.translate();
     resourceMonitor?.render();
     refreshDimmingSoftness();
+    companion.showAvatarSize('avatar-size');
+    companion.showAvatarSize('johnny-desktop-size');
+    companion.holidayControls();
+    companion.lexicon.refreshLocale();
   }
   voiceApi.examples();
   voiceApi.sync();
   inference.refreshExamples();
-  developer.render();
+  developer?.render();
   companion.savedMemory.render();
   if (changed) language.refreshLocale();
   models.setConversationLanguage(language.draft().conversation);
@@ -1744,15 +1868,18 @@ function showSkillSettings() {
   const skill = SKILL_BY_SECTION[current];
   skillHeader.hidden = !skill;
   if (skill) {
+    const supported = skillState[skill.id]?.supported !== false;
     $('skill-settings-title').textContent = ui.text(skill.name);
     $('skill-settings-beta').hidden = !betaSections.has(skill.section);
-    $('skill-settings-description').textContent = ui.text(skill.description);
+    $('skill-settings-description').textContent = ui.text(
+      supported ? skill.description : 'This skill is available on Windows.',
+    );
     if (skill === youtubeMusicSkill) showYouTubeMusicSettings();
     $('skill-show-button').checked =
       pendingSkills.get(skill.id)?.showButton ??
       skillState[skill.id]?.showButton ??
       skill.showButton;
-    $('skill-show-button').disabled = pendingSkills.has(skill.id);
+    $('skill-show-button').disabled = !supported || pendingSkills.has(skill.id);
     $('skill-composer-control').hidden = !Object.hasOwn(COMPOSER_SKILLS, skill.id);
     $('skill-show-composer').checked =
       (pendingSkills.get(skill.id)?.showComposer ?? skillState[skill.id]?.showComposer) !== false;
@@ -1790,11 +1917,14 @@ function showSkillSettings() {
     }
   }
   for (const { tabs } of navGroups)
-    for (const { skill: item, toggle } of tabs) {
+    for (const { skill: item, toggle, button } of tabs) {
       if (!toggle) continue;
+      const supported = skillState[item.id]?.supported !== false;
       toggle.checked =
-        (pendingSkills.get(item.id)?.enabled ?? skillState[item.id]?.enabled) === true;
-      toggle.disabled = pendingSkills.has(item.id);
+        supported && (pendingSkills.get(item.id)?.enabled ?? skillState[item.id]?.enabled) === true;
+      toggle.disabled = !supported || pendingSkills.has(item.id);
+      button.disabled = !supported;
+      if (!supported) button.title = ui.text('This skill is available on Windows.');
       toggle.setAttribute('aria-label', ui.text(item.name));
     }
 }
@@ -1889,7 +2019,7 @@ const navGroups = SETTINGS_GROUPS.map(({ id, labels, sections, icon }) => {
     let toggle;
     button.type = 'button';
     button.dataset.section = section;
-    button.onclick = () => navigate(section);
+    button.onclick = () => navigateFromSidebar(section);
     if (skill) {
       const row = document.createElement('div');
       row.className = 'skill-navigation-row';
@@ -1916,7 +2046,7 @@ const searchIndex = indexSettings(
     description: SKILL_BY_SECTION[section]?.description,
     roots:
       panel !== companion.panel.id
-        ? [$(panel), ...(companionSections.get(section) ?? [])]
+        ? [$(panel), $(`${section}-template`)?.content, ...(companionSections.get(section) ?? [])].filter(Boolean)
         : (companionSections.get(section) ?? [
             companion.panel.querySelector(`[data-companion-tab="${section}"]`),
           ]),
@@ -1939,7 +2069,11 @@ function renderNavigation() {
   navigation.hidden = Boolean(query);
   $('settings-search-results').hidden = !query;
   if (!query) searchHighlight?.classList.remove('setting-search-match');
-  const matches = findSettings(searchIndex, query, ui);
+  const matches = findSettings(searchIndex, query, ui).filter(
+    ({ section, target }) =>
+      skillState[SKILL_BY_SECTION[section]?.id]?.supported !== false &&
+      companionSettingAvailable(target ?? null),
+  );
   $('settings-search-empty').hidden = !query || matches.length > 0;
   $('settings-search-empty').textContent = ui.text('No matching settings');
   results.replaceChildren(
@@ -1954,7 +2088,7 @@ function renderNavigation() {
         tab.textContent = ui.text(match.sectionLabel);
         button.append(tab);
       }
-      button.onclick = () => navigate(match.section, null, match);
+      button.onclick = () => navigateFromSidebar(match.section, match);
       return button;
     }),
   );
@@ -1982,12 +2116,42 @@ function revealSearchMatch(match, panel) {
 }
 
 const sectionLoaders = {
+  characters: async () => {
+    if (!charactersPanel) {
+      const { CharactersPanel } = await import('./characters-panel.mjs');
+      charactersPanel = new CharactersPanel($('characters-panel'), {
+        ui,
+        character3dEnabled: latest.character3dEnabled,
+        character3dSoftware: latest.character3dSoftware,
+        command: async (value) => {
+          if (['activate', 'install', 'remove', 'repair'].includes(value.action)) {
+            await Promise.allSettled([...writes]);
+            if (syncDraftActions().length) throw new Error('Save or discard your changes first.');
+          }
+          return raw.characters(value);
+        },
+        confirm,
+        openGallery: () => navigate('avatar-gallery'),
+        openVoice: () => navigate('voice'),
+      });
+      charactersPanel.show(latest.characters);
+      charactersPanel.setActive(current === 'characters' && settingsVisible);
+    }
+  },
   'avatar-gallery': async () => {
     if (!avatarGallery) {
       const { AvatarGallery } = await import('./avatar-gallery.mjs');
-      avatarGallery = new AvatarGallery($('avatar-gallery-panel'), ui);
+      avatarGallery = new AvatarGallery($('avatar-gallery-panel'), ui, {
+        character3dEnabled: latest.character3dEnabled,
+        character3dSoftware: latest.character3dSoftware,
+      });
       avatarGallery.setArtKey(galleryArtKey);
-      avatarGallery.load(latest.avatarGallery, latest.musicArtwork?.notes, latest.companion);
+      avatarGallery.load(
+        latest.avatarGallery,
+        latest.musicArtwork?.notes,
+        latest.companion,
+        latest.characters?.active?.characterId,
+      );
       avatarGallery.setVisible(settingsVisible);
       avatarGallery.setActive(current === 'avatar-gallery');
     }
@@ -2000,14 +2164,17 @@ const sectionLoaders = {
     }
   },
   personality: async () => {
-    if (dirty.has('personality-text')) return;
-    await companion.loadPersonality();
+    if (companion.personalityReady && (dirty.has('personality-text') || dirty.has('communication-style')))
+      return;
+    if (!(await companion.loadPersonality())) return;
     captureDrafts('personality-text');
+    captureDrafts('communication-style');
   },
   microphone: () => devices(),
   voice: async () => {
+    void spokenDevices.refresh();
     await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
-    language.windowsVoiceBlock = models.voices.value?.chatterboxInstallBlock;
+    language.windowsVoiceBlock = language.characterId === 'capri' ? models.voices.value?.chatterboxInstallBlock : null;
   },
   models: () => models.refresh({ voice: false }),
   api: () => inference.open(),
@@ -2017,7 +2184,27 @@ const sectionLoaders = {
   coding: () => coding.open(),
   chess: () => chess.open(),
   'user-tools': () => userTools.open(),
-  developer: () => developer.open(),
+  credits: async () => {
+    if (credits) return;
+    const { CreditsPanel } = await import('./credits-panel.mjs');
+    const panel = $('credits-panel');
+    panel.append($('credits-template').content);
+    credits = new CreditsPanel({
+      ui,
+      panel,
+      openProfile: (id) => api.communityLink(id).catch((error) => notice(error.message)),
+    });
+    credits.setVisible(settingsVisible);
+  },
+  developer: async () => {
+    if (!developer) {
+      const { DeveloperPanel } = await import('./developer-panel.mjs');
+      const panel = $('developer-panel');
+      panel.append($('developer-template').content);
+      developer = new DeveloperPanel({ panel, api, ui, onError: notice });
+    }
+    if (current === 'developer') await developer.open();
+  },
   discord: async () => {
     const pending = dirty.has('discord-panel');
     await discord.open({ refresh: pending });
@@ -2076,10 +2263,20 @@ function presentSettingsShell() {
   });
 }
 
+function navigateFromSidebar(id, match = null) {
+  if (settingsVisible && current !== id && !applyingDraft && !resettingSettings)
+    void interfaceSounds.play('tab-switch');
+  return navigate(id, null, match);
+}
+
 async function navigate(id, focus = null, match = null) {
   id = settingsSection(id);
   const row = SETTINGS_SECTIONS.find(([section]) => section === id);
   if (!row || applyingDraft || resettingSettings) return;
+  if (skillState[SKILL_BY_SECTION[id]?.id]?.supported === false) {
+    notice('This skill is available on Windows.');
+    return;
+  }
   const revision = ++navigationRevision;
   try {
     const previous = current;
@@ -2088,6 +2285,8 @@ async function navigate(id, focus = null, match = null) {
     const needsLoad =
       Object.hasOwn(sectionLoaders, id) &&
       (id !== 'resources' || !resourceMonitor) &&
+      (id !== 'characters' || !charactersPanel) &&
+      (id !== 'credits' || !credits) &&
       (id !== 'avatar-gallery' || !avatarGallery);
     rememberLocation();
     locationSuspended = false;
@@ -2097,6 +2296,8 @@ async function navigate(id, focus = null, match = null) {
     navigation.querySelector('[data-section="' + id + '"]')?.setAttribute('aria-current', 'page');
     settingsGuide.close({ restoreFocus: false });
     if (previous && previous !== id) {
+      companion.stopTeleportPreviewSound();
+      if (previous === 'teleport') companion.stopDragLightningPreview();
       if (previous === 'microphone') {
         stopMicrophoneMonitor();
         companion.stopWakePreview();
@@ -2106,17 +2307,20 @@ async function navigate(id, focus = null, match = null) {
         voiceApi.clear();
       }
       if (previous === 'api') inference.clear();
-      if (previous === 'developer') developer.close();
+      if (previous === 'developer') developer?.close();
       if (previous === 'support') companion.showSupportFrame(false);
       closeRequested = false;
       notice();
     }
     avatarGallery?.setActive(id === 'avatar-gallery');
+    charactersPanel?.setActive(id === 'characters' && settingsVisible);
     resourceMonitor?.setActive(id === 'resources' && settingsVisible);
     if (id !== 'dialogue') companion.savedMemory.close();
     panelLoading(needsLoad ? panels : []);
     for (const candidate of document.querySelectorAll('.preferences-panel, #dimming-panel'))
       candidate.hidden = !panels.includes(candidate);
+    if (settingsVisible && previous && previous !== id)
+      for (const view of panels) revealPanel(view, { offset: 4 });
     panel.dataset.panelCut ??= '12';
     frames ??= new PanelFrames();
     frames.observe(panel);
@@ -2137,10 +2341,11 @@ async function navigate(id, focus = null, match = null) {
           id === 'microphone' ? 'Wake acknowledgement' : row[1],
         );
       const allowed = companionSections.get(id) ?? [];
-      for (const node of groups.values()) node.hidden = !allowed.includes(node);
+      for (const node of groups.values())
+        node.hidden = !allowed.includes(node) || !companionSettingAvailable(node);
       windowDimming.hidden = id !== 'window';
     }
-    if (id === 'voice') showVoiceSource(focus === 'api' ? 'api' : 'local');
+    if (id === 'voice') showVoiceSource(['local', 'api'].includes(focus) ? focus : preferredVoiceSource());
     else voiceApi.panel.hidden = true;
     restoreLocation();
     presentSettingsShell();
@@ -2155,7 +2360,7 @@ async function navigate(id, focus = null, match = null) {
     if (id === 'voice') {
       language.details();
       showVoiceSource(
-        ['api', 'local'].includes(focus) ? focus : voiceApi.value?.enabled ? 'api' : 'local',
+        ['api', 'local'].includes(focus) ? focus : preferredVoiceSource(),
       );
     }
     captureDrafts();
@@ -2164,7 +2369,7 @@ async function navigate(id, focus = null, match = null) {
     panelLoading();
     restoreLocation();
     if (id === 'coding') coding.revealPending();
-    if (id === 'credits') {
+    if (id === 'credits' && credits) {
       credits.paintTeamRays();
       void credits.open();
     }
@@ -2177,8 +2382,15 @@ async function navigate(id, focus = null, match = null) {
       },
       voice: { api: 'voice-source-api', local: 'voice-source-local' },
     }[id]?.[focus];
-    if (match) revealSearchMatch(match, panel);
-    else if (focusControl) {
+    if (match) {
+      if (match.root?.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+        // Help decoration can move newly mounted headings. Focus the final node.
+        busy = false;
+        await settingsGuide.prepare().catch(() => {});
+        if (revision !== navigationRevision) return;
+      }
+      revealSearchMatch(match, panel);
+    } else if (focusControl) {
       const control = $(focusControl);
       control.scrollIntoView({ block: 'center', behavior: 'instant' });
       const target = control.disabled ? (control.closest('.settings-card') ?? panel) : control;
@@ -2255,6 +2467,10 @@ function applyReset(value) {
 function show(snapshot) {
   showAttachmentFormats(snapshot.attachmentVision === true);
   latest = snapshot;
+  activeCharacterName = snapshot.characterName ?? snapshot.characters?.entries?.find(
+    ({ id }) => id === snapshot.characters?.active?.characterId,
+  )?.name ?? 'Capri';
+  charactersPanel?.show(snapshot.characters);
   skillState = snapshot.skills ?? {};
   callCamera = snapshot.callCamera ?? {};
   showAudioRouting(snapshot.audioRouting);
@@ -2267,14 +2483,28 @@ function show(snapshot) {
   models.show(snapshot.models);
   models.setIdleUnload(snapshot.modelIdlePolicy);
   updates.show(snapshot.updates);
+  companion.lexicon.setConversation(snapshot.languages);
   companion.show(snapshot.companion);
   galleryArtKey = avatarArtKey(snapshot.companion?.avatarColors);
   avatarGallery?.setArtKey(galleryArtKey);
   captureDrafts(companionPanelId);
   effects.show(snapshot.voiceEffects);
+  showReplayCache(snapshot.voice.replyCacheSize);
+  showVoiceDelivery(snapshot.voice.breezeDeliveryMode);
   effects.availability(!snapshot.activeTurnId && snapshot.voice.language !== 'off');
+  language.characterId = snapshot.characters?.active?.characterId ?? (snapshot.characters?.firstRun ? null : 'capri');
+  companion.setCharacter(language.characterId);
+  avatarColorsCard.hidden = current !== 'appearance' || !companionSettingAvailable(avatarColorsCard);
+  const guideImage = document.querySelector('#capri-guide .guide-avatar img');
+  const johnny = language.characterId === 'johnny';
+  guideImage.src = johnny ? 'character-previews/johnny-guide.webp' : 'sprite.png';
+  guideImage.toggleAttribute('data-headshot', johnny);
+  voiceApi.characterId = language.characterId;
   language.platform = snapshot.speechPlatform ?? 'win32';
+  deliveryCard.hidden = language.platform !== 'win32' || language.characterId !== 'capri';
+  calculatorCard.hidden = language.platform !== 'win32';
   language.installed(snapshot.recognitionAvailability, snapshot.speechAvailability);
+  language.voiceAccelerationInstalling = snapshot.voiceAccelerationInstalling;
   language.installStatus(snapshot.speechInstallation);
   language.externalVoice = snapshot.voice.source === 'api';
   language.show(snapshot.languages);
@@ -2295,11 +2525,45 @@ function show(snapshot) {
   showScreenOptions(snapshot.screenSettings);
   $('general-status').textContent = ui.text(snapshot.backend.message);
   renderNavigation();
-  document.title = ui.text('Capri Settings');
 }
 let savedLanguageRevision = 0;
 let languagePreviewRevision = 0;
 function event(value) {
+  if (value.type === 'characters.status') {
+    latest.characters = value.snapshot ?? value;
+    charactersPanel?.show(latest.characters);
+    if (
+      ['complete', 'error', 'cancelled'].includes(value.operation?.phase) &&
+      latest.characterEpoch !== value.epoch
+    ) {
+      const epoch = value.epoch;
+      companion.resetPersonality();
+      captureDrafts('personality-text');
+      captureDrafts('communication-style');
+      syncDraftActions();
+      companion.savedMemory.close();
+      knowledge.clear();
+      void raw.bootstrap().then((snapshot) => {
+        if (epoch !== latest.characters?.epoch || snapshot.characterEpoch !== epoch) return;
+        const galleryActive = current === 'avatar-gallery';
+        avatarGallery?.setActive(false);
+        show(snapshot);
+        avatarGallery?.load(
+          snapshot.avatarGallery,
+          snapshot.musicArtwork?.notes,
+          snapshot.companion,
+          snapshot.characters?.active?.characterId,
+        );
+        avatarGallery?.setActive(galleryActive);
+        if (current === 'voice') return loadSection(current).then(() => {
+          language.details();
+          showVoiceSource(preferredVoiceSource());
+        });
+        if (['personality', 'knowledge', 'private-memory'].includes(current)) return loadSection(current);
+      }).catch((error) => notice(error.message));
+    }
+    return;
+  }
   if (value.type === 'saved-memory.changed') {
     void companion.savedMemory.load();
     return;
@@ -2322,19 +2586,28 @@ function event(value) {
     return;
   }
   if (value.type === 'settings.visibility') {
+    const opening = !settingsVisible && value.visible === true;
     if (value.visible === false) {
+      interfaceSounds.stop();
       settingsGuide.close({ restoreFocus: false });
       stopMicrophoneMonitor();
       companion.stopWakePreview();
+      companion.stopTeleportPreviewSound();
+      companion.stopDragLightningPreview();
     }
     settingsVisible = value.visible === true;
+    if (opening) {
+      revealPanel($('companion'), { duration: 230 });
+      void interfaceSounds.play('menu-open-side');
+    }
     companion.showSupportFrame(settingsVisible && current === 'support');
     syncCameraPreview();
-    credits.setVisible(value.visible === true);
+    credits?.setVisible(value.visible === true);
     avatarGallery?.setVisible(settingsVisible);
+    charactersPanel?.setActive(settingsVisible && current === 'characters');
     resourceMonitor?.setActive(settingsVisible && current === 'resources');
-    developer.setVisible(value.visible === true && current === 'developer');
-    if (value.visible === true && current === 'developer') void developer.refresh();
+    developer?.setVisible(value.visible === true && current === 'developer');
+    if (value.visible === true && current === 'developer') void developer?.refresh();
     return;
   }
   if (value.type === 'companion.settings') {
@@ -2342,15 +2615,18 @@ function event(value) {
     avatarGallery?.setArtKey(galleryArtKey);
   }
   if (value.preview === true) return;
-  if (value.type === 'companion.settings' && value.monitorChange && companionDraft.baseline) {
-    // Rebase only the controls changed by the monitor shortcut. The rest of the
-    // open draft still belongs to Settings, even though it shares one revision.
-    const { monitorChange } = value;
-    companion.value = { ...companion.value, ...monitorChange };
-    companion.showMonitorDisplay(monitorChange);
+  const companionShortcut = value.monitorChange ?? value.holidayLightModeChange;
+  if (value.type === 'companion.settings' && companionShortcut && companionDraft.baseline) {
+    // Rebase the shortcut fields without discarding the other open settings.
+    companion.value = { ...companion.value, ...companionShortcut };
+    if (value.monitorChange) companion.showMonitorDisplay(value.monitorChange);
+    if (value.holidayLightModeChange) {
+      companion.get('holiday-light-mode').value = value.holidayLightModeChange.holidayLightMode;
+      companion.holidayControls();
+    }
     companionDraft.baseline = JSON.stringify({
       ...JSON.parse(companionDraft.baseline),
-      ...monitorChange,
+      ...companionShortcut,
     });
     if (deferred.has(companionPanelId)) deferred.set(companionPanelId, value.settings);
     else revisions.companion = value.settingsVersions.companion;
@@ -2402,6 +2678,7 @@ function event(value) {
   }
   if (value.type === 'computer-access') {
     applications.showComputerAccess(value.settings);
+    if (value.fileAccess) files.show(value.fileAccess);
     return;
   }
   if (value.type === 'application.access') {
@@ -2414,6 +2691,11 @@ function event(value) {
   }
   if (value.type === 'private-memory.status') {
     knowledge.privateMemory.show(value.settings);
+    return;
+  }
+  if (value.type === 'core.capabilities') {
+    latest = { ...latest, coreCapabilities: value.capabilities };
+    showMemoryReadiness(value.capabilities);
     return;
   }
   if (value.type === 'workflow.status') {
@@ -2517,7 +2799,18 @@ function event(value) {
     'spotify.settings': [applications, 'showSpotify'],
   };
   if (value.type === 'huggingface.status') models.hub.show(value);
-  if (value.type === 'voice-catalog.status') models.voices.show(value);
+  if (value.type === 'model-devices.voice-setup') {
+    spokenDevices.voiceSetupStatus(value.settings, current === 'voice');
+    models.devices.voiceSetupStatus(value.settings, current === 'models');
+  }
+  if (value.type === 'voice-catalog.status') {
+    language.voiceAccelerationInstalling = value.phase === 'installing' && (value.cuda || value.rocm);
+    models.voices.show(value);
+    if (value.phase === 'ready' && spokenDevices.setup?.phase !== 'installing') {
+      if (current === 'voice') void spokenDevices.refresh();
+      else if (current === 'models') void models.devices.refresh({ preserveLanguage: true });
+    }
+  }
   if (value.type === 'voice-training.status') models.voices.trainingStatus(value);
   if (value.type === 'chess.engine') chess.showEngine(value.engine);
   if (value.type === 'chess.watch') chess.updateTracking(value);
@@ -2537,6 +2830,7 @@ function event(value) {
     }
   }
   if (value.type === 'languages') {
+    companion.lexicon.setConversation(value.settings);
     const revision = ++savedLanguageRevision;
     void prepareInterfaceLocale(value.settings.interface)
       .then(() => {
@@ -2572,6 +2866,10 @@ function event(value) {
   }
   if (value.type === 'voice.settings') {
     latest.voice = value;
+    spokenDevices.voiceRuntime(value.computeDevice);
+    models.devices.voiceRuntime(value.computeDevice);
+    showReplayCache(value.replyCacheSize);
+    showVoiceDelivery(value.breezeDeliveryMode);
     if (audioRouting.value?.voiceVolume !== value.volume)
       audioRouting.show({ voiceVolume: value.volume });
     language.externalVoice = value.source === 'api';

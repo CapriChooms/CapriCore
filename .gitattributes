@@ -7,6 +7,7 @@
 # Explicit root-only distribution exclusions
 /archive/** export-ignore
 /data/** export-ignore
+/Characters/** export-ignore
 /logs/** export-ignore
 /.runtime/** export-ignore
 /vendor/** export-ignore

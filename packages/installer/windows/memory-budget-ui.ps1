@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Fixed above navigation: estimates stay visible while the component list scrolls.
+# Fixed above navigation on the language and voice model pages.
 $budgetPanel=New-Object Capri.Setup.Cyberpunk.Panel
 $budgetPanel.BackColor=[Drawing.Color]::FromArgb(231,241,243)
+$budgetPanel.Visible=$false
 $form.Controls.Add($budgetPanel)
 $budgetTitle=New-Object Capri.Setup.Cyberpunk.Label;$budgetPanel.Controls.Add($budgetTitle)
 $budgetHelp=New-Object Capri.Setup.Cyberpunk.Label;$budgetPanel.Controls.Add($budgetHelp)
@@ -38,14 +39,15 @@ function Get-CapriMemoryBudgetLayout([int]$Width) {
     $unknown=$script:memoryBudget -and $script:memoryBudget.mode -eq 'unknown'
     $flags=[Windows.Forms.TextFormatFlags]::WordBreak -bor [Windows.Forms.TextFormatFlags]::NoPrefix
     $detailsHeight=D 55
-    if(-not $unknown){
+    $compact=$script:page -eq 'model'
+    if(-not $unknown -and -not $compact){
         foreach($kind in @('ram','vram')){
             $detail=$budgetRows[$kind].detail
             $height=[Windows.Forms.TextRenderer]::MeasureText($detail.Text,$detail.Font,(New-Object Drawing.Size($column,10000)),$flags).Height+(D 5)
             $detailsHeight=[Math]::Max($detailsHeight,$height)
         }
     }
-    $rowsBottom=if($unknown){D 67}else{(D 85)+$detailsHeight}
+    $rowsBottom=if($unknown){D 67}elseif($compact){D 79}else{(D 85)+$detailsHeight}
     $helpHeight=0
     if($budgetHelp.Text){
         $helpWidth=[Math]::Max((D 100),($Width-(D 56)))
@@ -79,7 +81,6 @@ function Update-CapriMemoryBudgetView([switch]$DeferLayout) {
         $selection.languageDevice=Selected-Capri 'languageDevice'
     }
     if(-not $selection['languageDevice'] -or $selection.languageDevice -eq 'keep'){$selection.languageDevice=$script:currentLanguageDevice}
-    if($script:fields.ContainsKey('profile') -and $script:fields.profile.SelectedIndex -ge 0){$selection.profile=Selected-Capri 'profile'}
     if($script:fields.ContainsKey('conversationLanguage') -and $script:fields.conversationLanguage.Enabled){
         $selection.conversationLanguage=Selected-Capri 'conversationLanguage'
     }
@@ -104,7 +105,7 @@ function Update-CapriMemoryBudgetView([switch]$DeferLayout) {
     foreach($kind in @('ram','vram')){
         $controls=$budgetRows[$kind]
         $controls.bar.Visible=-not $unknown
-        $controls.detail.Visible=-not $unknown
+        $controls.detail.Visible=-not $unknown -and $script:page -ne 'model'
         if($unknown){$controls.label.Text=$kind.ToUpperInvariant()+' | '+(Text-Capri 'budgetUse')+': ?';continue}
         $row=$script:memoryBudget[$kind]
         $controls.label.Text=$kind.ToUpperInvariant()+' | '+(Text-Capri 'budgetUse')+': '+(Format-CapriMemoryRange $row.estimate)
@@ -128,12 +129,10 @@ $budgetRefresh.Add_Click({
     $budgetRefresh.Enabled=$false
     try{
         $script:navigationStorageEstimate=$null
-        if($script:page -eq 'review'){$script:reviewStorage=Get-CapriNavigationStorageEstimate $options}
         Update-CapriMemorySnapshot $hardware
         Update-CapriHardwareLabel
         Update-CapriModelRecommendations
         Update-CapriMemoryBudgetView -DeferLayout
-        Update-CapriDiskReview
         Fit-CapriPage
     }
     finally{$budgetRefresh.Enabled=$true}

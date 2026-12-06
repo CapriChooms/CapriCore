@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { startCompanionVoice } from '../../integrations/voice_runtime/host.mjs';
 import { settingsView } from './settings-view.mjs';
@@ -105,9 +105,8 @@ try {
   assert.equal((await page.evaluate(() => window.capri.bootstrap())).voice.enabled, false);
   const metrics = await companion.evaluate(async () => {
     const { VoiceEffects } = await import('./voice-effects.mjs');
-    const { VOICE_EFFECT_PRESETS, VOICE_EFFECT_LIMITS } = await import(
-      './voice-effects-settings.mjs'
-    );
+    const { VOICE_EFFECT_PRESETS, VOICE_EFFECT_LIMITS } =
+      await import('./voice-effects-settings.mjs');
     const raw = Uint8Array.from(atob(window.__fxAudio[0].pcm), (c) => c.charCodeAt(0));
     const pcm = new Float32Array(raw.buffer),
       frames = pcm.length + 48000;

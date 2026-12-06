@@ -15,19 +15,23 @@ import { parseArgs } from 'node:util';
 import { buildMacApp } from './build-macos.mjs';
 import { sourceFiles, validateSource } from './source-export.mjs';
 import { parseVersion, REPOSITORY } from '../../packages/updater/src/releases.mjs';
+import { stageCharacterArtifacts } from './stage-character-artifacts.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const read = (name) => JSON.parse(readFileSync(path.join(root, name), 'utf8'));
 const {
-  values: { output },
+  values: { output, 'character-artifacts': characterArtifactsDirectory },
   positionals: [target, ...rest],
 } = parseArgs({
   allowPositionals: true,
-  options: { output: { type: 'string', default: path.join(root, 'release/platform-previews') } },
+  options: {
+    output: { type: 'string', default: path.join(root, 'release/platform-previews') },
+    'character-artifacts': { type: 'string' },
+  },
 });
 if (!['linux', 'macos'].includes(target) || rest.length)
   throw new Error(
-    'Usage: node tools/release/build-platform-preview.mjs <linux|macos> [--output DIRECTORY]',
+    'Usage: node tools/release/build-platform-preview.mjs <linux|macos> [--output DIRECTORY] [--character-artifacts DIRECTORY]',
   );
 
 const expected = target === 'linux' ? 'linux:x64' : 'darwin:arm64';
@@ -51,6 +55,9 @@ const manifest = validateSource(files);
 const base = 'Capri-' + version;
 mkdirSync(output, { recursive: true });
 using stage = mkdtempDisposableSync(path.join(path.resolve(output), '.capri-'));
+const characterArtifacts = await stageCharacterArtifacts(stage.path, tag, {
+  packDirectory: characterArtifactsDirectory && path.resolve(characterArtifactsDirectory),
+});
 const name = target === 'linux' ? base + '-linux-x86_64.tar.gz' : base + '-macOS-arm64.zip';
 const archive = path.join(stage.path, name);
 let app;
@@ -73,4 +80,14 @@ const digest = createHash('sha256');
 for await (const chunk of createReadStream(archive)) digest.update(chunk);
 copyFileSync(archive, path.join(output, name));
 writeFileSync(path.join(output, name + '.sha256'), digest.digest('hex') + '  ' + name + '\n');
-console.log(JSON.stringify({ target, tag, file: path.resolve(output, name), ...(app && { app }) }));
+for (const { file } of characterArtifacts)
+  copyFileSync(path.join(stage.path, file), path.join(output, file));
+console.log(
+  JSON.stringify({
+    target,
+    tag,
+    file: path.resolve(output, name),
+    characterArtifacts,
+    ...(app && { app }),
+  }),
+);

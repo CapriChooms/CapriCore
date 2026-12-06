@@ -7,6 +7,7 @@ import {
   writeFileSync,
   readFileSync,
   existsSync,
+  rmdirSync,
   unlinkSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -14,8 +15,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   COMPANION_DEFAULTS,
+  HOLIDAY_LIGHT_MODES,
   validateCompanionSettings,
 } from '../apps/desktop/companion-settings.mjs';
+import { desktopAvatarSizePercent } from '../apps/desktop/avatar-size.mjs';
 import {
   savePersonality,
   readPersonality,
@@ -26,12 +29,107 @@ import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { AvatarStreamParser, avatarInstructions } from '../apps/desktop/avatar-protocol.mjs';
 import { WakePhraseGate } from '../apps/desktop/wake-phrase.mjs';
 import { fetchArtifact } from '../packages/installer/src/download.mjs';
-import { StartupProgress, coreStartupFailure } from '../apps/desktop/startup-progress.mjs';
+import {
+  StartupProgress,
+  coreStartupDiagnostic,
+  coreStartupFailure,
+} from '../apps/desktop/startup-progress.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 import { StartupPanel } from '../apps/desktop/renderer/startup-panel.mjs';
 import { MicrophoneService } from '../apps/desktop/microphone-service.mjs';
 import { EventEmitter } from 'node:events';
 import { pullModel } from '../packages/runtime/src/providers/pull-model.mjs';
 import { personaPrompt } from '../packages/runtime/src/context.mjs';
+import {
+  DRAG_LIGHTNING_DEFAULTS,
+  DRAG_LIGHTNING_RANGES,
+  dragLightningSettings,
+  resolveDragTetherStyle,
+} from '../apps/desktop/renderer/teleport-effects.mjs';
+import { Preferences } from '../apps/desktop/preferences.mjs';
+
+test('automatic drag chooses a character default independently of the teleport effect', () => {
+  const previous = validateCompanionSettings({ teleportStyle: 'digital' });
+  assert.equal(previous.avatarDragTetherStyle, 'auto');
+  assert.equal(resolveDragTetherStyle(previous.avatarDragTetherStyle, true), 'realistic');
+  assert.equal(resolveDragTetherStyle(previous.avatarDragTetherStyle, false), 'classic');
+  const updated = validateCompanionSettings({ ...previous, avatarDragTetherStyle: 'realistic' });
+  assert.equal(updated.avatarDragTetherStyle, 'realistic');
+  assert.equal(resolveDragTetherStyle(updated.avatarDragTetherStyle, false), 'realistic');
+  const savedClassic = validateCompanionSettings({ avatarDragTetherStyle: 'classic' });
+  assert.equal(resolveDragTetherStyle(savedClassic.avatarDragTetherStyle, true), 'classic');
+  assert.equal(updated.teleportStyle, 'digital');
+  assert.throws(() => validateCompanionSettings({ avatarDragTetherStyle: 'digital' }));
+  assert.throws(() => validateCompanionSettings({ teleportStyle: 'realistic' }));
+});
+
+test('drag lightning migrates the values shared with teleport and saves its own overrides', (t) => {
+  const folder = fixture();
+  const file = path.join(folder, 'companion.json');
+  t.after(() => {
+    unlinkSync(file);
+    rmdirSync(folder);
+  });
+  const legacy = {
+    teleportStyle: 'digital',
+    teleportThickness: 149,
+    teleportGlow: 75,
+    teleportSparkAmount: 14,
+    teleportSparkTravel: 32,
+    teleportReducedFlash: true,
+  };
+  writeFileSync(file, JSON.stringify({ schemaVersion: 1, settings: legacy }));
+  const open = () => new Preferences(file, COMPANION_DEFAULTS, validateCompanionSettings);
+  const preferences = open();
+  assert.equal(preferences.warning, null);
+  assert.deepEqual(dragLightningSettings(preferences.value), {
+    ...DRAG_LIGHTNING_DEFAULTS,
+    avatarDragTetherThickness: 149,
+    avatarDragTetherClassicGlow: 75,
+    avatarDragTetherClassicSparkAmount: 14,
+    avatarDragTetherClassicSparkTravel: 32,
+    avatarDragTetherBloomWidth: 110,
+    avatarDragTetherReducedFlash: true,
+  });
+
+  preferences.set({
+    ...preferences.value,
+    teleportThickness: 95,
+    teleportGlow: 10,
+    teleportReducedFlash: false,
+    avatarDragTetherStyle: 'realistic',
+    avatarDragTetherBloom: 156,
+    avatarDragTetherGlints: 0,
+    avatarDragTetherFlyingSpeed: 63,
+    avatarDragTetherGlowColor: '#24ccf2',
+  });
+  const { value, warning } = open();
+  assert.equal(warning, null);
+  assert.equal(value.avatarDragTetherThickness, 149);
+  assert.equal(value.avatarDragTetherClassicGlow, 75);
+  assert.equal(value.avatarDragTetherBloomWidth, 110);
+  assert.equal(value.avatarDragTetherReducedFlash, true);
+  assert.equal(value.avatarDragTetherBloom, 156);
+  assert.equal(value.avatarDragTetherGlints, 0);
+  assert.equal(value.avatarDragTetherFlyingSpeed, 63);
+  assert.equal(value.avatarDragTetherGlowColor, '#24ccf2');
+  assert.equal(value.teleportStyle, 'digital');
+  assert.equal(value.teleportThickness, 95);
+  assert.equal(value.teleportGlow, 10);
+  assert.equal(value.teleportReducedFlash, false);
+});
+
+test('drag lightning ranges enforce bounds and preserve valid zero effects', () => {
+  for (const [key, { min, max }] of Object.entries(DRAG_LIGHTNING_RANGES)) {
+    assert.equal(validateCompanionSettings({ [key]: min })[key], min);
+    assert.equal(validateCompanionSettings({ [key]: max })[key], max);
+    assert.throws(() => validateCompanionSettings({ [key]: min - 1 }), /Invalid companion settings/);
+    assert.throws(() => validateCompanionSettings({ [key]: max + 1 }), /Invalid companion settings/);
+  }
+  assert.throws(() => validateCompanionSettings({ avatarDragTetherGlowColor: '#fff' }));
+  assert.throws(() => validateCompanionSettings({ avatarDragTetherReducedFlash: 0 }));
+  assert.deepEqual(dragLightningSettings(null), DRAG_LIGHTNING_DEFAULTS);
+});
 
 test('unrestricted conversation is an opt-in personality preference', () => {
   const workspace = {};
@@ -67,6 +165,43 @@ test('core startup keeps repair guidance and a stable code without leaking raw e
     message: 'Capri could not start.',
     exitCode: 0xc0000005,
   });
+});
+
+test('a report preserves the last startup step and technical error fields without private text', () => {
+  const error = new TypeError('Private path, URL, and request content', {
+    cause: Object.assign(new Error('Sensitive endpoint'), { code: 'ECONNREFUSED' }),
+  });
+  const lastCoreStartupFailure = coreStartupDiagnostic(error, 'gateway-probe', 148.7);
+  assert.deepEqual(diagnosticState({ lastCoreStartupFailure }), {
+    lastCoreStartupFailure: {
+      coreStartupStep: 'gateway-probe',
+      code: 'ECONNREFUSED',
+      errorName: 'TypeError',
+      elapsedMs: 149,
+    },
+  });
+  assert.deepEqual(
+    coreStartupDiagnostic(
+      { code: 'unknown private code', name: 'private text' },
+      'a private step',
+      8,
+    ),
+    {
+      coreStartupStep: 'prepare',
+      code: 'CAPRI_CORE_STARTUP_FAILED',
+      errorName: 'Error',
+      elapsedMs: 8,
+    },
+  );
+  assert.equal(
+    coreStartupDiagnostic(new Error('HTTP 503 from http://127.0.0.1:12345'), 'gateway-start', 16)
+      .httpStatus,
+    503,
+  );
+  assert.equal(
+    coreStartupDiagnostic({ exitCode: -1073741819 }, 'local-service', 14).exitCode,
+    0xc0000005,
+  );
 });
 
 const fixture = () => mkdtempSync(path.join(os.tmpdir(), 'capri-companion-'));
@@ -156,6 +291,54 @@ test('private settings and personality validate input and restore default behavi
   savePersonality(workspace, '');
   assert.equal(readPersonality(workspace), defaultPersonality());
 });
+test('holiday decoration settings migrate and reject unsupported modes and slider values', () => {
+  const updated = validateCompanionSettings({ windowLayout: 'horizontal' });
+  assert.equal(updated.windowLayout, 'horizontal');
+  assert.equal(updated.holidayLights, true);
+  assert.equal(updated.holidayLightMode, 'twinkle');
+  assert.equal(updated.holidayLightBrightness, 70);
+  assert.equal(updated.holidayLightBloom, 40);
+  assert.equal(updated.holidayLightGlare, 18);
+  assert.equal(updated.holidayLightSpeed, 100);
+  assert.equal(updated.holidaySnow, true);
+  assert.equal(updated.holidaySnowIntensity, 45);
+  assert.equal(updated.holidaySnowSpeed, 100);
+  assert.equal(updated.holidaySnowSize, 100);
+
+  for (const mode of HOLIDAY_LIGHT_MODES) {
+    assert.equal(validateCompanionSettings({ holidayLightMode: mode }).holidayLightMode, mode);
+  }
+  const custom = {
+    holidayLights: false,
+    holidayLightMode: 'music',
+    holidayLightBrightness: 0,
+    holidayLightBloom: 100,
+    holidayLightGlare: 0,
+    holidayLightSpeed: 200,
+    holidaySnow: false,
+    holidaySnowIntensity: 100,
+    holidaySnowSpeed: 25,
+    holidaySnowSize: 150,
+  };
+  assert.deepEqual(validateCompanionSettings(custom), { ...COMPANION_DEFAULTS, ...custom });
+  for (const invalid of [
+    { holidayLights: 'true' },
+    { holidayLightMode: 'flash' },
+    { holidayLightBrightness: 101 },
+    { holidayLightBloom: -1 },
+    { holidayLightGlare: 100.5 },
+    { holidayLightGlare: 101 },
+    { holidayLightSpeed: 24 },
+    { holidaySnow: 0 },
+    { holidaySnowIntensity: -1 },
+    { holidaySnowSpeed: 200.5 },
+    { holidaySnowSize: '100' },
+    { holidaySnowSize: 151 },
+  ]) {
+    assert.throws(() => validateCompanionSettings(invalid), /Invalid companion settings/);
+  }
+});
+
 test('teleport effect preferences upgrade old settings and validate their bounds', () => {
   const upgraded = validateCompanionSettings({ wakeSound: 'off', glitchStrength: 37 });
   assert.equal(upgraded.wakeSound, 'off');
@@ -182,7 +365,16 @@ test('teleport effect preferences upgrade old settings and validate their bounds
     teleportSparkTravel: 100,
     teleportSound: 'thunder',
   };
-  assert.deepEqual(validateCompanionSettings(custom), { ...COMPANION_DEFAULTS, ...custom });
+  assert.deepEqual(validateCompanionSettings(custom), {
+    ...COMPANION_DEFAULTS,
+    ...custom,
+    avatarDragTetherThickness: 200,
+    avatarDragTetherClassicGlow: 45,
+    avatarDragTetherClassicSparkAmount: 0,
+    avatarDragTetherClassicSparkTravel: 100,
+    avatarDragTetherReducedFlash: true,
+    avatarDragTetherBloomWidth: 106,
+  });
   for (const invalid of [
     { teleportIntensity: -1 },
     { teleportJaggedness: 101 },
@@ -198,6 +390,32 @@ test('teleport effect preferences upgrade old settings and validate their bounds
     { teleportSparkTravel: -1 },
   ])
     assert.throws(() => validateCompanionSettings(invalid), /Invalid companion settings/);
+});
+test('sprite size defaults to 100 percent for existing settings and accepts a bounded integer', () => {
+  assert.equal(validateCompanionSettings({ wakeSound: 'off' }).avatarSizePercent, 100);
+  for (const avatarSizePercent of [60, 100, 175])
+    assert.equal(
+      validateCompanionSettings({ avatarSizePercent }).avatarSizePercent,
+      avatarSizePercent,
+    );
+  for (const avatarSizePercent of [59, 175.1, 180, '125', null])
+    assert.throws(
+      () => validateCompanionSettings({ avatarSizePercent }),
+      /Invalid companion settings/,
+    );
+});
+test('only Johnny has a separate desktop avatar scale', () => {
+  const legacy = validateCompanionSettings({ avatarSizePercent: 130 });
+  assert.equal(legacy.avatarSizePercent, 130);
+  assert.equal(legacy.johnnyDesktopSizePercent, 150);
+  assert.equal(desktopAvatarSizePercent('capri', legacy), 130);
+  assert.equal(desktopAvatarSizePercent('johnny', legacy), 150);
+  assert.equal(desktopAvatarSizePercent('johnny', { avatarSizePercent: 75 }), 150);
+  const updated = validateCompanionSettings({ avatarSizePercent: 130, johnnyDesktopSizePercent: 225 });
+  assert.equal(desktopAvatarSizePercent('johnny', updated), 225);
+  assert.equal(desktopAvatarSizePercent('capri', updated), 130);
+  for (const johnnyDesktopSizePercent of [59, 251, 150.25, '150', null])
+    assert.throws(() => validateCompanionSettings({ johnnyDesktopSizePercent }), /Invalid companion settings/);
 });
 test('memory reset uses supported index maintenance and preserves persona and conversation files', async () => {
   const workspace = fixture();
@@ -219,7 +437,7 @@ test('memory reset uses supported index maintenance and preserves persona and co
   for (const name of ['PERSONALITY.md', 'transcript.json'])
     assert.equal(readFileSync(path.join(workspace, name), 'utf8'), 'private fixture');
   const store = new TranscriptStore(path.join(workspace, 'display.json'));
-  store.clear();
+  await store.clear();
   assert.deepEqual(new TranscriptStore(store.file).snapshot(), []);
 });
 test('model listening intent remains hidden across every stream split; gate stays bounded', () => {

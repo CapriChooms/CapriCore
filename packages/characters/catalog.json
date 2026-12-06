@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "sequence": 1,
+  "characters": [
+    {
+      "id": "capri",
+      "directory": "Capri",
+      "name": "Capri",
+      "portrait": "capri",
+      "accessTier": "free",
+      "voiceModes": [
+        "off",
+        "bundled",
+        "custom",
+        "qwen",
+        "qwen-ru"
+      ],
+      "revisions": [
+        {
+          "revision": "1.0.0",
+          "channel": "stable",
+          "minimumCore": "1.4.0-0",
+          "beforeCore": "2.0.0",
+          "artifact": {
+            "file": "capri-1.0.0.tar.gz",
+            "url": "https://github.com/CapriChooms/CapriCore/releases/download/v1.4.0/capri-1.0.0.tar.gz",
+            "bytes": 46056536,
+            "unpackedBytes": 46687598,
+            "sha256": "2ee59668a9788605c31fc05aac2fc50e4ecbc6539d40058efa66ca28fff97d70",
+            "inventorySha256": "9748756b5ada907aa62da03805011da5bc1d4827fba50d5091899e3376689777"
+          }
+        }
+      ],
+      "voices": [
+        {
+          "revision": "1.0.0",
+          "channel": "stable",
+          "minimumCore": "1.4.0-0",
+          "beforeCore": "2.0.0",
+          "id": "capri-en-v1",
+          "name": "Capri English",
+          "language": "en",
+          "engineId": "chatterbox-turbo",
+          "artifact": {
+            "file": "capri-en-v1-1.0.0.tar.gz",
+            "url": "https://github.com/CapriChooms/CapriCore/releases/download/v1.4.0/capri-en-v1-1.0.0.tar.gz",
+            "bytes": 12526184,
+            "unpackedBytes": 13556931,
+            "sha256": "075d656c8c3ac399700c6d4515b7ed47d9b20f85bd89ddb183aa61752781dff7",
+            "inventorySha256": "ea42c61220dde8a4eee80078a90f35bea80da68a1a90fbe5df8773ef4c01dff9"
+          }
+        },
+        {
+          "revision": "1.0.0",
+          "channel": "stable",
+          "minimumCore": "1.4.0-0",
+          "beforeCore": "2.0.0",
+          "id": "capri-ru-v1",
+          "name": "Capri Russian",
+          "language": "ru",
+          "engineId": "qwen3-tts",
+          "artifact": {
+            "file": "capri-ru-v1-1.0.0.tar.gz",
+            "url": "https://github.com/CapriChooms/CapriCore/releases/download/v1.4.0/capri-ru-v1-1.0.0.tar.gz",
+            "bytes": 613329,
+            "unpackedBytes": 671514,
+            "sha256": "6e9df943cbce2b58b2d57e6a3aad282cc8075a3e0012c3b920093f0271efa71f",
+            "inventorySha256": "4cc3a023a4f8a15a5c841fbe7930129f94dc891999c609dfe97589684ee00197"
+          }
+        }
+      ]
+    }
+  ]
+}

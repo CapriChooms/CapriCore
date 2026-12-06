@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { GitHubAccess, credentialStorage } from '../../apps/desktop/github-access.mjs';
 import { saveSettings, settingsView } from './settings-view.mjs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 const parent = path.join(root, '.runtime/v036-verification');
 mkdirSync(parent, { recursive: true });

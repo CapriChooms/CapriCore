@@ -4,6 +4,7 @@ node_modules/
 .downloads/
 /vendor/
 /data/
+/Characters/
 /logs/
 .env
 *.local.json

@@ -110,9 +110,8 @@ try {
   await page.goto('http://localhost/');
   const output = await page.evaluate(
     async ({ poseIds, cels, intro }) => {
-      const { buildPoseFacePlate, buildGestureFacePlate, avatarFaceState } = await import(
-        '/avatar-face-rig.mjs'
-      );
+      const { buildPoseFacePlate, buildGestureFacePlate, avatarFaceState } =
+        await import('/avatar-face-rig.mjs');
       const { faceFrames } = await import('/avatar-face-expressions.mjs');
       const { prepareLayeredBlink, faceEyeCenters } = await import('/avatar-layered-blink.mjs');
       const canvas = (width, height) =>

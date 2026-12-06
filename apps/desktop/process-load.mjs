@@ -183,8 +183,9 @@ export class ProcessLoadSampler {
       if (this.retryAt > this.now()) return Promise.resolve(unavailable);
       const generation = this.generation;
       this.pending = Promise.resolve()
-        .then(this.read)
-        .then((reading) => {
+        .then(async () => {
+          if (generation !== this.generation) return unavailable;
+          const reading = await this.read();
           if (generation !== this.generation) return unavailable;
           const at = this.now();
           const cpu = new Map();

@@ -123,11 +123,11 @@ export function wantsVoiceFollowUp({
   const reply = typeof text === 'string' ? text.trim() : '';
   return Boolean(
     enabled &&
-      !ended &&
-      origin === 'microphone' &&
-      sessionId &&
-      sessionId === activeSessionId &&
-      reply &&
-      (afterAnyReply || /[?？؟][\s\p{Pe}\p{Pf}"'»]*$/u.test(reply)),
+    !ended &&
+    origin === 'microphone' &&
+    sessionId &&
+    sessionId === activeSessionId &&
+    reply &&
+    (afterAnyReply || /[?？؟][\s\p{Pe}\p{Pf}"'»]*$/u.test(reply)),
   );
 }

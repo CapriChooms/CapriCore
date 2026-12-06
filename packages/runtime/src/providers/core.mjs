@@ -3,7 +3,7 @@ import { runtime, headers } from '../context.mjs';
 import { startLlama, startGateway, stopManaged } from './services.mjs';
 import { request } from '../http.mjs';
 import { llamaAdminHeaders } from './llama-admin.mjs';
-import { managedProcess } from '../host/processes.mjs';
+import { managedProcessAsync } from '../host/processes.mjs';
 import { runCli } from '../client.mjs';
 import { root } from '../host/paths.mjs';
 
@@ -15,68 +15,133 @@ import { ensureEmbeddingModel } from './embedding-model.mjs';
 import { responsiveness } from '../hardware/responsiveness.mjs';
 import { localRunnerOptions, residentLanguageMatches } from './runner-policy.mjs';
 
+const unavailable = (error, fallback) => ({
+  phase: 'unavailable',
+  code: /^CAPRI_[A-Z_]+$/.test(error?.code ?? '') ? error.code : fallback,
+});
+
+async function releaseLocalLanguage(rt, signal) {
+  // Only release the configured language model. Memory has an independent lease.
+  const { models = [] } = await request(`${rt.ollamaUrl}/api/ps`, { timeout: 3000, signal });
+  signal?.throwIfAborted();
+  if (!models.some((model) => model.name === settings.model)) return;
+  const result = await request(`${rt.ollamaUrl}/api/generate`, {
+    method: 'POST',
+    timeout: 30000,
+    signal,
+    headers: { 'content-type': 'application/json', ...llamaAdminHeaders(rt.ollamaUrl) },
+    body: JSON.stringify({ model: settings.model, keep_alive: 0, stream: false }),
+  });
+  signal?.throwIfAborted();
+  if (result?.error || result?.done !== true)
+    throw new Error('The idle local language model could not be unloaded.');
+}
+
 export async function startCore(
   rt = runtime(),
   {
     preload = settings.preloadModels,
     onStage = () => {},
+    onStep = () => {},
+    onCapability = () => {},
     signal,
     voiceExpected = false,
     voiceReady = false,
+    voiceDevice,
     warmMemory = true,
+    surviveLauncher = false,
   } = {},
 ) {
   signal?.throwIfAborted();
   onStage('core', 'running');
-  const local = await startLlama(rt, { signal, voiceExpected, voiceReady });
-  signal?.throwIfAborted();
-  if (
+  onStep('local-service');
+  const localRequired = !rt.remote?.enabled && !rt.nativeNpu;
+  const releaseStandby =
     rt.remote?.enabled &&
     rt.remote.skipLocalModelOnApi !== false &&
-    settings.model !== settings.embeddingModel
-  ) {
-    // An owned inference worker can survive a desktop restart with keep_alive=-1.
-    // Release only the configured chat model; memory and other local services
-    // keep their own residency policy.
-    const { models = [] } = await request(`${rt.ollamaUrl}/api/ps`, { timeout: 3000, signal });
-    signal?.throwIfAborted();
-    if (models.some((model) => model.name === settings.model)) {
-      const released = await request(`${rt.ollamaUrl}/api/generate`, {
-        method: 'POST',
-        timeout: 30000,
+    settings.model !== settings.embeddingModel;
+  const needLocal =
+    localRequired ||
+    warmMemory ||
+    (rt.remote?.enabled && rt.remote.skipLocalModelOnApi === false) ||
+    (releaseStandby && (await managedProcessAsync('llama', { signal })));
+  let local, inventory, localFailure;
+  if (needLocal) {
+    try {
+      local = await startLlama(rt, {
         signal,
-        headers: { 'content-type': 'application/json', ...llamaAdminHeaders(rt.ollamaUrl) },
-        body: JSON.stringify({ model: settings.model, keep_alive: 0, stream: false }),
+        voiceExpected,
+        voiceReady,
+        voiceDevice,
+        surviveLauncher,
       });
       signal?.throwIfAborted();
-      if (released?.error || released?.done !== true)
-        throw new Error('The idle local language model could not be unloaded.');
+    } catch (error) {
+      signal?.throwIfAborted();
+      localFailure = unavailable(error, 'CAPRI_LLAMA_UNAVAILABLE');
+      if (localRequired) {
+        onCapability('local-inference', localFailure);
+        throw error;
+      }
     }
   }
-  if (!rt.remote?.enabled && !rt.nativeNpu)
+  if (local && releaseStandby) {
+    try {
+      await releaseLocalLanguage(rt, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      localFailure = unavailable(error, 'CAPRI_LOCAL_MODEL_RELEASE_FAILED');
+    }
+  }
+  onCapability('local-inference', localFailure ?? { phase: local ? 'ready' : 'off' });
+
+  if (localRequired) {
+    onStep('language-model');
     await ensureNativeLanguageModel(rt, settings, { signal });
-  const inventory = await ensureEmbeddingModel(rt, {
-    model: settings.embeddingModel,
-    inventory: await request(`${rt.ollamaUrl}/api/tags`, { signal }),
-    signal,
-  });
-  for (const name of [
-    ...(rt.remote?.enabled || rt.nativeNpu ? [] : [settings.model]),
-    settings.embeddingModel,
-  ]) {
-    if (!inventory.models.some((model) => model.name === name))
-      throw Object.assign(new Error(`Model ${name} is missing. Run scripts/pull-models.mjs.`), {
-        ...(name !== settings.embeddingModel && { code: 'CAPRI_LOCAL_LANGUAGE_MODEL_MISSING' }),
-      });
+  }
+  if (local && (localRequired || warmMemory || rt.remote?.skipLocalModelOnApi === false)) {
+    onStep('model-inventory');
+    try {
+      inventory = await request(`${rt.ollamaUrl}/api/tags`, { signal });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (localRequired) throw error;
+    }
+  }
+  let memory = { phase: 'off' };
+  if (warmMemory) {
+    if (inventory) {
+      onStep('memory-model');
+      try {
+        inventory = await ensureEmbeddingModel(rt, {
+          model: settings.embeddingModel,
+          inventory,
+          signal,
+        });
+        memory = { phase: 'ready' };
+      } catch (error) {
+        signal?.throwIfAborted();
+        memory = unavailable(error, 'CAPRI_MEMORY_MODEL_MISSING');
+      }
+    } else memory = { phase: 'unavailable', code: 'CAPRI_MEMORY_MODEL_MISSING' };
+  }
+  onCapability('memory', memory);
+  if (localRequired && !inventory?.models?.some((model) => model.name === settings.model)) {
+    onStep('language-model');
+    throw Object.assign(new Error('The selected local language model is missing.'), {
+      code: 'CAPRI_LOCAL_LANGUAGE_MODEL_MISSING',
+    });
   }
   signal?.throwIfAborted();
-  await startGateway(rt, { signal });
+  onStep('gateway-start');
+  await startGateway(rt, { signal, surviveLauncher });
   signal?.throwIfAborted();
   onStage('core', 'ready');
-  if (preload) {
+  if (preload && ((local && inventory && !localFailure) || rt.nativeNpu)) {
     onStage('models', 'running');
     try {
-      await prewarmModels(rt, { signal, inventory, warmMemory });
+      if (local && inventory && !localFailure)
+        await prewarmModels(rt, { signal, inventory, warmMemory: memory.phase === 'ready' });
       if (rt.nativeNpu) await rt.nativeNpu.ready({ signal });
       else if (!rt.remote?.enabled) await prewarmAgentRuntime(rt, { signal });
       signal?.throwIfAborted();
@@ -89,7 +154,7 @@ export async function startCore(
       onStage('models', 'failed');
     }
   }
-  return local;
+  return local ?? { available: false };
 }
 
 export async function prewarmAgentRuntime(rt = runtime(), { signal } = {}) {
@@ -97,7 +162,7 @@ export async function prewarmAgentRuntime(rt = runtime(), { signal } = {}) {
   // Priming an API-backed agent would make a paid provider request, not warm
   // the optional local standby model.
   if (rt.remote?.enabled) return;
-  const process = managedProcess(rt.logPrefix);
+  const process = await managedProcessAsync(rt.logPrefix, { signal });
   if (!process) return;
   const file = path.join(root, 'data/run', `${rt.logPrefix}.primed.json`);
   try {
@@ -176,6 +241,17 @@ export async function prewarmEmbedding(rt = runtime(), { signal, models } = {}) 
   });
 }
 
+export async function prepareMemory(rt = runtime(), { signal } = {}) {
+  await startLlama(rt, { signal });
+  signal?.throwIfAborted();
+  await ensureEmbeddingModel(rt, {
+    model: settings.embeddingModel,
+    inventory: await request(`${rt.ollamaUrl}/api/tags`, { signal }),
+    signal,
+  });
+  await prewarmEmbedding(rt, { signal });
+}
+
 export async function prewarmModels(rt = runtime(), { signal, inventory, warmMemory = true } = {}) {
   // Direct provider priming creates no OpenClaw messages or user memories.
   // Avoid replacing a useful conversation KV cache with "Hello" on reconnect.
@@ -220,11 +296,22 @@ export async function prewarmModels(rt = runtime(), { signal, inventory, warmMem
 }
 
 export async function stopCore(rt = runtime(), { companion = true } = {}) {
-  rt.nativeNpu?.stop();
+  const failures = [];
+  try {
+    await rt.nativeNpu?.stop();
+  } catch (error) {
+    failures.push(
+      Object.assign(new Error('native-npu', { cause: error }), { service: 'native-npu' }),
+    );
+  }
   const stop = async (name) => {
     const started = performance.now();
     try {
       await stopManaged(name);
+      return true;
+    } catch (error) {
+      failures.push(Object.assign(new Error(name, { cause: error }), { service: name }));
+      return false;
     } finally {
       console.info('Capri service shutdown:', name, Math.round(performance.now() - started), 'ms');
     }
@@ -232,9 +319,15 @@ export async function stopCore(rt = runtime(), { companion = true } = {}) {
   if (companion) await stop('desktop');
   // Voice and Gateway have independent lifelines. Drain both concurrently;
   // leave the local inference service available until Gateway has released its SQLite/session state.
-  const results = await Promise.allSettled([stop('companion-voice'), stop(rt.logPrefix)]);
-  const failed = results.find((result) => result.status === 'rejected');
-  if (failed) throw failed.reason;
-  await stop('llama');
-  await stop('ollama');
+  const [, gatewayStopped] = await Promise.all([stop('companion-voice'), stop(rt.logPrefix)]);
+  if (gatewayStopped) await Promise.all([stop('llama'), stop('ollama')]);
+  if (failures.length)
+    throw new AggregateError(
+      failures,
+      'Capri service shutdown failed: ' +
+        failures
+          .map(({ service }) => service)
+          .sort()
+          .join(', '),
+    );
 }

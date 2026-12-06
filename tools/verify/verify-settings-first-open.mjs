@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 
 const parent = path.join(root, '.runtime/desktop-verification');
@@ -39,7 +39,7 @@ try {
     await page.waitForFunction(() => document.body.dataset.phase === 'ready');
     await application.evaluate(({ app, nativeImage }) => {
       app.on('browser-window-created', (_event, view) => {
-        if (view.getTitle() !== 'Capri Settings') return;
+        if (view.getTitle() !== 'CapriCore Settings') return;
         const capture = view.webContents.capturePage.bind(view.webContents);
         view.qaCaptureAttempts = 0;
         view.webContents.capturePage = (...args) => {

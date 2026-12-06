@@ -256,6 +256,9 @@ export class CRTScreen {
       this.gl.deleteTexture(this.texture);
       this.gl.deleteBuffer(this.buffer);
       this.gl.deleteProgram(this.program);
+      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
+    this.gl = this.texture = this.buffer = this.program = this.textureImage = null;
+    this.canvas.width = this.canvas.height = 1;
   }
 }

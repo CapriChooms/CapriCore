@@ -14,6 +14,7 @@ import {
 } from '../packages/runtime/src/hardware/model-profile.mjs';
 import { ModelService } from '../apps/desktop/model-service.mjs';
 import { pullModel } from '../packages/runtime/src/providers/pull-model.mjs';
+import { contextChoicesFor } from '../packages/runtime/src/config/context-policy.mjs';
 const hardware = {
   ramBytes: 48 * 2 ** 30,
   cpuThreads: 32,
@@ -24,6 +25,9 @@ test('alternative families are staged with actual capabilities and do not overwr
   for (const [id, model, capabilities] of [
     ['ministral-3-3b', 'ministral-3:3b', ['tools', 'vision']],
     ['gemma4-e2b', 'gemma4:e2b', ['tools', 'vision', 'thinking']],
+    ['lfm3-1.7b-qad', 'lfm3:1.7b-qad', ['tools', 'thinking']],
+    ['lfm3-1.7b', 'lfm3:1.7b', ['tools', 'thinking']],
+    ['lfm3-vl-2b', 'lfm3-vl:2b', ['tools', 'vision', 'thinking']],
   ]) {
     let prepared;
     const service = new ModelService({
@@ -57,6 +61,52 @@ const dependencies = {
   inventory: async () => ({ models: [] }),
   native: async () => {},
 };
+
+test('Qwen4 is optional, stages an 8K text profile and preserves its own selected context', async () => {
+  const model = 'qwen4:35b-a3b',
+    id = 'qwen4-35b-a3b';
+  let downloaded = false,
+    prepared,
+    runtimeChecked = false;
+  const service = new ModelService({
+    ...dependencies,
+    config: { ...config, contextTokens: 32768 },
+    inventory: async () => ({ models: downloaded ? [{ name: model, size: 26612994336 }] : [] }),
+    ensureRuntime: async (value) => {
+      assert.equal(value, model);
+      runtimeChecked = true;
+    },
+    pull: async (_rt, value) => {
+      assert.equal(runtimeChecked, true, 'Verify the runtime before any large download');
+      assert.equal(value, model);
+      downloaded = true;
+    },
+    native: async (_rt, value) => {
+      prepared = value;
+    },
+    describe: async () => ({ capabilities: ['completion'] }),
+  });
+  const { profiles, recommended } = await service.catalog();
+  const profile = profiles.find((choice) => choice.id === id);
+  assert.notEqual(recommended, id);
+  assert.equal(profile.sizeBytes, 26612994336);
+  assert.equal(profile.quantization, 'UD-IQ2_M');
+  assert.equal(profile.sizeEstimated, true);
+  assert.equal(profile.installed, false);
+  const result = await service.prepare(id);
+  assert.equal(result.phase, 'ready', result.error);
+  assert.equal(result.current, config.model);
+  assert.equal(result.profiles.find((choice) => choice.id === id).installed, true);
+  assert.deepEqual(
+    [prepared.model, prepared.contextTokens, prepared.modelContextLimit, prepared.thinkingDefault],
+    [model, 8192, 32768, 'off'],
+  );
+  assert.deepEqual(prepared.modelCapabilities, []);
+  assert.deepEqual(contextChoicesFor(prepared), [8192, 16384, 32768]);
+  service.config = { ...prepared, contextTokens: 16384 };
+  assert.equal((await service.prepare(id)).phase, 'ready');
+  assert.equal(prepared.contextTokens, 16384);
+});
 
 test('Settings exposes the measured Portuguese shortlist for Brazilian Portuguese', async () => {
   const { languageRecommendations } = await new ModelService(dependencies).catalog();
@@ -243,7 +293,7 @@ test('model catalog marks memory limits and caches the hardware probe', async ()
   assert.equal(probes, 1);
   assert.deepEqual(
     first.profiles.filter((item) => item.supported).map((item) => item.id),
-    ['minimal'],
+    ['minimal', 'lfm3-1.7b-qad', 'lfm3-1.7b'],
   );
   assert.equal((await service.prepare('quality')).phase, 'error');
   assert.equal(service.snapshot().current, config.model);

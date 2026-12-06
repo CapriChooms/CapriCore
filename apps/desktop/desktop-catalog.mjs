@@ -12,6 +12,10 @@ import {
 } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  confirmedReceiptRetentionMs,
+  receiptMaintenanceIntervalMs,
+} from '../../packages/runtime/src/operation-receipts.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { callApplicationBridge } from '../../integrations/desktop-actions/service.mjs';
 import { exactApplications, matchingApplications } from './application-target.mjs';
@@ -88,10 +92,11 @@ export class DesktopCatalog {
     this.discovered = new Map();
     this.db = new DatabaseSync(path.join(state, 'desktop-operations.sqlite'));
     this.db.exec(
-      'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,fingerprint TEXT,state TEXT,result TEXT,created INTEGER); CREATE TABLE IF NOT EXISTS recovery(id TEXT PRIMARY KEY,scope TEXT,relative TEXT,backup TEXT,sha TEXT,bytes INTEGER);',
+      'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,fingerprint TEXT,state TEXT,result TEXT,created INTEGER); CREATE INDEX IF NOT EXISTS operations_receipt_expiry ON operations(state,created); CREATE TABLE IF NOT EXISTS recovery(id TEXT PRIMARY KEY,scope TEXT,relative TEXT,backup TEXT,sha TEXT,bytes INTEGER);',
     );
     this.tail = Promise.resolve();
     this.waiting = 0;
+    this.nextReceiptMaintenance = 0;
   }
   apps() {
     if (!existsSync(this.file)) {
@@ -366,6 +371,13 @@ export class DesktopCatalog {
       .catch(() => {})
       .then(async () => {
         signal?.throwIfAborted();
+        const now = this.now();
+        if (now >= this.nextReceiptMaintenance) {
+          this.db
+            .prepare("DELETE FROM operations WHERE state='complete' AND created<?")
+            .run(now - confirmedReceiptRetentionMs);
+          this.nextReceiptMaintenance = now + receiptMaintenanceIntervalMs;
+        }
         const fingerprint = hash(JSON.stringify(args)),
           prior = this.db.prepare('SELECT * FROM operations WHERE id=?').get(id);
         if (prior) {
@@ -376,11 +388,9 @@ export class DesktopCatalog {
             'An earlier action may have partially completed. Check its actual state before trying again.',
           );
         }
-        if (this.db.prepare('SELECT count(*) AS n FROM operations').get().n >= 10000)
-          throw new Error('The desktop action journal is full.');
         this.db
           .prepare("INSERT INTO operations VALUES(?,?,'started',NULL,?)")
-          .run(id, fingerprint, this.now());
+          .run(id, fingerprint, now);
         try {
           const result = await run();
           this.db
@@ -397,6 +407,47 @@ export class DesktopCatalog {
       .finally(() => this.waiting--);
     this.tail = task;
     return task;
+  }
+  async launchFromFileAccess(id, executable, signal, ownerTurn) {
+    signal.throwIfAborted();
+    if (!this.accessAllowed() || !ownerTurn()) return { status: 'denied' };
+    const paused = this.accessSignal();
+    signal = paused ? AbortSignal.any([signal, paused]) : signal;
+    signal.throwIfAborted();
+    let target;
+    try {
+      target = this.filePermissions.launchTarget(executable);
+    } catch (error) {
+      return { status: ['ENOENT', 'ENOTDIR'].includes(error?.code) ? 'missing' : 'denied' };
+    }
+    if (!target) return null;
+    const stillAllowed = () => {
+      if (signal.aborted || !this.accessAllowed() || !ownerTurn()) return false;
+      try {
+        const current = this.filePermissions.launchTarget(executable, target.grantId);
+        return current?.identity === target.identity && current.scopeRoot === target.scopeRoot;
+      } catch {
+        return false;
+      }
+    };
+    const command = { action: 'file_launch', executable: target.file, scopeRoot: target.scopeRoot };
+    try {
+      return await this.operation(id, command, async () => {
+        if (!stillAllowed()) return { status: 'denied' };
+        const result = await this.bridge(this.root, command, { signal, stillAllowed });
+        signal.throwIfAborted();
+        if (!stillAllowed()) return { status: 'denied' };
+        const launched = result?.ok === true && result.launched === true;
+        const verified = launched && !result.needsWindow && result.windowVerified === true &&
+          /^[1-9]\d{0,18}$/u.test(result.windowId ?? '') &&
+          Number.isSafeInteger(result.processId) && result.processId > 0 &&
+          /^[1-9]\d{0,19}$/u.test(result.startedAtTicks ?? '');
+        return { status: verified ? 'opened' : launched ? 'unverified' : 'failed' };
+      }, signal);
+    } catch {
+      signal.throwIfAborted();
+      return { status: stillAllowed() ? 'failed' : 'denied' };
+    }
   }
   async execute(id, args, approvals, signal) {
     const accessSignal = this.accessSignal();

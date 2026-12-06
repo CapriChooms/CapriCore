@@ -5,7 +5,9 @@ import path from 'node:path';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { FullComputerAccess } from '../apps/desktop/full-computer-access.mjs';
 import { Confirmations } from '../apps/desktop/main/confirmations.mjs';
+import { createConversationSkills } from '../apps/desktop/main/conversation-skills.mjs';
 import { FilePermissions } from '../integrations/filesystem/permissions.mjs';
+import { CapriCore } from '../packages/core/src/index.mjs';
 const parent = path.resolve('.runtime/full-access-tests');
 mkdirSync(parent, { recursive: true });
 const folder = () => mkdtempSync(path.join(parent, 'case-'));
@@ -70,6 +72,24 @@ test('cancelled or superseded full grants cannot resurrect during drive discover
   assert.equal(full.enabling, false);
 });
 
+test('a saved Windows grant is inert on a portable host and remains available on Windows', async () => {
+  const file = path.join(folder(), 'access.json');
+  const options = { file, discover: async () => ['C:\\'], confirm: async () => true };
+  await new FullComputerAccess(options).configure(true);
+  const portable = new FullComputerAccess({
+    file,
+    supported: false,
+    discover: () => assert.fail('Portable hosts cannot enumerate Windows drives'),
+    confirm: () => assert.fail('Portable hosts cannot request Windows access'),
+  });
+  assert.equal(portable.enabled, false);
+  assert.deepEqual(portable.scopes(), []);
+  assert.deepEqual(portable.snapshot(), { enabled: false, drives: [], enabling: false });
+  await assert.rejects(portable.configure(true), /available on Windows/);
+  await portable.configure(false);
+  assert.equal(new FullComputerAccess(options).enabled, true);
+});
+
 test('virtual computer scopes expand access without rewriting individual grants and disappear immediately on revocation', () => {
   const root = folder(),
     personal = path.join(root, 'personal'),
@@ -99,4 +119,42 @@ test('virtual computer scopes expand access without rewriting individual grants 
   active = false;
   assert.throws(() => permissions.target(scope.id, 'private/fixture.txt', true));
   assert.equal(permissions.scope(individual.id).write, false);
+});
+
+test('revoking all access in settings clears saved folders and the full computer grants', async (t) => {
+  const root = folder();
+  const file = path.join(root, 'full.json');
+  const accessOptions = { file, discover: async () => ['C:\\'], confirm: async () => true };
+  const full = new FullComputerAccess(accessOptions);
+  await full.configure(true);
+  const permissions = new FilePermissions(path.join(root, 'folders.json'), {
+    computerScopes: () => full.scopes(),
+  });
+  const [personal, drive] = permissions.grant(root);
+  assert.equal(drive.kind, 'computer');
+  assert.throws(() => permissions.revoke(drive.id), /turn off Full computer access/);
+  const core = new CapriCore();
+  t.after(() => core.close());
+  const unused = () => assert.fail('Unexpected skill call');
+  const { files } = createConversationSkills(core, {
+    initiative: {
+      snapshot: unused,
+      configure: unused,
+      dismiss: unused,
+      restore: unused,
+      test: unused,
+    },
+    brain: { open: unused },
+    privateMemory: {},
+    attachments: { open: () => false },
+    files: {
+      permissions,
+      snapshot: () => ({ scopes: permissions.snapshot(), warning: null }),
+      revokeComputerAccess: () => full.configure(false),
+    },
+  });
+  assert.deepEqual(await files.clear('settings'), { scopes: [], warning: null });
+  assert.throws(() => permissions.scope(personal.id), /allowed folder/);
+  assert.throws(() => permissions.scope(drive.id), /allowed folder/);
+  assert.equal(new FullComputerAccess(accessOptions).enabled, false);
 });

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { randomUUID, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ownerCalculatorCalculation } from '../../integrations/desktop-actions/calculator.mjs';
 import {
+  browserNavigationAfterLaunch,
   computerTaskCommand,
   exactClickLabel,
   ownerAppLaunch,
+  ownerExecutableLaunch,
   mentionsDiscord,
   windowsMediaPlayerTask,
   youtubeBrowseFollowUp,
@@ -12,8 +15,11 @@ import {
 } from './computer-mode-request.mjs';
 import { uiText } from './interface-translations.mjs';
 import { canClickTarget, hasVisualEvidence } from './computer-click-target.mjs';
+import { ownedFileChooser } from './computer-planner.mjs';
 import { chooseApplicationWindow } from './application-window-choice.mjs';
+import { exactApplications } from './application-target.mjs';
 import { ComputerTaskPlan } from './computer-task-plan.mjs';
+import { siteSearchStepAllowed, youtubeSearchProgress } from './computer-site-search.mjs';
 import {
   ComputerTaskScope,
   observedSection,
@@ -43,6 +49,7 @@ import { cyberpunkLauncherTarget, isCyberpunkLauncherWindow } from './steam-game
 import {
   browserSearchState,
   browserNavigationState,
+  observedBrowserPageUrl,
   browserPageState,
   requiresPageSearch,
   storeSearchFieldRequested,
@@ -50,15 +57,22 @@ import {
   requiresFullscreen as fullscreenRequested,
   browserNavigationObstacle,
   browserSearchUrl,
+  finalBrowserSearch,
   explicitBrowserDestination,
   quotedYouTubeSearch,
   youtubeWatchRequirement,
   youtubeWatchVerified,
+  ownerYouTubeRequest,
+  youtubeCreatorCandidates,
+  youtubeHomeFeedDisabled,
+  youtubeHomePageOpen,
+  youtubeVideoCandidates,
   youtubeHomeDestination,
+  youtubeMusicHomeDestination,
   youtubePageOpen,
   YOUTUBE_HOME_URL,
 } from './browser-search-state.mjs';
-import { DEFAULT_BROWSER } from './browser-identity.mjs';
+import { DEFAULT_BROWSER, browserExecutableCandidate } from './browser-identity.mjs';
 
 const signature = (view) =>
   createHash('sha256')
@@ -73,6 +87,12 @@ const signature = (view) =>
     .digest('hex');
 
 const BROWSER_LOAD_TIMEOUT_MS = 20000;
+const YOUTUBE_VIDEO_LOAD_TIMEOUT_MS = 3500;
+const transientObservationErrors = new Set([
+  'COMPUTER_APPLICATION_UNAVAILABLE',
+  'COMPUTER_FOREGROUND_CHANGED',
+  'COMPUTER_OBSERVATION_CHANGED',
+]);
 const currentTabRequested = (goal) =>
   /\b(?:current|same|this) tab\b|(?:текущ|этой|той же)\p{L}*\s+вкладк/iu.test(goal);
 const startupFailures = new Map([
@@ -95,6 +115,26 @@ const pointerTarget = (target) =>
     target.untrustedLabel,
     target.position,
   ];
+const editorIdentity = (window, target, nativeWindow) =>
+  window?.windowId &&
+  target?.editable &&
+  !target.surface &&
+  (target.automationId || target.untrustedLabel || target.position)
+    ? JSON.stringify([
+        window.windowId,
+        nativeWindow?.processId ?? window.processId,
+        nativeWindow?.startedAtTicks ?? window.startedAtTicks,
+        window.untrustedTitle,
+        window.modal,
+        pointerTarget(target),
+      ])
+    : null;
+const activeFileTitle = (title, filename) =>
+  typeof title === 'string' &&
+  !title.includes('*') &&
+  (title === filename ||
+    (title.startsWith(filename) && /^\s+[-–—|]\s+\S/u.test(title.slice(filename.length))) ||
+    (title.endsWith(filename) && /\S\s+[-–—|]\s+$/u.test(title.slice(0, -filename.length))));
 const missingFinalProof =
   'The reviewed evidence does not prove the final result. Find distinct, current evidence of the final outcome.';
 const exactObservedClick = (view, label) => {
@@ -189,6 +229,11 @@ const progressForPlanner = (history) => ({
       ...(s.target ? { target: s.target.slice(0, 100) } : {}),
       ...(s.text ? { text: s.text.slice(0, 160) } : {}),
       ...(s.keys ? { keys: s.keys } : {}),
+      ...(s.navigationVerified && {
+        navigationVerified: true,
+        ...(s.navigationUrl && { navigationUrl: s.navigationUrl }),
+        ...(s.site && { site: s.site }),
+      }),
     })),
   actualSteps: history
     .slice(-16)
@@ -459,7 +504,7 @@ export class ComputerAgent {
     const directNavigation = searching || navigating;
     const args = {
       action: directNavigation ? 'open_url' : step.action,
-      ...(step.application?.id && step.action === 'launch'
+      ...(step.application?.id
         ? { appId: step.application.id }
         : { query: step.query }),
       ...(step.application?.id && step.restoreWindowId ? { windowId: step.restoreWindowId } : {}),
@@ -509,6 +554,38 @@ export class ComputerAgent {
       if (chosen) result = await execute({ ...args, windowId: chosen.windowId });
     }
     return result;
+  }
+  async verifyMusicHomepage(navigation, signal) {
+    const origin = new URL(navigation.navigationUrl).origin;
+    const deadline = performance.now() + BROWSER_LOAD_TIMEOUT_MS;
+    do {
+      try {
+        const view = await this.control.execute({ action: 'observe', vision: false }, signal);
+        signal.throwIfAborted();
+        if (view?.window?.windowId && view.window.browserExecutable) {
+          const actual = observedBrowserPageUrl(view, { allowFocused: true });
+          if (actual?.origin === origin) {
+            const state = browserNavigationState(view, navigation);
+            if (state === 'network') return state;
+            // A network interstitial can keep the requested URL in the address bar.
+            if (state === 'ready' && /\bYouTube Music\b/iu.test(view.window.untrustedTitle))
+              return state;
+          }
+          if (actual?.origin === 'https://consent.youtube.com' && actual.pathname === '/m') {
+            const destination = URL.parse(actual.searchParams.get('continue') ?? '');
+            if (destination?.origin === origin && destination.pathname === '/')
+              return 'cookie_consent';
+          }
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!transientObservationErrors.has(error.code)) throw error;
+      }
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) break;
+      await delay(Math.min(350, remaining), undefined, { signal });
+    } while (performance.now() < deadline);
+    return 'loading';
   }
   async verifyCurrent(view, evidence, signal, goal = '') {
     const closed = view[verifiedClosedWindow];
@@ -625,7 +702,8 @@ export class ComputerAgent {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000 || goal.includes('\0'))
       throw new Error('Describe the computer task in at most 8000 characters.');
     signal?.throwIfAborted();
-    const callTask = callTaskRequest(goal);
+    const executable = ownerExecutableLaunch(goal);
+    const callTask = !executable && callTaskRequest(goal);
     const discordAllowed = mentionsDiscord(goal);
     if (callTask && (!ownerRequestedCall || callTask.action === 'clarify'))
       return callTaskNeedsOwner(this.language());
@@ -650,6 +728,43 @@ export class ComputerAgent {
       session.nativeOnlyApplications = ['discord'];
       const combined = AbortSignal.any([session.controller.signal, ...(signal ? [signal] : [])]);
       this.taskPlan = new ComputerTaskPlan({ signal: combined });
+      if (executable) {
+        const action = 'launch_executable';
+        this.activeAction = action;
+        this.control.requireSession();
+        this.progress('acting', steps);
+        let receipt;
+        try {
+          receipt = await this.applications.execute(
+            randomUUID(),
+            { action, executable },
+            undefined,
+            combined,
+          );
+        } catch (error) {
+          combined.throwIfAborted();
+          if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) throw error;
+          this.trace.push({ action, outcome: 'application_lookup_failed', code: 'application_not_found' });
+          return terminal(
+            { ok: false, status: 'needs_user', steps, summary: this.message('executableMissing') },
+            'application_not_found',
+          );
+        }
+        combined.throwIfAborted();
+        if (receipt?.ok && receipt.launched) steps++;
+        completed = Boolean(steps && receipt.windowVerified === true && !receipt.needsWindow);
+        this.trace.push({ action, outcome: completed ? 'verified' : steps ? 'unverified' : 'not_applied' });
+        return terminal(
+          {
+            ok: completed,
+            status: completed ? 'completed' : 'incomplete',
+            steps,
+            ...(completed && { verified: true }),
+            summary: this.message(completed ? 'executableOpened' : steps ? 'executableUnverified' : 'launch'),
+          },
+          completed ? 'completed' : steps ? 'incomplete' : 'not_applied',
+        );
+      }
       if (callTask) {
         this.progress('planning', steps);
         const selected = await this.plan(
@@ -697,6 +812,63 @@ export class ComputerAgent {
         return { ...result, steps };
       }
       const command = computerTaskCommand(goal);
+      const calculatorRequest = ownerCalculatorCalculation(goal);
+      let triedBoundCalculation = false;
+      const musicHomepage = youtubeMusicHomeDestination(command);
+      if (musicHomepage) {
+        // The authorized request names a fixed website. No page input is needed.
+        this.activeAction = 'open_url';
+        this.progress('acting', steps);
+        const navigation = await this.applicationStep(
+          { action: 'open_url', query: DEFAULT_BROWSER, url: musicHomepage },
+          goal,
+          { targets: [] },
+          combined,
+        );
+        let reason = 'not_applied';
+        if (navigation?.ok && navigation.navigationRequested) {
+          steps++;
+          this.trace.push({ action: 'open_url', outcome: 'navigation_dispatched' });
+          this.progress('verifying', steps);
+          const state = await this.verifyMusicHomepage(navigation, combined);
+          if (state === 'ready') {
+            this.trace.push({ action: 'open_url', outcome: 'navigation_verified' });
+            completed = true;
+            return terminal(
+              {
+                ok: true,
+                status: 'completed',
+                steps,
+                verified: true,
+                summary: uiText('Opened YouTube Music.', this.language()),
+              },
+              'completed',
+            );
+          }
+          if (state === 'cookie_consent') {
+            this.trace.push({ action: 'open_url', outcome: 'cookie_consent' });
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('musicConsent') },
+              'needs_user',
+            );
+          }
+          reason = state === 'network' ? 'network' : 'navigation_unverified';
+        }
+        combined.throwIfAborted();
+        this.trace.push({ action: 'open_url', outcome: reason });
+        return terminal(
+          {
+            ok: false,
+            status: 'incomplete',
+            steps,
+            summary: uiText(
+              'YouTube Music did not confirm this action. Check the player.',
+              this.language(),
+            ),
+          },
+          reason,
+        );
+      }
       let correction = '',
         failures = 0,
         observationRetries = 0,
@@ -713,12 +885,10 @@ export class ComputerAgent {
           return result;
         } catch (error) {
           combined.throwIfAborted();
-          if (
-            reviewRetries ||
-            error?.code !== 'COMPUTER_PLAN_HTTP' ||
-            ![502, 503, 504].includes(error.httpStatus)
-          )
-            throw error;
+          const invalidReply = ['COMPUTER_PLAN_JSON', 'COMPUTER_PLAN_SCHEMA'].includes(error?.code);
+          const unavailable =
+            error?.code === 'COMPUTER_PLAN_HTTP' && [502, 503, 504].includes(error.httpStatus);
+          if (reviewRetries || (!invalidReply && !unavailable)) throw error;
           reviewRetries++;
           recoveringReview = true;
           this.taskPlan.recordOutcome({ ok: false, blocked: true });
@@ -730,17 +900,32 @@ export class ComputerAgent {
         }
       };
       const deliveredClicks = new Set();
+      let replacedEditor = null,
+        pendingFileConfirmation = null,
+        fileChooserReceipt = null,
+        fileChooserReceiptWindowId,
+        lastOwnedWindowTitle;
       const windowLabels = new Map();
       let changedLabels = { windowId: null, values: [] };
       const discordLaunchOnly = discordAllowed ? discordLaunchBeforeBrowser(goal) : null;
       const youtubeHome = youtubeHomeDestination(command);
+      const youtubeRequest = ownerYouTubeRequest(command) ?? ownerYouTubeRequest(goal);
+      const youtubeSearchRequest = youtubeRequest?.query ? youtubeRequest : null;
+      const youtubeVideoRecommendation = youtubeRequest?.recommendation === 'videos';
+      const recommendationBrowser = youtubeVideoRecommendation ? youtubeRequest.browser : null;
+      const youtubeSearchEvidence = {};
+      let recommendationDeadline;
+      let recommendationQuery;
+      let recommendationHomeVerified = false;
+      let lastCreatorReview;
       const youtubeBrowsing =
         youtubeBrowseRequest(command) || youtubeBrowseFollowUp(goal, previousTask?.goal);
-      const youtubeDirectEntry = youtubeBrowsing && !currentTabRequested(goal);
+      const youtubeDirectEntry =
+        Boolean(youtubeSearchRequest || youtubeBrowsing) && !currentTabRequested(goal);
       const youtubeEntryInstruction = `If YouTube is not open, choose open_url for ${YOUTUBE_HOME_URL} using "${DEFAULT_BROWSER}" unless the owner named a browser. Do not add a separate browser-launch or focus step. Once there, use the actual page to find videos.`;
       const parsedOpening = ownerAppLaunch(goal);
       const mediaPlayer = windowsMediaPlayerTask(goal);
-      const steamOnly = !parsedOpening?.section && explicitSteamGame(command);
+      let steamOnly = !parsedOpening?.section && Boolean(explicitSteamGame(command));
       let opening = steamOnly
         ? { name: 'Steam', single: false }
         : (discordLaunchOnly ??
@@ -766,11 +951,47 @@ export class ComputerAgent {
       const discordProofRequired =
         discordAllowed && !discordLaunchOnly && !(opening?.single && mentionsDiscord(opening.name));
       let steamGoal = opening?.section ? null : steamGameGoal(command);
+      let applications =
+        opening && this.applications.findApplications
+          ? literalApplications?.length
+            ? literalApplications
+            : await this.applications.findApplications(opening.name, combined, { exact: true })
+          : [];
+      if (steamGoal && applications.length === 1 && /^steam$/iu.test(opening.name)) {
+        const installedGame = await this.resolveSteamGame(
+          applications[0].executable,
+          steamGoal.name,
+          combined,
+        );
+        if (installedGame) steamGoal = { ...steamGoal, name: installedGame.name };
+      } else if (
+        opening?.single &&
+        !/^steam$/iu.test(opening.name) &&
+        applications.length === 0 &&
+        this.applications.findApplications
+      ) {
+        // A Steam game may have no Start menu or desktop shortcut. A unique
+        // installed manifest can route the named launch through Steam instead.
+        const clients = await this.applications.findApplications('Steam', combined, {
+          exact: true,
+        });
+        if (clients.length === 1) {
+          const game = await this.resolveSteamGame(clients[0].executable, opening.name, combined);
+          if (game?.installed) {
+            opening = { name: 'Steam', single: false };
+            applications = clients;
+            steamGoal = { name: game.name, play: true };
+            steamOnly = true;
+          }
+        }
+      }
+      const matchedApplication = applications.length === 1 ? applications[0] : null;
+      const desiredSearch = finalBrowserSearch(command);
       const directDestination = youtubeHome
         ? { url: youtubeHome }
-        : explicitBrowserDestination(goal);
+        : explicitBrowserDestination(command);
       const scope = new ComputerTaskScope(goal, opening, {
-        web: Boolean(directDestination) || youtubeBrowsing || ownerRequestsWeb(goal, opening),
+        web: Boolean(directDestination || youtubeSearchRequest) || youtubeBrowsing || ownerRequestsWeb(goal, opening),
       });
       const failedAppLookups = new Map();
       const appLookupKey = ({ action, query }) =>
@@ -817,21 +1038,17 @@ export class ComputerAgent {
       let clickNeedsVision = false;
       let closedWindow;
       const youtubeVideo = youtubeWatchRequirement(goal);
-      const applications =
-        opening && this.applications.findApplications
-          ? literalApplications?.length
-            ? literalApplications
-            : await this.applications.findApplications(opening.name, combined, { exact: true })
-          : [];
-      const matchedApplication = applications.length === 1 ? applications[0] : null;
-      if (steamGoal && matchedApplication && /^steam$/iu.test(opening.name)) {
-        const installedGame = await this.resolveSteamGame(
-          matchedApplication.executable,
-          steamGoal.name,
-          combined,
-        );
-        if (installedGame) steamGoal = { ...steamGoal, name: installedGame.name };
-      }
+      const browserCanNavigateDirectly =
+        matchedApplication?.id &&
+        browserExecutableCandidate(matchedApplication) &&
+        scope.web &&
+        !opening.single &&
+        !opening.section &&
+        (directDestination || desiredSearch || browserNavigationAfterLaunch(command)) &&
+        !currentTabRequested(goal) &&
+        !requiresPageSearch(goal) &&
+        !draftOnlyGoal(goal);
+      let browserFocusRecovery;
       const unavailableObservation = {
         observationUnavailable: true,
         window: {},
@@ -840,7 +1057,7 @@ export class ComputerAgent {
         screenAvailable: false,
       };
       session.steamGame = steamGoal;
-      let needsOutline = Boolean(this.plan.outline);
+      let needsOutline = Boolean(this.plan.outline) && !youtubeVideoRecommendation;
       for (let decision = 0; decision < this.maxDecisions; decision++) {
         combined.throwIfAborted();
         this.activeAction = null;
@@ -870,7 +1087,7 @@ export class ComputerAgent {
             : await this.control.execute(
                 {
                   action: 'observe',
-                  vision: true,
+                  vision: !youtubeVideoRecommendation,
                   ...(bound && {
                     visualWindow: {
                       windowId: bound.windowId,
@@ -890,11 +1107,7 @@ export class ComputerAgent {
           if (
             openedWebsite &&
             performance.now() - openedWebsite.submittedAt < BROWSER_LOAD_TIMEOUT_MS &&
-            [
-              'COMPUTER_APPLICATION_UNAVAILABLE',
-              'COMPUTER_FOREGROUND_CHANGED',
-              'COMPUTER_OBSERVATION_CHANGED',
-            ].includes(error.code)
+            transientObservationErrors.has(error.code)
           ) {
             this.progress('verifying', steps);
             await delay(700, undefined, { signal: combined });
@@ -910,7 +1123,11 @@ export class ComputerAgent {
             await delay(200, undefined, { signal: combined });
             continue;
           }
-          if ((canStartWithoutObservation || initialYoutubeEntry) && !steps && !history.length) {
+          if (
+            (canStartWithoutObservation || initialYoutubeEntry) &&
+            !steps &&
+            (!history.length || browserFocusRecovery)
+          ) {
             // An app launch does not need an unrelated window to be open first.
             // This is NOT an input target: only a launch/direct URL or owner help
             // is allowed below, never typing into an unobserved existing window.
@@ -935,6 +1152,16 @@ export class ComputerAgent {
           }
         }
         const observedWindowId = view.window?.windowId;
+        const identity = this.control.session?.target;
+        let filledEditorTargetId;
+        if (replacedEditor) {
+          const matches = view.targets.filter(
+            (target) => editorIdentity(view.window, target, identity) === replacedEditor.identity,
+          );
+          if (matches.length === 1 && matches[0].untrustedValue === replacedEditor.value)
+            filledEditorTargetId = matches[0].targetId;
+          else replacedEditor = null;
+        }
         const observedAction = pendingOutcome?.ok ? history.at(-1) : null;
         if (pendingOutcome?.windowTransition) {
           const { appName } = pendingOutcome.windowTransition;
@@ -979,7 +1206,6 @@ export class ComputerAgent {
             { ok: false, status: 'stalled', steps, summary: this.message('stalled') },
             'stalled',
           );
-        const identity = this.control.session?.target;
         const knownForeground =
           (opening?.name === 'Steam' && view.window?.applicationKind === 'steam') ||
           (matchedApplication?.executable &&
@@ -997,6 +1223,17 @@ export class ComputerAgent {
             processId: identity?.processId,
             startedAtTicks: identity?.startedAtTicks,
           });
+        }
+        if (browserFocusRecovery && knownForeground && scope.ownsForeground(view, identity)) {
+          this.taskPlan.confirmObservedAction(
+            'launch',
+            (target) => exactApplications([browserFocusRecovery], target).length === 1,
+            view.window.untrustedTitle,
+            view,
+            evidenceExists,
+          );
+          browserFocusRecovery = null;
+          correction = 'The requested browser is now in the foreground. Continue the remaining work.';
         }
         const waitingForCyberpunk =
           session.steamLaunchRequested && steamGoal?.name === 'Cyberpunk 2077';
@@ -1029,6 +1266,94 @@ export class ComputerAgent {
           const { windowId, processId, startedAtTicks } = scope.window;
           view[reviewWindow] = { windowId, processId, startedAtTicks };
         }
+        let newlyVerifiedFileChooser = false;
+        if (scope.ownsForeground(view, identity) && !view.window?.modal) {
+          const title = view.window?.untrustedTitle;
+          if (pendingFileConfirmation) {
+            const { operation, path, basename, processId, startedAtTicks, beforeTitle } =
+              pendingFileConfirmation;
+            if (
+              identity?.processId === processId &&
+              identity?.startedAtTicks === startedAtTicks &&
+              title !== beforeTitle &&
+              activeFileTitle(title, basename)
+            ) {
+              fileChooserReceipt = { operation, path, basename, evidence: title };
+              fileChooserReceiptWindowId = view.window.windowId;
+              newlyVerifiedFileChooser = true;
+              this.trace.push({ action: 'observe', outcome: 'file_chooser_verified' });
+            }
+            pendingFileConfirmation = null;
+          }
+          lastOwnedWindowTitle = title;
+        }
+        if (
+          fileChooserReceipt &&
+          fileChooserReceiptWindowId === view.window?.windowId &&
+          fileChooserReceipt.evidence === view.window?.untrustedTitle &&
+          scope.ownsForeground(view, identity) &&
+          !view.window?.modal
+        ) {
+          view[newResultLabels] ??= new Set();
+          view[newResultLabels].add(fileChooserReceipt.evidence);
+        }
+        if (
+          calculatorRequest &&
+          !triedBoundCalculation &&
+          this.control.calculateInWindowAllowed?.() === true &&
+          view.observationId &&
+          !view.window?.modal &&
+          scope.ownsForeground(view, identity) &&
+          view.targets.some(({ automationId }) => automationId === 'CalculatorResults')
+        ) {
+          triedBoundCalculation = true;
+          const args = { action: 'calculate_in_window', observationId: view.observationId };
+          this.activeAction = args.action;
+          this.progress('acting', steps);
+          let result;
+          try {
+            await this.applications.operation(
+              randomUUID(),
+              args,
+              async () => {
+                result = await this.control.execute(args, combined);
+                // Keep the expression and display contents in this task only.
+                return { ok: result?.ok === true, verified: result?.verified === true };
+              },
+              combined,
+            );
+          } catch (error) {
+            combined.throwIfAborted();
+            if (
+              error.inputPerformed !== false ||
+              ![
+                'COMPUTER_CALCULATOR_UNAVAILABLE',
+                'COMPUTER_FOREGROUND_CHANGED',
+                'COMPUTER_OBSERVATION_CHANGED',
+              ].includes(error.code)
+            )
+              throw error;
+            this.trace.push({ action: args.action, outcome: 'not_dispatched', code: error.code });
+            continue; // Fresh observation before normal planning. Never retry this shortcut.
+          }
+          if (result?.ok !== true || result.verified !== true)
+            throw Object.assign(new Error('Calculator display was not verified.'), {
+              code: 'COMPUTER_CALCULATOR_UNVERIFIED',
+            });
+          steps++;
+          completed = true;
+          this.trace.push({ action: args.action, outcome: 'verified' });
+          return terminal(
+            {
+              ok: true,
+              status: 'completed',
+              steps,
+              verified: true,
+              summary: `${calculatorRequest.expression} = ${result.result}`,
+            },
+            'completed',
+          );
+        }
         if (needsOutline) {
           this.progress('planning', steps);
           let issue;
@@ -1044,6 +1369,11 @@ export class ComputerAgent {
                       steamGoal &&
                         `For the Steam portion of the request, open the Library, locate "${steamGoal.name}", and verify its title in the main game pane. ${steamGoal.play ? 'Then use the Play button in that pane and verify that exact game is running.' : ''}`,
                       youtubeDirectEntry && youtubeEntryInstruction,
+                      youtubeSearchRequest &&
+                        `The owner requested YouTube's own search for "${youtubeSearchRequest.query}". Opening YouTube is a prerequisite. ` +
+                          (youtubeSearchRequest.recommendation
+                            ? 'The outcome is one relevant creator and an observed video from that creator. Leave the search results visible.'
+                            : 'Verify the exact YouTube results before proceeding to any requested video.'),
                       issue,
                     ]
                       .filter(Boolean)
@@ -1058,24 +1388,30 @@ export class ComputerAgent {
               combined.throwIfAborted();
               outlineError = error;
               issue =
-                'Return a valid ordered plan and the concrete final result of the whole request.';
+                error.name === 'TimeoutError'
+                  ? 'The outline timed out. Choose the next concrete action and describe the remaining results briefly.'
+                  : 'Return a valid ordered plan and the concrete final result of the whole request.';
               if ([401, 403, 429].includes(error.httpStatus) || error.name === 'TimeoutError')
                 break;
             }
             if (!issue) break;
           }
           if (issue) {
-            if (
-              [401, 403, 429].includes(outlineError?.httpStatus) ||
-              outlineError?.name === 'TimeoutError'
-            )
-              throw outlineError;
+            if ([401, 403, 429].includes(outlineError?.httpStatus)) throw outlineError;
             correction = issue + ' Include your plan alongside the next action.';
             this.trace.push({
               action: 'outline',
               outcome: 'incremental_fallback',
-              code: outlineError?.code ?? 'COMPUTER_PLAN_SCHEMA',
+              code:
+                outlineError?.name === 'TimeoutError'
+                  ? 'COMPUTER_PLAN_TIMEOUT'
+                  : (outlineError?.code ?? 'COMPUTER_PLAN_SCHEMA'),
             });
+            if (outlineError?.name === 'TimeoutError') {
+              needsOutline = false;
+              decision--;
+              continue;
+            }
           }
           needsOutline = false;
           this.progress('planning', steps);
@@ -1120,11 +1456,23 @@ export class ComputerAgent {
             this.trace.push({ action: 'launch', outcome: 'checkpoint_verified' });
         }
         const pendingSearch = history.findLast((s) => s.ok && s.navigationRequested);
-        const youtubeEntryPending = youtubeDirectEntry && !pendingSearch && !youtubePageOpen(view);
+        const youtubeEntryPending =
+          !youtubeSearchRequest && youtubeDirectEntry && !pendingSearch && !youtubePageOpen(view);
         if (pendingSearch && !pendingSearch.navigationVerified) {
-          const status = pendingSearch.navigationUrl
-            ? browserNavigationState(view, pendingSearch)
-            : browserSearchState(view, pendingSearch);
+          const recommendationResults =
+            recommendationQuery &&
+            pendingSearch.navigationUrl === browserSearchUrl(recommendationQuery, 'youtube');
+          // Use the same proof here and when picking links. The URL can arrive
+          // before the new document, page title, or filters become observable.
+          const status = recommendationResults
+            ? browserSearchState(
+                view,
+                { ...pendingSearch, site: 'youtube', text: recommendationQuery },
+                { allowFocused: true },
+              )
+            : pendingSearch.navigationUrl
+              ? browserNavigationState(view, pendingSearch)
+              : browserSearchState(view, pendingSearch);
           const navigationStatus =
             status === 'ready' &&
             pendingSearch.requireImages &&
@@ -1135,6 +1483,35 @@ export class ComputerAgent {
             pendingSearch.navigationVerified = true;
             pendingSearch.windowId = view.window.windowId;
             pendingSearch.allowUnboundNavigation = false;
+            if (desiredSearch && !view.window?.modal) {
+              const results = browserPageState(view);
+              const browser = view.window?.browserExecutable ?? identity?.executable;
+              if (
+                results &&
+                (results.site ?? 'google') === desiredSearch.site &&
+                sameActionTarget(results.query, desiredSearch.query) &&
+                exactApplications([{ name: '', executable: browser }], desiredSearch.browser)
+                  .length &&
+                (desiredSearch.site !== 'google' || results.results === 'web')
+              ) {
+                this.trace.push({ action: 'browser_search', outcome: 'navigation_verified' });
+                this.progress('verifying', steps);
+                completed = true;
+                return terminal(
+                  {
+                    ok: true,
+                    status: 'completed',
+                    verified: true,
+                    steps,
+                    summary:
+                      this.language() === 'ru'
+                        ? `Открыла результаты поиска по запросу «${desiredSearch.query}».`
+                        : `Opened search results for “${desiredSearch.query}”.`,
+                  },
+                  'completed',
+                );
+              }
+            }
             if (!pendingSearch.requireImages) {
               const url = pendingSearch.navigationUrl;
               const action = url ? 'open_url' : 'browser_search';
@@ -1200,7 +1577,142 @@ export class ComputerAgent {
           navigationCorrection =
             'The requested page or search results were verified in this window. Continue the remaining owner goal using the current page. Do not reopen the same destination to complete a checkpoint.';
         }
+        const requestedBrowserOpen =
+          !recommendationBrowser ||
+          exactApplications(
+            [{ name: '', executable: view.window?.browserExecutable ?? identity?.executable }],
+            recommendationBrowser,
+          ).length === 1;
+        const youtubeFeedOpen =
+          youtubeVideoRecommendation &&
+          requestedBrowserOpen &&
+          youtubeHomePageOpen(view, { allowFocused: true });
+        if (youtubeVideoRecommendation && (youtubeFeedOpen || pendingSearch)) {
+          this.progress('verifying', steps);
+          const pageReady = recommendationQuery
+            ? requestedBrowserOpen &&
+              browserSearchState(
+                view,
+                { windowId: view.window?.windowId, site: 'youtube', text: recommendationQuery },
+                { allowFocused: true },
+              ) === 'ready'
+            : youtubeFeedOpen;
+          const russian = /^ru(?:-|$)/iu.test(this.language()) || /\p{Script=Cyrillic}/u.test(command);
+          if (!pageReady || browserNavigationObstacle(view)) {
+            const youtubeOpened =
+              recommendationHomeVerified ||
+              (requestedBrowserOpen && youtubePageOpen(view, { allowFocused: true }));
+            return terminal(
+              {
+                ok: false,
+                status: 'needs_user',
+                steps,
+                summary: this.message(youtubeOpened ? 'navigation' : 'pageUnverified'),
+              },
+              youtubeOpened
+                ? 'youtube_recommendation_results_unverified'
+                : 'youtube_recommendation_page_unverified',
+            );
+          }
+          if (youtubeFeedOpen) recommendationHomeVerified = true;
+          const candidates = youtubeVideoCandidates(view, recommendationQuery).slice(0, 3);
+          const fresh = candidates.length
+            ? await this.verifyCurrent(view, candidates[0].title, combined, goal)
+            : null;
+          const current = fresh ? youtubeVideoCandidates(fresh, recommendationQuery) : [];
+          const verified = candidates
+            .filter(({ id, title }) =>
+              current.some((video) => video.id === id && video.title === title),
+            )
+            .map(({ id, title }) => {
+              const label = title
+                .replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, ' ')
+                .replace(/\s+/gu, ' ')
+                .trim();
+              return `«${label}»\n${YOUTUBE_HOME_URL}watch?v=${id}`;
+            });
+          if (verified.length) {
+            this.trace.push({ action: 'observe', outcome: 'youtube_video_recommendation_verified' });
+            completed = true;
+            return terminal(
+              {
+                ok: true,
+                status: 'completed',
+                verified: true,
+                steps,
+                summary: russian
+                  ? `Видео с YouTube\n\n${verified.join('\n\n')}`
+                  : `I found ${verified.length === 1 ? 'this video' : 'these videos'} on YouTube:\n${verified.join('\n\n')}`,
+              },
+              'completed',
+            );
+          }
+          recommendationDeadline ??= performance.now() + YOUTUBE_VIDEO_LOAD_TIMEOUT_MS;
+          if (
+            performance.now() < recommendationDeadline &&
+            (recommendationQuery || !youtubeHomeFeedDisabled(view))
+          ) {
+            await delay(350, undefined, { signal: combined });
+            decision--;
+            continue;
+          }
+          if (recommendationQuery) {
+            return terminal(
+              {
+                ok: false,
+                status: 'needs_user',
+                steps,
+                summary: russian
+                  ? 'YouTube открыт, но ни одного ролика в выдаче подтвердить не удалось. Попробуй указать тему или канал.'
+                  : 'YouTube is open, but I couldn’t verify a video in the results. Try specifying a topic or channel.',
+              },
+              'youtube_recommendation_no_verified_videos',
+            );
+          }
+          // A fresh profile can have its home feed disabled. The owner left the
+          // topic open, so pick one and verify the actual YouTube search results.
+          recommendationQuery = russian ? 'обзоры игр' : 'video game reviews';
+          recommendationDeadline = undefined;
+          this.trace.push({ action: 'observe', outcome: 'youtube_feed_empty' });
+        }
+        const recommendationUrl = recommendationQuery
+          ? browserSearchUrl(recommendationQuery, 'youtube')
+          : YOUTUBE_HOME_URL;
         this.progress('planning', steps);
+        const searchProgress =
+          youtubeSearchRequest && !(youtubeSearchEvidence.verified && youtubeSearchRequest.followUp)
+            ? youtubeSearchProgress(view, youtubeSearchRequest, youtubeSearchEvidence, youtubeDirectEntry)
+            : null;
+        if (searchProgress?.phase === 'complete' && youtubeSearchRequest.searchOnly && !youtubeVideo) {
+          this.progress('verifying', steps);
+          this.taskPlan.confirmOutcome(view, view.window.untrustedTitle, evidenceExists, {
+            newlyObserved: true,
+          });
+          this.trace.push({ action: 'browser_search', outcome: 'site_search_verified' });
+          completed = true;
+          return terminal(
+            {
+              ok: true,
+              status: 'completed',
+              steps,
+              verified: true,
+              summary:
+                this.language() === 'ru'
+                  ? `Открыты результаты поиска YouTube по запросу «${searchProgress.query}».`
+                  : `Opened YouTube search results for “${searchProgress.query}”.`,
+            },
+            'completed',
+          );
+        }
+        const inSiteSearch =
+          searchProgress?.phase === 'complete' && youtubeSearchRequest.followUp
+            ? null
+            : searchProgress;
+        const creatorSearch = inSiteSearch?.recommendation === 'creator';
+        const creatorCandidates =
+          creatorSearch && inSiteSearch.phase === 'complete'
+            ? youtubeCreatorCandidates(view, youtubeSearchRequest)
+            : [];
         const correctVideo = youtubeWatchVerified(view, youtubeVideo);
         const steam = gameStarted ? null : steamMilestones(steamGoal, view, history);
         const steamProduct = storeSearchFieldRequested(goal)
@@ -1218,16 +1730,28 @@ export class ComputerAgent {
         const storeProgress = storeProductOpen
           ? 'The active Steam Store URL is an app product page, and its native window title matches the exact query already entered. The requested search and result opening are complete. Verify with the current window title and finish if the owner requested no further work. Do not open the same result or repeat this search.'
           : null;
+        const fileChooser = scope.ownsForeground(view, identity)
+          ? ownedFileChooser(view, goal)
+          : null;
         const context = {
           originalOwnerGoal: goal,
           webAllowed: scope.web,
           ...(youtubeEntryPending && { browserEntryUrl: YOUTUBE_HOME_URL }),
-          ...(youtubeBrowsing && !youtubeVideo && { youtubeRecommendations: true }),
+          ...(inSiteSearch && { siteSearch: inSiteSearch }),
+          ...(browserFocusRecovery && { browserFocusRecovery: browserFocusRecovery.name }),
+          ...(!youtubeVideo &&
+            (creatorSearch || (youtubeBrowsing && !youtubeSearchRequest)) && {
+              youtubeRecommendations: true,
+            }),
+          ...(creatorSearch && { youtubeCreatorCandidates: creatorCandidates }),
           ...(opening && !scope.web ? { requestedApplication: opening.name } : {}),
           discordTaskAllowed: discordAllowed,
           ...(previousTask ? { previousOwnerTaskForReferencesOnly: previousTask } : {}),
           language: this.language(),
           currentObservation: view,
+          ...(fileChooser && { fileChooser }),
+          ...(fileChooserReceipt && { fileChooserReceipt }),
+          ...(filledEditorTargetId && { filledEditorTargetId }),
           ...progressForPlanner(history),
           taskPlan: this.taskPlan.context(),
           ...(steam?.remaining && {
@@ -1251,12 +1775,18 @@ export class ComputerAgent {
               : null,
             storeProgress,
             navigationCorrection,
+            filledEditorTargetId
+              ? 'The text in the marked editor is verified. Continue with the remaining owner steps using the current controls.'
+              : null,
             correction,
+            browserFocusRecovery
+              ? 'Windows denied the separate launch focus request. Open the requested search or page directly in the same browser using browser_search or open_url, then verify the foreground browser and the page. Do not retry launch or type into another window.'
+              : null,
             youtubeEntryPending ? youtubeEntryInstruction : null,
             directDestination
               ? `If the page still needs opening, choose open_url with ${directDestination.url}.`
               : null,
-            youtubeBrowsing
+            youtubeBrowsing && !youtubeSearchRequest
               ? 'Browse on YouTube in the browser. If the owner named a creator, use YouTube search and check the creator on the results. If the topic is open, choose a topic or use the feed. Recommend actual videos visible on the page using their titles as evidence. If several videos were requested, include several observed titles in the final reply. Start playback only if the owner asked for it.'
               : null,
             section
@@ -1282,6 +1812,10 @@ export class ComputerAgent {
           knownApplications:
             this.applications.availableApps?.().map((app) => ({ name: app.name })) ?? [],
           finalEvidenceCandidates: [
+            ...(fileChooserReceipt?.evidence &&
+            fileChooserReceipt.evidence === view.window?.untrustedTitle
+              ? [fileChooserReceipt.evidence]
+              : []),
             ...new Set(
               view.targets
                 .filter((target) => !target.surface && !target.editable)
@@ -1296,13 +1830,76 @@ export class ComputerAgent {
             ),
           ].slice(0, 24),
         };
+        if (creatorCandidates.length) {
+          const currentCandidates = JSON.stringify(creatorCandidates);
+          if (currentCandidates !== lastCreatorReview) {
+            const review = await reviewPlan(context);
+            if (!review) continue;
+            lastCreatorReview = currentCandidates;
+            const candidate =
+              review.action === 'finish' &&
+              creatorCandidates.find(({ evidence }) => evidence === review.evidence);
+            if (candidate) {
+              const fresh = await this.verifyCurrent(view, candidate.evidence, combined, goal);
+              const confirmed =
+                fresh &&
+                youtubeCreatorCandidates(fresh, youtubeSearchRequest).some(
+                  ({ url, name, videoTitle }) =>
+                    url === candidate.url && name === candidate.name && videoTitle === candidate.videoTitle,
+                );
+              if (!confirmed) continue;
+              this.taskPlan.confirmOutcome(fresh, candidate.evidence, evidenceExists, {
+                newlyObserved: true,
+              });
+              this.trace.push({ action: 'browser_search', outcome: 'youtube_creator_verified' });
+              completed = true;
+              return terminal(
+                {
+                  ok: true,
+                  status: 'completed',
+                  steps,
+                  verified: true,
+                  summary: /^ru(?:-|$)/iu.test(this.language())
+                    ? `По теме подходит канал «${candidate.name}». В выдаче есть его ролик «${candidate.videoTitle}».\n${candidate.url}`
+                    : `“${candidate.name}” is a relevant YouTube channel. Its video “${candidate.videoTitle}” is visible in the results.\n${candidate.url}`,
+                },
+                'completed',
+              );
+            }
+          }
+        }
+        if (
+          newlyVerifiedFileChooser &&
+          scope.ownsForeground(view, identity) &&
+          this.taskPlan.readyForReview() &&
+          displayRequirementMet(goal, view)
+        ) {
+          const review = await reviewPlan(context);
+          if (!review) continue;
+          if (review.action === 'finish') {
+            if (await this.acceptReviewedResult(review, view, combined, goal)) {
+              completed = true;
+              return terminal(
+                { ok: true, status: 'completed', steps, verified: true, summary: review.summary },
+                'completed',
+              );
+            }
+            correction = missingFinalProof;
+            continue; // Reverification can advance the observation ID.
+          }
+          correction = review.summary;
+          context.correction = [context.correction, correction].filter(Boolean).join(' ');
+          this.progress('planning', steps);
+        }
         const exactControl = exactObservedClick(
           clickNeedsVision ? { ...view, targets: view.targets.filter(hasVisualEvidence) } : view,
           requestedClick,
         );
         let step;
         try {
-          step = await this.plan(context, { signal: combined });
+          step = youtubeVideoRecommendation
+            ? { action: 'open_url', query: recommendationBrowser || DEFAULT_BROWSER, url: recommendationUrl }
+            : await this.plan(context, { signal: combined });
         } catch (error) {
           combined.throwIfAborted();
           if (
@@ -1315,6 +1912,63 @@ export class ComputerAgent {
           continue;
         }
         combined.throwIfAborted();
+        if (inSiteSearch && !siteSearchStepAllowed(inSiteSearch, step, view)) {
+          correction =
+            'Continue the original YouTube search using the current siteSearch phase. The browser address bar and external search engines are outside this search.';
+          this.trace.push({ action: step.action, outcome: 'site_search_scope_rejected' });
+          if (++failures >= 3)
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('unverified') },
+              'site_search_unverified',
+            );
+          continue;
+        }
+        const recoveringBrowserNavigation =
+          browserFocusRecovery &&
+          ['open_url', 'browser_search'].includes(step.action) &&
+          exactApplications([browserFocusRecovery], step.query).length === 1;
+        if (
+          browserFocusRecovery &&
+          !recoveringBrowserNavigation &&
+          !['observe', 'wait', 'ask_user'].includes(step.action)
+        ) {
+          this.trace.push({ action: step.action, outcome: 'focus_recovery_required' });
+          if (++failures >= 3)
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('focusDenied') },
+              'focus_denied',
+            );
+          continue;
+        }
+        if (
+          fileChooser &&
+          !['observe', 'wait', 'ask_user'].includes(step.action) &&
+          !(fileChooser.ready
+            ? (step.action === 'click' &&
+                step.targetId === fileChooser.confirmTargetId &&
+                (step.button ?? 'left') === 'left' &&
+                (step.clickCount ?? 1) === 1) ||
+              (fileChooser.enterKey &&
+                step.action === 'press_keys' &&
+                step.keys?.length === 1 &&
+                step.keys[0] === 'ENTER' &&
+                (step.holdMs ?? 0) === 0)
+            : step.action === 'enter_text' &&
+              step.targetId === fileChooser.targetId &&
+              step.text === fileChooser.path &&
+              (step.mode ?? 'replace') === 'replace')
+        ) {
+          correction =
+            'Use the verified filename field with the exact owner path, then confirm the current chooser.';
+          if (++failures >= 3)
+            return terminal({
+              ok: false,
+              status: 'incomplete',
+              steps,
+              summary: this.message('unverified'),
+            });
+          continue;
+        }
         if (
           youtubeEntryPending &&
           (!['open_url', 'observe', 'wait', 'ask_user'].includes(step.action) ||
@@ -1362,6 +2016,7 @@ export class ComputerAgent {
         if (
           foreignForeground &&
           !taskbarRestoreClick &&
+          !recoveringBrowserNavigation &&
           !['observe', 'wait', 'ask_user'].includes(step.action) &&
           !(
             !focusRecoveryRequired &&
@@ -1440,7 +2095,8 @@ export class ComputerAgent {
         this.onPlan({ ...this.taskPlan.view(), phase: 'planning', active: true });
         if (
           view.observationUnavailable &&
-          !['launch', 'open_url', 'ask_user'].includes(step.action)
+          !['launch', 'open_url', 'ask_user'].includes(step.action) &&
+          !(browserFocusRecovery && step.action === 'browser_search')
         ) {
           correction =
             'No controllable window is available. Only launch an application or use open_url for a directly requested website, or ask_user. No clicks, draft typing, existing-tab input, completion claims or screen observations are available until a real target is observed.';
@@ -1471,6 +2127,7 @@ export class ComputerAgent {
             ? 'Only the uniquely identified control named by the owner can be clicked.'
             : directDestination &&
                 step.action === 'open_url' &&
+                !(youtubeVideoRecommendation && step.url === recommendationUrl) &&
                 !sameNavigationUrl(step.url, directDestination.url)
               ? 'Use the exact web address in the owner request.'
               : argumentProblem(step, goal, view);
@@ -1833,13 +2490,17 @@ export class ComputerAgent {
             );
           continue;
         }
+        const replacingText =
+          step.action === 'enter_text' && (step.mode ?? 'replace') === 'replace';
         if (
-          step.action === 'enter_text' &&
+          replacingText &&
           selected?.editable &&
-          selected.untrustedValue === step.text
+          (selected.targetId === filledEditorTargetId || selected.untrustedValue === step.text)
         ) {
+          const editor = editorIdentity(view.window, selected, identity);
+          if (editor) replacedEditor = { identity: editor, value: selected.untrustedValue };
           correction =
-            'The requested text is ALREADY in the field. Choose a missing step, finish with evidence, or ask_user. Repeated input was not executed.';
+            'The verified text is already in this field. Choose a missing step, finish with evidence, or ask_user. Repeated input was not executed.';
           if (++failures >= 2)
             return { ok: false, status: 'stalled', steps, summary: this.message('stalled') };
           continue;
@@ -1974,7 +2635,7 @@ export class ComputerAgent {
         if (step.action === 'observe') {
           // A small model may ask to "verify" work instead of emitting finish.
           // Review only at this explicit checkpoint, never after every mutation.
-          if (steps > 0 && !section && !steam?.remaining && discordProof) {
+          if (steps > 0 && !creatorSearch && !section && !steam?.remaining && discordProof) {
             const review = await reviewPlan(context);
             if (!review) continue;
             if (
@@ -2032,6 +2693,23 @@ export class ComputerAgent {
         let result;
         try {
           if (['launch', 'browser_input', 'browser_search', 'open_url'].includes(step.action)) {
+            const requestedBrowser = directDestination?.browser ?? inSiteSearch?.browser;
+            if (requestedBrowser && step.action === 'open_url' && this.applications.findApplications) {
+              const matches = await this.applications.findApplications(requestedBrowser, combined, {
+                exact: true,
+              });
+              if (matches.length !== 1)
+                return terminal(
+                  {
+                    ok: false,
+                    status: 'needs_user',
+                    steps,
+                    summary: this.message(matches.length ? 'applicationAmbiguous' : 'applicationMissing'),
+                  },
+                  matches.length ? 'application_ambiguous' : 'application_not_found',
+                );
+              step = { ...step, application: matches[0] };
+            }
             if (
               step.action === 'launch' &&
               opening &&
@@ -2064,9 +2742,15 @@ export class ComputerAgent {
                 restoreWindowId: scope.window.windowId,
               };
             }
-            result = await this.applicationStep(step, goal, view, combined, {
-              requireUnique: Boolean(opening && !opening.single),
-            });
+            result = await this.applicationStep(
+              recoveringBrowserNavigation ? { ...step, application: browserFocusRecovery } : step,
+              goal,
+              view,
+              combined,
+              {
+                requireUnique: Boolean(opening && !opening.single),
+              },
+            );
           } else {
             const args = {
               action: step.action,
@@ -2106,7 +2790,27 @@ export class ComputerAgent {
             );
           }
         } catch (error) {
-          if (
+          if (replacingText && error.code === 'COMPUTER_TEXT_UNVERIFIED') {
+            const editor = editorIdentity(view.window, selected, identity);
+            if (!editor) throw error;
+            this.progress('verifying', steps);
+            const observed = await this.control
+              .execute({ action: 'observe', vision: false }, combined)
+              .catch(() => null);
+            combined.throwIfAborted();
+            const currentNative = this.control.session?.target;
+            const matches = (observed?.targets ?? []).filter(
+              (target) => editorIdentity(observed.window, target, currentNative) === editor,
+            );
+            if (matches.length !== 1 || matches[0].untrustedValue !== step.text) throw error;
+            result = {
+              ok: true,
+              typed: true,
+              submitted: false,
+              windowId: observed.window.windowId,
+            };
+            this.trace.push({ action: 'enter_text', outcome: 'text_verified_on_observation' });
+          } else if (
             error.inputPerformed === false &&
             [
               'COMPUTER_FIELD_STALE',
@@ -2147,6 +2851,17 @@ export class ComputerAgent {
                             )
                           ? 'The observed control changed or disappeared before input. Use a fresh observation and select the matching current control by its label and role.'
                           : 'The intended field became stale or redirected focus. No text was sent. Observe current controls and choose the actual editable field; if necessary inspect the screenshot. Use open_url for Google home if a new-tab search proxy redirects to the address bar.';
+            if (
+              step.action === 'click' &&
+              /\.(?:Menu|MenuItem)$/u.test(selected?.actionRole ?? selected?.role ?? '') &&
+              [
+                'COMPUTER_TARGET_NOT_CLICKABLE',
+                'COMPUTER_TARGET_COVERED',
+                'COMPUTER_TARGET_STALE',
+              ].includes(error.code)
+            )
+              correction +=
+                ' The menu input was not sent. In the verified foreground window, use an observed equivalent command or its standard shortcut if it clearly advances the owner goal. For example, Ctrl+S is appropriate for a requested save when supported by that editor. Observe the resulting dialog and use its own fields before verifying the result.';
             this.trace.push({
               action: step.action,
               outcome: 'preflight_rejected',
@@ -2155,8 +2870,7 @@ export class ComputerAgent {
             if (error.code === 'COMPUTER_INPUT_BUSY')
               await delay(500, undefined, { signal: combined });
             continue;
-          }
-          throw error;
+          } else throw error;
         }
         combined.throwIfAborted();
         if (
@@ -2169,7 +2883,13 @@ export class ComputerAgent {
           if (failure) return failure;
           continue;
         }
-        const submittedQuery = submittedPageQuery(step, view);
+        const submittedSiteSearch =
+          inSiteSearch?.phase === 'submit' && ['click', 'press_keys'].includes(step.action);
+        if (submittedSiteSearch && result?.inputPerformed !== false)
+          youtubeSearchEvidence.submitted = true;
+        const submittedQuery = submittedSiteSearch
+          ? { text: inSiteSearch.query, site: inSiteSearch.site }
+          : submittedPageQuery(step, view);
         const pageBefore = browserPageState(view);
         if (
           result?.ok &&
@@ -2209,6 +2929,19 @@ export class ComputerAgent {
               ? 'applied'
               : 'not_applied';
         this.trace.push({ action: step.action, outcome });
+        if (
+          browserCanNavigateDirectly &&
+          !steps &&
+          step.action === 'launch' &&
+          result?.focused === false &&
+          result.windowVerified === true &&
+          exactApplications([matchedApplication], step.query).length === 1
+        ) {
+          browserFocusRecovery = matchedApplication;
+          this.trace.push({ action: 'launch', outcome: 'browser_navigation_recovery' });
+        } else if (browserFocusRecovery && succeeded && result?.navigationRequested) {
+          browserFocusRecovery = null;
+        }
         if (step.action === 'launch' && succeeded)
           scope.bind(step.application ?? { id: result.appId, name: step.query }, result);
         if (
@@ -2236,7 +2969,7 @@ export class ComputerAgent {
             'No input was performed: several application windows need a deliberate selection. Revise the remaining plan. For a requested website, open_url can navigate directly without a preliminary launch. For an existing draft or explicitly named tab, observe/restore that exact window; never type into an arbitrary window. Ask the owner only if the requested existing window cannot be identified.';
           continue;
         }
-        if (view.observationUnavailable && !succeeded)
+        if (view.observationUnavailable && !succeeded && !browserFocusRecovery)
           return { ok: false, status: 'needs_user', steps, summary: this.message('window') };
         if (succeeded) steps++;
         if (
@@ -2282,7 +3015,9 @@ export class ComputerAgent {
         }
         if (!succeeded) {
           correction =
-            result?.focused === false
+            browserFocusRecovery
+              ? ''
+              : result?.focused === false
               ? 'Windows did not focus that application. Do not type into the current window. Use the observed taskbar application button, or Alt+Tab if the goal is to return to the previous app, then verify its foreground state.'
               : JSON.stringify(result).slice(0, 3000);
           if (++failures >= 3) {
@@ -2297,12 +3032,34 @@ export class ComputerAgent {
               ok: false,
               status: 'incomplete',
               steps,
-              summary: this.message(step.action === 'launch' ? 'launch' : 'unverified'),
+              summary: this.message(
+                result?.focused === false
+                  ? 'focusDenied'
+                  : step.action === 'launch'
+                    ? 'launch'
+                    : 'unverified',
+              ),
             };
           }
         } else {
           failures = 0;
           recoveringReview = false;
+          replacedEditor = null;
+          if (
+            fileChooser?.ready &&
+            fileChooser.operation &&
+            identity?.processId &&
+            identity.startedAtTicks &&
+            ['click', 'press_keys'].includes(step.action)
+          )
+            pendingFileConfirmation = {
+              operation: fileChooser.operation,
+              path: fileChooser.path,
+              basename: fileChooser.path.split(/[\\/]/u).at(-1),
+              processId: identity.processId,
+              startedAtTicks: identity.startedAtTicks,
+              beforeTitle: lastOwnedWindowTitle,
+            };
           if (!planProblem) blockedReason = null;
         }
         const appName = step.action === 'click' ? taskbarApplication(selected) : '';
@@ -2443,7 +3200,9 @@ export class ComputerAgent {
                     : reason === 'window_changed'
                       ? 'foreground'
                       : reason === 'planning_failed'
-                        ? 'planning'
+                        ? error.name === 'TimeoutError'
+                          ? 'planningTimeout'
+                          : 'planning'
                         : 'unverified',
           error.httpStatus,
         ),
@@ -2503,6 +3262,10 @@ export class ComputerAgent {
       return ru
         ? 'Netflix просит выбрать профиль. Выбери его, затем попроси меня продолжить.'
         : 'Netflix is asking you to choose a profile. Choose one, then ask me to continue.';
+    if (key === 'musicConsent')
+      return ru
+        ? 'YouTube Music открыл экран выбора настроек cookies. Выбери подходящий вариант в браузере, чтобы перейти к музыке.'
+        : 'YouTube Music opened its cookie consent screen. Choose your cookie preferences in the browser to continue.';
     if (key === 'navigation')
       return ru
         ? 'Запрос отправлен, но загрузку результатов подтвердить не удалось. Проверь страницу в браузере.'
@@ -2538,6 +3301,20 @@ export class ComputerAgent {
       return ru
         ? 'Не смогла открыть или активировать нужное приложение. Проверь, есть ли оно на панели задач.'
         : 'I could not open or focus the requested app. Check whether it is on the taskbar.';
+    if (key === 'executableMissing')
+      return ru
+        ? 'Не удалось найти файл приложения. Проверь указанный путь.'
+        : 'I could not find the application file. Check the specified path.';
+    if (key === 'executableOpened')
+      return ru ? 'Приложение открыто.' : 'The application is open.';
+    if (key === 'executableUnverified')
+      return ru
+        ? 'Запуск запрошен. Окно приложения пока не найдено.'
+        : 'Launch was requested. The application window has not been verified yet.';
+    if (key === 'focusDenied')
+      return ru
+        ? 'Windows не перевела нужное окно на передний план. Активируй его и повтори запрос.'
+        : 'Windows did not bring the requested window to the front. Activate it and try again.';
     if (key === 'planning' && [401, 403].includes(httpStatus))
       return ru
         ? 'Провайдер модели отклонил доступ. Проверь подключение в настройках API или выбери другую модель.'
@@ -2546,6 +3323,10 @@ export class ComputerAgent {
       return ru
         ? 'Провайдер модели ограничил число запросов. Подожди немного или выбери другую модель.'
         : 'The model provider rate-limited the task. Wait a moment or choose another model.';
+    if (key === 'planningTimeout')
+      return ru
+        ? 'Модель не успела выбрать следующее действие. Проверь текущее окно и повтори запрос.'
+        : 'The model timed out while choosing the next action. Check the current window and try again.';
     if (key === 'planning')
       return ru
         ? 'Выбранная модель не смогла предложить проверяемое действие. Проверь модель в настройках и текущее состояние задачи.'

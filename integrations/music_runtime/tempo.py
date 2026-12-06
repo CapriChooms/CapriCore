@@ -13,6 +13,7 @@ import numpy as np
 
 UNKNOWN = {"tempo": 0.0, "tempoConfidence": 0.0, "beatPhase": 0.0}
 SOFT_ATTACK_SMOOTHING = np.hanning(11) / 5
+PULSE_GRID_SMOOTHING = np.hanning(7) / 3
 
 
 class TempoTracker:
@@ -150,6 +151,10 @@ class TempoTracker:
             self.soft_candidate_count = 0
             return dict(UNKNOWN)
         score, period, offset = best
+        faster_offset = self._soft_octave(period, offset)
+        if faster_offset is not None:
+            period /= 2
+            offset = faster_offset
         bpm = 60 / period
         if self.soft_candidate is not None and abs(bpm / self.soft_candidate - 1) < 0.035:
             self.soft_candidate_count += 1
@@ -191,11 +196,16 @@ class TempoTracker:
         # waits for evidence; a clear faster beat can lock earlier.
         if len(self.onsets) < 300:
             return dict(UNKNOWN)
-        # A steady kick may survive vocals or other strong transients that
-        # obscure the beat in the full-band envelope.
-        pulse = self._percussive_pulse(self.onsets) or self._percussive_pulse(
-            self.bass_onsets, bass_only=True
-        )
+        pulse = self._percussive_pulse(self.onsets)
+        if pulse is None:
+            # A steady kick may survive vocals or other loud transients.
+            pulse = self._percussive_pulse(self.bass_onsets, bass_only=True)
+        elif pulse[0] <= 120.5:
+            faster = self._percussive_pulse(
+                self.bass_onsets, bass_only=True, expected_bpm=min(240.0, pulse[0] * 2)
+            )
+            if faster is not None and self._supports_faster_beat(pulse, faster):
+                pulse = faster
         result = self._lock_pulse(*pulse) if pulse else dict(UNKNOWN)
         if result["tempo"]:
             self.soft_candidate = None
@@ -203,7 +213,79 @@ class TempoTracker:
             return result
         return self._soft_tempo() if len(self.onsets) >= 500 else result
 
-    def _percussive_pulse(self, onsets, *, bass_only=False):
+    @staticmethod
+    def _pulse_grids_align(slow_period, slow_offset, period, fast_offset, stamps):
+        midpoint = float(np.mean(stamps))
+        slow_beat = slow_period * (round(midpoint / slow_period - slow_offset) + slow_offset)
+        return abs((slow_beat / period - fast_offset + 0.5) % 1 - 0.5) <= 0.22
+
+    @staticmethod
+    def _balanced_pulse(stamps, weights, period, offset, balance):
+        positions = stamps / period - offset
+        nearest = np.rint(positions).astype(np.int64)
+        on_grid = np.abs(positions - nearest) <= 0.15
+        grid = np.zeros(int(nearest.max() - nearest.min()) + 1)
+        np.maximum.at(grid, nearest[on_grid] - nearest.min(), weights[on_grid])
+        even, odd = grid[::2], grid[1::2]
+        if min(np.count_nonzero(even), np.count_nonzero(odd)) < 3:
+            return False
+        even_power, odd_power = float(np.mean(even)), float(np.mean(odd))
+        return min(even_power, odd_power) >= balance * max(even_power, odd_power)
+
+    def _soft_octave(self, slow_period, slow_offset):
+        # A long accent cycle can dominate autocorrelation even when quieter
+        # note changes fill in both halves. Measure the faster grid on the
+        # amplitude-compressed envelope and require sustained phase support.
+        period = slow_period / 2
+        raw = np.asarray(self.soft_onsets, dtype=np.float64)
+        stamps = np.asarray(self.times, dtype=np.float64)
+        envelope = np.convolve(self._envelope(raw), PULSE_GRID_SMOOTHING, "same")
+        peak = float(np.max(envelope))
+        if peak < 0.005 or self._correlation(envelope - np.mean(envelope), period * 100) < 0.29:
+            return None
+        peaks = np.flatnonzero(
+            (envelope[1:-1] >= envelope[:-2])
+            & (envelope[1:-1] > envelope[2:])
+            & (envelope[1:-1] >= peak * 0.16)
+        ) + 1
+        if peaks.size < 10:
+            return None
+        times, weights = stamps[peaks], envelope[peaks]
+        offset, coherence = self._phase(times, weights, period)
+        _, slow_coherence = self._phase(times, weights, slow_period)
+        if (
+            coherence >= max(0.65, slow_coherence + 0.16)
+            and self._pulse_grids_align(slow_period, slow_offset, period, offset, times)
+            and self._balanced_pulse(times, weights, period, offset, 0.48)
+        ):
+            # Only correct a pulse hidden by large raw accents here. Comparable
+            # uncompressed attacks can be evenly played subdivisions (such as
+            # alternating guitar strums), which do not establish a faster beat.
+            accents = np.convolve(
+                self._envelope(np.asarray(self.onsets, dtype=np.float64)),
+                PULSE_GRID_SMOOTHING,
+                "same",
+            )
+            if not self._balanced_pulse(stamps, accents, period, offset, 0.39):
+                return offset
+        return None
+
+    def _supports_faster_beat(self, slower, faster):
+        slow_bpm, _, slow_times, slow_weights = slower
+        fast_bpm, confidence, fast_times, fast_weights = faster
+        if confidence < 0.72 or abs(fast_bpm / (2 * slow_bpm) - 1) > 0.035:
+            return False
+        period = 60 / fast_bpm
+        fast_offset, _ = self._phase(fast_times, fast_weights, period)
+        slow_period = 60 / slow_bpm
+        slow_offset, _ = self._phase(slow_times, slow_weights, slow_period)
+        # A single loud offbeat or a subdividing hi-hat is insufficient. The
+        # bass envelope must repeatedly land on both halves of the slower grid.
+        return self._pulse_grids_align(slow_period, slow_offset, period, fast_offset, fast_times) and (
+            self._balanced_pulse(fast_times, fast_weights, period, fast_offset, 0.55)
+        )
+
+    def _percussive_pulse(self, onsets, *, bass_only=False, expected_bpm=None):
         # Eight seconds responds to track changes; the soft path uses up to
         # twelve seconds to estimate longer periods from sparse note entrances.
         raw = np.asarray(onsets, dtype=np.float64)[-800:]
@@ -221,9 +303,13 @@ class TempoTracker:
         if peaks.size < 5:
             return None
         centred = envelope - float(np.mean(envelope))
-        correlations = np.array(
-            [self._correlation(centred, lag) for lag in range(25, 151)]
-        )
+        first, last = 25, 150
+        if expected_bpm is not None:
+            expected_lag = 6000 / expected_bpm
+            width = max(2, round(expected_lag * 0.035) + 1)
+            first = max(first, round(expected_lag) - width)
+            last = min(last, round(expected_lag) + width)
+        correlations = np.array([self._correlation(centred, lag) for lag in range(first, last + 1)])
         candidates = []
         for index, direct in enumerate(correlations):
             if direct < 0.35:
@@ -232,7 +318,7 @@ class TempoTracker:
                 continue
             if index + 1 < len(correlations) and direct < correlations[index + 1]:
                 continue
-            lag = float(index + 25)
+            lag = float(index + first)
             if 0 < index < len(correlations) - 1:
                 a, b, c = correlations[index - 1 : index + 2]
                 denominator = a - 2 * b + c
@@ -270,7 +356,7 @@ class TempoTracker:
                 if option[0] >= score - 0.08 and option[2] >= direct * 0.86:
                     score, lag, direct = option
         bpm = float(np.clip(6000.0 / lag, 40.0, 240.0))
-        if self.locked is not None:
+        if self.locked is not None and expected_bpm is None:
             ratio = bpm / self.locked
             if abs(ratio - 2) < 0.06 or abs(ratio - 0.5) < 0.025:
                 old_lag = 6000 / self.locked

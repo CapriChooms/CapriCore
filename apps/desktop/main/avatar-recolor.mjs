@@ -9,6 +9,18 @@ export class AvatarRecolor {
     this.pending = new Map();
   }
 
+  async clear() {
+    clearTimeout(this.idleTimer);
+    const worker = this.worker;
+    this.worker = null;
+    for (const request of this.pending.values())
+      request.reject(new Error('Avatar artwork changed'));
+    this.pending.clear();
+    this.cache.clear();
+    this.bytes = 0;
+    if (worker) await worker.terminate().catch(() => {});
+  }
+
   start() {
     const worker = new Worker(new URL('./avatar-recolor-worker.mjs', import.meta.url));
     this.worker = worker;

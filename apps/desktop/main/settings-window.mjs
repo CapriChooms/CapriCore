@@ -60,6 +60,7 @@ export class SettingsWindow {
     onError,
     onRendererLost = () => {},
     idleCloseMs = 2500,
+    platform = process.platform,
   }) {
     Object.assign(this, {
       BrowserWindow,
@@ -73,6 +74,7 @@ export class SettingsWindow {
       onError,
       onRendererLost,
       idleCloseMs,
+      platform,
     });
     this.requested = false;
     this.ready = false;
@@ -201,7 +203,7 @@ export class SettingsWindow {
       y,
       width,
       height,
-      title: 'Capri Settings help',
+      title: 'CapriCore Settings help',
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -260,6 +262,9 @@ export class SettingsWindow {
       this.quitting()
     )
       return;
+    // macOS can stall capturePage on an almost transparent NSWindow. The
+    // hidden renderer's ready-to-show already provides the first paint there.
+    if (this.platform === 'darwin') this.surfaceReady = true;
     if (!this.surfaceReady) {
       if (!this.surfacePending) {
         const pending = this.prepareSurface(view, this.presentationRevision);
@@ -365,8 +370,8 @@ export class SettingsWindow {
         maximizable: false,
         frame: false,
         show: false,
-        opacity: 0,
-        title: 'Capri Settings',
+        opacity: this.platform === 'darwin' ? 1 : 0,
+        title: 'CapriCore Settings',
         minWidth: 400,
         minHeight: 400,
         backgroundColor: '#07131c',
@@ -380,6 +385,8 @@ export class SettingsWindow {
           sandbox: true,
           webSecurity: true,
           spellcheck: false,
+          // The native show event plays the local sidebar cue before renderer input.
+          autoplayPolicy: 'no-user-gesture-required',
           // Allow the first populated UI to paint before showing the native
           // window. Normal throttling resumes only when hidden.
           backgroundThrottling: false,

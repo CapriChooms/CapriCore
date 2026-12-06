@@ -15,6 +15,8 @@ import { VoiceCatalogService } from '../apps/desktop/voice-catalog-service.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
 import { root as configRoot } from '../packages/runtime/src/host/paths.mjs';
 import { saveModelDevices } from '../packages/runtime/src/model-device-settings.mjs';
+import { modelDevice } from '../packages/runtime/src/hardware/model-devices.mjs';
+import { saveBreezeDevice } from '../apps/desktop/breeze-devices.mjs';
 
 async function fixtures(t) {
   await mkdir(path.join(configRoot, '.runtime'), { recursive: true });
@@ -101,4 +103,44 @@ test('native Breeze preview uses the imported voice and CPU preference without a
   assert.equal(Buffer.from(audio.pcm).readFloatLE(4), -0.5);
   assert.equal(signals.length, 1);
   assert.deepEqual(await readdir(path.join(root, '.runtime/breeze-voice-tmp')), []);
+});
+
+test('Breeze pins an explicit physical Vulkan device and rejects unavailable or fallback devices', async (t) => {
+  const root = await fixtures(t);
+  const source = path.join(root, 'Capri.breeze');
+  await writeFile(source, profile(2));
+  saveBreezeProfile(root, prepareBreezeProfile(source));
+  const device = modelDevice('vulkan', 2, 'AMD Radeon RX 7700 XT');
+  let visible = [device];
+  let backend = 'Vulkan0';
+  let expectedMask = '2';
+  let runs = 0;
+  const native = new BreezeVoice({
+    root,
+    installed: () => ({ executable: 'fixture-cli.exe', model: 'fixture.gguf', cwd: root }),
+    probe: async () => visible,
+    run: async (_file, args, { env }) => {
+      runs++;
+      assert.equal(env.GGML_VK_VISIBLE_DEVICES, expectedMask);
+      assert.equal(args.includes('--cpu'), false);
+      await writeFile(args[args.indexOf('--output') + 1], wave());
+      return {
+        stdout: `backend: ${backend}, sample rate: 24000\r\n`,
+        stderr: 'ggml_vulkan: 0 = AMD Radeon RX 7700 XT (AMD) | uma: 0 | fp16: 1\r\n',
+      };
+    },
+  });
+  saveModelDevices(root, { language: 'auto', voice: 'cpu' });
+  saveBreezeDevice(root, device.id);
+  assert.equal((await native.synthesize({ text: 'Hello' })).ok, true);
+  backend = 'CPU';
+  await assert.rejects(native.synthesize({ text: 'Hello' }), /could not synthesize/);
+  assert.equal(runs, 2);
+  visible = [];
+  await assert.rejects(native.synthesize({ text: 'Hello' }), /unavailable/);
+  assert.equal(runs, 2);
+  saveBreezeDevice(root, 'auto');
+  expectedMask = undefined;
+  assert.equal((await native.synthesize({ text: 'Hello' })).ok, true);
+  assert.equal(runs, 3);
 });

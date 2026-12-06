@@ -94,6 +94,7 @@ export class ActionBroker {
       ...(setting ? { setting } : {}),
       ...([
         'DESKTOP_PERMISSION_REQUIRED',
+        'APPLICATION_ACCESS_PAUSED',
         'missing_app_id',
         'unknown_app_id',
         'window_changed',

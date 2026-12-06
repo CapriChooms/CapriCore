@@ -7,6 +7,10 @@ import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { personaPrompt } from '../packages/runtime/src/context.mjs';
 import {
+  johnnyPackPersonality,
+  previousJohnnyDefaults,
+} from '../packages/runtime/src/character-context.mjs';
+import {
   readCommunicationStyle,
   readCommunicationSelection,
   saveCommunicationStyle,
@@ -23,6 +27,7 @@ import { EXPERIMENTAL_REPOSITORY } from '../packages/updater/src/releases.mjs';
 import { listReleases } from '../packages/updater/src/github.mjs';
 import { visuallySleeping } from '../apps/desktop/sleep-service.mjs';
 import { PresenceModel } from '../apps/desktop/renderer/presence-model.mjs';
+import { needsArtwork } from './artwork.mjs';
 
 const parent = path.join(root, '.runtime/v036-unit');
 mkdirSync(parent, { recursive: true });
@@ -59,6 +64,8 @@ test('each saved communication style reaches the next shared persona without rew
     assert.ok(prompt.includes('COMMUNICATION STYLE: ' + style));
     assert.ok(prompt.includes('one or two short sentences'));
     assert.ok(prompt.includes('My custom character stays editable.'));
+    assert.match(prompt, /Use fresh wording for the actual topic of each turn/);
+    assert.doesNotMatch(prompt, /The rain stopped|Good timing\. You might make it home dry\./);
     assert.equal(
       readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'),
       'My custom character stays editable.',
@@ -80,6 +87,55 @@ test('desktop prompt previews use unsaved text and style without touching the wo
   assert.match(persisted, /Saved personality\./);
   assert.match(persisted, /COMMUNICATION STYLE: business/);
 });
+test('Johnny’s character-specific styles apply immediately and leave other profiles alone', () => {
+  const workspace = folder();
+  const personality = 'My custom character profile.';
+  savePersonality(workspace, personality);
+  const johnny = { workspace, characterId: 'johnny', characterName: 'Johnny Silverhand' };
+  const capri = { workspace, characterId: 'capri', characterName: 'Capri' };
+  assert.match(personaPrompt(johnny), /usual intensity: cocky, blunt and fiercely independent/);
+  for (const [style, delivery] of Object.entries({
+    romantic: /rough-edged warmth/,
+    business: /Start with a clear decision/,
+    wild: /with a live mic/,
+    neutral: /usual intensity/,
+  })) {
+    saveCommunicationStyle(workspace, style);
+    const prompt = personaPrompt(johnny, { prioritizeStyle: true });
+    assert.match(prompt, delivery);
+    assert.ok(prompt.indexOf('COMMUNICATION STYLE: ' + style) < prompt.indexOf(personality));
+    assert.ok(!prompt.includes('The rain stopped'));
+    assert.ok(personaPrompt(capri).includes(COMMUNICATION_STYLES[style]));
+  }
+  assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), personality);
+});
+test(
+  'existing Johnny packs use the new factory personality and custom edits survive migration',
+  { skip: needsArtwork('assets/character-sources/johnny/Personality/default.md') },
+  () => {
+    const workspace = folder();
+    const shipped = readFileSync(
+      new URL('../assets/character-sources/johnny/Personality/default.md', import.meta.url),
+      'utf8',
+    ).trim();
+    const factory = johnnyPackPersonality(shipped);
+    assert.notEqual(factory, shipped);
+    assert.match(factory, /loud-mouthed rocker/);
+    savePersonality(workspace, shipped);
+    const options = {
+      backupDirectory: folder(),
+      factory,
+      previousDefaults: previousJohnnyDefaults,
+    };
+    const result = initializePersonality(workspace, options);
+    assert.equal(readFileSync(path.join(result.backup, 'PERSONALITY.md'), 'utf8'), shipped);
+    assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), factory);
+    const edited = shipped + '\n\nOwner edits.';
+    savePersonality(workspace, edited);
+    assert.equal(initializePersonality(workspace, options).created, false);
+    assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), edited);
+  },
+);
 test('changing style preserves older dialogue as facts without using it as assistant examples', () => {
   const workspace = folder();
   savePersonality(workspace, 'An editable character profile. '.repeat(180));

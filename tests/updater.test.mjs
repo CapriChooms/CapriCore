@@ -638,6 +638,48 @@ test('a voice runtime profile update repairs an existing voice environment throu
   );
 });
 
+test('a Qwen lock update repairs installed environments and rolls back a failed repair', async () => {
+  for (const failing of [false, true]) {
+    const plan = fixture();
+    put(plan.source, 'config/requirements-qwen-tts.lock', 'locked fixture');
+    const files = sourceFiles(plan.source).map((name) => {
+      const bytes = readFileSync(path.join(plan.source, name));
+      return { path: name, bytes: bytes.length, sha256: digest(bytes) };
+    });
+    writeJsonAtomic(path.join(plan.source, 'SOURCE_MANIFEST.json'), { schemaVersion: 1, files });
+    const cpu = '.runtime/qwen-tts-venv/Scripts/python.exe';
+    const cuda = '.runtime/qwen-tts-cuda-venv/Scripts/python.exe';
+    put(plan.root, cpu, 'old CPU environment');
+    put(plan.root, cuda, 'old CUDA environment');
+    const calls = [];
+    const updated = applyUpdate(plan, {
+      register: false,
+      execute: async (_program, args) => {
+        if (!args.some((arg) => arg.endsWith('setup-qwen-tts.ps1'))) return;
+        const gpu = args.includes('-Cuda');
+        assert.ok(args.includes('-DependenciesOnly'));
+        if (gpu) assert.ok(args.includes('-Russian'));
+        const interpreter = gpu ? cuda : cpu;
+        assert.equal(existsSync(path.join(plan.root, interpreter)), false);
+        calls.push(interpreter);
+        put(plan.root, interpreter, 'rebuilt fixture');
+        if (gpu && failing) throw Error('unavailable GPU dependencies');
+      },
+    });
+    if (failing) await assert.rejects(updated, /previous source files were restored/i);
+    else await updated;
+    assert.deepEqual(calls, [cpu, cuda]);
+    assert.equal(
+      readFileSync(path.join(plan.root, cpu), 'utf8'),
+      failing ? 'old CPU environment' : 'rebuilt fixture',
+    );
+    assert.equal(
+      readFileSync(path.join(plan.root, cuda), 'utf8'),
+      failing ? 'old CUDA environment' : 'rebuilt fixture',
+    );
+  }
+});
+
 test('an interrupted source transaction recovers before retrying the update', async () => {
   const plan = fixture(),
     id = randomUUID(),

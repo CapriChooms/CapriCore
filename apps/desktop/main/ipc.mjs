@@ -12,6 +12,8 @@ export function createIpcHandler(
     settingsUrl,
     settingsChannels = [],
     revisionReaders = {},
+    epoch = () => 0,
+    changing = () => false,
   },
 ) {
   const writes = new Map();
@@ -37,10 +39,24 @@ export function createIpcHandler(
         event.senderFrame.url !== expectedUrl
       )
         throw new Error('Untrusted IPC sender');
+      if (
+        changing() &&
+        ![
+          'capri:bootstrap',
+          'capri:characters',
+          'capri:avatar-ready',
+          'capri:avatar-frame-ready',
+          'capri:avatar-failed',
+        ].includes(channel)
+      )
+        return false;
       if (role === 'settings' && revisionReaders[channel]) {
+        const requestEpoch = epoch();
         const task = Promise.resolve(writes.get(channel))
           .catch(() => {})
           .then(async () => {
+            if (changing() || epoch() !== requestEpoch)
+              throw new Error('The active character changed. Reopen these settings.');
             if (!value || value.expectedRevision !== settingsVersion(revisionReaders[channel]()))
               throw new Error('Settings changed elsewhere. Apply or discard your draft.');
             await callback(value.payload, { role });

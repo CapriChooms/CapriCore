@@ -397,6 +397,10 @@ internal static class CapriDesktopTeleport {
 
     [STAThread]
     private static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "--protocol-version") {
+            Console.WriteLine("capri-teleport/1");
+            return 0;
+        }
         if (args.Length != 2 || !Regex.IsMatch(args[1], @"\A[0-9a-f]{32}\z")) return 1;
         string pipeName = "Capri.DesktopTeleport." + args[1];
         if (args[0] == "--watch") return Watch(pipeName);

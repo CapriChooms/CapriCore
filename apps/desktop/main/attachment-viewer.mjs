@@ -15,7 +15,7 @@ export class AttachmentViewer {
   async open(id) {
     if (typeof id !== 'string' || !ATTACHMENT_ID.test(id)) return false;
     const metadata = this.history.metadata(id);
-    if (!metadata?.preview || !this.history.read(id, 'preview')) return false;
+    if (!metadata?.preview || !this.history.previewFile(id, 'preview')) return false;
     this.close();
     const revision = this.revision;
     const owner = this.getOwner();
@@ -67,7 +67,7 @@ export class AttachmentViewer {
     try {
       await view.loadURL(URL);
       if (revision !== this.revision || view.isDestroyed() || this.window !== view) return false;
-      if (!this.history.read(id, 'preview')) {
+      if (!this.history.metadata(id)?.preview) {
         this.close();
         return false;
       }
@@ -94,7 +94,7 @@ export class AttachmentViewer {
     }
   }
   closeIfUnavailable() {
-    if (this.id && !this.history.read(this.id, 'preview')) this.close();
+    if (this.id && !this.history.previewFile(this.id, 'preview')) this.close();
   }
   close() {
     this.revision++;

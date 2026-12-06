@@ -98,6 +98,50 @@ function projectPath(value) {
   return value.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '');
 }
 
+// Only retain a literal editor destination from an owner command. Quoted prose
+// is consumed as a whole so examples and excerpts cannot request editor input.
+function requestedEditorLocation(goal) {
+  const clauses =
+    /"[^"\r\n]*"|`[^`\r\n]*`|«[^»\r\n]*»|(?:^|(?<=[.!?;])\s+|(?<![\p{L}\p{N}_])(?:then|finally|затем|в конце|после этого)\s+)(?:(?:please|пожалуйста),?\s+)?(?:open|открой(?:те)?)\s+(?<file>"[^"\r\n]{1,2048}"|`[^`\r\n]{1,2048}`|«[^»\r\n]{1,2048}»|[\p{L}\p{N}_@./\\+-]{1,2048}?)(?:\s+(?:at line|on line|на строк[еу])\s+(?<line>[1-9]\d{0,7})(?:,?\s+(?:column|столбец|позици[ию])\s+(?<column>[1-9]\d{0,5}))?)?(?:\s+(?:in (?:the )?(?:(?:selected|chosen) )?editor|в (?:(?:выбранном|указанном) )?редакторе))?(?=$|[.!?;](?:\s|$))/giu;
+  const targets = [...goal.matchAll(clauses)]
+    .map(({ groups }) => groups)
+    .filter(({ file }) => file);
+  if (targets.length !== 1) return null;
+  const { file, line, column } = targets[0];
+  const path = projectPath(file.replace(/^["`«]|["`»]$/gu, ''));
+  if (!path || path.startsWith('/') || path.includes(':') || path.split('/').includes('..'))
+    return null;
+  // An unquoted word such as "settings" isn't an unambiguous project file.
+  if (file === path && !/\.[\p{L}\p{N}_+-]+$/u.test(path)) return null;
+  const location = {
+    path,
+    ...(line && { line: Number(line) }),
+    ...(column && { column: Number(column) }),
+  };
+  if (
+    location.line > locationFields.line.maximum ||
+    location.column > locationFields.column.maximum
+  )
+    return null;
+  return location;
+}
+
+function sameEditorPath(left, right) {
+  if (typeof left !== 'string') return false;
+  const normalized = projectPath(left);
+  return process.platform === 'win32'
+    ? normalized.toLowerCase() === right.toLowerCase()
+    : normalized === right;
+}
+
+function matchesEditorLocation(location, requested) {
+  return (
+    sameEditorPath(location?.path, requested.path) &&
+    (requested.line === undefined || location.line === requested.line) &&
+    (requested.column === undefined || location.column === requested.column)
+  );
+}
+
 function replaceExcerpt(source, oldText, newText) {
   const offset = source.indexOf(oldText);
   const crlf = source.includes('\r\n') && !source.replaceAll('\r\n', '').includes('\n');
@@ -243,6 +287,7 @@ export class CodingAgent {
     const changes = new Map();
     const reads = new Map();
     const taskResults = new Map();
+    const requiredEditorLocation = requestedEditorLocation(goal);
     const project = await this.service.execute({ action: 'status' }, signal);
     const editorContext = bridge ? await this.service.activeContext?.(signal) : null;
     const contextTokens = Number.isSafeInteger(this.params.num_ctx) ? this.params.num_ctx : 16384;
@@ -265,7 +310,27 @@ export class CodingAgent {
     let plan = [],
       failures = 0,
       revision = 0,
+      editorLocation = null,
       latestTest;
+
+    const recordEditorLocation = async (args, result) => {
+      if (result?.opened !== true || !sameEditorPath(result.path, args.path))
+        throw Error('The selected editor did not confirm the project file.');
+      const location = { path: args.path, line: args.line ?? 1, column: args.column ?? 1 };
+      if (requiredEditorLocation && matchesEditorLocation(location, requiredEditorLocation)) {
+        // The live editor bridge reports the real selection. CLI adapters can
+        // confirm only that they accepted the requested file and arguments.
+        if (bridge && result.line === undefined) {
+          const { active } = (await this.service.activeContext?.(signal)) ?? {};
+          signal?.throwIfAborted();
+          if (!matchesEditorLocation(active, requiredEditorLocation))
+            throw Error('The selected editor did not confirm the requested file location.');
+        } else if (result.line !== location.line || result.column !== location.column) {
+          throw Error('The selected editor did not confirm the requested file location.');
+        }
+        editorLocation = location;
+      }
+    };
 
     const tests = () => {
       const current = [...taskResults.values()].filter((result) => result.revision === revision);
@@ -292,8 +357,9 @@ export class CodingAgent {
         changes: applied.map(({ path }) => path),
         files: applied,
         steps,
-        verified: verification.state === 'passed',
+        verified: verification.state === 'passed' && (!requiredEditorLocation || !!editorLocation),
         verification,
+        ...(requiredEditorLocation && { editorLocation }),
         blocked,
       };
     };
@@ -312,6 +378,7 @@ export class CodingAgent {
             plan,
             recentActions: recentActions(history, historyBudget),
             changedFiles: [...changes.keys()].slice(-40),
+            ...(requiredEditorLocation && { requestedFinalEditorLocation: requiredEditorLocation }),
             latestVerification: latestTest && {
               ...latestTest,
               current: latestTest.revision === revision,
@@ -348,6 +415,23 @@ export class CodingAgent {
           if (++failures >= maxFailures) return report(error, index, true);
           continue;
         }
+        if (requiredEditorLocation && !editorLocation) {
+          // Finish only after the owner-requested final location is handled.
+          // No navigation is inferred from model text, plans or file content.
+          const args = { action: 'open', ...requiredEditorLocation };
+          this.emit({ type: 'coding.progress', step, phase: args.action, path: args.path });
+          try {
+            const result = await this.service.execute(args, signal);
+            signal?.throwIfAborted();
+            if (this.service.config?.workspace !== workspace)
+              return report('Project access changed while Coding mode was working.', step, true);
+            await recordEditorLocation(args, result);
+          } catch (error) {
+            signal?.throwIfAborted();
+            return report(safeError(error), step, true);
+          }
+          return report(summary, step);
+        }
         return report(summary, index);
       }
       const publicAction = { action: args.action, path: args.path, task: args.task };
@@ -375,11 +459,19 @@ export class CodingAgent {
             reads.delete(safePath);
             return file;
           });
-          if (files.length) revision++;
+          if (files.length) {
+            revision++;
+            editorLocation = null;
+          }
           result = { files, ...(applied.error && { error: applied.error }) };
           if (files.length)
             this.emit({ type: 'coding.progress', step, phase: 'applied', summary, files });
-        } else result = await this.service.execute(args, signal);
+        } else {
+          if (args.action === 'open' || args.action === 'run_task') editorLocation = null;
+          result = await this.service.execute(args, signal);
+          if (requiredEditorLocation && args.action === 'open')
+            await recordEditorLocation(args, result);
+        }
         const { hash, ...visible } = result ?? { available: false };
         const truncated = typeof visible.text === 'string' && visible.text.length > textLimit;
         if (args.action === 'read' && hash)

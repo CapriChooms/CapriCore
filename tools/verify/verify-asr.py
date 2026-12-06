@@ -3,6 +3,7 @@
 import sys as _capri_sys
 from pathlib import Path as _CapriPath
 _capri_sys.path.insert(0, str(_CapriPath(__file__).resolve().parents[2]))
+import argparse
 import json
 import os
 import re
@@ -16,15 +17,26 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-if '--ru' in sys.argv:
+arguments = argparse.ArgumentParser(description=__doc__)
+arguments.add_argument('--ru', action='store_true')
+arguments.add_argument('--reference', type=Path)
+arguments.add_argument('--runtime-root', type=Path, default=ROOT)
+args = arguments.parse_args()
+if args.ru:
     os.environ['CAPRI_ASR_LANGUAGE'] = 'ru'
+from integrations import multilingual
+from integrations.asr_runtime import model
 from integrations.asr_runtime.model import Recognizer, SpeechDetector, settings
 from integrations.asr_runtime.recognition import RecognitionSession, RecognitionQueue
 
+model.ROOT = multilingual.ROOT = args.runtime_root.resolve(strict=True)
 config = settings()
 config['wakeWord']['enabled'] = False
 language = config['language']
-reference = ROOT / '.runtime/asr-verification' / ('russian-reference.wav' if language == 'ru' else 'english-reference.wav')
+reference = args.reference or (
+    ROOT / '.runtime/asr-verification' /
+    ('russian-reference.wav' if language == 'ru' else 'english-reference.wav')
+)
 with wave.open(str(reference), 'rb') as source:
     assert source.getnchannels() == 1 and source.getsampwidth() == 2
     rate = source.getframerate()

@@ -5,10 +5,9 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { root } from '../../runtime/src/host/paths.mjs';
 import { readJson } from './policy.mjs';
-import {
-  ACTIVE_STARTUP_INTRO,
-  startupIntroSourceFiles,
-} from '../../../apps/desktop/startup-intro-assets.mjs';
+import { isCharacterSource } from '../../characters/src/sources.mjs';
+export const characterOnlySource = (name) =>
+  name !== 'assets/default/hanging-cels/geometry.json' && isCharacterSource(name);
 const directories = [
   'apps',
   'packages',
@@ -55,7 +54,7 @@ export function sourceFiles(sourceRoot = root) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name),
         name = path.relative(sourceRoot, file).split(path.sep).join('/');
-      if (forbiddenSource.test(name)) continue;
+      if (forbiddenSource.test(name) || characterOnlySource(name)) continue;
       if (entry.isSymbolicLink()) throw new Error('A source export cannot follow a link: ' + name);
       if (entry.isDirectory()) walk(file);
       else if (entry.isFile()) result.push(name);
@@ -70,40 +69,6 @@ export function sourceFiles(sourceRoot = root) {
     }
     walk(path.join(sourceRoot, name));
   }
-  // Export only reviewed runtime frames. Authoring references, rejected walking
-  // frames, previous revisions and generation metadata never enter the release.
-  for (const [spriteCatalog, spriteFolder] of [
-    ['assets/capri/sprites/v1/runtime-sprite-set.json', 'assets/capri/sprites/v1'],
-    ['assets/capri/sprites/poses-v2/runtime-poses.json', 'assets/capri/sprites/poses-v2/PNG'],
-  ]) {
-    const catalogFile = path.join(sourceRoot, spriteCatalog);
-    if (!existsSync(catalogFile)) continue;
-    if (!lstatSync(catalogFile).isFile() || lstatSync(catalogFile).isSymbolicLink())
-      throw new Error('Runtime sprite catalogues must be regular files');
-    let current = sourceRoot;
-    for (const segment of spriteFolder.split('/')) {
-      current = path.join(current, segment);
-      if (lstatSync(current).isSymbolicLink())
-        throw new Error('Runtime sprites cannot follow a directory link');
-    }
-    const catalog = JSON.parse(readFileSync(catalogFile, 'utf8'));
-    result.push(spriteCatalog);
-    for (const sprite of catalog.sprites) {
-      if (
-        !/^[a-z0-9_-]+\.png$/i.test(sprite.file) ||
-        /walk/i.test(sprite.kind ?? '') ||
-        /walk/i.test(sprite.pose ?? '')
-      )
-        throw new Error('Unapproved runtime sprite in the release catalog');
-      const name = spriteFolder + '/' + sprite.file;
-      if (
-        !lstatSync(path.join(sourceRoot, name)).isFile() ||
-        lstatSync(path.join(sourceRoot, name)).isSymbolicLink()
-      )
-        throw new Error('Runtime sprites must be regular files');
-      result.push(name);
-    }
-  }
   for (const name of [
     ...rootFiles,
     ...readdirSync(sourceRoot).filter((name) => name.endsWith('.cmd')),
@@ -114,8 +79,6 @@ export function sourceFiles(sourceRoot = root) {
       throw new Error('A source export cannot follow a file link: ' + name);
     if (lstatSync(file).isFile()) result.push(name);
   }
-  if (existsSync(path.join(sourceRoot, ACTIVE_STARTUP_INTRO)))
-    result.push(...startupIntroSourceFiles(sourceRoot));
   return [...new Set(result)].sort();
 }
 
@@ -124,7 +87,10 @@ export async function verifySetupPayload(sourceRoot, signal) {
   const manifest = path.join(sourceRoot, 'SOURCE_MANIFEST.json');
   let expected;
   if (existsSync(manifest)) {
-    const pinned = readJson(manifest, 2 * 1024 ** 2).files;
+    const metadata = readJson(manifest, 2 * 1024 ** 2);
+    if (![1, 2].includes(metadata.schemaVersion) || !Array.isArray(metadata.files))
+      throw new Error('Invalid source payload manifest');
+    const pinned = metadata.files;
     expected = new Map(pinned.map(({ path: name, sha256 }) => [name, sha256]));
     const actual = new Set(names);
     const missing = [...expected.keys()].filter((name) => !actual.has(name));
@@ -158,12 +124,14 @@ export async function verifySetupPayload(sourceRoot, signal) {
         break;
       } catch (error) {
         // A scanner can hold an extracted file briefly. Keep verification mandatory.
-        if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code))
+        if (process.platform !== 'win32' || !['ENOENT', 'EPERM', 'EACCES', 'EBUSY'].includes(error.code))
           throw error;
         if (attempt >= backoff.length)
           throw Object.assign(
             new Error(
-              `Cannot read source payload file ${name} (${error.code}). The file may be in use or blocked by Windows.`,
+              error.code === 'ENOENT'
+                ? `Source payload file disappeared during verification: ${name}. Retry with a freshly downloaded Setup. If Windows Security or your antivirus reports a detection, check its protection history.`
+                : `Cannot read source payload file ${name} (${error.code}). The file may be in use or blocked by Windows.`,
               { cause: error },
             ),
             { code: error.code },

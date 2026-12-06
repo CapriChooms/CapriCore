@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { VOICE_VOLUME_DEFAULT } from './voice-volume.mjs';
+import { revealPanel } from './panel-reveal.mjs';
 
 export class VoiceVolumeMenu {
   constructor({ button, api, ui, player, onError, onLayout }) {
@@ -116,11 +117,13 @@ export class VoiceVolumeMenu {
   open(pinned = false) {
     clearTimeout(this.hoverTimer);
     if (!this.available) return;
+    const opening = this.menu.hidden;
     this.pinned ||= pinned;
     this.menu.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     this.render();
     this.position();
+    if (opening && !this.menu.hidden) revealPanel(this.menu, { duration: 160 });
     if (pinned) this.slider.focus({ preventScroll: true });
   }
 

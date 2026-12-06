@@ -1,31 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import languages from '../apps/shared/languages.json' with { type: 'json' };
 import {
   AvatarClickReactions,
-  avatarClickCue,
   avatarClickGenerator,
 } from '../apps/desktop/avatar-click-reactions.mjs';
+import { avatarTapApology, avatarTapLine } from '../apps/desktop/avatar-tap-dialogue.mjs';
 import { spritePressKind } from '../apps/desktop/geometry.mjs';
 import {
   avatarBodyPartAt,
   avatarSeatHinge,
   avatarSeatSwing,
 } from '../apps/desktop/avatar-body-regions.mjs';
-
-test('local cues cover all speech languages and respond to mood without using the model', () => {
-  for (const { id } of languages.filter(({ speech }) => speech)) {
-    const tones = ['affectionate', 'curious', 'neutral', 'boundary'];
-    assert.equal(new Set(tones.map((tone) => avatarClickCue(tone, 'happy', id))).size, 4);
-    assert.ok(tones.every((tone) => avatarClickCue(tone, 'happy', id)));
-    assert.notEqual(
-      avatarClickCue('affectionate', 'happy', id),
-      avatarClickCue('affectionate', 'annoyed', id),
-    );
-  }
-  assert.equal(avatarClickCue('boundary', 'happy', 'off'), '');
-});
 
 test('body hits follow the actual sprite coordinates across scale, crop and seated poses', () => {
   const opaque = { alpha: new Uint8Array([255]), imageSize: { width: 1, height: 1 } };
@@ -116,8 +102,7 @@ test('only the tenth consecutive tap on the same area starts one model response'
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   const prompts = [],
     replies = [],
-    impacts = [],
-    cues = [];
+    impacts = [];
   const reactions = new AvatarClickReactions({
     now: Date.now,
     allowed: () => true,
@@ -128,11 +113,9 @@ test('only the tenth consecutive tap on the same area starts one model response'
     },
     deliver: (reply) => replies.push(reply),
     onPress: (event) => impacts.push(event),
-    speakCue: (tone) => cues.push(tone),
   });
   reactions.press({ part: 'head' });
   t.mock.timers.tick(500);
-  assert.deepEqual(cues, ['affectionate']);
   for (let i = 0; i < 9; i++) reactions.press({ part: 'left-foot' });
   assert.deepEqual(prompts, []);
   reactions.press({ part: 'left-foot' });
@@ -169,6 +152,143 @@ test('clicks on a different area and gaps above the configured value reset the s
   await Promise.resolve();
   assert.deepEqual(prompts, [{ gesture: 'many', headpat: true, mood: 'welcoming', variation: 0 }]);
   reactions.cancel();
+});
+
+test('successive taps use the model at each qualified level and keep character boundaries independent', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  let character = 'capri';
+  let localAvailable = true;
+  const generated = {
+    capri: [
+      'Could you ease up on my sleeve?',
+      'Enough with the tapping already.',
+      'I need some space. Say sorry and we can talk.',
+    ],
+    johnny: [
+      'You just about knocked my vest loose.',
+      'I told you, hands off.',
+      'I’m taking a break. Say sorry when you’re ready.',
+    ],
+  };
+  const generations = [];
+  const stages = [],
+    replies = [];
+  const reactions = new AvatarClickReactions({
+    now: Date.now,
+    character: () => character,
+    allowed: ({ local } = {}) => !local || localAvailable,
+    line: (level) => avatarTapLine(character, 'en', level),
+    mood: () => 'neutral',
+    generate: async ({ level = 1, recent = [] }) => {
+      generations.push({ character, level, recent });
+      return generated[character][level - 1];
+    },
+    onLevel: ({ count, level }) => stages.push([character, level, count]),
+    deliver: ({ text }) => replies.push(text),
+  });
+  const press = (part, times) => {
+    for (let tap = 0; tap < times; tap++) reactions.press({ part });
+  };
+  press('left-arm', 10);
+  await Promise.resolve();
+  assert.equal(replies[0], generated.capri[0]);
+  t.mock.timers.tick(6_000); // A spoken reply can outlast the normal tap gap.
+  localAvailable = false;
+  press('left-arm', 20);
+  assert.deepEqual(stages, [['capri', 1, 10]]);
+  localAvailable = true;
+  t.mock.timers.tick(150);
+  await Promise.resolve();
+  assert.deepEqual(stages.at(-1), ['capri', 2, 30]);
+  assert.equal(reactions.level, 0);
+  t.mock.timers.tick(900);
+  await Promise.resolve();
+  assert.deepEqual(stages.at(-1), ['capri', 3, 30]);
+  assert.equal(reactions.level, 3);
+  assert.deepEqual(
+    generations.map(({ level }) => level),
+    [1, 2, 3],
+  );
+  assert.deepEqual(generations.at(-1).recent, generated.capri.slice(0, 2));
+  reactions.cancel();
+  press('left-arm', 40);
+  assert.equal(replies.length, 3, 'Sulk does not spam repeated dialogue');
+
+  character = 'johnny';
+  assert.equal(reactions.level, 0);
+  press('chest', 10);
+  await Promise.resolve();
+  press('chest', 6);
+  await Promise.resolve();
+  assert.deepEqual(stages.at(-1), ['johnny', 2, 16]);
+  t.mock.timers.tick(900);
+  press('chest', 6);
+  await Promise.resolve();
+  assert.deepEqual(stages.at(-1), ['johnny', 3, 22]);
+  assert.equal(replies.at(-1), generated.johnny[2]);
+  assert.deepEqual(generations[3].recent, []);
+  assert.equal(reactions.forgive(), true);
+  assert.equal(reactions.level, 0);
+  character = 'capri';
+  assert.equal(reactions.level, 3);
+  assert.equal(reactions.forgive(), true);
+  assert.deepEqual(stages.at(-1), ['capri', 0, 30]);
+  assert.equal(reactions.level, 0);
+});
+
+test('rejects repeated or missing model lines without publishing a first-level fallback', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const replies = [],
+    requests = [];
+  const output = ['Easy with the arm.', 'Easy with the arm!', '', 'Careful with the silver.'];
+  const reactions = new AvatarClickReactions({
+    now: Date.now,
+    allowed: () => true,
+    mood: () => null,
+    cooldownMs: 0,
+    partCooldownMs: 0,
+    line: (level) => avatarTapLine('johnny', 'en', level),
+    generate: async (cue) => {
+      requests.push(cue);
+      return output.shift();
+    },
+    deliver: (reply) => replies.push(reply.text),
+  });
+  for (let group = 0; group < 4; group++) {
+    for (let i = 0; i < 10; i++) reactions.press({ part: 'left-arm' });
+    await Promise.resolve();
+    reactions.cancel();
+  }
+  assert.equal(requests.length, 4);
+  assert.deepEqual(requests[1].recent, ['Easy with the arm.']);
+  assert.deepEqual(replies, ['Easy with the arm.', 'Careful with the silver.']);
+});
+
+test('an apology can be addressed to the avatar and requires a direct statement', () => {
+  for (const phrase of [
+    'Sorry.',
+    'My bad, Johnny.',
+    'I apologize for poking you.',
+    'Капри, прости.',
+    'Извини, что я так много нажимал.',
+    'Pardon !',
+    'Desculpa',
+    '对不起。',
+    'ごめんなさい',
+    '미안해요',
+  ])
+    assert.ok(avatarTapApology(phrase), phrase);
+  for (const phrase of [
+    'Don’t say sorry.',
+    'What if I apologize?',
+    'Sorry?',
+    'I’m not sorry.',
+    'Say “sorry” for me.',
+    'Sorry, but no.',
+    'Не говори «прости».',
+  ])
+    assert.ok(!avatarTapApology(phrase), phrase);
+  assert.match(avatarTapLine('capri', 'custom', 3), /“sorry”/u);
 });
 
 test('busy, cancelled and expired click reactions cannot interrupt or emit stale text', async (t) => {
@@ -218,7 +338,6 @@ test('sleeping taps remain quiet and the tenth mixed-area tap wakes once before 
   const waking = Promise.withResolvers();
   const generating = Promise.withResolvers();
   const wakeSignals = [],
-    cues = [],
     impacts = [],
     prompts = [],
     replies = [];
@@ -239,7 +358,6 @@ test('sleeping taps remain quiet and the tenth mixed-area tap wakes once before 
       return generating.promise;
     },
     onPress: (impact) => impacts.push(impact),
-    speakCue: (...args) => cues.push(args),
     deliver: (reply) => replies.push(reply),
     wakeTimeoutMs: 1000,
     timeoutMs: 20,
@@ -249,7 +367,6 @@ test('sleeping taps remain quiet and the tenth mixed-area tap wakes once before 
   t.mock.timers.tick(500);
   assert.deepEqual(wakeSignals, []);
   assert.deepEqual(impacts, []);
-  assert.deepEqual(cues, []);
   reactions.press({ part: 'head' });
   assert.equal(wakeSignals.length, 1);
   for (let i = 0; i < 30; i++) reactions.press({ part: parts[i % parts.length] });
@@ -258,7 +375,6 @@ test('sleeping taps remain quiet and the tenth mixed-area tap wakes once before 
   assert.equal(wakeSignals[0].aborted, false, 'Cold wake does not spend the reaction deadline');
   assert.deepEqual(prompts, []);
   assert.deepEqual(impacts, []);
-  assert.deepEqual(cues, []);
   waking.resolve();
   for (let i = 0; i < 5; i++) await Promise.resolve();
   assert.equal(prompts.length, 1);
@@ -295,7 +411,6 @@ test('sleeping click sequences respect the configured gap and cannot wake throug
     },
     generate: () => assert.fail('A foreground task prevents a sleeping reaction'),
     onPress: () => assert.fail('Sleeping taps cannot show ordinary click effects'),
-    speakCue: () => assert.fail('Sleeping taps cannot play ordinary voice cues'),
     deliver: () => assert.fail('No reply can precede a successful wake'),
   });
   for (let i = 0; i < 10; i++) reactions.press({ part: 'head' });
@@ -313,11 +428,10 @@ test('sleeping click sequences respect the configured gap and cannot wake throug
   for (let i = 0; i < 5; i++) await Promise.resolve();
 });
 
-test('entering sleep suppresses an already queued voice cue and a late generated reply even when general availability stays true', async (t) => {
+test('entering sleep suppresses a late generated reply even when general availability stays true', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   let sleeping = false;
-  const cues = [],
-    replies = [];
+  const replies = [];
   const generating = Promise.withResolvers();
   const reactions = new AvatarClickReactions({
     now: Date.now,
@@ -325,13 +439,11 @@ test('entering sleep suppresses an already queued voice cue and a late generated
     allowed: () => true,
     mood: () => 'happy',
     generate: () => generating.promise,
-    speakCue: (...args) => cues.push(args),
     deliver: (reply) => replies.push(reply),
   });
   reactions.press({ part: 'head' });
   sleeping = true;
   t.mock.timers.tick(500);
-  assert.deepEqual(cues, [], 'An awake tap cannot speak its delayed cue after sleep begins');
   reactions.cancel();
   sleeping = false;
   for (let i = 0; i < 10; i++) reactions.press({ part: 'left-hand' });
@@ -475,7 +587,7 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   );
   const awakened = calls.at(-1).body;
   assert.deepEqual(awakened.tools, []);
-  assert.equal(awakened.messages.length, 2, 'A wake reaction never receives conversation history');
+  assert.equal(awakened.messages.length, 2);
   assert.match(awakened.messages[0].content, /sleep|asleep/iu);
   assert.match(awakened.messages[0].content, /annoy|irritat|grump/iu);
   assert.doesNotMatch(awakened.messages[0].content, /Favor an affectionate or playful response/iu);
@@ -491,8 +603,8 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   message = { content: 'x'.repeat(20000) };
   assert.equal(await generate(cue, { signal }), '');
   message = { content: 'Easy there, darling.' };
-  assert.equal(await generate(cue, { signal }), 'Да?');
-  assert.equal(await generate({ ...cue, awakened: true }, { signal }), 'Эй, ты меня разбудил!');
+  assert.equal(await generate(cue, { signal }), '');
+  assert.equal(await generate({ ...cue, awakened: true }, { signal }), '');
   conversation = 'fr';
   message = { content: 'Doucement, toi.' };
   assert.equal(await generate(cue, { signal }), 'Doucement, toi.');
@@ -501,4 +613,69 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   conversation = 'ja';
   assert.equal(await stale, '');
   assert.throws(() => avatarClickGenerator({ url: 'https://example.com' }), /loopback/);
+});
+
+test('tap inference uses only recent completed dialogue, the actual pose and recent lines to avoid', async () => {
+  let request;
+  let output = 'Careful, I need that arm for the guitar.';
+  const generate = avatarClickGenerator({
+    url: 'http://127.0.0.1:11434',
+    model: 'fixture',
+    characterName: () => 'Johnny Silverhand',
+    characterId: () => 'johnny',
+    history: () => [
+      {
+        turnId: 'private',
+        role: 'user',
+        status: 'complete',
+        text: 'PRIVATE SCREEN ITEM',
+        origin: { kind: 'screen' },
+      },
+      { turnId: 'private', role: 'assistant', status: 'complete', text: 'PRIVATE SCREEN REPLY' },
+      { turnId: 'leak', role: 'user', status: 'complete', text: 'A prior greeting' },
+      {
+        turnId: 'leak',
+        role: 'assistant',
+        status: 'complete',
+        text: 'fullComputerAccess and assorted stale internal data.',
+      },
+      {
+        turnId: 'guitar',
+        role: 'user',
+        status: 'complete',
+        text: 'Were you playing your guitar earlier?',
+      },
+      {
+        turnId: 'guitar',
+        role: 'assistant',
+        status: 'complete',
+        text: 'I was working out a riff.',
+      },
+      { turnId: 'active', role: 'user', status: 'complete', text: 'Do not quote a pending turn.' },
+      { turnId: 'active', role: 'assistant', status: 'streaming', text: 'RAW STREAM' },
+    ],
+    pose: () => 'Sitting on a desktop edge.',
+    fetchImpl: async (url, options) => {
+      request = JSON.parse(options.body);
+      return Response.json({ message: { content: output } });
+    },
+  });
+  const signal = new AbortController().signal;
+  const cue = { part: 'left-arm', gesture: 'many', level: 2, recent: ['Watch the arm.'] };
+  assert.equal(await generate(cue, { signal }), output);
+  assert.deepEqual(request.tools, []);
+  assert.match(request.messages[0].content, /You are Johnny Silverhand/);
+  assert.match(request.messages[0].content, /continued after you already reacted/);
+  assert.match(
+    request.messages[1].content,
+    /your left arm.*\n.*\n.*guitar.*working out a riff.*Watch the arm.*Sitting on a desktop edge/su,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(request),
+    /PRIVATE SCREEN|prior greeting|fullComputerAccess|pending turn|RAW STREAM/,
+  );
+  output = 'Watch the arm!';
+  assert.equal(await generate(cue, { signal }), '');
+  output = 'Looks like fullComputerAccess is ready.';
+  assert.equal(await generate(cue, { signal }), '');
 });

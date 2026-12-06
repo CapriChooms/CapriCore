@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src capri://desktop/capri-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src capri://desktop/ui-sounds/ capri://desktop/model/ capri://desktop/capri-wave.webp capri://desktop/mannequin-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     />
-    <title>Capri</title>
+    <title>CapriCore</title>
     <link rel="icon" type="image/svg+xml" href="/brand/capricore.svg" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="cyberpunk.css" />
@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="avatar-observation.css" />
     <link rel="stylesheet" href="update-notification.css" />
     <link rel="stylesheet" href="thinking-mode.css" />
+    <link rel="stylesheet" href="holiday-decor.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body
@@ -29,19 +30,9 @@
       <div id="window-shade" aria-hidden="true"></div>
       <header id="handle">
         <div class="identity" data-hit-region>
-          <span class="status-dot" aria-hidden="true"></span
-          ><strong id="capri-header-version" dir="ltr" data-untranslated></strong>
-          <button id="inference-label" type="button" data-untranslated hidden>
-            <span id="inference-name">
-              <span class="inference-name-track">
-                <span id="inference-mode"></span><bdi id="inference-detail"></bdi
-                ><bdi id="inference-model" hidden></bdi>
-              </span>
-            </span>
-          </button>
-          <button id="context-hud" type="button" data-memory="CTX" data-untranslated hidden>
-            <span>CTX</span><strong>—</strong>
-          </button>
+          <span class="status-dot" aria-hidden="true"></span>
+          <img class="toolbar-wordmark" src="/brand/capricore-wordmark.png" alt="CapriCore" draggable="false" data-untranslated />
+          <strong id="capri-header-version" dir="ltr" data-untranslated></strong>
         </div>
         <div class="window-actions" data-hit-region>
           <div class="toolbar-group" role="group" aria-label="Community">
@@ -78,6 +69,7 @@
           <div class="toolbar-group window-controls" role="group" aria-label="Window controls">
             <button
               id="presence-toggle"
+              data-sound-toggle
               type="button"
               aria-label="Keep Capri visible"
               aria-pressed="false"
@@ -113,7 +105,20 @@
         </div>
       </header>
       <nav id="quick-actions" aria-label="Quick actions" data-hit-region>
-        <span id="compact-status">CAPRI // <span data-signal-label>CONNECTING</span></span>
+        <div class="toolbar-readouts">
+          <button id="inference-label" class="toolbar-readout" type="button" data-untranslated hidden>
+            <span id="inference-name">
+              <span class="inference-name-track">
+                <span id="inference-mode"></span><bdi id="inference-detail"></bdi
+                ><bdi id="inference-model" hidden></bdi>
+              </span>
+            </span>
+          </button>
+          <button id="context-hud" class="toolbar-readout" type="button" data-memory="CTX" data-untranslated hidden>
+            <span>CTX</span><strong>—</strong>
+          </button>
+        </div>
+        <span id="compact-status"><span data-character-name data-untranslated>CAPRI</span> // <span data-signal-label>CONNECTING</span></span>
         <div
           class="toolbar-group conversation-actions"
           role="group"
@@ -121,6 +126,7 @@
         >
           <button
             id="microphone-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Enable microphone (English)"
             aria-pressed="false"
@@ -134,6 +140,7 @@
           </button>
           <button
             id="voice-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Mute Capri"
             aria-pressed="true"
@@ -149,6 +156,7 @@
           </button>
           <button
             id="music-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Music listening"
             title="Music listening"
@@ -275,6 +283,18 @@
       <div id="reply-slot">
         <section id="subtitle-stage" aria-label="Capri's subtitles">
           <button
+            id="subtitle-replay"
+            type="button"
+            data-hit-region
+            aria-label="Listen again"
+            title="Listen again"
+            hidden
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 8h3l4-4v12l-4-4H3zm10-2a6 6 0 0 1 0 8m2-10a9 9 0 0 1 0 12" />
+            </svg>
+          </button>
+          <button
             id="subtitle-collapse"
             type="button"
             data-hit-region
@@ -287,50 +307,60 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg>
           </button>
           <div id="subtitle-frame" data-panel-cut="12">
-            <div id="packet-context">
-              <span>YOU</span
-              ><span id="last-input" data-untranslated dir="auto">Connection established.</span>
-            </div>
-            <div class="packet-title"><strong>CAPRI</strong><span>INCOMING TRANSMISSION</span></div>
-            <div id="welcome"><p>Hey. I'm here.</p></div>
-            <div id="subtitle-content" dir="auto">
-              <p id="subtitle-text" aria-live="off" data-hit-region></p>
-              <nav
-                id="subtitle-controls"
-                dir="ltr"
-                aria-label="Subtitle playback"
-                data-hit-region
-                hidden
-              >
-                <button
-                  id="subtitle-previous"
-                  type="button"
-                  data-panel-cut="0"
-                  aria-label="Previous part of this reply"
-                  title="Previous part of this reply"
+            <div id="subtitle-scroll">
+              <div id="packet-context">
+                <span>YOU</span
+                ><span id="last-input" data-untranslated dir="auto">Connection established.</span>
+              </div>
+              <div class="packet-title"><strong data-character-name data-untranslated>CAPRI</strong><span>INCOMING TRANSMISSION</span></div>
+              <div id="welcome"><p>Hey. I'm here.</p></div>
+              <div id="subtitle-content" dir="auto">
+                <p id="subtitle-text" aria-live="off" data-hit-region></p>
+                <nav
+                  id="subtitle-controls"
+                  dir="ltr"
+                  aria-label="Subtitle playback"
+                  data-hit-region
+                  hidden
                 >
-                  ‹
-                </button>
-                <span id="subtitle-position" aria-live="off"></span>
-                <button
-                  id="subtitle-next"
-                  type="button"
-                  data-panel-cut="0"
-                  aria-label="Next part of this reply"
-                  title="Next part of this reply"
-                >
-                  ›
-                </button>
-              </nav>
+                  <button
+                    id="subtitle-previous"
+                    type="button"
+                    data-panel-cut="0"
+                    aria-label="Previous part of this reply"
+                    title="Previous part of this reply"
+                  >
+                    ‹
+                  </button>
+                  <span id="subtitle-position" aria-live="off"></span>
+                  <button
+                    id="subtitle-next"
+                    type="button"
+                    data-panel-cut="0"
+                    aria-label="Next part of this reply"
+                    title="Next part of this reply"
+                  >
+                    ›
+                  </button>
+                </nav>
+              </div>
+              <span id="subtitle-state" hidden></span>
             </div>
-            <span id="subtitle-state" hidden></span>
           </div>
+          <div
+            id="subtitle-resize"
+            role="separator"
+            tabindex="0"
+            aria-label="Resize reply"
+            aria-orientation="horizontal"
+            data-hit-region
+          ></div>
           <span class="reply-tail" aria-hidden="true"></span>
         </section>
       </div>
       <div id="portrait-panel" data-panel-cut="0" aria-hidden="true">
         <span class="portrait-status" data-panel-cut="0"
-          >CAPRI // <span data-signal-label>CONNECTING</span></span
+          ><span data-character-name data-untranslated>CAPRI</span> // <span data-signal-label>CONNECTING</span></span
         >
         <i class="frame-corner top-left"></i><i class="frame-corner top-right"></i
         ><i class="frame-corner bottom-left"></i><i class="frame-corner bottom-right"></i>
@@ -401,6 +431,30 @@
             <div class="notice-actions">
               <button id="notice-report" type="button">Report a bug</button>
               <button id="notice-dismiss" type="button">Dismiss</button>
+            </div>
+          </div>
+          <div id="character-graphics-warning" role="status" data-severity="warning"
+            data-hit-region data-panel-cut="10" hidden>
+            <span id="character-graphics-message" data-untranslated></span>
+            <div class="notice-actions">
+              <button id="character-graphics-restart" type="button">Try compatible 3D and restart</button>
+              <button id="character-graphics-report" type="button">Report a bug</button>
+              <button id="character-graphics-dismiss" type="button">Dismiss</button>
+            </div>
+          </div>
+          <div
+            id="voice-setup-warning"
+            role="status"
+            data-severity="warning"
+            data-hit-region
+            data-panel-cut="10"
+            hidden
+          >
+            <span>Voice unavailable</span>
+            <div class="notice-actions">
+              <button id="voice-setup-characters" type="button">Characters</button>
+              <button id="voice-setup-speech" type="button">Spoken replies</button>
+              <button id="voice-setup-dismiss" type="button">Dismiss</button>
             </div>
           </div>
           <div id="clip-result" role="status" data-hit-region data-panel-cut="8" hidden>
@@ -474,7 +528,7 @@
         </div>
         <div class="composer" data-hit-region data-panel-cut="12">
           <span class="prompt-mark" aria-hidden="true">⌁</span>
-          <label class="sr-only" for="message">Message Capri</label>
+          <label class="sr-only" for="message" data-untranslated>Message Capri</label>
           <div class="composer-entry">
             <textarea
               dir="auto"
@@ -482,6 +536,7 @@
               rows="1"
               maxlength="8000"
               placeholder="Talk to Capri…"
+              data-untranslated
               spellcheck="false"
             ></textarea>
             <div id="wake-feedback" role="status" aria-live="polite" aria-atomic="true" hidden>
@@ -499,6 +554,7 @@
           </button>
           <button
             id="coding-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Coding mode"
             aria-pressed="false"
@@ -510,6 +566,7 @@
           </button>
           <button
             id="thinking-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Thinking mode: Off"
             aria-pressed="false"
@@ -524,10 +581,11 @@
           </button>
           <button
             id="internet-toggle"
+            data-sound-toggle
             type="button"
-            aria-label="Internet mode: Off"
+            aria-label="Prioritize web search"
             aria-pressed="false"
-            title="Internet mode"
+            title="Prioritize web search"
             disabled
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -729,6 +787,7 @@
               Choose the language of Capri’s replies. Your conversation and memory stay shared when
               languages change. The interface language is separate.
             </p>
+            <button id="language-open-voice-models" type="button" hidden>Voice models</button>
           </section>
           <section class="settings-card" id="language-speech-controls" aria-label="Spoken voice">
             <label class="dimming-label" for="language-speech">Spoken voice</label>
@@ -747,6 +806,7 @@
               <button id="language-voice-cpu-alternative" type="button" hidden>
                 Choose a CPU voice
               </button>
+              <button id="language-open-voice-models-from-speech" type="button" hidden>Voice models</button>
             </div>
             <details id="language-install-details" class="settings-disclosure settings-help" hidden>
               <summary>Download details</summary>
@@ -805,8 +865,12 @@
             <div id="file-access-list"></div>
             <div class="settings-actions">
               <button id="file-access-add" type="button">Choose a folder…</button
+              ><button id="file-access-launch" type="button" hidden>Choose a launch-only location…</button
               ><button id="file-access-clear" type="button">Revoke all access</button>
             </div>
+            <p id="file-access-launch-help" class="settings-help" data-help-for="file-access-launch" hidden>
+              A launch-only location allows explicit requests to open a local .exe by its exact path.
+            </p>
             <p class="settings-help" data-help-for="file-access-add">
               Supported: list, find, read text, create files/folders, copy, move or rename files,
               and undo supported actions. Creating files never overwrites existing names. Replacing
@@ -1203,6 +1267,10 @@
         </div>
       </aside>
     </main>
+    <canvas id="holiday-decor" aria-hidden="true" hidden></canvas>
+    <button id="holiday-light-cycle" type="button" data-hit-region data-untranslated hidden>
+      <i aria-hidden="true"></i>
+    </button>
     <div
       id="capri-guide"
       role="dialog"

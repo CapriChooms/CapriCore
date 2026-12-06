@@ -7,10 +7,12 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FullComputerAccess } from '../apps/desktop/full-computer-access.mjs';
+import { youtubeMusicHomeDestination } from '../apps/desktop/browser-search-state.mjs';
 import { ComputerRequests } from '../apps/desktop/computer-requests.mjs';
 import { Confirmations } from '../apps/desktop/main/confirmations.mjs';
 import { ChatService } from '../apps/desktop/chat-service.mjs';
 import { computerToolSelector } from '../apps/desktop/computer-tool-selection.mjs';
+import { ComputerAgent } from '../apps/desktop/computer-agent.mjs';
 import { CompanionActions } from '../apps/desktop/companion-actions.mjs';
 import { CapriCore } from '../packages/core/src/index.mjs';
 import { registerActionToolSkills } from '../packages/skills/src/action-tools.mjs';
@@ -191,6 +193,66 @@ test('opening the YouTube home page takes the desktop route from chat and the te
   assert.equal(f.events.at(-1).assistant.text, 'Opened the requested page.');
 });
 
+test('YouTube Music home aliases are browser destinations and keep the existing access rules', () => {
+  const expected = 'https://music.youtube.com/';
+  const fullAccess = { fullComputerAccess: true };
+  for (const goal of [
+    'open yt music',
+    'Open YTMusic!',
+    'Open YouTube Music',
+    'Visit music.youtube.com.',
+    'Go to https://music.youtube.com/',
+    'Открой ютуб мьюзик.',
+  ]) {
+    assert.equal(youtubeMusicHomeDestination(computerTaskCommand(goal)), expected, goal);
+    assert.equal(ownerAppLaunch(goal), null, goal);
+    assert.deepEqual(computerModeRequest(goal, fullAccess), { enabled: true, run: true }, goal);
+    assert.equal(computerModeRequest(goal), null, goal);
+    assert.equal(ownerRequestsWeb(goal), true, goal);
+  }
+  const wrapped = 'Use my PC to open YT Music';
+  assert.equal(youtubeMusicHomeDestination(computerTaskCommand(wrapped)), expected);
+  assert.deepEqual(computerModeRequest(wrapped), { enabled: true, run: true });
+  assert.equal(ownerRequestsWeb(wrapped), true);
+
+  for (const goal of [
+    'Open YouTube.',
+    'Open the installed YouTube Music app.',
+    'Open YT Music and search for Believer.',
+    'Open YT Music then open Spotify.',
+    'Do not open YT Music.',
+    'Explain how to open YT Music.',
+    'Open music.youtube.com.example.net.',
+    'Open https://music.youtube.com/watch?v=fixture',
+  ]) {
+    assert.equal(youtubeMusicHomeDestination(computerTaskCommand(goal)), undefined, goal);
+  }
+});
+
+test('open yt music reaches the authorized browser task without trying the generic player', async () => {
+  const f = fixture({
+    interfaceState: () => ({
+      fullComputerAccess: true,
+      computerSkillEnabled: true,
+      youtubeMusic: { enabled: true, preferred: true },
+    }),
+    localYouTubeMusic: () => assert.fail('Full access uses the known browser destination here'),
+    computerTask: async (goal) => {
+      f.goals.push(goal);
+      assert.equal(
+        youtubeMusicHomeDestination(computerTaskCommand(goal)),
+        'https://music.youtube.com/',
+      );
+      assert.equal(ownerAppLaunch(goal), null);
+      return { status: 'completed', steps: 1, summary: 'Opened the requested page.' };
+    },
+  });
+  await f.send('open yt music');
+  await f.send('open yt music', { mode: 'computer' });
+  assert.deepEqual(f.goals, ['open yt music', 'open yt music']);
+  assert.equal(f.events.at(-1).assistant.text, 'Opened the requested page.');
+});
+
 test('explicit browser tasks keep the entire owner request even when the model rewrites it', async () => {
   const goal =
     'Hello Capri, can you use my computer to open Google Chrome, then Google Cyberpunk Renders 2 and find yourself on the pictures?';
@@ -215,6 +277,16 @@ test('explicit browser tasks keep the entire owner request even when the model r
     assert.deepEqual(f.goals, [goal]);
     assert.equal(f.events.at(-1).type, 'turn.completed');
   }
+});
+
+test('opening a new document scopes to its application and retains subsequent work', () => {
+  assert.deepEqual(ownerAppLaunch('Use my PC to open a fresh Notepad document. Write one line.'), {
+    name: 'Notepad',
+    single: false,
+    literalName: 'a fresh Notepad document',
+  });
+  assert.equal(ownerAppLaunch('Open a new Notepad window.').single, false);
+  assert.equal(ownerAppLaunch('Open Notepad.').single, true);
 });
 
 test('the model selects a real run_task for both reported browser requests before any desktop action', async () => {
@@ -294,6 +366,35 @@ test('a granted model chooses computer control from context and can decline an a
   assert.equal(f.dialogs.filter((event) => event.type === 'confirmation.request').length, 1);
 });
 
+test('granted runners without function calling can classify desktop requests in any language', async () => {
+  const tasks = ['Öffne den Editor.', 'Not Defteri uygulamasını aç.', 'メモ帳を開いて。'];
+  const question = 'メモ帳とは何ですか？';
+  const seen = [];
+  const f = fixture({
+    interfaceState: () => ({ fullComputerAccess: f.access.enabled, modelToolsAvailable: false }),
+    selectComputerTool: async (text, { nativeTools, required }) => {
+      assert.equal(nativeTools, false);
+      assert.equal(required, false);
+      seen.push(text);
+      return tasks.includes(text);
+    },
+    fetchImpl: () => streamReply('Text reply.'),
+  });
+  await f.send(tasks[0]);
+  assert.deepEqual(seen, [], 'An ungranted request must go through the ordinary chat route');
+  const grant = f.access.configure(true);
+  await waitForApproval(f);
+  assert.equal(f.accept(), true);
+  await grant;
+  for (const text of tasks) await f.send(text);
+  await f.send(question);
+  await f.send('Do not open Notepad.');
+  await f.send('Hi.');
+  assert.deepEqual(seen, [...tasks, question]);
+  assert.deepEqual(f.goals, tasks);
+  assert.equal(f.dialogs.filter((event) => event.type === 'confirmation.request').length, 1);
+});
+
 test('tool selection falls back to a model decision and never treats prose as a tool call', async () => {
   const seen = [];
   const choose = computerToolSelector({
@@ -348,6 +449,128 @@ test('YouTube browsing delegates the original owner goal despite model capitaliz
   assert.equal(f.dialogs.length, grantEvents);
 });
 
+test('open yt music in Computer Control waits for consent and verifies the exact browser home', async () => {
+  const goal = 'open yt music';
+  const url = 'https://music.youtube.com/';
+  const browserExecutable = 'chrome.exe';
+  for (const [label, errorPage, shouldComplete] of [
+    ['official home', false, true],
+    ['native error page', true, false],
+  ]) {
+    const calls = [];
+    let observations = 0;
+    const control = {
+      session: null,
+      async begin(text) {
+        assert.equal(text, goal);
+        calls.push('begin');
+        this.session = { controller: new AbortController() };
+      },
+      requireSession() {
+        assert.ok(this.session);
+        this.session.controller.signal.throwIfAborted();
+      },
+      async execute({ action }) {
+        assert.equal(
+          action,
+          'observe',
+          'Opening a website does not require keyboard or page input',
+        );
+        if (!calls.includes('open_url'))
+          throw Object.assign(new Error('No controllable foreground browser yet.'), {
+            code: 'COMPUTER_APPLICATION_UNAVAILABLE',
+          });
+        observations++;
+        const window = {
+          windowId: '42',
+          processId: 123,
+          startedAtTicks: '456',
+          browserExecutable,
+          untrustedTitle: 'YouTube Music',
+        };
+        this.session.target = window;
+        return {
+          window,
+          targets: [
+            { browserAddress: true, untrustedValue: url, focused: false },
+            ...(errorPage ? [{ untrustedLabel: 'ERR_NAME_NOT_RESOLVED' }] : []),
+          ],
+        };
+      },
+      async stop() {
+        this.session = null;
+        calls.push('stop');
+      },
+    };
+    const agent = new ComputerAgent({
+      control,
+      applications: {
+        findApplications(query) {
+          assert.doesNotMatch(query, /^(?:yt|youtube) music$/iu, 'The alias is a website');
+          return [];
+        },
+        async execute(_id, args) {
+          assert.equal(args.action, 'open_url');
+          assert.equal(args.query, 'Default browser');
+          assert.equal(args.url, url);
+          assert.ok(
+            !calls.includes('open_url'),
+            'An accepted browser navigation must not be replayed',
+          );
+          calls.push('open_url');
+          return { ok: true, navigationRequested: true, windowId: '42', browserExecutable };
+        },
+      },
+      plan: () => assert.fail('A known browser home requires no generic desktop plan'),
+    });
+    const modelGoals = [];
+    const f = fixture({
+      interfaceState: () => ({
+        fullComputerAccess: f.access.enabled,
+        computerSkillEnabled: true,
+        youtubeMusic: { enabled: true },
+        modelToolsAvailable: false,
+      }),
+      selectComputerTool: computerToolSelector({
+        url: 'http://127.0.0.1:1234',
+        model: 'lfm3:1.7b',
+        fetchImpl: async (target, options) => {
+          assert.equal(target.pathname, '/api/chat');
+          const { messages } = JSON.parse(options.body);
+          modelGoals.push(messages.at(-1).content);
+          return Response.json({ done: true, message: { content: '{"action":"run_task"}' } });
+        },
+      }),
+      localYouTubeMusic: () =>
+        assert.fail('Do not substitute the dedicated player for Computer Control'),
+      fetchImpl: () => assert.fail('The model already delegated this desktop request'),
+    });
+    let result;
+    f.requests.run = async (text, options) => {
+      assert.equal(text, goal);
+      assert.equal(f.access.enabled, true);
+      result = await agent.run(text, options);
+      return result;
+    };
+    const pending = f.send(goal, { mode: 'computer' });
+    await waitForApproval(f);
+    assert.deepEqual(modelGoals, [goal]);
+    assert.deepEqual(calls, [], 'No desktop action may run before approval');
+    assert.equal(f.accept(), true);
+    await pending;
+    assert.equal(f.events.at(-1).type, 'turn.completed', label);
+    assert.equal(f.events.at(-1).assistant.computerTask.status, result.status, label);
+    assert.equal(result.ok, shouldComplete, label);
+    assert.equal(result.status, shouldComplete ? 'completed' : 'incomplete', label);
+    assert.equal(result.steps, 1, label);
+    assert.equal(result.verified === true, shouldComplete, label);
+    assert.equal(agent.diagnostics().lastOutcome.reason, errorPage ? 'network' : 'completed');
+    assert.ok(observations > 0, 'A shell launch receipt is not browser verification');
+    assert.deepEqual(calls, ['begin', 'open_url', 'stop'], label);
+    assert.equal(control.session, null);
+  }
+});
+
 test('YouTube browsing recognizes open-then-find without treating discussion or music as navigation', () => {
   for (const command of [
     'Open youtube and find some good videos to watch',
@@ -357,7 +580,9 @@ test('YouTube browsing recognizes open-then-find without treating discussion or 
     'Открой Ютуб с новыми видео Мармока.',
     'Please go to youtube.com, then pick a video about space.',
     'Открой YouTube и подбери интересные видео.',
+    'Открой ютубчик и найди там что-нибудь годное.',
     'Find an interesting video on YouTube.',
+    'открой ютубчик и найди какого-нибудь хорошего обзорщика по вар тандеру авиация',
   ])
     assert.equal(youtubeBrowseRequest(command), true, command);
   for (const command of [
@@ -377,6 +602,10 @@ test('YouTube browsing recognizes open-then-find without treating discussion or 
     ownerAppLaunch('Use my pc and open youtube with some good wideos from marmok.'),
     null,
   );
+  const creator = 'открой ютубчик и найди какого-нибудь хорошего обзорщика по вар тандеру авиация';
+  assert.equal(ownerAppLaunch(creator), null);
+  assert.deepEqual(computerModeRequest(creator, { fullComputerAccess: true }), { enabled: true, run: true });
+  assert.equal(computerModeRequest(creator), null);
 });
 
 test('the model can delegate a YouTube request and an owner-authorized follow-up using their PC', async () => {

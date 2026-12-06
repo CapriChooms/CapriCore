@@ -51,6 +51,7 @@ const ERROR_CODES = new Set([
   'CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE',
   'CAPRI_LOCAL_LANGUAGE_MODEL_MISSING',
   'CAPRI_LOCAL_MODEL_SETUP_REQUIRED',
+  'CAPRI_LLAMA_WINDOWS_DLL_MISSING',
   'CAPRI_MODEL_WARMUP_FAILED',
   'CAPRI_SERVICE_IDENTITY_UNAVAILABLE',
   'CAPRI_GATEWAY_STORAGE_MIGRATION_FAILED',
@@ -116,6 +117,10 @@ const EXIT_SIGNALS = new Set([
   'SIGHUP',
   'SIGQUIT',
 ]);
+const llamaStopReasons = new Set([
+  'worker-exited', 'model-changed', 'configuration-changed', 'compatibility-retry',
+  'keep-alive', 'cancelled-busy', 'idle', 'explicit', 'shutdown',
+]);
 
 export function privateLogRecord(input, { service, stream, stage } = {}) {
   const source = typeof input === 'string' ? input.slice(-16384) : '';
@@ -135,6 +140,21 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(parsed.time)
   )
     record.time = parsed.time;
+  if (
+    parsed?.schemaVersion === 1 &&
+    parsed.event === 'llama-worker-stopped' &&
+    ['chat', 'embedding'].includes(parsed.role) &&
+    llamaStopReasons.has(parsed.reason)
+  ) {
+    return {
+      ...record,
+      event: parsed.event,
+      role: parsed.role,
+      reason: parsed.reason,
+      ...(Number.isInteger(parsed.exitCode) && parsed.exitCode >= -2147483648 &&
+        parsed.exitCode <= 4294967295 && { exitCode: parsed.exitCode }),
+    };
+  }
   if (/^[a-z0-9-]{1,64}$/i.test(service ?? '')) record.service = service;
   if (['stdout', 'stderr'].includes(stream)) record.stream = stream;
   const selectedStage = stage ?? parsed?.stage;

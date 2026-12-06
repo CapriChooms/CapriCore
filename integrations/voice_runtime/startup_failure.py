@@ -23,10 +23,17 @@ def startup_failure(error):
     native = getattr(error, 'winerror', None)
     if native == 1455 or re.search(r'(?:os error|winerror)\s*1455\b', detail, re.I):
         code = 'CAPRI_VOICE_COMMIT_LIMIT'
-    elif native in (126, 127, 1114) or re.search(r'DLL load failed|cannot open shared object file', detail, re.I):
+    elif native in (126, 127, 1114) or re.search(
+        r'DLL load failed|cannot open shared object file|\bWinError\s*(?:126|127|1114)\b'
+        r'|^Could not find module .+\.(?:dll|pyd)[\'"] \(or one of its dependencies\)',
+        detail,
+        re.I,
+    ):
         code = 'CAPRI_VOICE_NATIVE_LIBRARY'
     elif re.search(r'no kernel image|not compatible with the current PyTorch', detail, re.I):
         code = 'CAPRI_VOICE_GPU_ARCH'
+    elif re.search(r'GPU compute is unavailable', detail, re.I):
+        code = 'CAPRI_VOICE_GPU_UNAVAILABLE'
     elif name == 'OutOfMemoryError' or re.search(r'(?:CUDA|HIP) out of memory', detail, re.I):
         code = 'CAPRI_VOICE_CUDA_OOM'
     elif name == 'MissingSpeechModel':

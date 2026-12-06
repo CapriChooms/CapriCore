@@ -16,7 +16,9 @@ import { ChatService, sseData, validateInput } from '../apps/desktop/chat-servic
 import { AVATAR_REPLY_INSTRUCTION, describeOwnAvatar } from '../apps/desktop/avatar-awareness.mjs';
 import { CompanionActions } from '../apps/desktop/companion-actions.mjs';
 import { createOwnerMemory } from '../apps/desktop/main/conversation-skills.mjs';
+import { SkillSettings } from '../apps/desktop/main/skill-settings.mjs';
 import { clearSavedMemory } from '../apps/desktop/memory-controls.mjs';
+import { explicitOwnerMemory } from '../apps/desktop/renderer/owner-memory-request.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { CapriCore } from '../packages/core/src/index.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
@@ -36,7 +38,7 @@ function store() {
   return new TranscriptStore(path.join(fixtureDirectory('desktop-test'), 'transcript.json'));
 }
 const userText = (content) => content.split('\n\nDESKTOP STATE FOR THIS TURN')[0];
-const turnState = (content) => {
+const turnState = (content = '') => {
   const state = content.split('DESKTOP STATE FOR THIS TURN (data, not a user request):\n')[1];
   return state ? JSON.parse(state.split('\n')[0]) : {};
 };
@@ -127,8 +129,10 @@ test('desktop replies see the avatar at submission through the gateway and direc
     await service.send(next, () => {});
     assert.equal(requests.length, 2);
     assert.ok(requests[0].messages[0].content.includes(AVATAR_REPLY_INSTRUCTION));
-    assert.deepEqual(turnState(requests[0].messages.at(-1).content).capriAvatar, hanging);
-    assert.deepEqual(turnState(requests[1].messages.at(-1).content).capriAvatar, compact);
+    const context = (request) =>
+      direct ? request.messages.at(-1).content : request.capriTurnContext;
+    assert.deepEqual(turnState(context(requests[0])).companionAvatar, hanging);
+    assert.deepEqual(turnState(context(requests[1])).companionAvatar, compact);
     assert.deepEqual(
       service.store
         .snapshot()
@@ -270,7 +274,7 @@ test('built-in lore reaches ordinary chat by topic with owner memory disabled', 
   const prompts = [];
   const service = client({
     fetchImpl: async (_url, { body }) => {
-      prompts.push(JSON.parse(body).messages[1].content);
+      prompts.push(JSON.parse(body).capriTurnContext ?? '');
       return response('Test reply.');
     },
   });
@@ -474,6 +478,70 @@ test('a direct request with the supplied name writes a visible fact before ackno
     'The note could not be saved.',
   );
   assert.equal(await turn('What is my name?'), 'Luís André');
+});
+
+test('explicit memory works with the skill off and saves only to the active character', async (t) => {
+  using fixture = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-memory-scope-'));
+  const skillSettings = new SkillSettings(path.join(fixture.path, 'skills.json'));
+  skillSettings.set({ id: 'capri.owner-memory', automatic: true });
+  assert.equal(skillSettings.enabled('capri.owner-memory'), false);
+  const core = new CapriCore({
+    operationSignal: (request) => skillSettings.operationSignal(request),
+  });
+  t.after(() => core.close());
+  for (const id of ['johnny', 'capri']) mkdirSync(path.join(fixture.path, id));
+  let characterId = 'johnny';
+  const workspace = () => path.join(fixture.path, characterId);
+  const memory = createOwnerMemory(core, {
+    save: (note) => saveOwnerNote(workspace(), note),
+    recall: (text) => recallOwnerNote(workspace(), text, characterId),
+    read: () => listOwnerFacts(workspace()),
+    clear: () => assert.fail('Unexpected clear'),
+  });
+  assert.throws(
+    () =>
+      core.call(
+        { skillId: 'capri.owner-memory', command: 'save', input: 'Untrusted fact' },
+        { source: 'tool' },
+      ),
+    { code: 'skill_access_denied' },
+  );
+  const session = client({
+    ownerMemory: memory,
+    interfaceState: () => ({ characterId, modelToolsAvailable: false }),
+    prepareModel: () => assert.fail('Explicit memory must not load a model'),
+    fetchImpl: () => assert.fail('Explicit memory must not call a provider'),
+  });
+  const ask = async (text) => {
+    assert.equal(explicitOwnerMemory(text, characterId), true);
+    const events = [];
+    await session.send({ id: randomUUID(), text, internet: true, thinking: true }, (event) =>
+      events.push(event),
+    );
+    assert.equal(events.at(-1).type, 'turn.completed');
+    return events.at(-1).assistant.text;
+  };
+  assert.equal(await ask('Save my name: Overyx'), 'Memory saved and verified.');
+  assert.equal(await ask('Remember my name Overyx'), 'Memory saved and verified.');
+  assert.equal(await ask('Hey Johnny Silverhand, what is my name?'), 'Overyx');
+  const longFact = 'My test location is ' + 'ordinary sample text '.repeat(20).trim();
+  assert.equal(await ask('Johnny, remember that ' + longFact), 'Done.');
+  assert.deepEqual(
+    (await memory.read()).items.map(({ text }) => text),
+    [longFact, 'My name is Overyx'],
+  );
+  assert.equal(
+    explicitOwnerMemory('Johnny, do you remember my name and open Chrome?', 'johnny'),
+    false,
+  );
+
+  characterId = 'capri';
+  assert.equal(await ask('What is my name?'), 'No matching memories.');
+  assert.equal(await ask('Capri, remember my name: Alex'), 'Memory saved and verified.');
+  assert.equal(await ask('What is my name?'), 'Alex');
+  characterId = 'johnny';
+  assert.equal(await ask('Джонни, как меня зовут?'), 'Overyx');
+  assert.equal(skillSettings.enabled('capri.owner-memory'), false);
 });
 
 test('a first-person preference saved in Brazilian Portuguese is readable without the embedding service', async () => {
@@ -1156,7 +1224,7 @@ test('standalone calculator requests return the local result without preparing a
   service.prepareModel = null;
   let followUpSent = false;
   service.fetchImpl = (_url, { body }) => {
-    assert.deepEqual(turnState(JSON.parse(body).messages[1].content).previousCalculation, {
+    assert.deepEqual(turnState(JSON.parse(body).capriTurnContext).previousCalculation, {
       expression: 'sqrt(2653)',
       result: '51.507281038703644621641238381440686429296643267178',
     });
@@ -1203,6 +1271,16 @@ test('disabled Calculator explains the setting and compound tasks still go throu
     assert.equal(events.at(-1).assistant.text, expected);
     fullComputerAccess = false;
   }
+  fullComputerAccess = true;
+  conversation = 'ru';
+  const permissions = [];
+  await service.send(
+    { id: randomUUID(), text: 'Джони, посчитай 115*3 на калькуляторе!' },
+    (event) => permissions.push(event),
+  );
+  assert.equal(permissions.at(-1).type, 'turn.completed');
+  assert.match(permissions.at(-1).assistant.text, /Сначала включи «Калькулятор»/);
+  fullComputerAccess = false;
   assert.equal(modelCalls, 0);
   calculator = true;
   for (const text of [
@@ -1251,11 +1329,16 @@ test('a calculator reply distinguishes a revoked skill or failed display from a 
 
 test('calculator requests with app wording and postfix factorial use verified local results and preserve their expressions', async () => {
   let calculator = true;
+  const nativeCalls = [];
   const applications = new ApplicationService({
     root,
     database: ':memory:',
+    platform: 'win32',
     permissionSnapshot: () => ({ calculator, notepad: false }),
-    bridge: () => assert.fail('Standalone arithmetic must not open Windows Calculator'),
+    bridge: (_root, command) => {
+      nativeCalls.push(command);
+      return Promise.resolve({ ok: true });
+    },
   });
   const calls = [];
   const skills = new CapriCore();
@@ -1276,7 +1359,7 @@ test('calculator requests with app wording and postfix factorial use verified lo
     localCalculation: (input, args, signal) => execute(input.id, args, signal),
   });
   try {
-    for (const [text, expression, result, display] of [
+    for (const [text, expression, result, display, showWindow = false] of [
       [
         'Calculate 3^4 + 6! - sqrt(949) via calculator',
         '3^4 + 6! - sqrt(949)',
@@ -1284,15 +1367,20 @@ test('calculator requests with app wording and postfix factorial use verified lo
         '770.1941563985013',
       ],
       ['Calculate 6!', '6!', '720', '720'],
+      ['115*3', '115*3', '345', '345'],
+      ['Джони, посчитай 115*3 на калькуляторе!', '115*3', '345', '345', true],
+      ['Open Windows Calculator and calculate 115*3.', '115*3', '345', '345', true],
     ]) {
       const id = randomUUID();
       const events = [];
-      await service.send({ id, text }, (event) => events.push(event));
+      await service.send({ id, text, thinking: true, internet: true }, (event) =>
+        events.push(event),
+      );
       assert.deepEqual(calls.at(-1), {
         action: 'calculate',
         app: 'calculator',
         expression,
-        showWindow: false,
+        showWindow,
       });
       assert.equal(events.at(-1).type, 'turn.completed');
       const assistant = events.at(-1).assistant;
@@ -1308,7 +1396,17 @@ test('calculator requests with app wording and postfix factorial use verified lo
         assistant,
       );
     }
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 5);
+    assert.deepEqual(
+      nativeCalls,
+      Array.from({ length: 2 }, () => ({
+        action: 'calculate',
+        app: 'calculator',
+        buttons: '1 1 5 multiply 3',
+        expected: '345',
+        angleUnit: 'deg',
+      })),
+    );
     assert.equal(
       skills.describeSkills().find(({ id }) => id === ACTION_SKILLS.calculator).active,
       true,
@@ -1338,7 +1436,7 @@ test('calculator requests with app wording and postfix factorial use verified lo
   }
 });
 
-test('live clocks, permissions and repetition hints do not invalidate the system prefix or enter visible history', async () => {
+test('live clocks, permissions and repetition hints stay out of the system prefix and canonical message', async () => {
   const seen = [];
   let state = {
     temporalContext: 'Elapsed: 26',
@@ -1349,7 +1447,7 @@ test('live clocks, permissions and repetition hints do not invalidate the system
   const service = client({
     interfaceState: () => state,
     fetchImpl: async (_url, options) => {
-      seen.push(JSON.parse(options.body).messages);
+      seen.push(JSON.parse(options.body));
       return response('This fixture repeats its opening deliberately.');
     },
   });
@@ -1360,16 +1458,16 @@ test('live clocks, permissions and repetition hints do not invalidate the system
       microphone: n % 2 === 0,
       recentScreenshot: n ? { path: 'never-serialize-this' } : null,
     };
-    await service.send({ id: randomUUID(), text: 'Test ' + n }, () => {});
+    await service.send({ id: randomUUID(), text: 'Check the timer and microphone ' + n }, () => {});
   }
-  for (const [n, messages] of seen.entries()) {
-    assert.equal(messages[0].content, seen[0][0].content);
-    assert.equal(turnState(messages[1].content).liveClock, 'Elapsed: ' + (26 + n));
-    assert.equal(turnState(messages[1].content).followUp, n % 2 === 0);
-    assert.doesNotMatch(messages[1].content, /never-serialize-this/);
-    assert.equal(userText(messages[1].content), 'Test ' + n);
+  for (const [n, { messages, capriTurnContext }] of seen.entries()) {
+    assert.equal(messages[0].content, seen[0].messages[0].content);
+    assert.equal(turnState(capriTurnContext).liveClock, 'Elapsed: ' + (26 + n));
+    assert.equal(turnState(capriTurnContext).followUp, n % 2 === 0);
+    assert.doesNotMatch(capriTurnContext, /never-serialize-this/);
+    assert.equal(messages[1].content, 'Check the timer and microphone ' + n);
   }
-  assert.equal(turnState(seen[3][1].content).varyRepeatedWording, true);
+  assert.equal(turnState(seen[3].capriTurnContext).varyRepeatedWording, true);
   assert.ok(service.store.snapshot().every((m) => !m.text.includes('DESKTOP STATE')));
 });
 
@@ -1402,6 +1500,129 @@ test('social chat omits device state and live screen evidence for tool and text-
     assert.doesNotMatch(system.content, /microphone state|CURRENT DESKTOP INTERFACE/);
     assert.equal(owner.content, 'How are you doing?');
     assert.equal(service.store.snapshot().at(-1).text, 'Hello.');
+  }
+});
+
+test('explicit conversation recall can retrieve a UI turn outside the Gateway replay', async () => {
+  const transcript = store();
+  const turn = randomUUID();
+  for (const [role, text] of [
+    ['user', 'The name of our greenhouse project is Indigo Cedar.'],
+    ['assistant', 'Understood.'],
+  ]) {
+    transcript.put({
+      id: randomUUID(),
+      turnId: turn,
+      role,
+      text,
+      status: 'complete',
+      createdAt: new Date().toISOString(),
+    });
+  }
+  const question = 'What is the greenhouse project name I told you? Give just the two words.';
+  const service = client({
+    store: transcript,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers['x-capri-tools-once'], 'conversation');
+      const request = JSON.parse(options.body);
+      assert.equal(request.messages.at(-1).content, question);
+      assert.match(request.capriTurnContext, /Indigo Cedar/u);
+      return response('Indigo Cedar.');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: question }, (event) => events.push(event));
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, 'Indigo Cedar.');
+});
+
+test('local follow-ups can recall the last delivered Initiative comment without exposing its origin', async () => {
+  const comment = 'Welcome back. Ready to continue our review.';
+  const question = 'What exactly did you say when I returned? Repeat that sentence.';
+  for (const { direct, category, fresh, external } of [
+    { category: 'return' },
+    { direct: true, category: 'return' },
+    { category: 'screen' },
+    { category: 'return', fresh: true },
+    { category: 'return', external: true },
+  ]) {
+    const transcript = store();
+    await transcript.put({
+      id: randomUUID(),
+      turnId: randomUUID(),
+      role: 'assistant',
+      status: 'complete',
+      text: comment,
+      createdAt: new Date().toISOString(),
+      origin: { kind: 'initiative', category, source: 'private-origin-marker' },
+    });
+    const requests = [];
+    const reply = async (payload) => {
+      requests.push(payload);
+      return response('A regular reply.');
+    };
+    const service = client({
+      store: transcript,
+      freshContext: () => fresh === true,
+      externalInference: external === true,
+      ...(direct
+        ? { npuDialogue: reply, fetchImpl: () => assert.fail('Direct dialogue used the gateway') }
+        : { fetchImpl: (_url, { body }) => reply(JSON.parse(body)) }),
+    });
+    await service.send({ id: randomUUID(), text: question }, () => {});
+    await service.send({ id: randomUUID(), text: 'Which trains run through Berlin?' }, () => {});
+    assert.equal(requests.length, 2);
+    if (!direct) assert.equal(requests[0].messages.at(-1).content, question);
+    const data = (payload) =>
+      direct ? payload.messages.at(-1).content : (payload.capriTurnContext ?? '');
+    const included = !fresh && !external && category === 'return';
+    assert.equal(data(requests[0]).includes(JSON.stringify(comment)), included);
+    assert.doesNotMatch(JSON.stringify(requests), /private-origin-marker/u);
+    assert.doesNotMatch(data(requests[1]), /immediately preceding unsolicited comment/u);
+    assert.equal(transcript.snapshot().filter(({ role }) => role === 'user')[0].text, question);
+  }
+});
+
+test('Johnny answers greetings and hearing acknowledgements locally with screen observation armed', async () => {
+  const direct = [];
+  let captures = 0;
+  const service = client({
+    persona: () => 'You are Johnny Silverhand.',
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    interfaceState: () => ({
+      characterId: 'johnny',
+      fullComputerAccess: true,
+      screenObservation: {
+        active: true,
+        current: true,
+        observation: { summary: 'Unrelated live screen text' },
+      },
+    }),
+    prepareContext: (_input, { smallTalk }) => {
+      if (!smallTalk) captures++;
+      return {};
+    },
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response('Right back at you.');
+    },
+    fetchImpl: async () => assert.fail('Social chat should bypass the gateway'),
+  });
+  const messages = ['Yeah, I hear.', 'ho-ho-ho. merry christmas'];
+  for (const text of messages) {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+  }
+  assert.equal(captures, 0);
+  assert.deepEqual(
+    direct.map(({ messages }) => messages.at(-1).content),
+    messages,
+  );
+  for (const body of direct) {
+    assert.match(body.messages[0].content, /Johnny Silverhand/);
+    assert.doesNotMatch(JSON.stringify(body), /Unrelated live screen text/);
+    assert.equal(body.tools, undefined);
   }
 });
 
@@ -1572,9 +1793,10 @@ test('chat waits for current screen context and never silently substitutes a sta
     interfaceState: () => ({
       screenObservation: { active: true, observation: { summary: 'Stale frame', capturedAt: 0 } },
     }),
-    prepareContext: async (input, { signal }) => {
+    prepareContext: async (input, { signal, screen }) => {
       assert.equal(signal.aborted, false);
       assert.equal(input.text, 'Look now');
+      assert.equal(screen, true);
       prepared = true;
       return {
         screenObservation: {
@@ -1591,14 +1813,81 @@ test('chat waits for current screen context and never silently substitutes a sta
     },
   });
   await service.send({ id: randomUUID(), text: 'Look now' }, () => {});
-  assert.match(received.messages[1].content, /Fresh frame/);
-  assert.doesNotMatch(received.messages[1].content, /Stale frame/);
-  service.prepareContext = async () => {
+  assert.equal(received.messages[1].content, 'Look now');
+  assert.match(received.capriTurnContext, /Fresh frame/);
+  assert.doesNotMatch(received.capriTurnContext, /Stale frame/);
+  service.prepareContext = async (_input, { screen }) => {
+    assert.equal(screen, true);
     throw new Error('Capture unavailable');
   };
   const events = [];
   await service.send({ id: randomUUID(), text: 'Again' }, (event) => events.push(event));
   assert.equal(events.at(-1).type, 'turn.failed');
+});
+
+test('polite and repeated screen follow-ups analyse new frames without selecting tools or leaking into other topics', async () => {
+  const questions = ['Can you see my screen?', 'Okay, what about now?', 'А теперь?'];
+  for (const direct of [false, true]) {
+    const screens = [];
+    const requests = [];
+    let active = true;
+    let supported = true;
+    const record = (request) => {
+      requests.push(request);
+      return response('A frame was ready.');
+    };
+    const service = client({
+      interfaceState: () => ({
+        activeSkills: new Set(['capri.screen', 'capri.web-search', 'capri.computer']),
+        screenObservation: active ? {
+          active: true, current: true, observation: { summary: 'Old background frame' },
+        } : null,
+        screenVisionAvailable: supported,
+        fullComputerAccess: true,
+        languages: { conversation: 'en' },
+      }),
+      prepareContext: (input, { screen }) => {
+        if (!screen) return {};
+        screens.push(input.text);
+        if (!supported) return { screenObservation: null };
+        return active && screens.length <= 2 ? {
+          screenObservation: {
+            active: true, current: true,
+            observation: { summary: `Foreground frame ${screens.length}. ${'An open window. '.repeat(50)}End of visible scene.` },
+          },
+        } : {};
+      },
+      selectWebSearch: async () => assert.fail('A screen read should not select web search'),
+      computerTask: async () => assert.fail('A screen read should not run desktop actions'),
+      selectComputerTool: async () => assert.fail('A screen read should not select desktop actions'),
+      directLocalDialogue: direct ? record : null,
+      fetchImpl: (_url, { body, headers }) => {
+        assert.equal(headers['x-capri-tools-once'], 'dialogue');
+        return record(JSON.parse(body));
+      },
+    });
+    for (const question of questions)
+      await service.send({ id: randomUUID(), text: question }, () => {});
+    assert.deepEqual(screens, questions);
+    assert.equal(requests.length, 2);
+    for (let index = 0; index < requests.length; index++) {
+      const { messages, capriTurnContext } = requests[index];
+      const context = capriTurnContext ?? messages.at(-1).content;
+      assert.match(context, new RegExp(`Foreground frame ${index + 1}`));
+      assert.match(context, /End of visible scene/);
+      assert.doesNotMatch(context, /Old background frame/);
+    }
+    assert.equal(service.store.snapshot().at(-1).text, 'Screen analysis failed');
+    supported = false;
+    await service.send({ id: randomUUID(), text: 'Again?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, 'The active model cannot read images or video frames.');
+    active = false;
+    await service.send({ id: randomUUID(), text: 'Again?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, 'Screen observation is off.');
+    await service.send({ id: randomUUID(), text: 'Hello.' }, () => {});
+    assert.equal(screens.length, 5);
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /Foreground frame|Old background frame/);
+  }
 });
 
 test('stream parser preserves UTF-8 and SSE events across arbitrary packet boundaries', async () => {
@@ -1659,18 +1948,21 @@ test('desktop music instructions reflect actual disabled and enabled Spotify set
       activeSkills: new Set(spotify.enabled ? ['capri.spotify'] : []),
     }),
     fetchImpl: async (_url, options) => {
-      prompts.push(JSON.parse(options.body).messages);
+      prompts.push(JSON.parse(options.body));
       return response('Fixture.');
     },
   });
   await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
-  assert.doesNotMatch(prompts[0][0].content, /Settings → Skills → Spotify|spotify_control/);
-  assert.doesNotMatch(prompts[0][1].content, /"spotify":/);
+  assert.doesNotMatch(
+    prompts[0].messages[0].content,
+    /Settings → Skills → Spotify|spotify_control/,
+  );
+  assert.doesNotMatch(prompts[0].capriTurnContext ?? '', /"spotify":/);
   spotify = { enabled: true, prepared: true };
   await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
-  assert.match(prompts[1][0].content, /Only when spotify_control is actually listed/);
-  assert.equal(turnState(prompts[1][1].content).spotify.enabled, true);
-  assert.notEqual(prompts[0][0].content, prompts[1][0].content);
+  assert.match(prompts[1].messages[0].content, /Only when spotify_control is actually listed/);
+  assert.equal(turnState(prompts[1].capriTurnContext).spotify.enabled, true);
+  assert.notEqual(prompts[0].messages[0].content, prompts[1].messages[0].content);
 });
 
 test('aborted request releases the active turn; duplicates and concurrent sends are rejected', async () => {
@@ -1716,15 +2008,15 @@ test('microphone capability reflects current capture without changing shared con
       return response('Hello.');
     },
   });
-  await service.send({ id: randomUUID(), text: 'Typed input' }, () => {});
+  await service.send({ id: randomUUID(), text: 'Check microphone input' }, () => {});
   microphone = true;
-  await service.send({ id: randomUUID(), text: 'RECOGNIZED INPUT' }, () => {});
-  assert.equal(turnState(seen[0].body.messages[1].content).microphone, false);
-  assert.equal(turnState(seen[0].body.messages[1].content).speechLanguage, undefined);
-  assert.equal(turnState(seen[1].body.messages[1].content).microphone, true);
-  assert.equal(turnState(seen[1].body.messages[1].content).speechLanguage, 'English');
+  await service.send({ id: randomUUID(), text: 'CHECK MICROPHONE AGAIN' }, () => {});
+  assert.equal(turnState(seen[0].body.capriTurnContext).microphone, false);
+  assert.equal(turnState(seen[0].body.capriTurnContext).speechLanguage, undefined);
+  assert.equal(turnState(seen[1].body.capriTurnContext).microphone, true);
+  assert.equal(turnState(seen[1].body.capriTurnContext).speechLanguage, 'English');
   assert.equal(seen[0].body.messages[0].content, seen[1].body.messages[0].content);
-  assert.equal(userText(seen[1].body.messages[1].content), 'RECOGNIZED INPUT');
+  assert.equal(seen[1].body.messages[1].content, 'CHECK MICROPHONE AGAIN');
   assert.equal(
     seen[0].headers['x-openclaw-session-key'],
     seen[1].headers['x-openclaw-session-key'],
@@ -1837,6 +2129,39 @@ test('a classified conversation cannot inherit action tools, while the next feat
   assert(!events.some((event) => event.type === 'turn.failed'));
 });
 
+test('standalone local facts use text-only inference even with memory and actions enabled', async () => {
+  const direct = [],
+    gateway = [],
+    events = [];
+  const service = client({
+    interfaceState: () => ({
+      activeSkills: new Set(['capri.owner-memory', 'capri.timers', 'capri.calculator']),
+    }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      if (body.stream) return response('[[reply_to_current]]');
+      return Response.json({ choices: [{ message: { content: 'Blue.' } }] });
+    },
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push({ body: JSON.parse(body), headers });
+      return response('A gateway reply.');
+    },
+  });
+  const send = (text) => service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  await send('What color is a clear daytime sky? Answer in one word.');
+  assert.equal(gateway.length, 0);
+  assert.deepEqual(direct.map(({ stream }) => stream), [true, false]);
+  assert.equal(direct[0].tools, undefined);
+  assert.match(direct[0].messages[0].content, /No labels, avatar tags/);
+  assert.equal(events.at(-1).assistant.text, 'Blue.');
+  await send('What is my favorite color?');
+  await send('Set a timer for eight minutes.');
+  assert.equal(direct.length, 2);
+  assert.equal(gateway[0].headers['x-capri-tools-once'], 'conversation');
+  assert.match(gateway[0].body.messages[0].content, /memory tools/);
+  assert.match(gateway[1].body.messages[0].content, /timer/i);
+});
+
 test('ordinary local chat bypasses the tool loop and preserves previous turns and action routes', async () => {
   const direct = [],
     gateway = [],
@@ -1873,11 +2198,123 @@ test('ordinary local chat bypasses the tool loop and preserves previous turns an
   assert.equal(gateway.length, 1);
   assert.equal(gateway[0].headers['x-capri-tools-once'], undefined);
   assert.match(gateway[0].body.messages[1].content, /^Set a timer/);
-  assert.deepEqual(turnState(gateway[0].body.messages[1].content).previousDialogue, {
-    user: 'How about you?',
-    reply: 'Sounds good.',
-  });
+  assert.equal(turnState(gateway[0].body.capriTurnContext).previousDialogue, undefined);
   assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 3);
+});
+
+test('standalone questions about the character being AI use local dialogue without loading tools', async () => {
+  const direct = [],
+    gateway = [];
+  const service = client({
+    interfaceState: () => ({
+      languages: { conversation: 'es' },
+      activeSkills: new Set(['capri.owner-memory', 'capri.timers', 'capri.calculator']),
+    }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response('Sí, soy una IA.');
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('Timer reply.');
+    },
+  });
+  const text = 'eres una IA?';
+  await service.send({ id: randomUUID(), text }, () => {});
+  assert.equal(direct.length, 1);
+  assert.equal(direct[0].messages.at(-1).content, text);
+  assert.equal(direct[0].tools, undefined);
+  assert.equal(gateway.length, 0);
+
+  await service.send(
+    { id: randomUUID(), text: '¿Eres una IA? Pon un temporizador de diez minutos.' },
+    () => {},
+  );
+  assert.equal(direct.length, 1);
+  assert.equal(gateway.length, 1);
+});
+
+test('a short confirmation after a direct Qwen reply keeps the immediately preceding exchange', async () => {
+  const direct = [];
+  const service = client({
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response(
+        direct.length === 1
+          ? 'Would you like to stay a little longer?'
+          : 'I am glad you will stay.',
+      );
+    },
+    fetchImpl: () => assert.fail('A conversational acknowledgement should stay in direct dialogue'),
+  });
+  for (const text of ['How are you doing?', 'Yes.'])
+    await service.send({ id: randomUUID(), text }, () => {});
+  assert.equal(direct.length, 2);
+  assert.deepEqual(direct[1].messages.slice(-3), [
+    { role: 'user', content: 'How are you doing?' },
+    { role: 'assistant', content: 'Would you like to stay a little longer?' },
+    { role: 'user', content: 'Yes.' },
+  ]);
+});
+
+test('LFM3 answers short follow-ups and opinions outside a previous gateway task', async () => {
+  const direct = [],
+    gateway = [],
+    events = [];
+  const stale = Array.from({ length: 60 }, (_, i) => `STALE_TIMER_NARRATION ${i}.`).join(' ');
+  const service = client({
+    briefLocalReplies: true,
+    persona: ({ compactDialogue } = {}) =>
+      compactDialogue ? 'You are Johnny.' : 'You are Johnny. STALE_LORE',
+    interfaceState: () => ({ characterId: 'johnny', fullComputerAccess: true }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      if (body.messages.at(-1).content === 'Thanks') {
+        const events = packet('Sure. Glad ') + packet('I could help. Here is more.');
+        return new Response(events, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      return response('Good to see you.');
+    },
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push({ body: JSON.parse(body), headers });
+      return response(gateway.length === 1 ? stale : 'Timer reply.');
+    },
+  });
+  for (const text of [
+    'Hi',
+    'Set a timer for ten minutes',
+    'No, nothing',
+    'What?',
+    '?',
+    'wdym',
+    'Thanks',
+    'What are you talking about',
+    'nah',
+    'What do you think about Arasaka',
+    'What do you think about it? Set a timer for ten minutes.',
+  ])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+
+  assert.equal(direct.length, 9);
+  assert.equal(gateway.length, 2);
+  assert.ok(direct.every((body) => body.max_tokens === 128 && !body.tools));
+  assert.ok(direct.every((body) => !('temperature' in body)));
+  assert.ok(direct.every((body) => !JSON.stringify(body).includes('STALE_TIMER_NARRATION')));
+  assert.equal(direct[1].messages[1].content, 'Hi');
+  assert.equal(direct[1].messages[2].content, 'Good to see you.');
+  assert.match(
+    direct[2].messages.at(-1).content,
+    /quoted for clarification:\n"Good to see you\."\n\nCurrent message:\nWhat\?$/,
+  );
+  assert.equal(direct[2].messages.length, 2);
+  assert.ok(direct[3].messages.at(-1).content.endsWith('What do you mean?'));
+  assert.ok(direct[4].messages.at(-1).content.endsWith('What do you mean?'));
+  assert.ok(service.store.snapshot().some((entry) => entry.text === 'Sure. Glad I could help.'));
+  assert.equal(service.store.snapshot().find((entry) => entry.text === 'wdym')?.role, 'user');
+  assert.doesNotMatch(direct[1].messages[0].content, /STALE_LORE/);
+  assert.match(direct.at(-1).messages.at(-1).content, /Cyberpunk fictional universe reference/);
+  assert.ok(gateway.every(({ headers }) => headers['x-capri-tools-once'] === undefined));
+  assert.ok(!events.some(({ type }) => type === 'turn.failed'));
 });
 
 test('greetings use the dialogue scope without exposing permissions, including the fast CPU route', async () => {
@@ -1953,7 +2390,7 @@ test('standalone greetings bypass stale agent context and complete despite a pre
     });
   await send('Как дела?');
   await send('Привет, Капри Как твои дела?');
-  service.store.clear();
+  await service.store.clear();
   await send('Как дела?');
   assert.equal(calls.length, 3);
   for (const body of calls) {
@@ -1967,8 +2404,7 @@ test('standalone greetings bypass stale agent context and complete despite a pre
   assert.equal(service.store.snapshot().at(-1).text.trim(), 'У меня всё хорошо.');
   let previousDialogue;
   service.fetchImpl = async (_url, { body }) => {
-    const { messages } = JSON.parse(body);
-    previousDialogue = turnState(messages[1].content).previousDialogue;
+    previousDialogue = turnState(JSON.parse(body).capriTurnContext).previousDialogue;
     return response('Сегодня всё спокойно.');
   };
   service.requestRouter = null;
@@ -2129,6 +2565,123 @@ test('response diagnostics distinguish gateway HTTP, framing, events, EOF and em
     assert.doesNotMatch(JSON.stringify({ failure, events }), /private-[a-z-]+-canary/);
     assert.equal(calls, 1, 'A failed turn must not be replayed.');
   }
+});
+
+test('a local greeting retries once when the model sent only hidden reasoning', async () => {
+  const calls = [];
+  const events = [];
+  let activeCharacter = 'Johnny Silverhand';
+  const service = client({
+    briefLocalReplies: true,
+    persona: () => `You are ${activeCharacter}.`,
+    interfaceState: () => ({ characterName: activeCharacter, languages: { conversation: 'en' } }),
+    directLocalDialogue: async (body) => {
+      calls.push(body);
+      if (activeCharacter === 'Johnny Silverhand') return response('Hey, choom.');
+      if (body.stream) return response('<think>Plan a reply.</think>');
+      return Response.json({ choices: [{ message: { content: 'Hey, good to see you.' } }] });
+    },
+    fetchImpl: () => assert.fail('A local greeting never gets replayed through action tools'),
+  });
+  await service.send({ id: randomUUID(), text: 'hi' }, (event) => events.push(event));
+  activeCharacter = 'Capri';
+  await service.send({ id: randomUUID(), text: 'hi' }, (event) => events.push(event));
+  assert.equal(calls.length, 3);
+  assert.equal(calls.at(-1).stream, false);
+  assert.match(calls.at(-1).messages[0].content, /^Speak as Capri\./);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /Johnny|Plan a reply/);
+  assert.equal(events.at(-1).assistant.text, 'Hey, good to see you.');
+  assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 2);
+  assert.ok(!events.some(({ type }) => type === 'turn.failed'));
+});
+
+test('a completed local gateway reply with only avatar control recovers through direct dialogue', async () => {
+  const gateway = [],
+    direct = [],
+    events = [];
+  const earlier = 'The soundtrack in this game is great.';
+  const previousReply = 'The opening track really sets the mood.';
+  const input = 'The acoustic tracks are my favorite part of the game.';
+  const recoveredReply = 'The quieter songs stick with you.';
+  const service = client({
+    persona: () => 'You are Johnny Silverhand.',
+    interfaceState: () => ({
+      characterName: 'Johnny Silverhand',
+      languages: { conversation: 'en' },
+      modelToolsAvailable: true,
+    }),
+    avatarSprites: [{ id: 'neutral', pose: 'standing', expression: 'neutral' }],
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push(JSON.parse(body).messages.at(-1).content);
+      assert.equal(headers['x-capri-tools-once'], undefined, 'Use the full gateway scope');
+      return response(gateway.length === 1 ? previousReply : '[avatar:neutral]');
+    },
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return Response.json({
+        choices: [
+          { message: { content: '<think>Private reasoning.</think>[avatar:neutral]\n' + recoveredReply } },
+        ],
+      });
+    },
+  });
+  await service.send({ id: randomUUID(), text: earlier }, () => {});
+  await service.send({ id: randomUUID(), text: input }, (event) => events.push(event));
+
+  assert.deepEqual(gateway, [earlier, input]);
+  assert.equal(direct.length, 1);
+  assert.equal(direct[0].stream, false);
+  assert.equal(direct[0].tools, undefined);
+  assert.match(direct[0].messages[0].content, /Johnny Silverhand/u);
+  assert.deepEqual(direct[0].messages.slice(-3), [
+    { role: 'user', content: earlier },
+    { role: 'assistant', content: previousReply },
+    { role: 'user', content: input },
+  ]);
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, recoveredReply);
+  assert.equal(service.store.snapshot().at(-1).text, recoveredReply);
+  assert.doesNotMatch(JSON.stringify(events), /Private reasoning|\[avatar:/u);
+});
+
+test('a completed local gateway reply with tool activity and no visible text is never replayed', async () => {
+  let gatewayCalls = 0;
+  let directCalls = 0;
+  const events = [];
+  const service = client({
+    interfaceState: () => ({ modelToolsAvailable: true }),
+    fetchImpl: async (_url, { headers }) => {
+      gatewayCalls++;
+      assert.equal(headers['x-capri-tools-once'], undefined, 'Use the full gateway scope');
+      const progress = ['start', 'result']
+        .map((phase) =>
+          `data: ${JSON.stringify({
+            capri: { type: 'tool', phase, name: 'time_control', callId: 'clock-1' },
+          })}\n\n`,
+        )
+        .join('');
+      return new Response(progress + packet('[avatar:neutral]') + 'data: [DONE]\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+    directLocalDialogue: async () => {
+      directCalls++;
+      return Response.json({ choices: [{ message: { content: 'An unverified reply.' } }] });
+    },
+  });
+  await service.send(
+    { id: randomUUID(), text: 'The acoustic tracks are my favorite part of the game.' },
+    (event) => events.push(event),
+  );
+
+  assert.equal(gatewayCalls, 1);
+  assert.equal(directCalls, 0);
+  assert.deepEqual(
+    events.filter(({ type }) => type === 'turn.tool').map(({ phase }) => phase),
+    ['start', 'result'],
+  );
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(service.diagnostics().lastFailure.code, 'CAPRI_GATEWAY_RESPONSE_EMPTY');
 });
 
 test('empty external-model replies use the existing API message and network diagnostics retain only known codes', async () => {
@@ -2502,7 +3055,7 @@ test('the absolute request deadline still bounds a sequence of new tool calls', 
   assert.equal(service.active, null);
 });
 
-test('display journal restores completed history and marks unfinished work as interrupted', () => {
+test('display journal restores completed history and marks unfinished work as interrupted', async () => {
   const journal = store();
   const entry = {
     id: randomUUID(),
@@ -2512,7 +3065,7 @@ test('display journal restores completed history and marks unfinished work as in
     status: 'streaming',
     createdAt: new Date().toISOString(),
   };
-  journal.put(entry);
+  await journal.put(entry);
   const restored = new TranscriptStore(journal.file);
   assert.equal(restored.snapshot()[0].status, 'interrupted');
   assert.equal(restored.snapshot()[0].text, entry.text);
@@ -2523,7 +3076,7 @@ test('display journal restores completed history and marks unfinished work as in
   assert.ok(invalid.warning);
 });
 
-test('journal size bound also accounts for the actual formatted file on disk', () => {
+test('journal size bound also accounts for the actual formatted file on disk', async () => {
   const journal = store();
   for (let index = 0; index < 36; index++)
     journal.put({
@@ -2534,8 +3087,84 @@ test('journal size bound also accounts for the actual formatted file on disk', (
       status: 'complete',
       createdAt: new Date().toISOString(),
     });
+  await journal.flush();
   assert.ok(readFileSync(journal.file).length <= 2 * 1024 * 1024);
   const restored = new TranscriptStore(journal.file);
   assert.equal(restored.warning, null);
   assert.equal(restored.snapshot().length, journal.snapshot().length);
+});
+
+test('a failed overlapping transcript write preserves the last journal and retries the latest revision', async () => {
+  const file = store().file;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let writing = 0;
+  let writes = 0;
+  let fail = true;
+  const journal = new TranscriptStore(file, {
+    async write(target, text) {
+      assert.equal(++writing, 1, 'Only one writer owns the journal');
+      try {
+        if (++writes === 2) {
+          started.resolve();
+          await release.promise;
+        }
+        if (writes > 1 && fail) throw new Error('Synthetic disk failure');
+        writeFileSync(target, text);
+      } finally {
+        writing--;
+      }
+    },
+  });
+  const entry = {
+    id: 'journal-fixture',
+    turnId: 'turn-fixture',
+    role: 'assistant',
+    text: 'Previous checkpoint',
+    status: 'complete',
+    createdAt: new Date().toISOString(),
+  };
+  await journal.put(entry);
+  const pending = journal.put({ ...entry, text: 'Superseded checkpoint' });
+  await started.promise;
+  try {
+    assert.equal(journal.put({ ...entry, text: 'Newest checkpoint' }), pending);
+    assert.equal(journal.snapshot()[0].text, 'Newest checkpoint');
+    assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Previous checkpoint');
+  } finally {
+    release.resolve();
+  }
+  assert.equal(await pending, false);
+  assert.ok(journal.warning);
+  assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Previous checkpoint');
+  fail = false;
+  assert.equal(await journal.flush(), true);
+  assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Newest checkpoint');
+  assert.equal(journal.warning, null);
+});
+
+test('a missed first-text deadline gives the next local turn a longer prefill allowance', async () => {
+  const budgets = [];
+  const service = client({
+    firstTextTimeoutMs: 15,
+    timeoutMs: 400,
+    prepareModel: async ({ prefillTokensPerSecond }) => {
+      budgets.push(prefillTokensPerSecond);
+      return {
+        conversationBudget: { firstTextTimeoutMs: 30, promptTokens: 9000, source: 'gateway-usage' },
+      };
+    },
+    fetchImpl: async (_url, { signal }) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      signal.throwIfAborted();
+      return response('Ready.');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Hello.' }, (event) => events.push(event));
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(service.diagnostics().lastFailure.replyDeadlineKind, 'first-text');
+  assert.ok(service.prefillRate.tokensPerSecond > 0);
+  await service.send({ id: randomUUID(), text: 'Hello again.' }, (event) => events.push(event));
+  assert.deepEqual(budgets, [null, service.prefillRate.tokensPerSecond]);
 });

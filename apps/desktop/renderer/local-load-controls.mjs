@@ -49,6 +49,8 @@ export class LocalLoadControls {
     this.sync();
   }
   sync() {
+    // Hide a limit this platform cannot apply instead of showing it as active.
+    this.element.hidden = !this.value.supported;
     this.enabled.disabled = !this.value.supported;
     this.range.disabled = !this.enabled.checked || !this.value.supported;
     this.output.textContent = this.range.value + '%';

@@ -371,7 +371,7 @@ export function artKeyColors(key) {
   };
 }
 const AVATAR_ART =
-  /^(?:\/sprite\.png|\/sprites\/[a-z0-9_.-]+\.png|\/avatar-(?:blink-(?:pose|eyes)|face-(?:poses|gestures))\.png|\/hanging-cels\/[a-z0-9-]+\.webp|\/music-grip-plates\/[a-z0-9_-]+\.png|\/intro\/[a-z0-9_.-]+\.png)$/;
+  /^(?:\/sprite\.png|\/sprites\/[a-z0-9_.-]+\.png|\/characters\/capri\/[a-z0-9_.-]+\/sprite-[a-z0-9_-]+\.png|\/avatar-(?:blink-(?:pose|eyes)|face-(?:poses|gestures))\.png|\/hanging-cels\/[a-z0-9-]+\.webp|\/music-grip-plates\/[a-z0-9_-]+\.png|\/intro\/[a-z0-9_.-]+\.png)$/;
 export const isAvatarArt = (pathname) => AVATAR_ART.test(pathname);
 export const artKeyFromUrl = (url) => /\?c=([0-9a-f]{18})$/.exec(url)?.[1] ?? '';
 export const artKeyForImage = (image) =>

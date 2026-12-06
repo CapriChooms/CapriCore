@@ -300,10 +300,19 @@ namespace Capri.Setup {
             public readonly List<int> Masks = new List<int>();
         }
         private sealed class DiskEstimate {
-            public readonly long[] Bytes = new long[8];
+            private readonly int completeMask;
+            public readonly long[] Bytes;
             public int UnavailableGroups;
+            public DiskEstimate(int groupCount) {
+                Bytes = new long[1 << (groupCount - 1)];
+                completeMask = Bytes.Length - 1;
+            }
+            public bool Includes(int flags, int selection) {
+                return (flags & selection) != 0 ||
+                    (selection == completeMask && (flags & (completeMask + 1)) != 0);
+            }
             public bool IsAvailable(int selection) {
-                return !Selected(UnavailableGroups, selection);
+                return !Includes(UnavailableGroups, selection);
             }
         }
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
@@ -333,20 +342,17 @@ namespace Capri.Setup {
                 files[path] = previous | mask;
             }
         }
-        private static bool Selected(int flags, int selection) {
-            return (flags & selection) != 0 || (selection == 7 && (flags & 8) != 0);
-        }
         private static bool EstimateUnavailable(Exception error) {
             return error is IOException || error is UnauthorizedAccessException || error is Win32Exception;
         }
-        // Slots 1..7 hold bytes released by each combination. Shared hard links
+        // Each slot holds bytes released by one combination. Shared hard links
         // release disk blocks only if every reference is removed.
         public static long[] Measure(string[][] groups) {
             return Measure(groups, CancellationToken.None, false).Bytes;
         }
 
         private static DiskEstimate Measure(string[][] groups, CancellationToken cancellation, bool keepPartial) {
-            var estimate = new DiskEstimate();
+            var estimate = new DiskEstimate(groups.Length);
             var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < groups.Length; ++i) {
                 int mask = 1 << i;
@@ -374,7 +380,7 @@ namespace Capri.Setup {
                         }
                         if (info.Links <= 1) {
                             for (int selection = 1; selection < totals.Length; ++selection)
-                                if (Selected(file.Value, selection)) totals[selection] += info.Allocated;
+                                if (estimate.Includes(file.Value, selection)) totals[selection] += info.Allocated;
                             continue;
                         }
                         FileId id;
@@ -393,7 +399,7 @@ namespace Capri.Setup {
             }
             foreach (var group in shared.Values)
                 for (int selection = 1; selection < totals.Length; ++selection) {
-                    int count = group.Masks.FindAll(mask => Selected(mask, selection)).Count;
+                    int count = group.Masks.FindAll(mask => estimate.Includes(mask, selection)).Count;
                     if (count == group.Links) totals[selection] += group.Bytes;
                 }
             return estimate;
@@ -403,7 +409,7 @@ namespace Capri.Setup {
             return rightToLeft ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : 0;
         }
         public static void Complete(string message, bool rightToLeft) {
-            MessageBox.Show(message, "Capri", MessageBoxButtons.OK, MessageBoxIcon.Information,
+            MessageBox.Show(message, "CapriCore", MessageBoxButtons.OK, MessageBoxIcon.Information,
                 MessageBoxDefaultButton.Button1, ReadingDirection(rightToLeft));
         }
         private static string FormatBytes(long bytes, string format) {
@@ -439,14 +445,17 @@ namespace Capri.Setup {
             using (var form = new Form())
             using (var tooltip = new ToolTip())
             using (var measurement = new CancellationTokenSource()) {
-                const int presetHeight = 360, customHeight = 564;
+                const int presetHeight = 360;
+                int groupCount = groups.Length - 1;
+                int completeMask = (1 << groupCount) - 1;
+                int customHeight = 564 + (groupCount - 3) * 42;
                 defaults &= 7;
                 form.Name = "capri-uninstall-selection";
                 form.Text = messages["title"];
                 form.AutoScaleMode = AutoScaleMode.Dpi;
                 form.AutoScaleDimensions = new SizeF(96, 96);
                 form.Font = new Font("Segoe UI", 10);
-                form.ClientSize = new Size(660, defaults == 1 || defaults == 7 ? presetHeight : customHeight);
+                form.ClientSize = new Size(660, defaults == 1 || defaults == completeMask ? presetHeight : customHeight);
                 form.MinimumSize = new Size(600, 380);
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -500,24 +509,25 @@ namespace Capri.Setup {
                 var standard = mode("standard", text("standardRemoval", "Uninstall Capri and keep models and personal data"));
                 var complete = mode("complete", text("completeRemoval", "Uninstall Capri and delete all its files and data"));
                 var custom = mode("custom", text("customRemoval", "Choose what to remove"));
-                (defaults == 1 ? standard : defaults == 7 ? complete : custom).Checked = true;
+                (defaults == 1 ? standard : defaults == completeMask ? complete : custom).Checked = true;
                 var components = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
-                    AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 4,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = groupCount + 1,
                     Margin = new Padding(20, 2, 3, 2) };
                 components.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
                 components.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
                 components.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-                for (int i = 0; i < 3; ++i) components.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+                for (int i = 0; i < groupCount; ++i) components.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
                 var help = new Label { Dock = DockStyle.Fill, Text = messages["selectionHelp"] };
                 components.Controls.Add(help, 0, 0);
                 components.SetColumnSpan(help, 2);
                 options.Controls.Add(components);
-                var checks = new CheckBox[3];
-                var sizes = new Label[3];
+                var checks = new CheckBox[groupCount];
+                var sizes = new Label[groupCount];
                 string[] labels = {
-                    messages["application"], messages["models"], messages["personalData"]
+                    messages["application"], messages["models"], messages["personalData"],
+                    text("characters", "Installed character packages")
                 };
-                for (int i = 0; i < 3; ++i) {
+                for (int i = 0; i < groupCount; ++i) {
                     checks[i] = new Theme.CheckBox { Name = "group-" + i, Text = labels[i],
                         Dock = DockStyle.Fill, Checked = (defaults & (1 << i)) != 0 };
                     sizes[i] = new Label { Text = "…", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight };
@@ -547,8 +557,14 @@ namespace Capri.Setup {
                 DiskEstimate measured = null;
                 int result = 0;
                 string byteFormat = messages["bytes"];
-                Func<int> selection = () => standard.Checked ? 1 : complete.Checked ? 7 :
-                    (checks[0].Checked ? 1 : 0) | (checks[1].Checked ? 2 : 0) | (checks[2].Checked ? 4 : 0);
+                Func<int> selection = () => {
+                    if (standard.Checked) return 1;
+                    if (complete.Checked) return completeMask;
+                    int selected = 0;
+                    for (int i = 0; i < checks.Length; ++i)
+                        if (checks[i].Checked) selected |= 1 << i;
+                    return selected;
+                };
                 Action refresh = () => {
                     int mask = selection();
                     components.Visible = custom.Checked;
@@ -604,7 +620,7 @@ namespace Capri.Setup {
                 remove.Click += (sender, args) => {
                     int mask = selection();
                     if (mask == 0) return;
-                    string confirmation = mask == 7
+                    string confirmation = mask == completeMask
                         ? text("confirmCompleteRemoval", "Permanently delete Capri, downloaded models, and personal data?")
                         : messages["confirm"];
                     if (MessageBox.Show(form, confirmation, form.Text, MessageBoxButtons.YesNo,

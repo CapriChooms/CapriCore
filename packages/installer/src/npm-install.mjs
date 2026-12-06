@@ -74,6 +74,7 @@ export async function installNpmDependencies({
   onPackages = () => {},
   recover = recoverNpmTarball,
   reuseInstalled = false,
+  beforeInstall = () => {},
 }) {
   const npm = path.join(path.dirname(nodeExecutable), 'node_modules/npm/bin/npm-cli.js');
   if (reuseInstalled) {
@@ -90,6 +91,7 @@ export async function installNpmDependencies({
       // A partial dependency tree still goes through the full locked install.
     }
   }
+  await beforeInstall();
   const attempts = 3;
   const archives = lockedArchives(root);
   const seen = new Set();

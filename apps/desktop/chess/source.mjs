@@ -17,10 +17,10 @@ const chessComOrigins = new Set(['https://chess.com', 'https://www.chess.com']);
 export function chessBotPage(view) {
   return Boolean(
     chessComOrigins.has(view?.origin) &&
-      typeof view.path === 'string' &&
-      /^\/(?:play\/computer(?:\/(?:group\/)?[\w-]+)?|game\/computer\/[\w-]+)\/?$/.test(
-        view.path.replace(localePrefix, ''),
-      ),
+    typeof view.path === 'string' &&
+    /^\/(?:play\/computer(?:\/(?:group\/)?[\w-]+)?|game\/computer\/[\w-]+)\/?$/.test(
+      view.path.replace(localePrefix, ''),
+    ),
   );
 }
 

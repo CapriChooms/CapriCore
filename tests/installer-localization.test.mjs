@@ -176,7 +176,7 @@ return 0;}}`,
         .map((line) => JSON.parse(line));
       assert.equal(rows.length, languages.length);
       for (const row of rows) {
-        assert.equal(row.title, messages[row.id].title ?? 'Capri Setup');
+        assert.equal(row.title, messages[row.id].title ?? 'CapriCore Setup');
         assert.equal(row.error, messages[row.id][errorKey]);
       }
     }

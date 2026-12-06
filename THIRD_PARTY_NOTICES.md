@@ -14,6 +14,7 @@ GPL-3.0-only applies to project-owned code. LICENSE contains the full license te
 | ONNX Runtime Web                      | MIT runtime for local chess tile recognition. Retain its LICENSE and bundled third-party notices.                                                |
 | Stockfish 19                          | Optional GPL-3.0 engine downloaded separately from the official release. Source and license are at https://github.com/official-stockfish/Stockfish/tree/sf_19. |
 | Ministral 3 and Gemma 4                | Optional model weights and their upstream license/model-card terms                                                                              |
+| Liquid AI LFM3 and LFM3-VL            | Optional GGUF weights and vision projector downloaded from Liquid AI under the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/4b423c332fd97961416f2e8b69467758fd27370d/LICENSE) |
 | AMD ROCm                               | Optional SDK/PyTorch voice packages; individual AMD/upstream licenses                                                                           |
 | Discord                                | Optional local RPC integration; no Discord client or account credential is redistributed                                                        |
 | VB-CABLE                               | Optional unmodified VB-Audio driver, downloaded from its official host only after the user requests installation; separate donationware license |
@@ -31,6 +32,8 @@ checksums are pinned in `config/multilingual-runtime.json`.
 The default procedural avatar is project-owned. The reviewed Capri character sprites and the supplied application icon are included under the separate [character asset notice](docs/character-assets.md). Original generation references, recordings and trained voice weights are excluded from source export. The code license grants no rights to those materials. Verify provenance, permission and model terms before distributing an optional pack. A machine-generated [npm dependency inventory](docs/audit/npm-sbom.cdx.json) records the pinned JavaScript dependency graph. An inventory is not a complete transitive-license compatibility review; that remains a release qualification task. Optional Python/vendor environments are outside that npm inventory.
 
 Community buttons use the [Discord symbol](https://discord.com/branding) and the [GitHub Octicons mark](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg). Their marks belong to their respective owners. The Octicons license is bundled in `assets/default/brand/github-license.txt`.
+
+The installer model comparison uses each developer's logo to identify Qwen3.5, Ministral 3, Gemma 4 and LFM3. The marks belong to their respective owners. [Alibaba Cloud](https://www.alibabacloud.com/en/), [Mistral AI brand assets](https://mistral.ai/brand/), [Google DeepMind](https://deepmind.google/), [Liquid AI](https://www.liquid.ai/)
 
 The optional installer downloads pinned Node.js, llama.cpp and uv distributions from their official release hosts, and portable Git for the optional voice environment. Their licenses/notices remain in their runtime distributions. Windows PowerShell, .NET Framework and Windows Forms are OS prerequisites, not redistributed dependencies. Artifact URLs, versions, sizes and SHA-256 values are in config/installer.json. The setup executable embeds Capri source and its GPL license; a publisher signature is not yet supplied.
 
@@ -80,3 +83,6 @@ use CC-BY-SA-3.0 and CC-BY-SA-4.0. Benchmark audio is never included in Capri
 source exports or release packages. See [music-listening verification](docs/music-listening.md).
 
 The default screenshot cue (`assets/default/screenshot-capture.mp3`) in 1.0.0 is original procedurally synthesized audio supplied under GPL-3.0-only. It contains no third-party recording samples. Its source is `tools/assets/build-screenshot-cue.py`; ffmpeg is used only for optional regeneration. Older releases used a different supplied cue.
+
+The four interface WAVs under `assets/default/ui-sounds/` are from the supplied
+Endfield UI Mix, based on Wwise audio from Arknights: Endfield.

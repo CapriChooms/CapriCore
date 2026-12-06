@@ -62,7 +62,7 @@ internal static class CapriSetupLocale {
             }
         }
         if(fallback!=null)return fallback;
-        if(key=="title")return "Capri Setup";
+        if(key=="title")return "CapriCore Setup";
         if(key=="technicalDetails")return "Technical details";
         return "Setup could not finish ("+key+").";
     }

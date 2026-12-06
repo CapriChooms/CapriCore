@@ -34,6 +34,12 @@ export function registerCompanionIpc(handle, deps) {
   const links = loadCommunityLinks(root);
   let preparing = false;
   let collectingReport = false;
+  const personalityValue = (request) => {
+    if (!deps.personalityEpoch) return request;
+    if (!request || request.epoch !== deps.personalityEpoch())
+      throw new Error('The active character changed. Reopen the personality settings.');
+    return request.value;
+  };
   const snapshot = () => ({ ...preferences.snapshot(), customAudio: existsSync(file) });
   const currentSettings = () => deps.currentSettings?.() ?? preferences.value;
   handle('capri:companion-settings', (value) => {
@@ -54,22 +60,25 @@ export function registerCompanionIpc(handle, deps) {
     return true;
   });
   handle('capri:personality-get', () => ({
-    text: readPersonality(rt.workspace),
-    original: defaultPersonality(),
+    text: readPersonality(rt.workspace, rt.defaultPersonality),
+    original: rt.defaultPersonality ?? defaultPersonality(),
     communicationStyle: readCommunicationStyle(rt.workspace),
+    epoch: deps.personalityEpoch?.(),
   }));
-  handle('capri:communication-style', (style) => {
-    const saved = saveCommunicationStyle(rt.workspace, style);
+  handle('capri:communication-style', (request) => {
+    const saved = saveCommunicationStyle(rt.workspace, personalityValue(request));
     deps.onStyleChanged?.(saved);
     return saved;
   });
-  handle('capri:personality-save', (value) => {
+  handle('capri:personality-save', (request) => {
+    const value = personalityValue(request);
     deps.assertIdle();
-    return savePersonality(rt.workspace, value);
+    return savePersonality(rt.workspace, value, rt.defaultPersonality);
   });
-  handle('capri:personality-open', () => {
+  handle('capri:personality-open', (request) => {
+    personalityValue(request);
     const file = path.join(rt.workspace, PERSONALITY_FILE);
-    if (!existsSync(file)) savePersonality(rt.workspace, '');
+    if (!existsSync(file)) savePersonality(rt.workspace, '', rt.defaultPersonality);
     shell.showItemInFolder(file);
     return true;
   });

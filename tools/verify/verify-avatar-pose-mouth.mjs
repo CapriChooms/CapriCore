@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { requireCapriAvatar } from '../../apps/desktop/avatar-catalog.mjs';
 import { createDesktopResources } from '../../apps/desktop/main/resources.mjs';
 import { avatarPoseLandmarks } from '../../apps/desktop/renderer/avatar-mouth.mjs';
@@ -70,9 +70,8 @@ try {
   };
   await page.waitForFunction(() => Boolean(window.capriAvatarDetach), null, { polling: 50 });
   await page.evaluate(async () => {
-    const { prepareLayeredBlink, layeredBlinkAssets, blinkEyeArea } = await import(
-      '/avatar-layered-blink.mjs'
-    );
+    const { prepareLayeredBlink, layeredBlinkAssets, blinkEyeArea } =
+      await import('/avatar-layered-blink.mjs');
     const { faceAnimations, faceFrames } = await import('/avatar-face-expressions.mjs');
     const images = await Promise.all(
       Object.values(layeredBlinkAssets).map(async (url) => {

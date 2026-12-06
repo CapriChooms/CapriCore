@@ -1,7 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conversationOnly } from '../apps/desktop/conversation-route.mjs';
+import {
+  conversationCorrection,
+  conversationOnly,
+  factualQuestion,
+  ownerContextStatement,
+} from '../apps/desktop/conversation-route.mjs';
+import { toolDomain } from '../apps/desktop/task-route.mjs';
+
+test('answer-format instructions preserve the informational route and compound actions do not', () => {
+  assert(conversationOnly('Who are you? Reply with your own name in one short sentence.'));
+  assert(conversationOnly('Как тебя зовут? Ответь по-русски и назови своё имя.'));
+  assert(factualQuestion('What is the meeting location? Give just the two words.'));
+  assert(factualQuestion('Какой у меня девиз? Ответь двумя словами.'));
+  assert(factualQuestion('Какая сейчас у меня фраза? Назови только два слова.'));
+  assert(factualQuestion('Вспомни наш план. Ответь двумя словами.'));
+  assert(
+    ownerContextStatement(
+      'My word is Indigo. Keep it in mind for the rest of this conversation and answer OK.',
+    ),
+  );
+  assert(
+    ownerContextStatement(
+      'Моя новая фраза — «Тихая Комета». Она заменяет прежнюю фразу. Ответь «ОК».',
+    ),
+  );
+  assert(!conversationOnly('Who are you? Reply to Alex in the mail app.'));
+  assert(!factualQuestion('What is the meeting location? Give it to the group by email.'));
+  assert(!ownerContextStatement('My favorite title is Castles. Play it on Spotify.'));
+  assert(!ownerContextStatement('My reminder is pickup and then set a timer. Reply OK.'));
+  const state = { fullComputerAccess: true };
+  assert.equal(toolDomain('How do I open Chrome?', state), 'conversation');
+  assert.equal(toolDomain('Can you open Chrome for me?', state), 'desktop');
+  assert.equal(toolDomain('How do I open Chrome? Then open it for me.', state), 'desktop');
+});
+
+test('complete owner corrections use conversation with full access enabled', () => {
+  for (const text of [
+    'I did not mention anything.',
+    'No, I didn’t ask for that.',
+    'I never said anything about that.',
+    'Я ничего не упоминал.',
+    'Non, je n’ai rien dit.',
+    'No mencioné nada.',
+  ]) {
+    assert.equal(conversationCorrection(text), true, text);
+    assert.equal(conversationOnly(text), true, text);
+    assert.equal(toolDomain(text, { fullComputerAccess: true }), 'conversation', text);
+  }
+  for (const text of [
+    'I did not mention anything. Open Notepad.',
+    'I didn’t ask for that; set a reminder.',
+    'Я ничего не упоминал. Открой браузер.',
+  ])
+    assert.equal(conversationCorrection(text), false, text);
+});
 import {
   createGatewayConfiguration,
   applyModelProfile,
@@ -12,6 +66,19 @@ test('social route restricts greetings without swallowing commands or ambiguous 
   for (const text of [
     'Hello.',
     'How are you doing?',
+    'How are you today?',
+    'How are you feeling this morning?',
+    'How is it going right now?',
+    'Как дела сегодня?',
+    'Comment vas-tu aujourd’hui ?',
+    '¿Cómo estás hoy?',
+    'Wie geht es dir heute?',
+    'ho-ho-ho. merry christmas',
+    'Ho ho ho! Merry Christmas!',
+    'Happy New Year!',
+    'С Рождеством!',
+    'Yeah, I hear.',
+    'I can hear you.',
     'Как дела?',
     'Comment vas-tu ?',
     'Say hello briefly.',
@@ -30,6 +97,11 @@ test('social route restricts greetings without swallowing commands or ambiguous 
   for (const text of [
     'Hello, open Firefox',
     'How are you? Open Firefox.',
+    'How are you today? Set a timer for ten minutes.',
+    'Как дела сегодня? Открой браузер.',
+    'Merry Christmas! Set a timer for ten minutes.',
+    'Yeah, I hear something in the video. What is it?',
+    'I hear you. Open Firefox.',
     'Как дела у таймера?',
     'Привет, Капри! Как твои дела? Открой браузер.',
     'Hey Capri, play music',

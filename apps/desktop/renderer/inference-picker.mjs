@@ -2,6 +2,7 @@
 // Opening reads metadata only. Selection uses the guarded restart capability;
 // the explicit local-load controls apply independently without a model restart.
 import { LocalLoadControls } from './local-load-controls.mjs';
+import { revealPanel } from './panel-reveal.mjs';
 export function inferenceChoices(value = {}) {
   return [
     {
@@ -40,8 +41,8 @@ export function localResidencyPresentation(value, text) {
 }
 
 export class InferencePicker {
-  constructor({ button, api, ui, onError, onLayout = () => {}, isBusy = () => false }) {
-    Object.assign(this, { button, api, ui, onError, onLayout, isBusy });
+  constructor({ button, api, ui, onError, onLayout = () => {}, isBusy = () => false, onMenuOpen }) {
+    Object.assign(this, { button, api, ui, onError, onLayout, isBusy, onMenuOpen });
     const name = button.querySelector('#inference-name');
     const track = name.firstElementChild;
     const nameSize = new ResizeObserver(() => {
@@ -95,6 +96,7 @@ export class InferencePicker {
     if (this.selecting) return;
     this.previewing = preview;
     this.menu.inert = preview;
+    const opening = this.menu.hidden && !preview;
     const request = ++this.request;
     this.value = null;
     this.menu.replaceChildren();
@@ -105,6 +107,10 @@ export class InferencePicker {
     this.menu.setAttribute('aria-busy', 'true');
     this.button.setAttribute('aria-expanded', 'true');
     this.position();
+    if (opening) {
+      revealPanel(this.menu, { duration: 185 });
+      this.onMenuOpen?.();
+    }
     try {
       const value = await this.api.inferenceApiStatus();
       if (request !== this.request || this.menu.hidden) return;

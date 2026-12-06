@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { findWakePhrase, WakePhraseGate } from './wake-phrase.mjs';
+import { findWakePhrase, wakePhraseLabel, WakePhraseGate } from './wake-phrase.mjs';
 import { MAX_SPEECH_SENTENCE } from './renderer/speech-text.mjs';
 import { validateSpeechSettings, SPEECH_DEFAULTS } from './renderer/speech-settings.mjs';
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
@@ -13,6 +13,14 @@ const commandText = (text) =>
     .trim()
     .replace(/[.!?,;:]+$/g, '')
     .trim();
+const stopSpeaking = (text, address) => {
+  const command = commandText(text);
+  if (/^(stop|stop talking|be quiet|стоп|хватит|замолчи)$/iu.test(command)) return true;
+  const after = /^(?:stop|quiet|стоп|замолчи)[ ,]+(.+)$/iu.exec(command)?.[1];
+  if (!after) return false;
+  const name = findWakePhrase(after, false, address);
+  return Boolean(name && name.start === 0 && !name.body);
+};
 const microphoneOff = (text) =>
   /^(stop listening|microphone off|turn off (?:the )?microphone|не слушай|выключи микрофон|прекрати слушать)$/i.test(
     commandText(text),
@@ -48,8 +56,8 @@ export class EchoGuard {
     this.current = speaking ? text : '';
     this.history = this.history.filter((item) => item.until > this.now()).slice(-2);
   }
-  matches(text) {
-    if (/^(stop|stop capri|wait|no|be quiet|stop listening)$/i.test(commandText(text)))
+  matches(text, address) {
+    if (stopSpeaking(text, address) || /^(wait|no|stop listening)$/i.test(commandText(text)))
       return false;
     const heard = words(text);
     if (!heard.length) return false;
@@ -132,14 +140,26 @@ export class MicrophoneService {
       recognitionPhase: this.capture?.recognitionPhase ?? 'idle',
       systemAudioReview: Boolean(this.capture?.systemAudioReview),
       systemAudioWake: Boolean(this.capture?.systemAudioWake),
+      ...(this.config.wakeWord?.address && { wakeName: this.config.wakeWord.address.name }),
       ...(this.capture?.conversationMode ||
       (this.capture?.systemAudioReview && !this.capture.systemAudioWake)
         ? { wakeState: 'disabled', wakePhrase: null }
         : (this.capture?.wake.snapshot() ?? {
             wakeState: this.config.wakeWord?.enabled ? 'waiting' : 'disabled',
-            wakePhrase: this.config.wakeWord?.enabled ? 'Capri / Hey, Capri' : null,
+            wakePhrase: this.config.wakeWord?.enabled
+              ? wakePhraseLabel(this.config.wakeWord.address)
+              : null,
           })),
     };
+  }
+  setWakeAddress(address) {
+    if (this.config.wakeWord?.address?.id === address.id &&
+        this.config.wakeWord?.address?.name === address.name)
+      return;
+    this.stop();
+    this.echo = new EchoGuard(this.echoOptions);
+    this.config.wakeWord = { ...this.config.wakeWord, address };
+    this.publish();
   }
   setConversationMode(enabled) {
     if (this.conversationMode === enabled) return false;
@@ -320,6 +340,7 @@ export class MicrophoneService {
         type: 'start',
         sessionId: id,
         attention: !capture.wake.enabled,
+        ...(capture.wake.address.id === 'johnny' && { wakeCharacter: 'johnny' }),
         trailingSilenceSeconds:
           this.config.trailingSilenceSeconds ?? SPEECH_DEFAULTS.trailingSilenceSeconds,
       });
@@ -463,7 +484,7 @@ export class MicrophoneService {
     // No provisional words may enter either the UI or the conversation.
     if (!event.final && !event.wakeOnly) return;
     let text = event.text.trim();
-    const echo = this.echo.matches(text);
+    const echo = this.echo.matches(text, capture.wake.address);
     if (echo) capture.wake.cancelCandidate();
     if (capture.finalized.has(event.utterance)) return;
     if (event.final) {
@@ -523,14 +544,11 @@ export class MicrophoneService {
     }
     text = attention.text;
     if (event.wakeOnly) return;
-    const address = capture.conversationMode && findWakePhrase(text);
+    const address = capture.conversationMode && findWakePhrase(text, false, capture.wake.address);
     const addressed = address?.exact && !text.slice(0, address.start).trim();
     const handsFree = capture.conversationMode && !addressed;
     if (addressed) text = address.body;
-    const stoppingSpeech =
-      /^(stop|stop capri|stop talking|be quiet|quiet capri|стоп|хватит|замолчи)$/iu.test(
-        commandText(text),
-      );
+    const stoppingSpeech = stopSpeaking(text, capture.wake.address);
     if (
       !capture.systemAudioReview &&
       this.config.bargeIn &&

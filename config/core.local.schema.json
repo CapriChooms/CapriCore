@@ -11,7 +11,8 @@
     "agentId": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f]+$"
     },
     "sessionKey": {
       "type": "string",
@@ -19,13 +20,19 @@
       "pattern": "^[a-zA-Z0-9:_-]+$"
     },
     "model": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f]+$"
     },
     "upstreamModel": {
       "type": "string"
     },
     "embeddingModel": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f]+$"
     },
     "gatewayPort": {
       "type": "integer",
@@ -51,7 +58,9 @@
       "enum": ["auto", "cpu"]
     },
     "resourceProfile": {
-      "enum": ["minimal", "balanced", "desktop", "quality"]
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
     },
     "keepAlive": {
       "type": "integer",
@@ -92,6 +101,33 @@
     "openclawVersion": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "llamaVersion": {
+      "type": "string",
+      "pattern": "^b[1-9]\\d{2,6}$"
+    },
+    "thinkingDefault": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "modelSetupRequired": {
+      "type": "boolean"
+    },
+    "experimentalContext": {
+      "type": "boolean"
+    },
+    "modelCapabilities": {
+      "type": "array",
+      "items": {
+        "enum": ["tools", "vision", "thinking"]
+      }
+    },
+    "modelContextLimit": {
+      "type": "integer",
+      "minimum": 8192,
+      "maximum": 262144
     }
-  }
+  },
+  "$comment": "CapriCore configuration contract v1. The base configuration references these properties."
 }

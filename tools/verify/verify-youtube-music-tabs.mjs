@@ -2,7 +2,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { realpath, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
@@ -23,11 +31,13 @@ assert(
   'The native verifier requires Windows and a Chromium browser. Set CAPRI_YOUTUBE_MUSIC_TEST_BROWSER to select another browser.',
 );
 
-const parent = path.resolve(root, '.runtime/youtube-music-verification');
-mkdirSync(parent, { recursive: true });
-using fixture = mkdtempDisposableSync(path.join(parent, 'tabs-'));
-assert.equal(path.dirname(path.resolve(fixture.path)), parent);
-const profile = path.join(fixture.path, 'profile');
+const directory = path.resolve(root, '.runtime/youtube-music-verification');
+mkdirSync(directory, { recursive: true });
+const parent = realpathSync(directory);
+const fixture = mkdtempSync(path.join(parent, 'tabs-'));
+const profile = path.join(fixture, 'profile');
+const volumeGate = path.join(fixture, 'volume-gate.txt');
+const searchGate = path.join(fixture, 'search-gate.txt');
 const child = spawn(
   executable,
   [
@@ -43,8 +53,7 @@ const child = spawn(
   ],
   { stdio: 'ignore', windowsHide: false },
 );
-const exited = once(child, 'close');
-exited.catch(() => {});
+const exited = once(child, 'close').catch(() => {});
 
 const sourceFile = 'apps/desktop/native/youtube-music.cs';
 const musicUrl = 'https://music.youtube.com/';
@@ -52,6 +61,35 @@ const unrelatedUrl = 'https://example.com/';
 const inactiveUrl = 'https://example.org/';
 let browser;
 let service;
+
+async function closeFixture() {
+  if (browser?.isConnected()) {
+    // Closing a Playwright CDP connection only disconnects it. Ask the owned
+    // Chromium process to shut down normally so its profile handles can drain.
+    await Promise.race([
+      browser
+        .newBrowserCDPSession()
+        .then((session) => session.send('Browser.close'))
+        .catch(() => {}),
+      delay(2000, undefined, { ref: false }),
+    ]);
+    await Promise.race([exited, delay(4000, undefined, { ref: false })]);
+  }
+  if (child.exitCode == null && child.signalCode == null) child.kill();
+  const stopped = await Promise.race([exited.then(() => true), delay(4000, false, { ref: false })]);
+  await browser?.close().catch(() => {});
+  assert(stopped, 'The fixture browser did not quit. Its profile was retained.');
+
+  try {
+    const resolved = await realpath(fixture);
+    assert.equal(path.dirname(resolved), parent);
+    await rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    if (!['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES'].includes(error.code)) throw error;
+    console.warn(`Temporary browser profile is still locked and was retained at ${fixture}`);
+  }
+}
 
 async function waitForFocus(page, focused) {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -80,10 +118,13 @@ async function verifyReceipt(page, receipt, expected) {
     url: location.href,
     query: document.querySelector('input')?.value,
     focus: document.activeElement?.id,
+    documentFocused: document.hasFocus(),
+    volume: document.querySelector('#volume-slider')?.value,
     track: document.querySelector('#title')?.textContent,
     transport: document.querySelector('#play-pause-button button')?.getAttribute('aria-label'),
   }));
-  assert.equal(receipt.status, expected, JSON.stringify({ receipt, state }));
+  const gate = existsSync(volumeGate) ? readFileSync(volumeGate, 'utf8') : undefined;
+  assert.equal(receipt.status, expected, JSON.stringify({ receipt, state, gate }));
 }
 
 try {
@@ -91,8 +132,16 @@ try {
   const original = readFileSync(path.join(root, sourceFile), 'utf8');
   const entry = /static bool Browser\(IntPtr window\)\s*\{/u;
   const trackLoop = /foreach \(AutomationElement link in links\)\s*\{/u;
+  const setRange = /range\.SetValue\(goal\);/u;
+  const volumeGuards =
+    /(if \(!FocusControl\(tab, control\)\)|if \(Math.Abs\(steps\) > 100 \|\| !CanSendKeys\(tab, control, key\)\)) return Reply\(false, "control_unavailable"\);/gu;
+  const searchGuards =
+    /(if \(!field.TryGetCurrentPattern\(ValuePattern.Pattern, out pattern\)\)|if \(!FocusControl\(tab, field\)\)|if \(value.Current.IsReadOnly\)) return "search_input_unavailable";/gu;
   assert.match(original, entry, 'The native discovery gate must be available to scope this test.');
   assert.match(original, trackLoop, 'The track loop must be available to simulate stale results.');
+  assert.match(original, setRange, 'The targeted volume path must remain observable.');
+  assert.equal([...original.matchAll(volumeGuards)].length, 2);
+  assert.equal([...original.matchAll(searchGuards)].length, 3);
   // Keep discovery inside the disposable browser without modifying the production helper.
   const gated = original
     .replace(
@@ -110,8 +159,27 @@ try {
                     fixtureResultReplaced = true;
                     throw new ElementNotAvailableException();
                 }`,
+    )
+    .replace(
+      volumeGuards,
+      (_match, guard) => `${guard} {
+                System.IO.File.WriteAllText(${JSON.stringify(volumeGate)}, ${JSON.stringify(guard.includes('FocusControl') ? 'volume-focus' : 'volume-keys')});
+                return Reply(false, "control_unavailable");
+            }`,
+    )
+    .replace(
+      setRange,
+      (match) =>
+        `System.IO.File.WriteAllText(${JSON.stringify(volumeGate)}, "volume-range");\n            ${match}`,
+    )
+    .replace(
+      searchGuards,
+      (_match, guard) => `${guard} {
+                System.IO.File.WriteAllText(${JSON.stringify(searchGate)}, ${JSON.stringify(guard.includes('FocusControl') ? 'search-focus' : guard.includes('IsReadOnly') ? 'search-read-only' : 'search-pattern')});
+                return "search_input_unavailable";
+            }`,
     );
-  const source = path.join(fixture.path, sourceFile);
+  const source = path.join(fixture, sourceFile);
   mkdirSync(path.dirname(source), { recursive: true });
   writeFileSync(source, gated);
 
@@ -178,7 +246,7 @@ try {
         </script>`,
     });
   });
-  const helper = await prepareNativeHelper(fixture.path, 'youtube-music', [
+  const helper = await prepareNativeHelper(fixture, 'youtube-music', [
     'WPF/UIAutomationClient.dll',
     'WPF/UIAutomationTypes.dll',
     'WPF/WindowsBase.dll',
@@ -187,7 +255,7 @@ try {
   const launched = [];
   const makeService = () =>
     new YouTubeMusicService({
-      root: fixture.path,
+      root: fixture,
       prepare: async () => helper,
       openExternal: (url) => launched.push(url),
     });
@@ -196,6 +264,7 @@ try {
   const music = await context.newPage();
   for (const page of context.pages()) if (page !== music) await page.close();
   await music.goto(musicUrl);
+  await music.bringToFront();
   await waitForFocus(music, true);
   let visible;
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -204,6 +273,7 @@ try {
     await delay(100);
   }
   assert.equal(visible.status, 'ready', JSON.stringify(visible));
+  assert.equal(visible.volume, 36, 'The native accessibility reader must see the fixture slider.');
   const inactive = await context.newPage();
   await inactive.goto(inactiveUrl);
   const windowSession = await context.newCDPSession(music);
@@ -250,7 +320,15 @@ try {
 
   await hideTab(music, inactive);
   const searched = await service.execute('search-open-tab', { action: 'search', query: 'C418' });
-  assert.deepEqual(launched, [], 'The search action must not launch a duplicate tab.');
+  if (launched.length) {
+    const focus = await music.evaluate(() => ({
+      documentFocused: document.hasFocus(),
+      inputFocused: document.activeElement?.id === 'input',
+      queryEntered: document.querySelector('#input')?.value === 'C418',
+    }));
+    const gate = existsSync(searchGate) ? readFileSync(searchGate, 'utf8') : undefined;
+    assert.fail(`Search opened a second tab. ${JSON.stringify({ searched, focus, gate })}`);
+  }
   await verifyReceipt(music, searched, 'search_opened');
   assert.equal(new URL(music.url()).searchParams.get('q'), 'C418');
   assert.equal(context.pages().length, 2);
@@ -366,7 +444,7 @@ try {
     input.readOnly = true;
   });
   const fallback = new YouTubeMusicService({
-    root: fixture.path,
+    root: fixture,
     prepare: async () => helper,
     openExternal: (url) => music.goto(url),
   });
@@ -434,7 +512,5 @@ try {
   );
 } finally {
   service?.close();
-  await browser?.close();
-  if (child.exitCode == null && child.signalCode == null) child.kill();
-  await exited.catch(() => {});
+  await closeFixture();
 }

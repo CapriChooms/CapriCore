@@ -5,6 +5,7 @@ import { syncAwareness } from '../apps/desktop/awareness-sync.mjs';
 import {
   voiceStartupDetails,
   voiceStartupError,
+  voiceStartupMessage,
 } from '../integrations/voice_runtime/startup-error.mjs';
 import { responsiveness } from '../packages/runtime/src/hardware/responsiveness.mjs';
 test('startup reduces concurrent model pressure when free RAM is low even on a larger-memory PC', () => {
@@ -96,4 +97,29 @@ test('voice diagnosis keeps the last startup stage even when the native process 
   );
   assert.equal(voiceStartupDetails({ ...record, startupStage: 'voice-ready' }, owner), null);
   assert.equal(voiceStartupDetails(record, { ...owner, pid: 24 }), null);
+});
+
+test('classified voice startup failures expose actionable guidance without private Python errors', () => {
+  const at = Date.now();
+  const owner = { pid: 31, startedAt: at - 1 };
+  const cause = Object.assign(new Error('private worker failure'), { exitCode: 1 });
+  const error = voiceStartupError(
+    {
+      schemaVersion: 1,
+      pid: 31,
+      at,
+      startupStage: 'voice-device',
+      errorClass: 'RuntimeError',
+      code: 'CAPRI_VOICE_GPU_UNAVAILABLE',
+      message: 'private native error',
+    },
+    owner,
+    cause,
+  );
+  assert.equal(error.code, 'CAPRI_VOICE_GPU_UNAVAILABLE');
+  assert.equal(error.exitCode, 1);
+  assert.equal(error.startupStage, 'voice-device');
+  assert.match(error.message, /driver or select CPU in Model devices/);
+  assert.doesNotMatch(error.message, /private native error/);
+  assert.match(voiceStartupMessage('CAPRI_VOICE_PROCESS_EXITED'), /text replies/i);
 });

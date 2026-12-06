@@ -1,6 +1,6 @@
 /** All geometry is in Electron's device-independent pixels. */
 import { screenSample } from './renderer/screen-geometry.mjs';
-import { REPLY_SPACE } from './renderer/reply-geometry.mjs';
+import { REPLY_SPACE_MAX } from './renderer/reply-geometry.mjs';
 import { avatarBodyPartAt } from './avatar-body-regions.mjs';
 export function placeInWorkArea(saved, workArea, size, margin = 16) {
   const width = Math.min(size.width, workArea.width);
@@ -145,12 +145,14 @@ export function spriteDragHit(point, rect, { alpha, imageSize, visibleBounds }) 
   });
 }
 
-export function spritePressKind(point, rect, { alpha, imageSize, poseId }, headpat = true, pose) {
+export function spritePressKind(point, rect, { alpha, imageSize, poseId, characterRig, characterGeometry }, headpat = true, pose) {
   if (rect.enabled === false || !pointInRect(point, rect.lens ?? rect)) return null;
   const { x: u, y: v } = spriteGrabPoint(point, rect);
   const part = avatarBodyPartAt(u, v, (x, y) => opaquePixel(x, y, alpha, imageSize, 16), {
     ...pose,
     ...(poseId && { poseId }),
+    ...(characterRig && { characterRig }),
+    ...(characterGeometry && { characterGeometry }),
   });
   return part && (headpat ? part : 'body');
 }
@@ -199,18 +201,15 @@ export function validateRegions(value, bounds) {
     sprite.lens = { ...rect(lens), curve: lens.curve };
   }
   const regions = { controls: value.controls.map(rect), sprite };
-  if (value.replyCollapsed !== undefined) {
-    if (typeof value.replyCollapsed !== 'boolean') throw new Error('Invalid reply window state');
-    regions.replyCollapsed = value.replyCollapsed;
+  if (value.historyOpen !== undefined) {
+    if (typeof value.historyOpen !== 'boolean') throw new Error('Invalid history window state');
+    regions.historyOpen = value.historyOpen;
   }
-  if (value.replySpace !== undefined) {
-    if (!Number.isInteger(value.replySpace) || value.replySpace < 1 || value.replySpace > REPLY_SPACE)
-      throw new Error('Invalid reply window space');
-    regions.replySpace = value.replySpace;
-  }
-  if (value.replyMotion !== undefined) {
-    if (typeof value.replyMotion !== 'boolean') throw new Error('Invalid reply motion preference');
-    regions.replyMotion = value.replyMotion;
+  if (value.replyInset !== undefined) {
+    const inset = value.replyInset;
+    if (!Number.isInteger(inset) || inset < 0 || inset > REPLY_SPACE_MAX || inset >= bounds.height)
+      throw new Error('Invalid reply window inset');
+    regions.replyInset = inset;
   }
   if (value.footprint !== undefined) {
     const footprint = rect(value.footprint);

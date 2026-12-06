@@ -19,7 +19,7 @@ export class ScreenClipFrames {
       };
       const abort = () => finish(signal.reason ?? new Error('Capture cancelled'));
       const timer = setTimeout(
-        () => finish(new Error('The selected view did not return a frame')),
+        () => finish(new DOMException('The selected view did not return a frame', 'TimeoutError')),
         4000,
       );
       this.pending.set(requestId, { capture, finish });

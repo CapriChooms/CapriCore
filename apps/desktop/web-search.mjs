@@ -6,6 +6,7 @@ import {
   sourceUrl,
 } from '../../packages/skills/src/web-search/context.mjs';
 import { webSearchSettings } from '../../packages/skills/src/web-search/settings.mjs';
+import { publicWebSourceUrl } from '../../packages/skills/src/web-search/sources.mjs';
 export { formatWebSearchContext } from '../../packages/skills/src/web-search/context.mjs';
 import { withPagePassages } from './web-page-reader.mjs';
 
@@ -23,6 +24,14 @@ const PROVIDERS = [
 ];
 const MAX_QUERY = 500;
 const MAX_RESPONSE = 256 * 1024;
+const KEENABLE_ORIGIN = 'https://api.keenable.ai';
+const KEENABLE_RESULT_LIMIT = 20;
+const KEENABLE_FAILURES = new Map([
+  [401, 'keenable_key_rejected'],
+  [402, 'keenable_credits_exhausted'],
+  [403, 'keenable_key_rejected'],
+  [429, 'keenable_rate_limited'],
+]);
 const entities = {
   amp: '&',
   quot: '"',
@@ -62,8 +71,9 @@ function plainText(value, maximum) {
   );
 }
 
-function sensitiveQuery(value) {
+export function sensitiveQuery(value) {
   return (
+    /\bkeen_[a-z\d_-]{4,}/iu.test(value) ||
     /\b(?:sk-[a-z\d_-]{8,}|hf_[a-z\d]{16,}|gsk_[a-z\d]{16,}|gh[pousr]_[a-z\d]{12,}|github_pat_[a-z\d_]{12,}|xox[baprs]-[a-z\d-]{10,}|AIza[a-z\d_-]{20,}|(?:AKIA|ASIA)[A-Z\d]{12,}|eyJ[a-z\d_-]{8,}\.[a-z\d_-]{8,}\.[a-z\d_-]{8,})\b/iu.test(
       value,
     ) ||
@@ -74,6 +84,41 @@ function sensitiveQuery(value) {
     ) ||
     /https?:\/\/[^\s/@]+:[^\s/@]+@/iu.test(value)
   );
+}
+
+function keenableResults(body, accepts, key) {
+  const { results } = JSON.parse(body) ?? {};
+  if (!Array.isArray(results)) return null;
+  const cleanText = (value, limit) =>
+    key
+      ? plainText(value, MAX_RESPONSE).replaceAll(key, '[SECRET]').slice(0, limit)
+      : plainText(value, limit);
+  const sources = [];
+  const seen = new Set();
+  let remaining = MAX_SOURCE_CHARS;
+  for (const result of results.slice(0, KEENABLE_RESULT_LIMIT)) {
+    const url = publicWebSourceUrl(result?.url);
+    const keyInUrl =
+      key &&
+      url
+        ?.replace(/%[\da-f]{2}/giu, (byte) =>
+          String.fromCharCode(Number.parseInt(byte.slice(1), 16)),
+        )
+        .includes(key);
+    if (!url || seen.has(url) || keyInUrl || !accepts(url) || typeof result.title !== 'string')
+      continue;
+    const title = cleanText(result.title, 180);
+    if (!title || title.length + url.length > remaining) continue;
+    const snippet =
+      typeof result.snippet === 'string'
+        ? cleanText(result.snippet, Math.min(600, remaining - title.length - url.length))
+        : '';
+    sources.push({ title, url, snippet });
+    seen.add(url);
+    remaining -= title.length + url.length + snippet.length;
+    if (sources.length === MAX_SOURCES) break;
+  }
+  return sources;
 }
 
 function attribute(attributes, name) {
@@ -213,9 +258,17 @@ async function responseText(response, signal) {
 
 /** Searches fixed HTTPS providers and optionally reads public result pages. */
 export class WebSearch {
+  #keenableKey;
+
   // With readPages the first few result pages are opened and the
   // passage matching the question replaces the search snippet.
-  constructor({ fetchImpl = fetch, timeoutMs = 12000, readPages = false, resolve } = {}) {
+  constructor({
+    fetchImpl = fetch,
+    timeoutMs = 12000,
+    readPages = false,
+    resolve,
+    keenableKey,
+  } = {}) {
     if (
       typeof fetchImpl !== 'function' ||
       !Number.isInteger(timeoutMs) ||
@@ -224,6 +277,57 @@ export class WebSearch {
     )
       throw new Error('Invalid web search configuration.');
     Object.assign(this, { fetchImpl, timeoutMs, readPages: readPages === true, resolve });
+    this.#keenableKey = typeof keenableKey === 'string' ? keenableKey.trim() : '';
+  }
+
+  async #searchKeenable(query, { accepts, sort, signal, unavailable }) {
+    const key = this.#keenableKey;
+    if (key && !/^keen_[a-z\d_-]{4,507}$/iu.test(key))
+      return { ...unavailable(), reason: 'keenable_key_rejected' };
+    const endpoint = KEENABLE_ORIGIN + (key ? '/v1/search' : '/v1/search/public');
+    const response = await unlessAborted(
+      this.fetchImpl(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal,
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'X-Keenable-Title': 'CapriCore',
+          ...(key ? { 'X-API-Key': key } : {}),
+        },
+        body: JSON.stringify({
+          query,
+          max_results: KEENABLE_RESULT_LIMIT,
+          snippet_max_length: 600,
+        }),
+      }),
+      signal,
+    );
+    if (response.redirected || (response.url && new URL(response.url).origin !== KEENABLE_ORIGIN)) {
+      void response.body?.cancel().catch(() => {});
+      return unavailable();
+    }
+    if (
+      response.status !== 200 ||
+      !/^application\/json(?:;|$)/iu.test(response.headers.get('content-type') ?? '')
+    ) {
+      void response.body?.cancel().catch(() => {});
+      const reason = key || response.status === 429 ? KEENABLE_FAILURES.get(response.status) : null;
+      return reason ? { ...unavailable(), reason } : unavailable();
+    }
+    const sources = keenableResults(await responseText(response, signal), accepts, key);
+    if (!sources) return unavailable();
+    if (sort === 'title') sources.sort((left, right) => left.title.localeCompare(right.title));
+    return {
+      status: sources.length ? 'ok' : 'empty',
+      query,
+      sources,
+      searchedAt: new Date().toISOString(),
+    };
   }
 
   async search(value, { signal, language, settings } = {}) {
@@ -263,6 +367,18 @@ export class WebSearch {
         reason: signal?.aborted ? 'cancelled' : timeout.aborted ? 'timeout' : 'unavailable',
       });
       if (combined.aborted) return unavailable();
+      if (config.engine === 'keenable') {
+        try {
+          return await this.#searchKeenable(query, {
+            accepts,
+            sort: config.sort,
+            signal: combined,
+            unavailable,
+          });
+        } catch {
+          return unavailable();
+        }
+      }
       for (const provider of providers) {
         try {
           combined.throwIfAborted();

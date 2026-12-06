@@ -7,6 +7,28 @@ import {
   setClickThrough,
 } from '../apps/desktop/main/mouse-forwarding.mjs';
 import { PointerController } from '../apps/desktop/main/pointer-controller.mjs';
+import { MeshOrbitCapture } from '../apps/desktop/main/mesh-orbit-capture.mjs';
+
+test('native click-through stays suspended only during a right-button model drag', () => {
+  const orbit = new MeshOrbitCapture();
+  const right = { type: 'mouseDown', button: 'right' };
+  orbit.mouse({ ...right, button: 'left' }, () => true);
+  assert.equal(orbit.active, false);
+  orbit.mouse({ ...right, button: 'middle' }, () => true);
+  assert.equal(orbit.active, false);
+  orbit.mouse(right, () => false);
+  assert.equal(orbit.active, false);
+  orbit.mouse(right, () => true);
+  orbit.mouse({ type: 'mouseMove', modifiers: ['rightButtonDown'] });
+  assert.equal(orbit.active, true);
+  orbit.mouse({ type: 'mouseMove', modifiers: ['rightbuttondown'] });
+  assert.equal(orbit.active, true);
+  orbit.mouse({ type: 'mouseUp', button: 'right' });
+  assert.equal(orbit.active, false);
+  orbit.mouse(right, () => true);
+  orbit.mouse({ type: 'mouseMove', modifiers: ['middleButtonDown'] });
+  assert.equal(orbit.active, false);
+});
 
 test('mouse forwarding (the system-wide mouse hook) is off by default', () => {
   assert.equal(FORWARD_MOUSE, false);
@@ -51,6 +73,41 @@ test('the pointer controller switches click-through without the hook', () => {
     [false, { forward: false }],
     [true, { forward: false }],
   ]);
+});
+
+test('show and restore reapply native hit testing under a stationary pointer', () => {
+  let cursor = { x: 20, y: 20 };
+  const regions = {
+    controls: [],
+    sprite: { x: 10, y: 10, width: 40, height: 40 },
+  };
+  const mask = { alpha: new Uint8Array([255]), imageSize: { width: 1, height: 1 } };
+  const calls = [];
+  const controller = new PointerController({
+    window: {
+      setIgnoreMouseEvents: (ignored) => calls.push(ignored),
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getContentBounds: () => ({ x: 0, y: 0 }),
+    },
+    screen: { getCursorScreenPoint: () => cursor },
+    getRegions: () => regions,
+    getMask: () => mask,
+  });
+  try {
+    controller.tick();
+    controller.start();
+    controller.start();
+    assert.deepEqual(calls, [false, false, false]);
+
+    cursor = { x: 5, y: 5 };
+    controller.tick();
+    controller.start();
+    controller.tick();
+    assert.deepEqual(calls, [false, false, false, true, true]);
+  } finally {
+    controller.stop();
+  }
 });
 
 test('no Capri window code asks Electron to forward mouse movement', () => {

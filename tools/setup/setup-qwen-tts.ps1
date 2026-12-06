@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
-param([switch]$DependenciesOnly,[switch]$Russian,[switch]$Cuda,[switch]$Rocm)
+param([switch]$DependenciesOnly,[switch]$Russian,[switch]$Cuda,[switch]$Rocm,[switch]$SharedModelOnly,[switch]$ReusePackages)
 $ErrorActionPreference='Stop'
-if($Cuda -and -not $Russian){throw 'NVIDIA acceleration requires the Russian Qwen voice.'}
 if($Cuda -and $Rocm){throw 'Select one acceleration package at a time.'}
+if($ReusePackages -and ($Cuda -or $Rocm)){throw 'Only the checked CPU voice packages can be reused by Setup.'}
+if($SharedModelOnly -and -not $Russian){throw 'A shared model-only installation requires the Russian Qwen voice.'}
 $capriAcceleration=if($Rocm){'rocm'}elseif($Cuda){'cuda'}else{''}
 $capriVendor=if($Rocm){'AMD ROCm'}else{'NVIDIA acceleration'}
 $capriQwenRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -17,7 +18,7 @@ if($Rocm){
     $capriQwenRuntime=Get-CapriPythonRuntime -ProjectRoot $capriQwenRoot
 }
 $capriQwenVenv=if($capriAcceleration){'qwen-tts-'+$capriAcceleration+'-venv'}else{'qwen-tts-venv'}
-$capriQwenPython=Ensure-CapriVirtualEnvironment -ProjectRoot $capriQwenRoot -Name $capriQwenVenv -Runtime $capriQwenRuntime
+$capriQwenPython=Ensure-CapriVirtualEnvironment -ProjectRoot $capriQwenRoot -Name $capriQwenVenv -Runtime $capriQwenRuntime -ReadOnly:$ReusePackages
 foreach($capriIndexVariable in @('UV_INDEX','UV_EXTRA_INDEX_URL','UV_INDEX_URL','UV_DEFAULT_INDEX','UV_FIND_LINKS','UV_NO_INDEX','UV_INDEX_STRATEGY','UV_TORCH_BACKEND','UV_OVERRIDE','UV_CONSTRAINT','UV_BUILD_CONSTRAINT')){
     [Environment]::SetEnvironmentVariable($capriIndexVariable,$null,'Process')
 }
@@ -44,9 +45,11 @@ try {
         & $capriQwenRuntime.Python -m integrations.voice_runtime.qwen_gpu_setup --backend $capriAcceleration --prepare $capriQwenLock
         if($LASTEXITCODE -ne 0){throw ($capriVendor+' packages could not be downloaded or verified.')}
     }
-    Write-Output '{"stage":"dependencies"}'
-    & $capriQwenRuntime.Python tools/setup/uv-retry.py --uv $capriQwenRuntime.Uv -- @capriQwenSync
-    if($LASTEXITCODE -ne 0){throw 'Qwen speech dependencies could not be installed.'}
+    if(-not $ReusePackages){
+        Write-Output '{"stage":"dependencies"}'
+        & $capriQwenRuntime.Python tools/setup/uv-retry.py --uv $capriQwenRuntime.Uv -- @capriQwenSync
+        if($LASTEXITCODE -ne 0){throw 'Qwen speech dependencies could not be installed.'}
+    }
 } finally {
     if($capriAcceleration){Remove-Item -LiteralPath $capriQwenLock -Force -ErrorAction SilentlyContinue}
 }
@@ -58,9 +61,13 @@ if($capriAcceleration){
     return
 }
 & $capriQwenPython -c 'from qwen_tts import Qwen3TTSModel; from ruaccent import RUAccent; import torch; assert not torch.version.cuda'
-if($LASTEXITCODE -ne 0){throw 'Qwen speech runtime verification failed.'}
+if($LASTEXITCODE -ne 0){
+    if($ReusePackages){throw 'The existing Qwen speech runtime failed verification. Select Rebuild dependencies in the Components step and retry Setup.'}
+    throw 'Qwen speech runtime verification failed.'
+}
 if($DependenciesOnly){return}
 $capriQwenModelArgs=@()
 if($Russian){$capriQwenModelArgs+= '--russian'}
+if($SharedModelOnly){$capriQwenModelArgs+= '--shared-model-only'}
 & $capriQwenPython -m integrations.voice_runtime.qwen_provision @capriQwenModelArgs
 if($LASTEXITCODE -ne 0){throw 'Qwen speech model download could not finish. Partial downloads are retained for retry.'}

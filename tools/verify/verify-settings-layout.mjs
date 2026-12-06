@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { loadCommunityLinks } from '../../apps/desktop/community-links.mjs';
 import {
   SETTINGS_GROUPS,
@@ -311,14 +311,14 @@ verifyLayout: try {
       await settings.waitForFunction(
         () => document.getElementById('companion').getAttribute('aria-busy') === 'false',
       );
-      assert.ok(
-        (await settings
-          .locator(
-            `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
-          )
-          .count()) > 0,
-        `${section} has no visible settings blocks`,
-      );
+      const content = section === 'avatar-gallery'
+        ? settings.locator('#avatar-gallery-items .avatar-gallery-card:visible')
+        : section === 'resources'
+          ? settings.locator('#resource-monitor-panel .resource-card:visible')
+          : settings.locator(
+              `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
+            );
+      await content.first().waitFor({ timeout: 8000 });
       if (narrow)
         assert.ok(
           await settings.evaluate(() => innerWidth <= 430),
@@ -836,7 +836,7 @@ verifyLayout: try {
     });
     await owner.evaluate(() => window.capri.timeAction({ action: 'stopwatch' }));
     await owner.locator('#quick-actions #stopwatch-hud').waitFor();
-    assert.equal(await owner.locator('#handle #context-hud').count(), 1);
+    assert.equal(await owner.locator('#quick-actions .toolbar-readouts #context-hud').count(), 1);
     assert.equal(await owner.locator('[data-quick="time"]').isHidden(), true);
     await owner.evaluate(async () => {
       if (document.body.dataset.presence !== 'core')

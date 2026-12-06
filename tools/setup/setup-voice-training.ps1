@@ -1,4 +1,4 @@
-param([switch]$DependenciesOnly,[switch]$PlanOnly,[ValidateSet('auto','legacy','blackwell','amd')][string]$VoiceRuntime='auto')
+param([switch]$DependenciesOnly,[switch]$PlanOnly,[ValidateSet('auto','legacy','blackwell','amd')][string]$VoiceRuntime='auto',[switch]$ReusePackages)
 $ErrorActionPreference = 'Stop'
 $capriRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $capriRoot
@@ -16,8 +16,9 @@ if($capriVoiceRuntime.profile -eq 'amd'){
     $capriPython=$capriRuntime.Python
     Write-Host 'Experimental AMD ROCm voice: supported Radeon GPUs only, inference only. Install AMD Adrenalin 26.2.2 or newer. Hardware qualification is still in progress.'
 }
-$capriVenvPython = Ensure-CapriVirtualEnvironment -ProjectRoot $capriRoot -Name 'voice-training-venv' -Runtime $capriRuntime
+$capriVenvPython = Ensure-CapriVirtualEnvironment -ProjectRoot $capriRoot -Name 'voice-training-venv' -Runtime $capriRuntime -ReadOnly:$ReusePackages
 Write-Host ('Voice runtime: '+$capriVoiceRuntime.profile+' / PyTorch '+$capriVoiceRuntime.torch+' / '+$capriVoiceRuntime.backend)
+if(-not $ReusePackages){
 $capriRequirements=$capriVoiceRuntime.requirements
 $capriPrepared=$false
 $capriGeneratedLocks=@()
@@ -48,12 +49,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Voice dependencies could not be installed' }
         if(Test-Path -LiteralPath $capriLockFile -PathType Leaf){Remove-Item -LiteralPath $capriLockFile}
     }
 }
+}
 if($PlanOnly){return}
 
 function Invoke-CapriVoiceComputeProbe {
     $lines=@(& $capriVenvPython -m integrations.voice_training doctor --runtime-only)
     $code=$LASTEXITCODE
     $lines | Write-Host
+    $lastStep=$lines | Where-Object {$_ -cmatch '^Voice runtime check: [a-zA-Z ]{1,50}\.$'} | Select-Object -Last 1
+    if($code -ne 0 -and $lastStep){
+        Write-Host ('Voice probe exited '+$code+' after '+($lastStep -creplace '^Voice runtime check: ',''))
+    }
     $report=$null
     if($code -eq 0 -and $lines.Count){$report=$lines[-1] | ConvertFrom-Json}
     return @{code=$code;ready=[bool]($report.cuda -and $report.cudaCompute.kernelReady);error=$report.cudaCompute.error}
@@ -61,11 +67,12 @@ function Invoke-CapriVoiceComputeProbe {
 
 if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
     $probe=Invoke-CapriVoiceComputeProbe
+    $accessViolationCodes=@(-1073741819,3221225477)
     $adapterCount=[Math]::Min(8,[int]$capriVoiceRuntime.amdAdapterCount)
     $hipMask=[Environment]::GetEnvironmentVariable('HIP_VISIBLE_DEVICES','Process')
     $cudaMask=[Environment]::GetEnvironmentVariable('CUDA_VISIBLE_DEVICES','Process')
     if(-not $probe.ready -and $capriVoiceRuntime.profile -eq 'amd' -and $adapterCount -gt 1 -and
-       $null -eq $hipMask -and $null -eq $cudaMask -and $probe.code -in @(0,-1073741819,3221225477)){
+       $null -eq $hipMask -and $null -eq $cudaMask -and ($probe.code -eq 0 -or $probe.code -in $accessViolationCodes)){
         try {
             # ROCm ordinals need not match Windows display order. Test each candidate in
             # a clean process and only retain the one that actually executes GPU kernels.
@@ -84,6 +91,9 @@ if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
         }
     }
     if($probe.code -ne 0){
+        if($capriVoiceRuntime.profile -eq 'amd' -and $probe.code -in $accessViolationCodes){
+            throw ('AMD voice compute stopped with a Windows access violation (0xC0000005, '+$capriVoiceRuntime.backend+'). Check the probe step above. Repair or update the supported AMD Adrenalin driver and retry, or select Text replies only to finish Setup.')
+        }
         throw ('The voice runtime could not be inspected ('+$capriVoiceRuntime.backend+', exit '+$probe.code+'). Check the output above, or choose text-only replies to finish Setup.')
     }
     if(-not $probe.ready){

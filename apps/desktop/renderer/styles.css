@@ -99,6 +99,7 @@ textarea,
 [contenteditable='true'] {
   user-select: text;
 }
+#notice-message,
 #subtitle-text,
 #history-panel {
   user-select: text;
@@ -574,7 +575,7 @@ footer {
   text-decoration: underline;
   text-shadow: var(--shadow);
 }
-#notice {
+:is(#notice, #voice-setup-warning, #character-graphics-warning) {
   padding: 7px 9px;
   margin-bottom: 7px;
   border-left: 2px solid var(--pink);
@@ -583,6 +584,9 @@ footer {
   font-size: 11px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+#notice-message {
+  cursor: text;
 }
 .notice-actions {
   display: flex;

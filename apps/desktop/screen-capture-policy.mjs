@@ -9,6 +9,18 @@ const monitorSampleBytes = 24 * 1024 * 1024;
 const windowId = /^window:\d+:\d+$/;
 const monitorId = /^screen:\d+:\d+$/;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const watchFailureSteps = new Map([
+  ['CAPRI_SCREEN_WATCH_DISABLED', 'prepare'],
+  ['CAPRI_SCREEN_WATCH_VISION_UNAVAILABLE', 'prepare'],
+  ['CAPRI_SCREEN_WATCH_INVALID_OPTIONS', 'prepare'],
+  ['CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE', 'prepare'],
+  ['CAPRI_SCREEN_WATCH_SOURCE_UNAVAILABLE', 'lookup'],
+  ['CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED', 'first-frame'],
+  ['CAPRI_SCREEN_WATCH_UPDATE_FAILED', 'sample'],
+  ['CAPRI_SCREEN_WATCH_STREAM_ENDED', 'stream'],
+  ...['NOT_ALLOWED', 'NOT_READABLE', 'ABORTED', 'INVALID_STATE', 'NOT_FOUND', 'INVALID_CONSTRAINTS', 'FAILED']
+    .map((kind) => [`CAPRI_SCREEN_WATCH_CAPTURE_${kind}`, 'capture']),
+]);
 
 function monitorPng(thumbnail) {
   if (!thumbnail || thumbnail.isEmpty()) throw new Error('Monitor frame is empty');
@@ -61,6 +73,7 @@ export class ScreenCapturePolicy {
     this.capture = null;
     this.lastStop = null;
     this.lastWatchStart = null;
+    this.lastWatchFailure = null;
   }
   diagnostics() {
     const { source, ...state } = this.snapshot();
@@ -69,10 +82,25 @@ export class ScreenCapturePolicy {
       ...state,
       lastStop: this.lastStop ? { ...this.lastStop } : null,
       lastWatchStart: this.lastWatchStart ? { ...this.lastWatchStart } : null,
+      lastWatchFailure: this.lastWatchFailure ? { ...this.lastWatchFailure } : null,
     };
   }
-  recordWatchStart(code) {
+  recordWatchStart(code, capture) {
     this.lastWatchStart = { code, timestampMs: this.now() };
+    this.recordWatchFailure(code, capture);
+  }
+
+  recordWatchFailure(code, capture) {
+    const captureStep = watchFailureSteps.get(code);
+    if (!captureStep) return;
+    this.lastWatchFailure = {
+      code,
+      captureStep,
+      captureType: capture?.allMonitors ? 'monitors'
+        : windowId.test(capture?.nativeId) ? 'window'
+        : monitorId.test(capture?.nativeId) ? 'monitor' : 'unknown',
+      timestampMs: this.now(),
+    };
   }
   snapshot() {
     return {
@@ -273,15 +301,15 @@ export class ScreenCapturePolicy {
       frame = this.ownerFrame();
     return Boolean(
       capture &&
-        capture.phase === 'armed' &&
-        capture.expiresAt > this.now() &&
-        frame &&
-        request.frame === frame &&
-        frame.url === desktopUrl &&
-        ['capri://desktop', 'capri://desktop/'].includes(request.securityOrigin) &&
-        request.videoRequested === true &&
-        request.audioRequested === false &&
-        request.userGesture === true,
+      capture.phase === 'armed' &&
+      capture.expiresAt > this.now() &&
+      frame &&
+      request.frame === frame &&
+      frame.url === desktopUrl &&
+      ['capri://desktop', 'capri://desktop/'].includes(request.securityOrigin) &&
+      request.videoRequested === true &&
+      request.audioRequested === false &&
+      request.userGesture === true,
     );
   }
   async consume(request, respond) {
@@ -323,18 +351,18 @@ export class ScreenCapturePolicy {
       );
       this.expiryTimer.unref?.();
       this.publish();
-      if (capture.allMonitors) this.requireMonitorLease(capture, request.frame);
+      if (capture.allMonitors) this.requireFrameLease(capture, request.frame);
       reply({ video: source });
     } catch {
       if (this.capture === capture) this.stop('source-unavailable');
       reply({});
     }
   }
-  requireMonitorLease(capture, frame) {
-    if (this.capture !== capture) throw new Error('Monitor capture was cancelled');
+  requireFrameLease(capture, frame) {
+    if (this.capture !== capture) throw new Error('Screen capture was cancelled');
     if (capture.expiresAt <= this.now()) {
       this.stop('expired');
-      throw new Error('Monitor capture expired');
+      throw new Error('Screen capture expired');
     }
     if (frame !== this.ownerFrame() || frame.url !== desktopUrl) {
       this.stop('frame-changed');
@@ -355,16 +383,16 @@ export class ScreenCapturePolicy {
       throw new Error('Monitor capture is unavailable');
     this.monitorSampleInFlight = true;
     try {
-      this.requireMonitorLease(capture, frame);
+      this.requireFrameLease(capture, frame);
       let monitors;
       try {
         // Verify the exact selected set before sampling any pixels.
         const available = await this.enumerate(['screen']);
-        this.requireMonitorLease(capture, frame);
+        this.requireFrameLease(capture, frame);
         monitors = this.matchingMonitors(available, capture);
         if (!this.sampleMonitor) {
           const sampled = await this.enumerate(['screen'], monitorThumbnail);
-          this.requireMonitorLease(capture, frame);
+          this.requireFrameLease(capture, frame);
           monitors = this.matchingMonitors(sampled, capture);
         }
       } catch (error) {
@@ -379,7 +407,7 @@ export class ScreenCapturePolicy {
         throw new Error('The selected monitors are no longer available');
       }
       for (let index = 0; index < monitors.length; index++) {
-        this.requireMonitorLease(capture, frame);
+        this.requireFrameLease(capture, frame);
         let png;
         if (layout) {
           const { x, y, width, height } = layout[index];
@@ -395,7 +423,7 @@ export class ScreenCapturePolicy {
         if (total > monitorSampleBytes) throw new Error('Monitor frames exceed limits');
         result.push({ png: new Uint8Array(png) });
       }
-      this.requireMonitorLease(capture, frame);
+      this.requireFrameLease(capture, frame);
       if (capture.mode === 'one-shot') capture.monitorFrameDelivered = true;
       return result;
     } catch {
@@ -418,21 +446,25 @@ export class ScreenCapturePolicy {
       capture.expiresAt <= this.now()
     )
       return false;
-    if (
-      capture.frame !== this.ownerFrame() ||
-      (capture.allMonitors && capture.frame.url !== desktopUrl)
-    ) {
+    if (capture.frame !== this.ownerFrame() || capture.frame?.url !== desktopUrl) {
       this.stop('frame-changed');
       return false;
     }
     if (!capture.allMonitors && this.now() - capture.checkedAt < 4000) return true;
+    // The background sample and a foreground question can validate the same
+    // active grant concurrently. Never share validation with a replacement grant.
+    capture.validation ??= this.validateSelection(capture).finally(() => {
+      delete capture.validation;
+    });
+    return capture.validation;
+  }
+  async validateSelection(capture) {
     try {
       const sources = await this.enumerate([
         capture.nativeId.startsWith('window:') ? 'window' : 'screen',
       ]);
-      if (this.capture !== capture) return false;
+      this.requireFrameLease(capture, capture.frame);
       if (capture.allMonitors) {
-        this.requireMonitorLease(capture, capture.frame);
         this.matchingMonitors(sources, capture);
       } else if (!this.matchingSource(sources, capture)) {
         this.stop('source-unavailable');
@@ -458,6 +490,8 @@ export class ScreenCapturePolicy {
     if (this.capture) {
       const id = this.capture.id;
       this.capture.controller?.abort(new Error('Screen capture stopped'));
+      if (reason === 'source-unavailable' && this.capture.mode === 'watch')
+        this.recordWatchFailure('CAPRI_SCREEN_WATCH_SOURCE_UNAVAILABLE', this.capture);
       this.lastStop = { reason, at: this.now(), mode: this.capture.mode };
       console.info('Capri screen capture stopped:', JSON.stringify(this.lastStop));
       this.capture = null;

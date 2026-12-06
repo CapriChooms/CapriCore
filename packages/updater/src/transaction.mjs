@@ -16,8 +16,10 @@ import { installationLock } from '../../installer/src/lock.mjs';
 import { runCommand } from '../../installer/src/commands.mjs';
 import { installNpmDependencies } from '../../installer/src/npm-install.mjs';
 import { ensureElectronRuntime } from '../../installer/src/electron-runtime.mjs';
+import { recoverSetup } from '../../installer/src/setup-transaction.mjs';
 import { npmInstallRequired } from './npm-policy.mjs';
 import { progressReporter } from './events.mjs';
+import { pruneUpdateCache } from './cache.mjs';
 import { writeJsonAtomic } from '../../runtime/src/atomic-json.mjs';
 import {
   compareVersions,
@@ -28,6 +30,16 @@ import {
 } from './releases.mjs';
 
 const hash = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+const qwenEnvironments = new Map([
+  ['.runtime/qwen-tts-venv', []],
+  ['.runtime/qwen-tts-cuda-venv', ['-Russian', '-Cuda']],
+  ['.runtime/qwen-tts-rocm-venv', ['-Rocm']],
+]);
+const qwenDependencyFiles = [
+  'config/requirements-qwen-tts.lock',
+  'integrations/voice_runtime/qwen_gpu_setup.py',
+  'tools/setup/setup-qwen-tts.ps1',
+];
 
 /** E1's released installer and source archive both used an unsuffixed tag. */
 export function installedUpdateVersion(root, tag) {
@@ -81,15 +93,18 @@ export function managedInstallation(root) {
 export function verifyPayload(source, tag) {
   noLinks(source);
   const manifest = readJson(path.join(source, 'SOURCE_MANIFEST.json'), 2 * 1024 ** 2);
+  const version = parseVersion(tag).version;
+  const modularPayload = manifest?.schemaVersion === 2 && compareVersions(version, '1.4.0') >= 0;
   if (
     manifest?.schemaVersion !== 1 &&
+    !modularPayload &&
     Number.isSafeInteger(manifest?.schemaVersion) &&
     manifest.schemaVersion > 1
   )
     throw installerRequired('manifest_schema');
   if (
     !manifest ||
-    manifest.schemaVersion !== 1 ||
+    (manifest.schemaVersion !== 1 && !modularPayload) ||
     !Array.isArray(manifest.files) ||
     manifest.files.length > 10000
   )
@@ -133,7 +148,7 @@ export function verifyPayload(source, tag) {
     release.schemaVersion !== 1 ||
     release.repository !== REPOSITORY ||
     release.tag !== tag ||
-    readJson(path.join(source, 'package.json')).version !== parseVersion(tag).version
+    readJson(path.join(source, 'package.json')).version !== version
   )
     throw new Error('Update release identity does not match GitHub');
   for (const name of [
@@ -181,6 +196,23 @@ export function runtimeUpgradeRequired(root, source) {
 }
 function restore(root, backup, journal) {
   for (const item of [...journal.entries].reverse()) {
+    if (item.kind === 'qwen-environment') {
+      if (!qwenEnvironments.has(item.path)) throw new Error('Invalid Qwen update backup path');
+      const current = path.join(root, item.path);
+      const saved = path.join(backup, 'files', item.path);
+      noLinks(current);
+      noLinks(saved);
+      if (!existsSync(saved)) continue; // Interrupted before moving it, or already restored.
+      if (!statSync(saved).isDirectory()) throw new Error('Invalid Qwen update backup directory');
+      if (existsSync(current)) {
+        const discarded = path.join(backup, 'discarded', randomUUID());
+        noLinks(discarded);
+        mkdirSync(path.dirname(discarded), { recursive: true });
+        renameSync(current, discarded);
+      }
+      renameSync(saved, current);
+      continue;
+    }
     const name = backupPath(item.path),
       target = path.join(root, name);
     noLinks(target);
@@ -205,7 +237,7 @@ export async function applyUpdate(
   const emit = progressReporter(writeProgress);
   root = path.resolve(root);
   source = path.resolve(source);
-  const identity = managedInstallation(root);
+  managedInstallation(root);
   const files = verifyPayload(source, tag);
   const updateRoot = path.join(root, '.runtime/updates');
   noLinks(updateRoot);
@@ -257,7 +289,7 @@ export async function applyUpdate(
     ]);
   let dependenciesStarted = false;
   let npmChanged = false;
-  const syncDependencies = async (changed, { forceNpm = false } = {}) => {
+  const syncDependencies = async (changed, { forceNpm = false, repairQwen = false } = {}) => {
     if (forceNpm || npmChanged) {
       emit({ phase: 'dependencies' });
       await installNpmDependencies({
@@ -322,10 +354,35 @@ export async function applyUpdate(
       existsSync(path.join(root, '.runtime/voice-training-venv/Scripts/python.exe'))
     )
       await ps('tools/setup/setup-voice-training.ps1', ['-DependenciesOnly']);
+    if (repairQwen && qwenDependencyFiles.some((file) => changed.has(file))) {
+      for (const [folder, flags] of qwenEnvironments) {
+        const current = path.join(root, folder);
+        const python = path.join(current, 'Scripts/python.exe');
+        noLinks(python);
+        if (!existsSync(python)) continue;
+        const saved = path.join(backup, 'files', folder);
+        noLinks(saved);
+        mkdirSync(path.dirname(saved), { recursive: true });
+        journal.entries.push({ kind: 'qwen-environment', path: folder });
+        writeJsonAtomic(path.join(backup, 'journal.json'), journal);
+        renameSync(current, saved);
+        emit({ phase: 'dependencies' });
+        await ps('tools/setup/setup-qwen-tts.ps1', ['-DependenciesOnly', ...flags]);
+        if (!existsSync(python))
+          throw new Error('An installed Qwen voice runtime was not rebuilt.');
+      }
+    }
   };
   const releaseLock = installationLock(cache);
   let failure;
   try {
+    if (await recoverSetup(root)) emit({ phase: 'recovering' });
+    const identity = managedInstallation(root);
+    try {
+      pruneUpdateCache(root);
+    } catch {
+      emit({ phase: 'recovering', message: 'Older update cache entries could not be removed.' });
+    }
     noLinks(active);
     if (existsSync(active)) {
       const pending = readJson(active);
@@ -422,7 +479,7 @@ export async function applyUpdate(
     dependenciesStarted = true;
     journal.dependenciesStarted = true;
     writeJsonAtomic(path.join(backup, 'journal.json'), journal);
-    await syncDependencies(changed);
+    await syncDependencies(changed, { repairQwen: true });
     writeJsonAtomic(identityFile(root), {
       ...identity,
       version: parseVersion(tag).version,

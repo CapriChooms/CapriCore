@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { COMPANION_DEFAULTS } from '../../apps/desktop/companion-settings.mjs';
 
@@ -44,18 +44,35 @@ const env = {
   CAPRI_DESKTOP_VERIFICATION_VOICE: '0',
 };
 delete env.ELECTRON_RUN_AS_NODE;
-const report = { passed: false, folder, samples: {}, errors: [] };
+const forcedScale = process.argv.includes('--dpi=150');
+const report = { passed: false, folder, forcedScale, samples: {}, errors: [] };
 let application;
 try {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
-    args: [path.join(root, 'apps/desktop/main.mjs'), '--verification'],
+    args: [
+      ...(forcedScale ? ['--force-device-scale-factor=1.5'] : []),
+      path.join(root, 'apps/desktop/main.mjs'),
+      '--verification',
+    ],
     env,
     timeout: 30000,
   });
   const page = await application.firstWindow();
   page.on('pageerror', (error) => report.errors.push(error.message));
-  await page.waitForFunction(() => document.body.dataset.phase === 'ready');
+  page.on('console', (message) => {
+    if (message.type() === 'error') report.errors.push(message.text());
+  });
+  await page
+    .waitForFunction(() => document.body.dataset.phase === 'ready')
+    .catch(async (error) => {
+      report.bootState = await page.evaluate(() => ({
+        url: location.href,
+        dataset: { ...document.body.dataset },
+        status: document.getElementById('connection-status')?.textContent,
+      }));
+      throw error;
+    });
   await application.evaluate(({ BaseWindow }) => {
     const window = BaseWindow.getAllWindows().find((view) =>
       view.webContents?.getURL().endsWith('/index.html'),
@@ -66,6 +83,7 @@ try {
     window.webContents.send('capri:event', { type: 'startup-intro.skip' });
     globalThis.replyGeometryWindow = window;
   });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const toggle = page.locator('#presence-toggle');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click({ force: true });
   await page.waitForFunction(() => document.body.hasAttribute('data-vertical-portrait'));
@@ -100,24 +118,76 @@ try {
       turnId: assistant.turnId,
       assistant: { ...assistant, text, status: 'complete' },
     });
-  const watch = async (phase) => {
-    const samples = await application.evaluate(async () => {
+  const watch = async (phase, action, toggle = null) => {
+    await application.evaluate(() => {
       const window = globalThis.replyGeometryWindow;
-      const readings = [window.getBounds()];
-      const record = () => readings.push(window.getBounds());
+      const readings = [window.getContentBounds()];
+      const record = () => readings.push(window.getContentBounds());
       window.on('resize', record);
       window.on('move', record);
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        return readings;
-      } finally {
+      globalThis.stopReplyBounds = () => {
+        record();
         window.removeListener('resize', record);
         window.removeListener('move', record);
-      }
+        return readings;
+      };
     });
-    report.samples[phase] = [...new Set(samples.map(({ y, height }) => y + '/' + height))];
-    assert.equal(report.samples[phase].length, 1, JSON.stringify(report.samples));
-    return samples[0];
+    if (action) await action();
+    const frames = await page.evaluate(async (toggle) => {
+      const byId = (id) => document.getElementById(id);
+      const slot = byId('reply-slot');
+      const stage = byId('subtitle-stage');
+      const portrait = byId('portrait-panel');
+      const composer = byId('input-dock');
+      const readings = [];
+      const read = () => {
+        const { top, bottom } = portrait.getBoundingClientRect();
+        return {
+          viewport: innerHeight,
+          portrait: [screenY + top, screenY + bottom].map((x) => Math.round(x)),
+          composer: Math.round(screenY + composer.getBoundingClientRect().bottom),
+          slot: Math.round(slot.getBoundingClientRect().height),
+          toolbarGap: Math.round(stage.getBoundingClientRect().top - byId('quick-actions').getBoundingClientRect().bottom),
+          opacity: slot.hidden ? 0 : Number(getComputedStyle(stage).opacity),
+          hidden: slot.hidden,
+          focus: document.activeElement.id,
+        };
+      };
+      readings.push(read());
+      if (toggle) byId(toggle === 'reveal' ? 'subtitle-reveal' : 'subtitle-collapse').click();
+      const start = performance.now();
+      await new Promise((resolve) => {
+        function frame(time) {
+          const sample = read();
+          readings.push(sample);
+          if (toggle === 'reverse' && sample.slot < readings[0].slot - 8) {
+            toggle = null;
+            byId('subtitle-reveal').click();
+          }
+          if (time - start < 600) requestAnimationFrame(frame);
+          else resolve();
+        }
+        requestAnimationFrame(frame);
+      });
+      return readings;
+    }, toggle);
+    const bounds = await application.evaluate(() => globalThis.stopReplyBounds());
+    const unique = (values) =>
+      [...new Set(values.map((value) => JSON.stringify(value)))].map(JSON.parse);
+    report.samples[phase] = {
+      bounds: unique(bounds),
+      viewport: unique(frames.map(({ viewport }) => viewport)),
+      portrait: unique(frames.map(({ portrait }) => portrait)),
+      composer: unique(frames.map(({ composer }) => composer)),
+      slot: unique(frames.map(({ slot }) => slot)),
+      opacitySteps: unique(frames.map(({ opacity }) => opacity)).length,
+    };
+    const sample = report.samples[phase];
+    assert.deepEqual(sample.bounds, [bounds[0]], phase);
+    assert.deepEqual(sample.viewport, [frames[0].viewport], phase);
+    assert.deepEqual(sample.portrait, [frames[0].portrait], phase);
+    assert.deepEqual(sample.composer, [frames[0].composer], phase);
+    return frames;
   };
   const prior = await start('prior', 'What were we discussing?');
   await complete(
@@ -126,25 +196,91 @@ try {
       4,
     ),
   );
-  await page.waitForFunction(() => innerHeight === 540);
-  const full = await watch('prior reply');
+  await page.waitForFunction(() => document.getElementById('reply-slot').offsetHeight === 148);
+  // The host can still be applying its first resource-monitor sample after the
+  // fixture has received a reply. Establish the baseline after startup settles.
+  await wait(180);
+  const [full] = await watch('prior reply');
 
-  const answer = await start('answer', 'Well');
+  let answer;
+  const thinking = await watch('thinking before the first token', async () => {
+    answer = await start('answer', 'Well');
+  });
   await page.locator('#subtitle-state').filter({ hasText: 'THINKING' }).waitFor();
-  await wait(220);
-  const pending = await watch('thinking before the first token');
-  assert.ok(pending.height <= 480, 'The fixture must cross the short-window CSS breakpoint');
-  assert.equal(pending.y + pending.height, full.y + full.height);
+  assert.equal(thinking.at(-1).slot, full.slot);
+  assert.deepEqual(thinking.at(-1).portrait, full.portrait);
 
-  await send({ type: 'turn.delta', turnId: answer.turnId, text: 'Sure.' });
+  const streaming = await watch('streaming short reply', () =>
+    send({ type: 'turn.delta', turnId: answer.turnId, text: 'Sure.' }),
+  );
   await page.locator('#subtitle-text').filter({ hasText: 'Sure.' }).waitFor();
-  await page.waitForFunction(() => innerHeight === 540);
-  await watch('streaming short reply');
-  await complete(answer, 'Sure.');
-  await page.waitForFunction(() => innerHeight < 540);
-  await wait(220);
-  const settled = await watch('completed short reply');
-  assert.equal(settled.y + settled.height, full.y + full.height);
+  assert.equal(streaming.at(-1).slot, full.slot);
+  const settled = await watch('completed short reply', () => complete(answer, 'Sure.'));
+  assert.equal(settled.at(-1).slot, full.slot);
+  assert.ok(full.toolbarGap >= 0 && full.toolbarGap <= 6, `toolbar gap ${full.toolbarGap}px`);
+  assert.deepEqual(settled.at(-1).portrait, full.portrait);
+
+  for (const animated of [false, true]) {
+    if (animated) {
+      await send({
+        type: 'companion.settings',
+        settings: {
+          ...COMPANION_DEFAULTS,
+          replyAutoHide: false,
+          floatEnabled: false,
+          glitchEnabled: false,
+          replyAnimation: true,
+        },
+      });
+      await wait(100);
+    }
+    for (const toggleReply of ['collapse', 'reveal', ...(animated ? ['reverse'] : [])]) {
+      const phase = `${animated ? 'animated' : 'instant'} ${toggleReply}`;
+      const frames = await watch(phase, null, toggleReply);
+      const hidden = toggleReply === 'collapse';
+      assert.equal(frames.at(-1).hidden, hidden, phase);
+      assert.equal(frames.at(-1).focus, hidden ? 'subtitle-reveal' : 'subtitle-collapse', phase);
+      assert.ok(report.samples[phase].slot.length >= (animated ? 4 : 2), phase);
+      assert.equal(
+        frames.some(({ opacity }) => opacity > 0.1 && opacity < 0.9),
+        animated,
+        phase,
+      );
+    }
+  }
+  const grip = await page.locator('#subtitle-resize').boundingBox();
+  const x = grip.x + grip.width / 2;
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 34, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.getElementById('reply-slot').offsetHeight === 182);
+  assert.equal((await page.evaluate(() => window.capri.bootstrap())).companion.replyBubbleHeight, 182);
+  const [resized] = await watch('resized with the mouse');
+  assert.deepEqual(report.samples['resized with the mouse'].bounds, report.samples['prior reply'].bounds);
+  assert.equal(resized.toolbarGap, full.toolbarGap);
+
+  const compact = await start('compact', 'Show a long reply in the smallest bubble');
+  await complete(compact, 'The reply is long enough to make scrolling necessary. '.repeat(6));
+  await page.evaluate(() => window.capri.setReplyBubbleHeight(88));
+  await page.waitForFunction(() => document.getElementById('reply-slot').offsetHeight === 88);
+  const scrollGeometry = await page.evaluate(() => {
+    const frame = document.getElementById('subtitle-frame');
+    const contour = frame.querySelector(':scope > .panel-frame');
+    const scroll = document.getElementById('subtitle-scroll');
+    const edges = (element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return [top, bottom];
+    };
+    const before = edges(contour);
+    scroll.scrollTop = scroll.scrollHeight;
+    return { before, after: edges(contour), frame: edges(frame), scrolled: scroll.scrollTop };
+  });
+  assert.ok(scrollGeometry.scrolled > 0);
+  assert.deepEqual(scrollGeometry.before, scrollGeometry.frame);
+  assert.deepEqual(scrollGeometry.after, scrollGeometry.frame);
+  report.compactScroll = scrollGeometry;
   assert.deepEqual(report.errors, []);
   report.passed = true;
 } finally {

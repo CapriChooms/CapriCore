@@ -4,6 +4,8 @@ import localeIndex from '../../shared/interface-locales.json' with { type: 'json
 import { loadStartupIntro } from '../startup-intro-assets.mjs';
 import { hangingCelAssetNames } from '../renderer/hanging-cels.mjs';
 import { gripArt } from '../renderer/music-grip-art.mjs';
+import { interfaceSounds } from '../renderer/interface-sounds.mjs';
+import { characterCatalog } from '../../../packages/characters/src/catalog.mjs';
 const rendererFiles = [
   'index.html',
   'minimized-chip.html',
@@ -14,6 +16,7 @@ const rendererFiles = [
   'recording-indicator.mjs',
   'settings.html',
   'settings.css',
+  'computer-command.mjs',
   'chess-arrow-configurator.css',
   'model-device-panel.mjs',
   'developer-panel.mjs',
@@ -28,9 +31,29 @@ const rendererFiles = [
   'avatar-wave-color-worker.mjs',
   'avatar-layered-blink.mjs',
   'avatar-gallery.css',
+  'characters-panel.mjs',
+  'characters-panel.css',
+  'mannequin-face.mjs',
+  'character-mesh.mjs',
+  'character-mesh-payload.mjs',
+  'character-seated-poses.mjs',
+  'character-wide-strum.mjs',
+  'character-mesh-worker.mjs',
+  'character-mesh-orbit.mjs',
+  'character-mesh-frames.mjs',
+  'character-mesh-motions.mjs',
+  'character-mesh-sampling.mjs',
+  'character-mesh-projection.mjs',
+  'character-mesh-lighting.mjs',
+  'character-light-map.mjs',
+  'character-mesh-options.mjs',
+  'named-presets.mjs',
+  'named-preset-controls.mjs',
   'resource-monitor.mjs',
   'resource-monitor.css',
   'settings-app.mjs',
+  'settings-copy.mjs',
+  'settings-lexicon.mjs',
   'audio-routing-panel.mjs',
   'settings-divider.mjs',
   'settings-loading.mjs',
@@ -50,6 +73,7 @@ const rendererFiles = [
   'memory-hud.mjs',
   'resource-metrics.mjs',
   'motion-settings.mjs',
+  'interface-animation.mjs',
   'app.js',
   'attachment-composer.mjs',
   'clipboard-files.mjs',
@@ -59,6 +83,8 @@ const rendererFiles = [
   'attachment-viewer.css',
   'styles.css',
   'cyberpunk.css',
+  'holiday-decor.css',
+  'holiday-decor.mjs',
   'guide.css',
   'guide-content.mjs',
   'guide-overlay.mjs',
@@ -77,6 +103,7 @@ const rendererFiles = [
   'animation-director.mjs',
   'avatar-mouth.mjs',
   'avatar-drag-tether.mjs',
+  'realistic-drag-lightning.mjs',
   'avatar-tether.html',
   'avatar-tether.mjs',
   'avatar-detach.html',
@@ -95,6 +122,7 @@ const rendererFiles = [
   'avatar-composer.mjs',
   'avatar-headpat.mjs',
   'avatar-tap-effect.mjs',
+  'avatar-tap-reaction.mjs',
   'avatar-headpat.css',
   'avatar-sleep.css',
   'avatar-observation.css',
@@ -102,6 +130,8 @@ const rendererFiles = [
   'avatar-wave.mjs',
   'avatar-teleport-motion.mjs',
   'sandevistan-motion.mjs',
+  'johnny-teleport-motion.mjs',
+  'johnny-desktop-seats.mjs',
   'teleport-effects.mjs',
   'spark-atlas.mjs',
   'avatar-teleport-sound.mjs',
@@ -130,11 +160,13 @@ const rendererFiles = [
   'language-panel.mjs',
   'companion-panel.mjs',
   'saved-memory-panel.mjs',
+  'owner-memory-request.mjs',
   'knowledge-panel.mjs',
   'private-memory-panel.mjs',
   'workflows-panel.mjs',
   'user-tools-panel.mjs',
   'updates-panel.mjs',
+  'release-notes-text.mjs',
   'update-notification.mjs',
   'update-notification.css',
   'models-panel.mjs',
@@ -152,6 +184,7 @@ const rendererFiles = [
   'inference-endpoint.mjs',
   'api-key.mjs',
   'music-animation.mjs',
+  'music-beat-clock.mjs',
   'music-beat-motion.mjs',
   'music-grip-art.mjs',
   'music-grip-motion.mjs',
@@ -184,6 +217,8 @@ const rendererFiles = [
   'confirmation-dialog.mjs',
   'confirmation-requests.mjs',
   'button-feedback.mjs',
+  'interface-sounds.mjs',
+  'panel-reveal.mjs',
   'startup-panel.mjs',
   'startup-intro.mjs',
   'startup-intro-motion.mjs',
@@ -192,6 +227,7 @@ const rendererFiles = [
   'applications-panel.mjs',
   'initiative-panel.mjs',
   'screen-panel.mjs',
+  'screen-source-errors.mjs',
   'screen-mosaic.mjs',
   'time-panel.mjs',
   'screen-watch.mjs',
@@ -213,6 +249,8 @@ export function createDesktopResources({
   directory,
   catalog,
   spriteFile,
+  avatarRoot = root,
+  characterRig = 'capri',
   startupIntro = loadStartupIntro(root),
 }) {
   const resources = new Map(
@@ -221,9 +259,16 @@ export function createDesktopResources({
       { file: path.join(directory, 'renderer', name), type: types[path.extname(name)] },
     ]),
   );
+  for (const name of interfaceSounds)
+    resources.set('/ui-sounds/' + name + '.wav', {
+      file: path.join(root, 'assets/default/ui-sounds', name + '.wav'),
+      type: 'audio/wav',
+      asyncRead: true,
+    });
   for (const module of [
     'settings-catalog.mjs',
     'attachment-formats.mjs',
+    'timers/requests.mjs',
     'web-search/settings.mjs',
   ]) {
     const name = 'packages/skills/src/' + module;
@@ -239,8 +284,11 @@ export function createDesktopResources({
     'credits-team.mjs',
     'wake-phrase.mjs',
     'avatar-layout.mjs',
+    'avatar-size.mjs',
+    'language-lexicon.mjs',
     'music-listening-settings.mjs',
     'avatar-body-regions.mjs',
+    'avatar-mannequin-geometry.mjs',
     'avatar-grip-rig.mjs',
     'avatar-pose-motion.mjs',
     'avatar-motion-protocol.mjs',
@@ -257,10 +305,14 @@ export function createDesktopResources({
     resources.set('/locales/' + id + '.json', {
       file: path.join(directory, 'locales', id + '.json'),
       type: 'application/json; charset=utf-8',
+      asyncRead: true,
+      maximumBytes: 4 * 1024 ** 2,
     });
     resources.set('/locales/guide-' + id + '.json', {
       file: path.join(directory, 'guide-locales', id + '.json'),
       type: 'application/json; charset=utf-8',
+      asyncRead: true,
+      maximumBytes: 4 * 1024 ** 2,
     });
   }
   resources.set('/hall-of-fame.json', {
@@ -271,56 +323,124 @@ export function createDesktopResources({
     resources.set('/attachment-' + name, {
       file: path.join(root, 'node_modules/pdfjs-dist/build', name),
       type: types['.mjs'],
+      asyncRead: true,
+      immutable: true,
+      maximumBytes: 4 * 1024 ** 2,
     });
   resources.set('/fonts/exo2.ttf', {
     file: path.join(root, 'assets/fonts/exo2/Exo2-Variable.ttf'),
     type: 'font/ttf',
   });
   resources.set('/sprite.png', { file: spriteFile, type: 'image/png' });
-  for (const layer of ['pose', 'eyes']) {
+  for (const { id, portrait } of characterCatalog.characters)
+    resources.set('/character-previews/' + id + '.webp', {
+      file: path.join(root, 'packages/characters/previews', portrait + '.webp'),
+      type: 'image/webp',
+      asyncRead: true,
+    });
+  resources.set('/character-previews/johnny.webp', {
+    file: path.join(root, 'packages/characters/previews/johnny.webp'), type: 'image/webp', asyncRead: true,
+  });
+  resources.set('/character-previews/johnny-guide.webp', {
+    file: path.join(root, 'packages/characters/previews/johnny-guide.webp'),
+    type: 'image/webp',
+    asyncRead: true,
+  });
+  if (characterRig === 'mesh3d') {
+    const johnny = catalog.portraitFrames.some(({ url }) =>
+      url.startsWith('capri://desktop/characters/johnny/'),
+    );
+    for (const [quality, files] of Object.entries(catalog.modelFiles)) {
+      resources.set(`/model/${quality}/character.meshbin`, {
+        file: files.mesh,
+        type: 'application/octet-stream',
+        stream: true,
+        maximumBytes: 48 * 1024 ** 2,
+      });
+      resources.set(`/model/${quality}/materials.webp`, { file: files.atlas, type: 'image/webp', asyncRead: true });
+      if (johnny) {
+        resources.set(`/model/${quality}/seated.meshbin`, {
+          file: path.join(root, 'assets/default/johnny-seated', quality + '.meshbin'),
+          type: 'application/octet-stream',
+          stream: true,
+          maximumBytes: 3 * 1024 ** 2,
+        });
+        resources.set(`/model/${quality}/wide-strum.meshbin`, {
+          file: path.join(root, 'assets/default/johnny-wide-strum', quality + '.meshbin'),
+          type: 'application/octet-stream',
+          stream: true,
+          maximumBytes: 3 * 1024 ** 2,
+        });
+        resources.set(`/model/${quality}/floor-guitar.meshbin`, {
+          file: path.join(root, 'assets/default/johnny-floor-guitar', quality + '.meshbin'),
+          type: 'application/octet-stream',
+          stream: true,
+          maximumBytes: 4 * 1024 ** 2,
+        });
+      }
+    }
+  }
+  if (characterRig === 'mannequin' && catalog.waveFile)
+    resources.set('/mannequin-wave.webp', {
+      file: catalog.waveFile,
+      type: 'image/webp',
+      asyncRead: true,
+    });
+  for (const layer of characterRig === 'capri' ? ['pose', 'eyes'] : []) {
     resources.set(`/avatar-blink-${layer}.png`, {
-      file: path.join(root, 'assets/default', `capri-blink-${layer}.png`),
+      file: path.join(avatarRoot, 'assets/default', `capri-blink-${layer}.png`),
       type: 'image/png',
     });
   }
-  for (const group of ['poses', 'gestures'])
+  for (const group of characterRig === 'capri' ? ['poses', 'gestures'] : [])
     for (const extension of ['png', 'json']) {
       const name = `face-${group}.${extension}`;
       resources.set('/avatar-' + name, {
-        file: path.join(root, 'assets/default', 'capri-' + name),
+        file: path.join(avatarRoot, 'assets/default', 'capri-' + name),
         type: extension === 'png' ? 'image/png' : 'application/json; charset=utf-8',
         asyncRead: true,
       });
     }
-  resources.set('/capri-wave.webp', {
-    file: path.join(root, 'assets/default/capri-wave.webp'),
-    type: 'image/webp',
-    asyncRead: true,
-  });
+  if (characterRig === 'capri') {
+    resources.set('/capri-wave.webp', {
+      file: path.join(avatarRoot, 'assets/default/capri-wave.webp'),
+      type: 'image/webp',
+      asyncRead: true,
+    });
+    for (const name of hangingCelAssetNames)
+      resources.set('/hanging-cels/' + name + '.webp', {
+        file: path.join(avatarRoot, 'assets/default/hanging-cels', name + '.webp'),
+        type: 'image/webp',
+        asyncRead: true,
+      });
+    for (const id of Object.keys(gripArt))
+      resources.set('/music-grip-plates/' + id + '.png', {
+        file: path.join(avatarRoot, 'assets/default/music-grip-plates', id + '.png'),
+        type: 'image/png',
+        asyncRead: true,
+      });
+  }
   resources.set('/support-meme.png', {
     file: path.join(root, 'assets/default', 'capri-support-meme.png'),
     type: 'image/png',
     asyncRead: true,
   });
-  for (const name of hangingCelAssetNames)
-    resources.set('/hanging-cels/' + name + '.webp', {
-      file: path.join(root, 'assets/default/hanging-cels', name + '.webp'),
-      type: 'image/webp',
-      asyncRead: true,
-    });
-  for (const id of Object.keys(gripArt))
-    resources.set('/music-grip-plates/' + id + '.png', {
-      file: path.join(root, 'assets/default/music-grip-plates', id + '.png'),
-      type: 'image/png',
-      asyncRead: true,
-    });
+  resources.set('/johnny-support-meme.png', {
+    file: path.join(root, 'assets/default', 'johnny-support-meme.png'),
+    type: 'image/png',
+    asyncRead: true,
+  });
   for (const brand of ['boosty', 'lava', 'discord', 'github', 'capricore'])
     resources.set(`/brand/${brand}.svg`, {
       file: path.join(root, 'assets/default/brand', `${brand}.svg`),
       type: 'image/svg+xml',
     });
+  resources.set('/brand/capricore-wordmark.png', {
+    file: path.join(root, 'assets/default/brand/capricore-wordmark.png'),
+    type: 'image/png',
+  });
   for (const frame of catalog.portraitFrames)
-    resources.set(`/sprites/${frame.id}.png`, { file: frame.file, type: 'image/png' });
+    resources.set(new URL(frame.url).pathname, { file: frame.file, type: 'image/png' });
   for (const frame of catalog.desktopPoseFrames ?? [])
     resources.set(new URL(frame.url).pathname, { file: frame.file, type: 'image/png' });
   for (const note of catalog.musicNotes ?? [])

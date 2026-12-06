@@ -266,3 +266,50 @@ test('timer skill opens the legacy SQLite database and keeps request receipts ac
   assert.equal(reopened.client.snapshot().length, 2);
   assert.equal(events.length, 1);
 });
+
+test('host timer tick handles system resume without starting a disabled skill', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'capri-core-timer-resume-'));
+  const core = new CapriCore();
+  t.after(async () => {
+    await core.close();
+    assert.equal(path.dirname(folder), path.resolve(tmpdir()));
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const delivered = [];
+  let elapsed = 0;
+  const start = Date.parse('2026-10-31T12:00:00Z');
+  core.register(timerSkill, {
+    formatElapsed: (value) => value,
+    createTimeService: (changed) =>
+      new TimeService({
+        file: path.join(folder, 'time.sqlite'),
+        now: () => start + elapsed,
+        monotonic: () => elapsed,
+        timeZone: 'UTC',
+        deliver: async ({ id }) => delivered.push(id),
+        changed,
+      }),
+  });
+  const client = timerClient(core);
+  client.start();
+  const clock = await client.execute('system-resume-timer', { action: 'timer', seconds: 5 });
+  client.suspend();
+  elapsed += 6000;
+  await client.tick();
+  assert.deepEqual(delivered, []);
+  await assert.rejects(
+    async () =>
+      core.call(
+        {
+          skillId: timerSkill.manifest.id,
+          command: 'tick',
+        },
+        { source: 'tool' },
+      ),
+    { code: 'skill_access_denied' },
+  );
+  client.start();
+  await client.tick();
+  await client.tick();
+  assert.deepEqual(delivered, [clock.id]);
+});

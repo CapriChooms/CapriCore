@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { hangingCelActions, seatedCelActions } from '../renderer/hanging-cels.mjs';
-import celBounds from '../../../assets/default/hanging-cels/geometry.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 // Coordinates here and in the detector are global desktop DIP. Sprite landmarks
 // are on the original art canvas, with the contact point fixed during the clip.
 const actions = {
@@ -24,9 +25,20 @@ const roamingActions = [
   'window-perch',
   'present',
 ];
-const hangingBounds = hangingCelActions.map((action) => celBounds[action]);
-const hangingLeft = Math.min(...hangingBounds.map((box) => box.x));
-const hangingRight = Math.max(...hangingBounds.map((box) => box.x + box.width));
+const legacyCelGeometry = new URL('../../../assets/default/hanging-cels/geometry.json', import.meta.url);
+let cachedCelFile, cachedCelBounds;
+function artBounds(artRoot) {
+  const file = artRoot ? path.join(artRoot, 'assets/default/hanging-cels/geometry.json') : legacyCelGeometry;
+  if (file !== cachedCelFile) {
+    cachedCelFile = file;
+    try {
+      cachedCelBounds = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      cachedCelBounds = {};
+    }
+  }
+  return cachedCelBounds;
+}
 export function nextSurfaceActions(lastAction, random = Math.random) {
   const actions = roamingActions.filter((id) => id !== lastAction);
   const first = Math.floor(random() * actions.length);
@@ -47,7 +59,7 @@ export function ambientSurfaceClip(frameId, previous, random = Math.random) {
   return choices[Math.floor(random() * choices.length)];
 }
 
-export function surfaceLanding(target, action, { area, scale, canvas, frames }) {
+export function surfaceLanding(target, action, { area, scale, canvas, frames, artRoot, characterRig = 'capri' }) {
   const { kind } = target;
   if (action === 'present') {
     const frame = frames.get('focused');
@@ -86,6 +98,8 @@ export function surfaceLanding(target, action, { area, scale, canvas, frames }) 
     [, seatedClip, hangingClip] = actions[action];
   }
   const bounds = target.bounds;
+  const celBounds = characterRig === 'capri' ? artBounds(artRoot) : {};
+  const hangingBounds = hangingCelActions.map((name) => celBounds[name]).filter(Boolean);
   const x = target.point.x;
   const options = [
     { frameId: 'pose-sit-edge', clipId: seatedClip, x, y: bounds.y },
@@ -118,8 +132,10 @@ export function surfaceLanding(target, action, { area, scale, canvas, frames }) 
     // Keep a search field grip on the column the detector actually verified.
     if (kind === 'search-field' && (candidate.x < minX || candidate.x > maxX)) continue;
     let contactX = Math.max(minX, Math.min(maxX, candidate.x));
-    if (candidate.frameId === 'pose-ceiling' && kind !== 'search-field') {
+    if (candidate.frameId === 'pose-ceiling' && kind !== 'search-field' && hangingBounds.length) {
       // Reserve space for the next trick at this grip, if the ledge permits it.
+      const hangingLeft = Math.min(...hangingBounds.map((box) => box.x));
+      const hangingRight = Math.max(...hangingBounds.map((box) => box.x + box.width));
       const commonMin = Math.max(
         bounds.x,
         area.x + ((frame.anchor.x - hangingLeft) * scale) / canvas.width,

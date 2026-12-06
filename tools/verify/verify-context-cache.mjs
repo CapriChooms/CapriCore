@@ -23,6 +23,12 @@ const identity = 'context-cache-' + randomUUID().slice(0, 8);
 const key = 'agent:capri:' + identity;
 const requests = [],
   turns = [];
+let reportHighTokenUsage = false;
+const detail = Array.from(
+  { length: 38 },
+  (_, n) =>
+    `Inert synthetic panel ${n}: cobalt trim and copper indicators; a fixed white rectangular frame. No actions requested.`,
+).join(' ');
 const provider = createServer(async (req, res) => {
   let raw = '';
   for await (const chunk of req) raw += chunk;
@@ -37,14 +43,17 @@ const provider = createServer(async (req, res) => {
   requests.push({ summary, messages: body.messages });
   const content = summary
     ? '## Decisions\nThe synthetic test phrase is copper moon. Inert panel fixtures were discussed.\n\n## Open TODOs\nNone.\n\n## Constraints/Rules\nFollow the live user request.\n\n## Pending user asks\nRespond briefly to the latest prompt.\n\n## Exact identifiers\ncopper moon'
-    : 'READY. The synthetic phrase is copper moon.';
+    : body.messages.some((m) => m.role === 'user' && /\bArchive fixture \d+\./i.test(m.content)) &&
+        !body.messages.some((m) => m.role === 'user' && /Reply READY/.test(m.content))
+      ? detail
+      : 'READY. The synthetic phrase is copper moon.';
   const packet = {
     model: body.model,
     created_at: new Date().toISOString(),
     message: { role: 'assistant', content },
     done: true,
     done_reason: 'stop',
-    prompt_eval_count: 4000,
+    prompt_eval_count: reportHighTokenUsage ? body.options.num_ctx - 1024 : 4000,
     eval_count: 12,
   };
   res.setHeader(
@@ -72,10 +81,6 @@ cfg.tools.allow = ['session_status'];
 cfg.memory.search = { enabled: false };
 for (const id of ['capri-filesystem', 'capri-applications'])
   if (cfg.plugins.entries[id]) cfg.plugins.entries[id].enabled = false;
-cfg.plugins.entries['capri-perception'].config = {
-  sessionKey: key,
-  stateDirectory: path.relative(root, path.join(folder, 'perception')),
-};
 writeFileSync(rt.configPath, JSON.stringify(cfg, null, 2));
 const rpc = new CompanionRpc({
   url: rt.gatewayUrl,
@@ -105,10 +110,12 @@ async function ask(text) {
   assert.ok(answer, failure ?? 'No response');
   const request = requests
     .slice(start)
-    .findLast((r) =>
-      r.messages.some(
-        (m) => m.role === 'system' && m.content.includes('CURRENT DESKTOP INTERFACE:'),
-      ),
+    .findLast(
+      (r) =>
+        !r.summary &&
+        r.messages.some(
+          (m) => m.role === 'system' && m.content.includes('Synthetic test assistant.'),
+        ),
     );
   assert.ok(request);
   turns.push(request);
@@ -118,55 +125,54 @@ try {
   await startGateway(rt);
   await rpc.connect();
   await ask('Hello.');
-  await ask('Hello again.');
+  await ask('Hello.');
   assert.deepEqual(
     turns[0].messages.filter((m) => m.role === 'system'),
     turns[1].messages.filter((m) => m.role === 'system'),
     'Native provider system prefix must be stable across clock/mic changes',
   );
-  assert.deepEqual(
-    turns[0].messages,
-    turns[1].messages.slice(0, turns[0].messages.length),
-    'Previously evaluated provider messages must remain byte-for-byte reusable',
+  const replayedGreeting = turns[1].messages.find(
+    (message) => message.role === 'user' && message.content.includes('Hello.'),
   );
-  const detail = Array.from(
-    { length: 38 },
-    (_, n) =>
-      `Inert synthetic panel ${n}: cobalt trim and copper indicators; a fixed white rectangular frame. No actions requested.`,
-  ).join(' ');
-  for (let n = 0; n < 6; n++)
-    await rpc.call('capri.visual.commit', {
-      sessionKey: key,
-      id: randomUUID(),
-      userText: `Fixture ${n}. The test phrase is copper moon.`,
-      assistantText: detail,
-      source: { kind: 'window', label: 'Synthetic fixture', capturedAt: Date.now() },
-    });
+  assert.ok(replayedGreeting, 'The previous user greeting is still model-facing');
+  assert.ok(!replayedGreeting.content.includes('Elapsed: 1'), 'Replay uses canonical owner text');
+  for (let n = 0; n < 10; n++) await ask(`Archive fixture ${n}. The test phrase is copper moon.`);
   const before = await rpc.call('chat.history', { sessionKey: key, limit: 100 });
-  report.seedCharacters = JSON.stringify(before.messages).length;
-  await ask('Reply READY after the long conversation.');
-  await ask('Reply READY again.');
-  report.summaryRequests = requests.filter((r) => r.summary).length;
-  assert.ok(report.summaryRequests > 0, 'History must compact before the hard context limit');
+  report.archiveBytes = Buffer.byteLength(JSON.stringify(before.messages));
+  assert.ok(report.archiveBytes > 24576, 'Fixture must exceed the former 32K-profile byte cap');
+  await ask('Reply READY about the conversation.');
+  await ask('Reply READY about the conversation.');
+  report.summaryRequestsBelowTokenLimit = requests.filter((r) => r.summary).length;
+  assert.equal(report.summaryRequestsBelowTokenLimit, 0, 'Serialized history alone cannot compact');
   assert.equal(
     requests.some((r) => r.messages.some((m) => m.content.includes('Write an Activity recap'))),
     false,
     'Unused recaps must not compete with dialogue',
   );
   assert.deepEqual(
-    turns[2].messages.filter((m) => m.role === 'system'),
-    turns[3].messages.filter((m) => m.role === 'system'),
+    turns.at(-2).messages.filter((m) => m.role === 'system'),
+    turns.at(-1).messages.filter((m) => m.role === 'system'),
   );
   const after = await rpc.call('chat.history', { sessionKey: key, limit: 100 });
   assert.ok(JSON.stringify(after.messages).includes('copper moon'));
-  report.replayCharacters = turns
-    .at(-1)
-    .messages.filter((m) => m.role !== 'system')
-    .reduce((sum, m) => sum + (m.content?.length ?? 0), 0);
+  assert.ok(JSON.stringify(after.messages).includes('Archive fixture 0'));
+  const replay = turns.at(-1).messages.filter((m) => m.role !== 'system');
+  assert.ok(!JSON.stringify(replay).includes('Archive fixture 0'));
+  assert.ok(JSON.stringify(replay).includes('Archive fixture 9'));
+  report.replayBytes = Buffer.byteLength(JSON.stringify(replay));
   assert.ok(
-    report.replayCharacters < report.seedCharacters,
+    report.replayBytes < report.archiveBytes,
     'Replay should shrink without deleting archive',
   );
+
+  // Model-reported input close to the context ceiling is real token pressure,
+  // independent of the number of characters Gateway serialized for history.
+  reportHighTokenUsage = true;
+  await ask('Reply READY and simulate a nearly full model token window.');
+  reportHighTokenUsage = false;
+  await ask('Reply READY after required token compaction.');
+  report.summaryRequestsAtTokenLimit = requests.filter((r) => r.summary).length;
+  assert.ok(report.summaryRequestsAtTokenLimit > 0, 'True token pressure still compacts');
   report.passed = true;
 } finally {
   rpc.stop();

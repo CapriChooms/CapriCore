@@ -1,9 +1,9 @@
 import { findWakePhrase } from './wake-phrase.mjs';
 
 /** Deliberate commands only; questions, quotations and negations stay ordinary conversation. */
-export function isClipCommand(value) {
+export function isClipCommand(value, address) {
   if (typeof value !== 'string' || value.length > 200 || /["“”«»`]/u.test(value)) return false;
-  const wake = findWakePhrase(value);
+  const wake = findWakePhrase(value, false, address);
   if (wake && value.slice(0, wake.start).trim()) return false;
   const text = (wake?.body ?? value)
     .trim()

@@ -10,6 +10,19 @@ import { SkillError } from '../../../packages/skill-sdk/src/index.mjs';
 import { Preferences } from '../preferences.mjs';
 import { webSearchSettings } from '../../../packages/skills/src/web-search/settings.mjs';
 
+// Application launching and YouTube Music control drive Windows desktop APIs.
+const windowsSkills = new Set([
+  'capri.applications',
+  'capri.chess',
+  'capri.computer',
+  'capri.music',
+  'capri.spotify',
+  'capri.user-tools',
+  'capri.voice-calls',
+  'capri.workflows',
+  'capri.youtube-music',
+]);
+
 const protectedCommands = {
   'capri.microphone': ['start', 'confirm', 'listen'],
   'capri.music': ['start', 'ready'],
@@ -30,7 +43,8 @@ const protectedCommands = {
 };
 
 export class SkillSettings {
-  constructor(file) {
+  constructor(file, { platform = process.platform } = {}) {
+    this.platform = platform;
     this.preferences = new Preferences(file, skillPreferences(), skillPreferences);
     this.controllers = new Map(
       Object.keys(SKILL_BY_ID)
@@ -43,8 +57,20 @@ export class SkillSettings {
     return this.preferences.snapshot();
   }
 
+  supported(id) {
+    return this.platform === 'win32' || !windowsSkills.has(id);
+  }
+
+  publicSnapshot() {
+    const snapshot = this.snapshot();
+    for (const id of windowsSkills) {
+      if (!this.supported(id)) snapshot[id] = { ...snapshot[id], enabled: false, supported: false };
+    }
+    return snapshot;
+  }
+
   enabled(id) {
-    return this.preferences.value[id]?.enabled === true;
+    return this.supported(id) && this.preferences.value[id]?.enabled === true;
   }
 
   turnMode(id) {
@@ -62,6 +88,8 @@ export class SkillSettings {
   }
 
   require(id) {
+    if (!this.supported(id))
+      throw new SkillError('skill_unsupported', 'This skill is available on Windows.');
     if (!this.enabled(id))
       throw new SkillError('skill_disabled', 'Enable this skill in Settings → Skills first.');
   }
@@ -106,6 +134,7 @@ export class SkillSettings {
       (preferred !== undefined && id !== 'capri.youtube-music')
     )
       throw new SkillError('invalid_skill_input', 'Invalid skill setting.');
+    if (enabled === true && !this.supported(id)) this.require(id);
     const next = this.snapshot();
     next[id] = { ...next[id], ...Object.fromEntries(changes) };
     if (search !== undefined) next[id].search = webSearchSettings(search);
@@ -114,7 +143,8 @@ export class SkillSettings {
 
   replace(value) {
     const saved = this.preferences.set(value);
-    for (const [id, { enabled }] of Object.entries(saved)) {
+    for (const id of Object.keys(saved)) {
+      const enabled = this.enabled(id);
       if (enabled && !this.controllers.has(id)) this.controllers.set(id, new AbortController());
       if (!enabled && this.controllers.has(id)) {
         this.controllers.get(id).abort();
@@ -131,7 +161,6 @@ export class SkillSettings {
       (skillId === 'capri.coding' && command === 'mode' && input === true) ||
       (skillId === 'capri.voice-output' && command === 'setEnabled' && input === true) ||
       (skillId === 'capri.computer' && command === 'requestAccess' && input === true) ||
-      (skillId === 'capri.owner-memory' && command === 'save') ||
       (skillId === 'capri.timers' &&
         command === 'execute' &&
         !['cancel', 'list', 'stop'].includes(input?.action));

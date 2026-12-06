@@ -14,22 +14,19 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hostname, userInfo } from 'node:os';
-import {
-  requireCapriAvatar,
-  ACTIVE_AVATAR_CATALOG,
-  ACTIVE_AVATAR_POSES,
-} from '../../apps/desktop/avatar-catalog.mjs';
+import { interfaceSounds } from '../../apps/desktop/renderer/interface-sounds.mjs';
 import { root, writeJsonAtomic } from '../../packages/runtime/src/index.mjs';
 import { assertEmptyOwnerTemplates } from '../../packages/runtime/src/owner-memory.mjs';
-import { startupIntroSourceFiles } from '../../apps/desktop/startup-intro-assets.mjs';
-import { musicArtworkSourceFiles } from '../../apps/desktop/music-artwork.mjs';
-import { hangingCelAssetNames } from '../../apps/desktop/renderer/hanging-cels.mjs';
-import { gripArt } from '../../apps/desktop/renderer/music-grip-art.mjs';
 import {
+  characterOnlySource,
   sourceFiles,
   forbiddenSource as forbidden,
 } from '../../packages/installer/src/payload.mjs';
 export { sourceFiles };
+const sourceAudio = new Set([
+  'assets/default/screenshot-capture.mp3',
+  ...interfaceSounds.map((sound) => 'assets/default/ui-sounds/' + sound + '.wav'),
+]);
 export function hasSourceCredential(text) {
   return (
     /\b(?:gh[pousr]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{20,}|hf_[a-zA-Z0-9]{20,}|sk-(?:or-v1-)?[a-zA-Z0-9]{30,}|AKIA[A-Z0-9]{16})\b/.test(
@@ -66,26 +63,26 @@ export function validateSource(files) {
     `[A-Z]:[\\\\/]+Users[\\\\/]+${homeUser}(?=[\\\\/\\s"']|$)`,
     'iu',
   );
-  const artwork = requireCapriAvatar(root, { source: true });
   for (const name of [
-    ACTIVE_AVATAR_CATALOG,
-    ACTIVE_AVATAR_POSES,
-    'assets/default/capri-blink-pose.png',
-    'assets/default/capri-blink-eyes.png',
-    ...['poses', 'gestures'].flatMap((group) =>
-      ['png', 'json'].map((extension) => `assets/default/capri-face-${group}.${extension}`),
-    ),
-    'assets/default/capri-wave.webp',
-    'assets/default/hanging-cels/geometry.json',
-    ...Object.keys(gripArt).map((id) => 'assets/default/music-grip-plates/' + id + '.png'),
-    ...hangingCelAssetNames.map((name) => 'assets/default/hanging-cels/' + name + '.webp'),
-    ...artwork.frames.map((frame) => path.relative(root, frame.file).split(path.sep).join('/')),
+    'packages/characters/catalog.json',
+    'packages/characters/previews/capri.webp',
+    'packages/characters/previews/capri.png',
+    'packages/characters/previews/johnny.png',
+    'packages/characters/previews/johnny-guide.webp',
+    'packages/characters/previews/johnny-sleep.png',
+    'packages/characters/previews/johnny-sit-floor.png',
+    'packages/characters/previews/johnny-sit-edge.png',
+    'assets/default/johnny-seated/high.meshbin',
+    'assets/default/johnny-seated/medium.meshbin',
+    'assets/default/johnny-seated/low.meshbin',
+    'assets/default/johnny-wide-strum/high.meshbin',
+    'assets/default/johnny-wide-strum/medium.meshbin',
+    'assets/default/johnny-wide-strum/low.meshbin',
+    'assets/default/johnny-floor-guitar/high.meshbin',
+    'assets/default/johnny-floor-guitar/medium.meshbin',
+    'assets/default/johnny-floor-guitar/low.meshbin',
   ])
-    if (!files.includes(name)) errors.push('Missing required Capri artwork: ' + name);
-  for (const name of startupIntroSourceFiles(root))
-    if (!files.includes(name)) errors.push('Missing reviewed startup artwork: ' + name);
-  for (const name of musicArtworkSourceFiles(root))
-    if (!files.includes(name)) errors.push('Missing reviewed music artwork: ' + name);
+    if (!files.includes(name)) errors.push('Missing character catalog resource: ' + name);
   for (const name of [
     '.gitattributes',
     'README.md',
@@ -101,7 +98,13 @@ export function validateSource(files) {
     for (const match of command.matchAll(/\bnode\s+([a-zA-Z0-9_./-]+\.(?:mjs|cjs|js))\b/g))
       if (!files.includes(match[1])) errors.push('Missing command implementation: ' + match[1]);
   for (const name of files) {
-    if (path.isAbsolute(name) || name.split(/[\\/]/).includes('..') || forbidden.test(name)) {
+    if (
+      path.isAbsolute(name) ||
+      name.split(/[\\/]/).includes('..') ||
+      forbidden.test(name) ||
+      characterOnlySource(name) ||
+      /^Characters\//i.test(name)
+    ) {
       errors.push(name + ': outside the source boundary');
       continue;
     }
@@ -117,7 +120,7 @@ export function validateSource(files) {
     }
     const bytes = readFileSync(file);
     if (
-      name !== 'assets/default/screenshot-capture.mp3' &&
+      !sourceAudio.has(name) &&
       /\.(?:onnx|safetensors|gguf|ckpt|pth?|bin|wav|mp3|mp4|mov|webm|flac|ogg|zip|7z|exe|dll)$/i.test(
         name,
       )
@@ -184,7 +187,8 @@ export function exportSource({ check = false, temporary = false } = {}) {
       attributes.sha256 = createHash('sha256').update(updated).digest('hex');
     }
     writeJsonAtomic(path.join(destination, 'SOURCE_MANIFEST.json'), {
-      schemaVersion: 1,
+      // Clients from 1.3 must use the full Setup to migrate the previous art.
+      schemaVersion: 2,
       license: 'GPL-3.0-only',
       files: manifest,
     });

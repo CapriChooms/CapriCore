@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { requireCapriAvatar } from '../../apps/desktop/avatar-catalog.mjs';
 import { callApplicationBridge } from '../../integrations/desktop-actions/service.mjs';
 import { settingsView } from './settings-view.mjs';

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const parent = path.join(root, '.runtime/teleport-arrival');
@@ -13,6 +13,7 @@ mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
 const entry = path.join(folder, 'main.mjs');
 const baseline = process.argv.includes('--baseline');
+const digital = process.argv.includes('--digital');
 const source = (name) => JSON.stringify(pathToFileURL(path.join(root, name)).href);
 writeFileSync(
   entry,
@@ -42,7 +43,7 @@ class OwnedOverlay {
     const message=JSON.parse(source.slice('globalThis.capriAvatarDetach.prepare('.length,-1));
     if(${baseline}){message.interactiveArrival=false;source='globalThis.capriAvatarDetach.prepare('+JSON.stringify(message)+')';}
     await execute('('+function(m){
-      globalThis.arrivalProbe={firstDraw:0,liveAt:0,left:m.to.x-m.to.scale*(m.arrival?.anchor??m.anchor).x,top:m.to.y-m.to.scale*(m.arrival?.anchor??m.anchor).y,scale:m.to.scale};
+      globalThis.arrivalProbe={firstDraw:0,liveAt:0,strips:0,left:m.to.x-m.to.scale*(m.arrival?.anchor??m.anchor).x,top:m.to.y-m.to.scale*(m.arrival?.anchor??m.anchor).y,scale:m.to.scale};
       if(globalThis.arrivalProbeInstalled)return;globalThis.arrivalProbeInstalled=true;
       const parked=document.getElementById('parked-avatar'),effect=document.getElementById('teleport-effect');
       new MutationObserver(()=>{
@@ -56,6 +57,7 @@ class OwnedOverlay {
       const draw=CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage=function(image,...values){
         const probe=globalThis.arrivalProbe;
+        if(this.canvas===effect&&effect.dataset.style==='johnny'&&probe&&values.length===8)probe.strips++;
         if(this.canvas===effect&&probe&&!probe.firstDraw&&Math.abs(values[0]-probe.left)<1&&Math.abs(values[1]-probe.top)<1&&Math.abs(values[2]-probe.scale)<1)probe.firstDraw=Date.now();
         return draw.call(this,image,...values);
       };
@@ -74,7 +76,7 @@ const appearance={frame:catalog.frames.find(frame=>frame.id==='pose-dock-left'),
 const geometry={rect:{x:25,y:25,width:240,height:240},clip:{x:25,y:25,width:240,height:240}};
 globalThis.runArrivalCase=async(crossing)=>{
  let next,dragDrops=0;
- const avatar=new AvatarDetach({BrowserWindow:OwnedOverlay,screen,owner,verification:false,watchRelease:()=>()=>{},getEffects:()=>({avatarDragTether:false,avatarDragTetherDeadZone:30}),onPhase(){},onDragDrop(cursor,offset){dragDrops++;next=avatar.hop(cursor,offset);}});
+ const avatar=new AvatarDetach({BrowserWindow:OwnedOverlay,screen,owner,verification:false,watchRelease:()=>()=>{},getEffects:()=>({avatarDragTether:false,avatarDragTetherDeadZone:30,teleportStyle:${JSON.stringify(digital ? 'digital' : 'lightning')}}),onPhase(){},onDragDrop(cursor,offset){dragDrops++;next=avatar.hop(cursor,offset);}});
  try{
   const left=await avatar.leave(geometry,sprite,canvas,mask,{x:crossing?1150:500,y:450},undefined,appearance);
   const committed=Date.now(),initialView=avatar.overlay;
@@ -96,7 +98,7 @@ globalThis.runArrivalCase=async(crossing)=>{
   const clipRestored=await settledView.webContents.executeJavaScript('document.getElementById("parked-avatar").style.clipPath==="none"');
   const stable=avatar.available&&avatar.overlay===settledView&&avatar.desktopPoint.x===point.x&&avatar.desktopPoint.y===point.y;
   const returned=await avatar.returnToFrame()&&avatar.phase==='attached'&&avatar.overlay===null;
-  return{crossing,left,firstArrivalDelayMs:committed-firstVisible,poseStartDelayMs:arrival.liveAt-firstVisible,firstDrawRecorded:firstVisible>0,firstTailVisible:arrival.tailVisible,movingOnEntry:arrival.movingOnEntry,tailOnEntry:arrival.tailOnEntry,revealOnEntry:arrival.revealOnEntry,canvasSpriteOnArrival:arrival.firstDraw>0,ready,pointerReady,pressed,accepted,dragDrops,releaseBeforeOldTailEnd:releasedAt-firstVisible<480,second,secondTailVisible:again.tailVisible,secondMovingOnEntry:again.movingOnEntry,clipRestored,sourceRetained,stable,returned,displayId,errors:[...errors]};
+  return{crossing,left,strips:arrival.strips,hopStrips:again.strips,firstArrivalDelayMs:committed-firstVisible,poseStartDelayMs:arrival.liveAt-firstVisible,firstDrawRecorded:firstVisible>0,firstTailVisible:arrival.tailVisible,movingOnEntry:arrival.movingOnEntry,tailOnEntry:arrival.tailOnEntry,revealOnEntry:arrival.revealOnEntry,canvasSpriteOnArrival:arrival.firstDraw>0,ready,pointerReady,pressed,accepted,dragDrops,releaseBeforeOldTailEnd:releasedAt-firstVisible<480,second,secondTailVisible:again.tailVisible,secondMovingOnEntry:again.movingOnEntry,clipRestored,sourceRetained,stable,returned,displayId,errors:[...errors]};
  }finally{avatar.reset();}
 };
 app.on('window-all-closed',()=>app.quit());
@@ -136,7 +138,9 @@ try {
       'returned',
     ])
       assert.equal(row[name], true, name + ': ' + JSON.stringify(row));
-    if (baseline) {
+    if (digital) {
+      assert.ok(row.strips > 20 && row.hopStrips > 20, JSON.stringify(row));
+    } else if (baseline) {
       assert.ok(row.firstArrivalDelayMs >= 350, JSON.stringify(row));
       assert.ok(row.poseStartDelayMs >= 350, JSON.stringify(row));
       assert.equal(row.firstTailVisible, false);
@@ -162,9 +166,9 @@ try {
   }
   writeFileSync(
     path.join(folder, 'report.json'),
-    JSON.stringify({ passed: true, baseline, rows }, null, 2),
+    JSON.stringify({ passed: true, baseline, digital, rows }, null, 2),
   );
-  console.log(JSON.stringify({ passed: true, baseline, folder, rows }));
+  console.log(JSON.stringify({ passed: true, baseline, digital, folder, rows }));
 } finally {
   await application?.close();
 }

@@ -53,9 +53,10 @@ node tools/localization/build-interface-locales.mjs
 
 Generation resumes from saved messages. Contextual review checkpoints each batch and records its source revision; a changed English key or source value invalidates an older review. `--locales=de,fr` limits a preparation/review run. These are developer tools, never part of normal app startup or a language switch. Machine corrections remain reviewable JSON. Reports are local under ignored `logs/`.
 
-Settings guides use the English text as the key in `apps/desktop/guide-locales/<locale>.json`.
-The authored English and Russian texts remain in the guide modules. When a guide
-changes, check coverage and generate missing translations with:
+The first-run tour and settings guide steps marked `interfaceCopy` use the main
+interface catalogs. Other settings guide steps use the English text as the key
+in `apps/desktop/guide-locales/<locale>.json`, with authored English and Russian
+text in the guide modules. To update those guide catalogs, use:
 
 ```powershell
 node tools/localization/translate-settings-guides.mjs --check

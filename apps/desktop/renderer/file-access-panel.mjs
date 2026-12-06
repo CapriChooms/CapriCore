@@ -2,6 +2,8 @@ export class FileAccessPanel {
   constructor({ api, ui, onOpen, onError }) {
     Object.assign(this, { api, ui, onOpen, onError });
     this.panel = document.getElementById('file-access-panel');
+    this.launchButton = document.getElementById('file-access-launch');
+    this.launchHelp = document.getElementById('file-access-launch-help');
     document.getElementById('file-recovery-refresh').onclick = () => this.recovery();
     document.getElementById('file-access-close').addEventListener('click', () => this.open(false));
     document.getElementById('file-access-add').addEventListener('click', async () => {
@@ -13,18 +15,35 @@ export class FileAccessPanel {
         );
       }
     });
-    document.getElementById('file-access-clear').addEventListener('click', () =>
-      api
-        .clearFileFolders()
-        .then((value) => this.show(value))
-        .catch(() => onError('File access could not be revoked.')),
-    );
+    this.launchButton.addEventListener('click', async () => {
+      try {
+        this.show(await api.addFileFolder('launch'));
+      } catch {
+        onError('Folder permissions could not be saved.');
+      }
+    });
+    this.clearButton = document.getElementById('file-access-clear');
+    this.clearButton.addEventListener('click', async () => {
+      this.clearButton.disabled = true;
+      try {
+        this.show(await api.clearFileFolders());
+      } catch {
+        onError('File access could not be revoked.');
+      } finally {
+        this.clearButton.disabled = false;
+      }
+    });
   }
   show(value) {
     const list = document.getElementById('file-access-list');
     list.replaceChildren();
     document.getElementById('file-access-warning').textContent = this.ui.text(value.warning ?? '');
     document.getElementById('file-access-empty').hidden = Boolean(value.scopes.length);
+    this.launchButton.hidden = this.launchHelp.hidden = value.launchSupported !== true;
+    const computerAccess = value.scopes.some((scope) => scope.kind === 'computer');
+    const revokeAll = this.ui.text('Revoke all access');
+    const fullAccessLabel = this.ui.text('Full computer access');
+    this.clearButton.textContent = computerAccess ? revokeAll + ' · ' + fullAccessLabel : revokeAll;
     for (const scope of value.scopes) {
       const row = document.createElement('div');
       row.className = 'file-scope';
@@ -35,19 +54,39 @@ export class FileAccessPanel {
       path.textContent = scope.root;
       path.className = 'settings-help';
       path.dataset.untranslated = 'true';
-      const label = document.createElement('label');
-      label.className = 'dimming-switch';
-      const write = document.createElement('input');
-      write.type = 'checkbox';
-      write.checked = scope.write;
-      write.disabled = scope.kind === 'installation';
-      label.append(write, this.ui.text('Allow file changes'));
-      write.addEventListener('change', () =>
-        this.api
-          .setFileFolderWrite({ id: scope.id, write: write.checked })
-          .then((v) => this.show(v))
-          .catch(() => this.onError('Folder permissions could not be saved.')),
-      );
+      row.append(name, path);
+      if (scope.kind === 'computer') {
+        const source = document.createElement('p');
+        source.className = 'settings-help';
+        source.textContent = fullAccessLabel;
+        row.append(source);
+        list.append(row);
+        continue;
+      }
+      if (scope.kind === 'launch') {
+        const label = document.createElement('p');
+        label.className = 'settings-help';
+        label.textContent = this.ui.text('Application launches only');
+        row.append(label);
+      } else {
+        const label = document.createElement('label');
+        label.className = 'dimming-switch';
+        const write = document.createElement('input');
+        write.type = 'checkbox';
+        write.checked = scope.write;
+        write.disabled = scope.kind === 'installation';
+        label.append(write, this.ui.text('Allow file changes'));
+        write.addEventListener('change', () =>
+          this.api
+            .setFileFolderWrite({ id: scope.id, write: write.checked })
+            .then((v) => this.show(v))
+            .catch(() => {
+              write.checked = scope.write;
+              this.onError('Folder permissions could not be saved.');
+            }),
+        );
+        row.append(label);
+      }
       const revoke = document.createElement('button');
       revoke.type = 'button';
       revoke.className = 'danger-action';
@@ -58,7 +97,7 @@ export class FileAccessPanel {
           .then((v) => this.show(v))
           .catch(() => this.onError('Folder access could not be revoked.')),
       );
-      row.append(name, path, label, revoke);
+      row.append(revoke);
       list.append(row);
     }
     this.ui?.apply(this.ui.language);

@@ -238,6 +238,7 @@ export class MemoryHUD {
     document = globalThis.document,
     onLayout = () => {},
     onError = () => {},
+    onMenuOpen,
   }) {
     Object.assign(this, {
       element,
@@ -250,6 +251,7 @@ export class MemoryHUD {
       document,
       onLayout,
       onError,
+      onMenuOpen,
     });
     this.settings = { memoryMonitor: false, processGraphs: false, memoryIntervalSeconds: 3 };
     this.display = { graphs: [], meters: [] };
@@ -304,7 +306,7 @@ export class MemoryHUD {
     if (this.changingDisplay) return;
     this.changingDisplay = true;
     try {
-      await this.api.monitorDisplay('menu');
+      if (await this.api.monitorDisplay('menu')) this.onMenuOpen?.();
     } catch {
       this.onError('Monitor display could not be saved.');
     } finally {

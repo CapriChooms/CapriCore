@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { installationLeaseActive } from './installation-lease.mjs';
 
 function record(file, maximum) {
   for (let cursor = path.resolve(file); ; cursor = path.dirname(cursor)) {
@@ -21,32 +22,43 @@ function record(file, maximum) {
 // A terminal journal is committed only after installation or rollback, including
 // dependency repair. Never infer success from age, version or a dead worker alone.
 // This check is read-only: the updater owns receipt cleanup under its own lock.
-export function updateBlocksStartup(root) {
-  const active = path.join(root, '.runtime/updates/active.json');
-  if (!existsSync(active)) return false;
+export function updateBlocksStartup(root, { checkLease = true } = {}) {
   try {
-    const pending = record(active, 65536);
-    if (pending.schemaVersion !== 1 || !/^[a-f0-9-]{36}$/.test(pending.id ?? '')) return true;
-    const journal = record(
-      path.join(root, '.runtime/updates/backups', pending.id, 'journal.json'),
-      2 * 1024 ** 2,
-    );
-    if (
-      journal.schemaVersion !== 1 ||
-      journal.id !== pending.id ||
-      !['complete', 'rolled-back'].includes(journal.phase)
-    )
-      return true;
-    const lock = path.join(root, '.runtime/installer/install.lock.json');
-    if (!existsSync(lock)) return false;
-    const { pid } = record(lock, 65536);
-    if (!Number.isInteger(pid) || pid <= 0 || pid > 2147483647) return true;
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      return error.code !== 'ESRCH';
+    const active = path.join(root, '.runtime/updates/active.json');
+    if (existsSync(active)) {
+      const { id, schemaVersion } = record(active, 65536);
+      if (schemaVersion !== 1 || !/^[a-f0-9-]{36}$/u.test(id ?? '')) return true;
+      const journal = record(
+        path.join(root, '.runtime/updates/backups', id, 'journal.json'),
+        2 * 1024 ** 2,
+      );
+      if (
+        journal.schemaVersion !== 1 ||
+        journal.id !== id ||
+        !['complete', 'rolled-back'].includes(journal.phase)
+      )
+        return true;
     }
+    const setup = path.join(root, '.runtime/installer/setup-active.json');
+    if (existsSync(setup)) {
+      const { id, schemaVersion } = record(setup, 65536);
+      if (
+        schemaVersion !== 1 ||
+        !/^setup-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id ?? '')
+      )
+        return true;
+      const journal = record(
+        path.join(root, '.runtime/installer/backups', id, 'journal.json'),
+        4 * 1024 ** 2,
+      );
+      if (
+        journal.schemaVersion !== 1 ||
+        journal.id !== id ||
+        !['committed', 'reverted'].includes(journal.phase)
+      )
+        return true;
+    }
+    return checkLease && installationLeaseActive(path.join(root, '.runtime/installer'));
   } catch {
     return true;
   }

@@ -1,4 +1,5 @@
 import { ScreenWatch, waitForScreenFrame } from './screen-watch.mjs';
+import { screenSourcesError } from './screen-source-errors.mjs';
 import {
   screenFrameCanvas,
   screenMosaic,
@@ -179,8 +180,8 @@ export class ScreenPanel {
       }
       if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
       this.watchControls();
-    } catch {
-      if (revision === this.generation) this.onError('Screen sources could not be listed.');
+    } catch (error) {
+      if (revision === this.generation) this.onError(screenSourcesError(error));
     }
   }
   refreshLocale() {

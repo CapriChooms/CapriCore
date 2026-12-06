@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Uninstall Capri")]
+[assembly: AssemblyTitle("Uninstall CapriCore")]
 [assembly: AssemblyProduct("Capri")]
 
 internal static class CapriUninstallLauncher {
@@ -44,8 +44,10 @@ internal static class CapriUninstallLauncher {
                 if (!quiet) ShowError(CapriSetupLocale.Text("missingInstallHelp", "The Capri installation folder is unavailable. Reconnect its drive or run Capri Setup to repair it."), "UNINSTALL_LOCATION_UNAVAILABLE");
                 return 1;
             }
-            if (HasLinkedPath(root)) {
-                if (!quiet) ShowError(CapriSetupLocale.Text("linkedPathHelp"), "UNINSTALL_LINKED_PATH");
+            string linkedPath = FindLinkedPath(root);
+            if (linkedPath != null) {
+                if (!quiet) ShowError(CapriSetupLocale.Text("linkedPathHelp") + "\r\n" + linkedPath,
+                    "UNINSTALL_LINKED_PATH");
                 return 1;
             }
             string script = ResolveScript(root, Path.Combine(Environment.GetFolderPath(
@@ -267,17 +269,17 @@ internal static class CapriUninstallLauncher {
     }
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation information);
-    private static bool HasLinkedPath(string path) {
+    private static string FindLinkedPath(string path) {
         var parents = new Stack<string>();
         for (string current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
             parents.Push(current);
         foreach (string parent in parents)
-            if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return true;
-        return false;
+            if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return parent;
+        return null;
     }
     private static bool SafeFile(string file) {
         try {
-            if (HasLinkedPath(file) || (File.GetAttributes(file) & FileAttributes.Directory) != 0) return false;
+            if (FindLinkedPath(file) != null || (File.GetAttributes(file) & FileAttributes.Directory) != 0) return false;
             using (FileStream stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
                 FileInformation information;
                 return GetFileInformationByHandle(stream.SafeFileHandle, out information) && information.NumberOfLinks == 1;

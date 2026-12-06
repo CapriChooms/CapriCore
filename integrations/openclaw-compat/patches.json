@@ -47,7 +47,7 @@
     {
       "file": "dist/builtin-openclaw-BbTLAxC_.mjs",
       "beforeSha256": "fd2d2007e465a1dd75523e5fc6f05e3f56691197a5ac7822c44875082abfb5e7",
-      "afterSha256": "228b8c849d81fb806c991a38fb609dc808cf4f14b4ffe104f0ab1f1fcc9b656e",
+      "afterSha256": "3d8a5837c262d8cb9ea20040d005e5e0225096ec3ee878da154c9b6c9a156d0a",
       "edits": [
         {
           "before": "\t\tthinkLevel: attempt.thinkLevel,\n\t\tfastMode: attempt.fastMode,\n\t\tfastModeAuto: attempt.fastModeAuto,\n\t\toperation: \"settled-tool-finalization\",",
@@ -84,13 +84,53 @@
         {
           "before": "\tconst pinTools = usesSystemPromptSeries ? (tools) => {",
           "after": "\t// Capri one-shot tool scopes must expose exactly the current set, even after a different scope.\n\tconst pinTools = usesSystemPromptSeries && !(sessionAgentId === \"capri\" && attempt.toolsAllow !== void 0) ? (tools) => {"
+        },
+        {
+          "before": "import { buildLocalCompactionFallback } from \"../../../packages/runtime/src/context-fallback.mjs\";",
+          "after": "import { buildLocalCompactionFallback } from \"../../../packages/runtime/src/context-fallback.mjs\";\nimport { managedDesktopReplay, projectActivePromptHistory } from \"../../../packages/runtime/src/config/active-prompt-history.mjs\";\nimport { r as estimateMessageTokenPressure } from \"./context-token-pressure-BROPJMXx.mjs\";"
+        },
+        {
+          "before": "\t\t}\n\t\tinput.setup.prepStages.mark(\"history-window\");",
+          "after": "\t\t\t// Capri: keep the archive, but give this desktop model a bounded active history.\n\t\t\tif (managedDesktopReplay({ agentId: sessionAgentId, channel: attempt.messageChannel ?? attempt.messageProvider,\n\t\t\t\tworkspace: effectiveWorkspace, model: { ...attempt.model, provider: attempt.provider } })) {\n\t\t\t\tlimited = projectActivePromptHistory(limited, {\n\t\t\t\t\tcontextTokens: attempt.contextTokenBudget ?? attempt.model.contextWindow,\n\t\t\t\t\treserveTokens: settingsManager.getCompactionReserveTokens(),\n\t\t\t\t\ttoolsAllow: attempt.toolsAllow,\n\t\t\t\t\tcountTokens: (messages) => messages.reduce((total, message) => total + estimateMessageTokenPressure(message), 0)\n\t\t\t\t});\n\t\t\t}\n\t\t}\n\t\tinput.setup.prepStages.mark(\"history-window\");"
+        },
+        {
+          "before": "\t\t// Capri: an authenticated dialogue mask intentionally exposes zero tools.\n\t\t// Keep the empty-list error for missing plugins and unrelated agents.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && Array.isArray(attempt.toolsAllow) && attempt.toolsAllow.length === 0;",
+          "after": "\t\t// Capri: authenticated desktop dialogue can continue without optional memory tools.\n\t\t// Action masks and every other explicit allowlist still report missing tools.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && attempt.senderIsOwner === true &&\n\t\t\t(attempt.messageChannel ?? attempt.messageProvider) === \"webchat\" && Array.isArray(attempt.toolsAllow) &&\n\t\t\t(attempt.toolsAllow.length === 0 || (attempt.toolsAllow.length === 2 &&\n\t\t\t\tattempt.toolsAllow.includes(\"memory_search\") && attempt.toolsAllow.includes(\"memory_get\")));"
+        }
+      ],
+      "upgrades": [
+        {
+          "beforeSha256": "228b8c849d81fb806c991a38fb609dc808cf4f14b4ffe104f0ab1f1fcc9b656e",
+          "edits": [
+            {
+              "before": "import { buildLocalCompactionFallback } from \"../../../packages/runtime/src/context-fallback.mjs\";",
+              "after": "import { buildLocalCompactionFallback } from \"../../../packages/runtime/src/context-fallback.mjs\";\nimport { managedDesktopReplay, projectActivePromptHistory } from \"../../../packages/runtime/src/config/active-prompt-history.mjs\";\nimport { r as estimateMessageTokenPressure } from \"./context-token-pressure-BROPJMXx.mjs\";"
+            },
+            {
+              "before": "\t\t}\n\t\tinput.setup.prepStages.mark(\"history-window\");",
+              "after": "\t\t\t// Capri: keep the archive, but give this desktop model a bounded active history.\n\t\t\tif (managedDesktopReplay({ agentId: sessionAgentId, channel: attempt.messageChannel ?? attempt.messageProvider,\n\t\t\t\tworkspace: effectiveWorkspace, model: { ...attempt.model, provider: attempt.provider } })) {\n\t\t\t\tlimited = projectActivePromptHistory(limited, {\n\t\t\t\t\tcontextTokens: attempt.contextTokenBudget ?? attempt.model.contextWindow,\n\t\t\t\t\treserveTokens: settingsManager.getCompactionReserveTokens(),\n\t\t\t\t\ttoolsAllow: attempt.toolsAllow,\n\t\t\t\t\tcountTokens: (messages) => messages.reduce((total, message) => total + estimateMessageTokenPressure(message), 0)\n\t\t\t\t});\n\t\t\t}\n\t\t}\n\t\tinput.setup.prepStages.mark(\"history-window\");"
+            },
+            {
+              "before": "\t\t// Capri: an authenticated dialogue mask intentionally exposes zero tools.\n\t\t// Keep the empty-list error for missing plugins and unrelated agents.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && Array.isArray(attempt.toolsAllow) && attempt.toolsAllow.length === 0;",
+              "after": "\t\t// Capri: authenticated desktop dialogue can continue without optional memory tools.\n\t\t// Action masks and every other explicit allowlist still report missing tools.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && attempt.senderIsOwner === true &&\n\t\t\t(attempt.messageChannel ?? attempt.messageProvider) === \"webchat\" && Array.isArray(attempt.toolsAllow) &&\n\t\t\t(attempt.toolsAllow.length === 0 || (attempt.toolsAllow.length === 2 &&\n\t\t\t\tattempt.toolsAllow.includes(\"memory_search\") && attempt.toolsAllow.includes(\"memory_get\")));"
+            }
+          ]
+        },
+        {
+          "beforeSha256": "f69055a57faf78116e75b168b84f7f30913288c50982f1dce678086fde7280ec",
+          "edits": [
+            {
+              "before": "\t\t// Capri: an authenticated dialogue mask intentionally exposes zero tools.\n\t\t// Keep the empty-list error for missing plugins and unrelated agents.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && Array.isArray(attempt.toolsAllow) && attempt.toolsAllow.length === 0;",
+              "after": "\t\t// Capri: authenticated desktop dialogue can continue without optional memory tools.\n\t\t// Action masks and every other explicit allowlist still report missing tools.\n\t\tconst capriDialogueOnly = attempt.agentId === \"capri\" && attempt.senderIsOwner === true &&\n\t\t\t(attempt.messageChannel ?? attempt.messageProvider) === \"webchat\" && Array.isArray(attempt.toolsAllow) &&\n\t\t\t(attempt.toolsAllow.length === 0 || (attempt.toolsAllow.length === 2 &&\n\t\t\t\tattempt.toolsAllow.includes(\"memory_search\") && attempt.toolsAllow.includes(\"memory_get\")));"
+            }
+          ]
         }
       ]
     },
     {
       "file": "dist/attempt-system-prompt-prepare-Djpx7-Xt.mjs",
       "beforeSha256": "0500919d37c39dd4dcd3a8ddfd8efd9b5190f0d128458828573e9600448cf71e",
-      "afterSha256": "1c0674ac48109360435b523c504ffa8bbc868113a5679632e4a68e5c9ad4bce3",
+      "afterSha256": "7c62eaa0df51a553a711f2ae197fb26d3d56a1053c0c4bc266d10912174bcb54",
       "edits": [
         {
           "before": "if (attempt.operation === \"settled-tool-finalization\") {\n\t\tparams.setup.prepStages?.mark(\"system-prompt\");\n\t\treturn {\n\t\t\truntimeChannel: void 0,\n\t\t\truntimeInfo: { model: `${attempt.provider}/${attempt.modelId}` },\n\t\t\tsystemPromptReport: void 0,\n\t\t\tsystemPromptText: \"\"",
@@ -115,6 +155,14 @@
         {
           "before": "\tconst effectivePromptMode = capriDesktopPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;",
           "after": "\t// A host-marked loopback API uses the same compact companion surface.\n\t// Keep the admitted tools and memory context; hosted/unmarked profiles stay unchanged.\n\tconst capriLoopbackPrompt = promptMode === \"full\" && capriPersonalityPrompt && attempt.provider === \"capri-api\" && attempt.model?.params?.capriLoopbackContext === true;\n\tconst effectivePromptMode = capriDesktopPrompt || capriLoopbackPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;"
+        },
+        {
+          "before": "async function submitEmbeddedAttemptPrompt(input) {",
+          "after": "// Capri: keep the current evidence in the provider request, outside the persisted user message.\nfunction projectCapriTurnContext(context, capsule) {\n\tconst ownerIndex = context.messages.findLastIndex((message) => {\n\t\tif (message.role !== \"user\" || message.operatorMessage) return false;\n\t\tconst content = typeof message.content === \"string\" ? message.content : message.content.filter((part) => part.type === \"text\").map((part) => part.text).join(\"\\n\");\n\t\tconst canonical = content.replace(/^\\[[^\\]\\r\\n]*\\b\\d{4}-\\d{2}-\\d{2}\\b[^\\]\\r\\n]*\\][ \\t]*/u, \"\");\n\t\treturn content === capsule.ownerText || canonical === capsule.ownerText || canonical.startsWith(capsule.ownerText + \"\\n\");\n\t});\n\tif (ownerIndex < 0) return context;\n\tconst messages = context.messages.slice();\n\tconst owner = messages[ownerIndex];\n\tconst lastText = Array.isArray(owner.content) ? owner.content.findLastIndex((part) => part.type === \"text\") : -1;\n\tconst content = typeof owner.content === \"string\" ? owner.content + capsule.text : owner.content.map((part, index) => index === lastText ? { ...part, text: part.text + capsule.text } : part);\n\tconst { modelPromptProjection: _persistedProjection, ...providerMetadata } = asOptionalObjectRecord(owner.__openclaw) ?? {};\n\tmessages[ownerIndex] = { ...owner, content, __openclaw: providerMetadata };\n\treturn { ...context, messages };\n}\nasync function submitEmbeddedAttemptPrompt(input) {"
+        },
+        {
+          "before": "\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;",
+          "after": "\t\t\tconst capriTurnContext = foregroundRequest ? globalThis[Symbol.for(\"capri.gateway.turn-context\")]?.get(attempt.runId) : void 0;\n\t\t\tif (capriTurnContext) requestContext = projectCapriTurnContext(requestContext, capriTurnContext);\n\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;"
         }
       ],
       "upgrades": [
@@ -124,6 +172,27 @@
             {
               "before": "\tconst effectivePromptMode = capriDesktopPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;",
               "after": "\t// A host-marked loopback API uses the same compact companion surface.\n\t// Keep the admitted tools and memory context; hosted/unmarked profiles stay unchanged.\n\tconst capriLoopbackPrompt = promptMode === \"full\" && capriPersonalityPrompt && attempt.provider === \"capri-api\" && attempt.model?.params?.capriLoopbackContext === true;\n\tconst effectivePromptMode = capriDesktopPrompt || capriLoopbackPrompt || toolPolicyRestricted ? \"minimal\" : promptMode;"
+            },
+            {
+              "before": "async function submitEmbeddedAttemptPrompt(input) {",
+              "after": "// Capri: keep the current evidence in the provider request, outside the persisted user message.\nfunction projectCapriTurnContext(context, capsule) {\n\tconst ownerIndex = context.messages.findLastIndex((message) => {\n\t\tif (message.role !== \"user\" || message.operatorMessage) return false;\n\t\tconst content = typeof message.content === \"string\" ? message.content : message.content.filter((part) => part.type === \"text\").map((part) => part.text).join(\"\\n\");\n\t\tconst canonical = content.replace(/^\\[[^\\]\\r\\n]*\\b\\d{4}-\\d{2}-\\d{2}\\b[^\\]\\r\\n]*\\][ \\t]*/u, \"\");\n\t\treturn content === capsule.ownerText || canonical === capsule.ownerText || canonical.startsWith(capsule.ownerText + \"\\n\");\n\t});\n\tif (ownerIndex < 0) return context;\n\tconst messages = context.messages.slice();\n\tconst owner = messages[ownerIndex];\n\tconst lastText = Array.isArray(owner.content) ? owner.content.findLastIndex((part) => part.type === \"text\") : -1;\n\tconst content = typeof owner.content === \"string\" ? owner.content + capsule.text : owner.content.map((part, index) => index === lastText ? { ...part, text: part.text + capsule.text } : part);\n\tconst { modelPromptProjection: _persistedProjection, ...providerMetadata } = asOptionalObjectRecord(owner.__openclaw) ?? {};\n\tmessages[ownerIndex] = { ...owner, content, __openclaw: providerMetadata };\n\treturn { ...context, messages };\n}\nasync function submitEmbeddedAttemptPrompt(input) {"
+            },
+            {
+              "before": "\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;",
+              "after": "\t\t\tconst capriTurnContext = foregroundRequest ? globalThis[Symbol.for(\"capri.gateway.turn-context\")]?.get(attempt.runId) : void 0;\n\t\t\tif (capriTurnContext) requestContext = projectCapriTurnContext(requestContext, capriTurnContext);\n\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;"
+            }
+          ]
+        },
+        {
+          "beforeSha256": "1c0674ac48109360435b523c504ffa8bbc868113a5679632e4a68e5c9ad4bce3",
+          "edits": [
+            {
+              "before": "async function submitEmbeddedAttemptPrompt(input) {",
+              "after": "// Capri: keep the current evidence in the provider request, outside the persisted user message.\nfunction projectCapriTurnContext(context, capsule) {\n\tconst ownerIndex = context.messages.findLastIndex((message) => {\n\t\tif (message.role !== \"user\" || message.operatorMessage) return false;\n\t\tconst content = typeof message.content === \"string\" ? message.content : message.content.filter((part) => part.type === \"text\").map((part) => part.text).join(\"\\n\");\n\t\tconst canonical = content.replace(/^\\[[^\\]\\r\\n]*\\b\\d{4}-\\d{2}-\\d{2}\\b[^\\]\\r\\n]*\\][ \\t]*/u, \"\");\n\t\treturn content === capsule.ownerText || canonical === capsule.ownerText || canonical.startsWith(capsule.ownerText + \"\\n\");\n\t});\n\tif (ownerIndex < 0) return context;\n\tconst messages = context.messages.slice();\n\tconst owner = messages[ownerIndex];\n\tconst lastText = Array.isArray(owner.content) ? owner.content.findLastIndex((part) => part.type === \"text\") : -1;\n\tconst content = typeof owner.content === \"string\" ? owner.content + capsule.text : owner.content.map((part, index) => index === lastText ? { ...part, text: part.text + capsule.text } : part);\n\tconst { modelPromptProjection: _persistedProjection, ...providerMetadata } = asOptionalObjectRecord(owner.__openclaw) ?? {};\n\tmessages[ownerIndex] = { ...owner, content, __openclaw: providerMetadata };\n\treturn { ...context, messages };\n}\nasync function submitEmbeddedAttemptPrompt(input) {"
+            },
+            {
+              "before": "\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;",
+              "after": "\t\t\tconst capriTurnContext = foregroundRequest ? globalThis[Symbol.for(\"capri.gateway.turn-context\")]?.get(attempt.runId) : void 0;\n\t\t\tif (capriTurnContext) requestContext = projectCapriTurnContext(requestContext, capriTurnContext);\n\t\t\tconst requestAnchor = foregroundRequest ? input.onModelRequest?.(model, requestContext) : void 0;"
             }
           ]
         }
@@ -143,7 +212,7 @@
     {
       "file": "dist/openai-http-6Rb4PSSp.mjs",
       "beforeSha256": "3c4d6b06d893d815d78fc726051a2b812a17a3b0353eddec8eaa89dc901660b5",
-      "afterSha256": "cdd0c7d4692afe90c4f20abb2f582f80e4de5026460ace692ab8ae3283b45a24",
+      "afterSha256": "096c91149afa825bc349640ca6795d88c9b173a016e2e16319b60ecaa8539474",
       "edits": [
         {
           "before": "\tconst activeTurnContext = resolveActiveTurnContext(payload.messages);",
@@ -192,6 +261,45 @@
         {
           "before": "\tstartOpenAiCompatibleStream({\n\t\tprotocol: \"chat\",\n\t\tres,",
           "after": "\tstartOpenAiCompatibleStream({\n\t\tprotocol: \"chat\",\n\t\twriteCapriToolProgress: capriToolProgress === \"1\" ? (value) => writeSse(res, { capri: value }) : void 0,\n\t\tres,"
+        },
+        {
+          "before": "const OpenAiChatCompletionRequestSchema = object({",
+          "after": "const capriTurnContexts = globalThis[Symbol.for(\"capri.gateway.turn-context\")] ??= new Map();\nconst OpenAiChatCompletionRequestSchema = object({\n\tcapriTurnContext: string().min(1).max(32768).optional(),"
+        },
+        {
+          "before": "\tconst prompt = buildAgentPrompt(payload.messages, activeTurnContext);",
+          "after": "\tconst prompt = buildAgentPrompt(payload.messages, activeTurnContext);\n\tconst capriTurnContext = payload.capriTurnContext;\n\tconst capriOwnerText = capriTurnContext === void 0 ? void 0 : extractTextContent(asOptionalObjectRecord(payload.messages?.[activeTurnContext.activeUserMessageIndex])?.content)?.trim();\n\tif (capriTurnContext !== void 0 && (agentId !== \"capri\" || !senderIsOwner || !capriOwnerText)) {\n\t\tsendInvalidRequest(res, \"Invalid Capri foreground context\");\n\t\treturn true;\n\t}"
+        },
+        {
+          "before": "\tconst runAgentCommand = () => runOpenAiCompatibleAgentCommand({",
+          "after": "\tconst startAgentCommand = () => runOpenAiCompatibleAgentCommand({"
+        },
+        {
+          "before": "\t\tresolveGatewayContext: opts.resolveGatewayContext\n\t});\n\tif (!stream) return sendOpenAiCompatibleJsonResponse({",
+          "after": "\t\tresolveGatewayContext: opts.resolveGatewayContext\n\t});\n\tconst runAgentCommand = async () => {\n\t\tif (capriTurnContext === void 0) return startAgentCommand();\n\t\tabortController.signal.throwIfAborted();\n\t\tcapriTurnContexts.set(runId, { text: capriTurnContext, ownerText: capriOwnerText });\n\t\tconst release = () => capriTurnContexts.delete(runId);\n\t\tabortController.signal.addEventListener(\"abort\", release, { once: true });\n\t\ttry {\n\t\t\treturn await startAgentCommand();\n\t\t} finally {\n\t\t\tabortController.signal.removeEventListener(\"abort\", release);\n\t\t\trelease();\n\t\t}\n\t};\n\tif (!stream) return sendOpenAiCompatibleJsonResponse({"
+        }
+      ],
+      "upgrades": [
+        {
+          "beforeSha256": "cdd0c7d4692afe90c4f20abb2f582f80e4de5026460ace692ab8ae3283b45a24",
+          "edits": [
+            {
+              "before": "const OpenAiChatCompletionRequestSchema = object({",
+              "after": "const capriTurnContexts = globalThis[Symbol.for(\"capri.gateway.turn-context\")] ??= new Map();\nconst OpenAiChatCompletionRequestSchema = object({\n\tcapriTurnContext: string().min(1).max(32768).optional(),"
+            },
+            {
+              "before": "\tconst prompt = buildAgentPrompt(payload.messages, activeTurnContext);",
+              "after": "\tconst prompt = buildAgentPrompt(payload.messages, activeTurnContext);\n\tconst capriTurnContext = payload.capriTurnContext;\n\tconst capriOwnerText = capriTurnContext === void 0 ? void 0 : extractTextContent(asOptionalObjectRecord(payload.messages?.[activeTurnContext.activeUserMessageIndex])?.content)?.trim();\n\tif (capriTurnContext !== void 0 && (agentId !== \"capri\" || !senderIsOwner || !capriOwnerText)) {\n\t\tsendInvalidRequest(res, \"Invalid Capri foreground context\");\n\t\treturn true;\n\t}"
+            },
+            {
+              "before": "\tconst runAgentCommand = () => runOpenAiCompatibleAgentCommand({",
+              "after": "\tconst startAgentCommand = () => runOpenAiCompatibleAgentCommand({"
+            },
+            {
+              "before": "\t\tresolveGatewayContext: opts.resolveGatewayContext\n\t});\n\tif (!stream) return sendOpenAiCompatibleJsonResponse({",
+              "after": "\t\tresolveGatewayContext: opts.resolveGatewayContext\n\t});\n\tconst runAgentCommand = async () => {\n\t\tif (capriTurnContext === void 0) return startAgentCommand();\n\t\tabortController.signal.throwIfAborted();\n\t\tcapriTurnContexts.set(runId, { text: capriTurnContext, ownerText: capriOwnerText });\n\t\tconst release = () => capriTurnContexts.delete(runId);\n\t\tabortController.signal.addEventListener(\"abort\", release, { once: true });\n\t\ttry {\n\t\t\treturn await startAgentCommand();\n\t\t} finally {\n\t\t\tabortController.signal.removeEventListener(\"abort\", release);\n\t\t\trelease();\n\t\t}\n\t};\n\tif (!stream) return sendOpenAiCompatibleJsonResponse({"
+            }
+          ]
         }
       ]
     },
@@ -256,7 +364,7 @@
     {
       "file": "dist/agent-runner-memory-DiaaXOec.mjs",
       "beforeSha256": "a30dcb80f916395dd9144b130689a885bbf83684a6d6850f73570462ca74aa10",
-      "afterSha256": "e9e1880e287e2b4aac66d9ab119a76c1279d3dfb06249f4788a7d295673dbd69",
+      "afterSha256": "e838dacca99477ecf1e9b7205725bb835ca498bd0619f2f48572266c9423603b",
       "edits": [
         {
           "before": "async function runMemoryFlushIfNeeded(params) {\n\tconst abortSignal = resolveFollowupAbortSignal({",
@@ -281,6 +389,14 @@
         {
           "before": "\tconst reserveTokensFloor = (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});",
           "after": "\t// Capri: the session preflight and embedded attempt reserve the same output.\n\tconst loopbackOutputTokens = loopbackPreflightOutputBudget(params.cfg, params.followupRun.run, params.defaultModel);\n\tconst reserveTokensFloor = loopbackOutputTokens !== void 0 ? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: Math.max(1024, loopbackOutputTokens)\n\t}) : (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});"
+        },
+        {
+          "before": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";",
+          "after": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";\nimport { markResponseTiming } from \"../../../packages/runtime/src/response-timing.mjs\";"
+        },
+        {
+          "before": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";",
+          "after": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";\n\tif (params.followupRun.run.agentId === \"capri\") markResponseTiming(\"gateway_compaction\", {\n\t\tcompactionTrigger,\n\t\tactiveTranscriptBytes,\n\t\tmaxActiveTranscriptBytes: maxActiveTranscriptBytes ?? 0,\n\t\tprojectedPromptTokens: tokenCountForCompaction ?? freshPersistedTokens,\n\t\tthresholdTokens: threshold\n\t});"
         }
       ],
       "upgrades": [
@@ -294,6 +410,27 @@
             {
               "before": "\tconst reserveTokensFloor = (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});",
               "after": "\t// Capri: the session preflight and embedded attempt reserve the same output.\n\tconst loopbackOutputTokens = loopbackPreflightOutputBudget(params.cfg, params.followupRun.run, params.defaultModel);\n\tconst reserveTokensFloor = loopbackOutputTokens !== void 0 ? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: Math.max(1024, loopbackOutputTokens)\n\t}) : (resolveMemoryFlushPlanForRun({\n\t\tcfg: params.cfg,\n\t\tcontextWindowTokens\n\t})?.plan)?.reserveTokensFloor ?? resolveEffectiveCompactionReserveTokens({\n\t\tcontextTokenBudget: contextWindowTokens,\n\t\treserveTokens: 2e4\n\t});"
+            },
+            {
+              "before": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";",
+              "after": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";\nimport { markResponseTiming } from \"../../../packages/runtime/src/response-timing.mjs\";"
+            },
+            {
+              "before": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";",
+              "after": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";\n\tif (params.followupRun.run.agentId === \"capri\") markResponseTiming(\"gateway_compaction\", {\n\t\tcompactionTrigger,\n\t\tactiveTranscriptBytes,\n\t\tmaxActiveTranscriptBytes: maxActiveTranscriptBytes ?? 0,\n\t\tprojectedPromptTokens: tokenCountForCompaction ?? freshPersistedTokens,\n\t\tthresholdTokens: threshold\n\t});"
+            }
+          ]
+        },
+        {
+          "beforeSha256": "e9e1880e287e2b4aac66d9ab119a76c1279d3dfb06249f4788a7d295673dbd69",
+          "edits": [
+            {
+              "before": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";",
+              "after": "import { loopbackPreflightOutputBudget } from \"../../../packages/runtime/src/config/context-policy.mjs\";\nimport { markResponseTiming } from \"../../../packages/runtime/src/response-timing.mjs\";"
+            },
+            {
+              "before": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";",
+              "after": "\tconst compactionTrigger = shouldCompactByTranscriptBytes ? \"transcript_bytes\" : \"tokens\";\n\tif (params.followupRun.run.agentId === \"capri\") markResponseTiming(\"gateway_compaction\", {\n\t\tcompactionTrigger,\n\t\tactiveTranscriptBytes,\n\t\tmaxActiveTranscriptBytes: maxActiveTranscriptBytes ?? 0,\n\t\tprojectedPromptTokens: tokenCountForCompaction ?? freshPersistedTokens,\n\t\tthresholdTokens: threshold\n\t});"
             }
           ]
         }

@@ -767,7 +767,8 @@ static class YouTubeMusic
             var timer = Stopwatch.StartNew();
             while (value.Current.Value != query && timer.ElapsedMilliseconds < 600) Thread.Sleep(35);
             if (!String.Equals(query, value.Current.Value, StringComparison.Ordinal) ||
-                !CanSendKeys(tab, field, 0x0D)) return "control_unverified";
+                !CanSendKeys(tab, field, 0x0D))
+                return "search_input_unavailable"; // Enter has not been sent; a browser fallback is safe.
             keysSent = true;
             if (!SendKeyPresses(0x0D, 1, 0)) return "control_unverified";
             timer.Restart();
@@ -882,39 +883,57 @@ static class YouTubeMusic
 
     static object Volume(Tab tab, Player player, Dictionary<string, object> command)
     {
+        var control = player.Volume;
+        if (control == null || !player.VolumePercent.HasValue) return Reply(false, "control_unavailable");
+        var controlState = control.Current;
         object pattern;
-        if (player.Volume == null || !player.VolumePercent.HasValue || !player.Volume.Current.IsKeyboardFocusable ||
-            !player.Volume.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) ||
-            !Inside(player.Volume, tab.Document) || !Equals(CurrentUrl(tab), tab.Url))
+        if (controlState.ControlType != ControlType.Slider || controlState.IsOffscreen || !controlState.IsEnabled ||
+            (controlState.AutomationId != "volume-slider" && controlState.AutomationId != "expand-volume-slider") ||
+            !Classes(control, "ytmusic-player-bar") ||
+            !control.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) ||
+            !Inside(control, tab.Document) || !Equals(CurrentUrl(tab), tab.Url))
             return Reply(false, "control_unavailable");
-        object amount;
-        double goal = command.TryGetValue("value", out amount)
-            ? Convert.ToDouble(amount) : player.VolumePercent.Value + Convert.ToDouble(command["delta"]);
-        goal = Math.Round(Math.Max(0, Math.Min(100, goal)));
         var range = (RangeValuePattern)pattern;
         var state = range.Current;
         if (state.Minimum != 0 || state.Maximum != 100) return Reply(false, "control_unavailable");
-        if (Math.Abs(player.VolumePercent.Value - goal) < 0.5) return Reply(true, "volume_set", player, null, tab);
+        object amount;
+        double goal = command.TryGetValue("value", out amount)
+            ? Convert.ToDouble(amount) : state.Value + Convert.ToDouble(command["delta"]);
+        goal = Math.Round(Math.Max(0, Math.Min(100, goal)));
+        if (Math.Abs(state.Value - goal) < 0.5) {
+            player.VolumePercent = state.Value;
+            return Reply(true, "volume_set", player, null, tab);
+        }
+        Func<Uri, Player, bool> reached = (url, current) => Equals(url, tab.Url) && current.Volume != null &&
+            Automation.Compare(control, current.Volume) && current.VolumePercent.HasValue &&
+            Math.Abs(current.VolumePercent.Value - goal) < 0.5;
+
+        // A writable range targets this control directly without inferring which
+        // element the browser's global keyboard-focus provider reports.
+        if (!state.IsReadOnly) {
+            if (!Equals(CurrentUrl(tab), tab.Url) || !Inside(control, tab.Document))
+                return Reply(false, "control_unavailable");
+            range.SetValue(goal);
+            return Verify(tab, "volume_set", 2100, reached);
+        }
 
         var previousWindow = GetForegroundWindow();
         AutomationElement previousFocus = null;
         try {
             if (previousWindow != tab.Window) SetForegroundWindow(tab.Window);
             previousFocus = AutomationElement.FocusedElement;
-            if (!FocusControl(tab, player.Volume)) return Reply(false, "control_unavailable");
-            // The custom slider exposes its value via UIA, but Up/Down are
-            // needed to change it in one-percent increments.
+            if (!FocusControl(tab, control)) return Reply(false, "control_unavailable");
+            // Read-only ranges can still implement the usual one-percent Up/Down keys.
             int steps = (int)Math.Round(goal - range.Current.Value);
             ushort key = steps > 0 ? (ushort)0x26 : (ushort)0x28;
-            if (Math.Abs(steps) > 100 || !CanSendKeys(tab, player.Volume, key)) return Reply(false, "control_unavailable");
+            if (Math.Abs(steps) > 100 || !CanSendKeys(tab, control, key)) return Reply(false, "control_unavailable");
             if (steps != 0 && !SendKeyPresses(key, Math.Abs(steps), 1)) return Reply(false, "control_unverified");
-            return Verify(tab, "volume_set", 2100, (url, current) => Equals(url, tab.Url) &&
-                current.VolumePercent.HasValue && Math.Abs(current.VolumePercent.Value - goal) < 0.5);
+            return Verify(tab, "volume_set", 2100, reached);
         }
         finally {
             try {
                 if (GetForegroundWindow() == tab.Window && previousFocus != null &&
-                    Equals(CurrentUrl(tab), tab.Url) && Automation.Compare(player.Volume, AutomationElement.FocusedElement)) {
+                    Equals(CurrentUrl(tab), tab.Url) && Automation.Compare(control, AutomationElement.FocusedElement)) {
                     if (previousFocus.Current.IsKeyboardFocusable && Inside(previousFocus, tab.Document)) previousFocus.SetFocus();
                     if (previousWindow != tab.Window && IsWindowVisible(previousWindow) && GetForegroundWindow() == tab.Window)
                         SetForegroundWindow(previousWindow);

@@ -28,7 +28,13 @@ export function prankGeometry(point, display) {
 
 /** Plays a short, click-through effect using the existing desktop tick. */
 export class WildPranks {
-  constructor({ BrowserWindow, screen, getColors = () => undefined, now = Date.now, random = Math.random }) {
+  constructor({
+    BrowserWindow,
+    screen,
+    getColors = () => undefined,
+    now = Date.now,
+    random = Math.random,
+  }) {
     Object.assign(this, { BrowserWindow, screen, getColors, now, random });
   }
 
@@ -65,7 +71,7 @@ export class WildPranks {
     if (!run.view.isDestroyed()) run.view.destroy();
   }
 
-  async play(automatic, eligible) {
+  async play(automatic, eligible, { cursorOnly = false } = {}) {
     let run;
     try {
       if (this.run || !eligible()) return false;
@@ -74,7 +80,7 @@ export class WildPranks {
         point,
         this.screen.getDisplayNearestPoint(point).bounds,
       );
-      const variant = this.random() < 0.5 ? 'snatch' : 'glitch';
+      const variant = !cursorOnly && this.random() < 0.5 ? 'snatch' : 'glitch';
       const view = new this.BrowserWindow({
         ...bounds,
         show: false,
@@ -109,7 +115,7 @@ export class WildPranks {
           ...position,
           variant,
           duration,
-          artKey: avatarArtKey(this.getColors()),
+          ...(cursorOnly ? { cursorOnly } : { artKey: avatarArtKey(this.getColors()) }),
         })})`,
       );
       if (this.run !== run) return false;

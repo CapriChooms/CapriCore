@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { setTimeout as delay } from 'node:timers/promises';
-import { managedProcess } from './processes.mjs';
+import { managedProcessAsync } from './processes.mjs';
 
 /** Cold imports can take minutes on a fresh Windows install. Wait only for our live process. */
 export async function waitForOwnedService(
@@ -12,8 +12,8 @@ export async function waitForOwnedService(
     interval = 1000,
     ownershipInterval = 5000,
     signal,
-    getProcess = managedProcess,
-    expected = getProcess(name),
+    getProcess = managedProcessAsync,
+    expected,
     now = Date.now,
     pause = (ms) => delay(ms, undefined, { signal }),
   } = {},
@@ -23,6 +23,8 @@ export async function waitForOwnedService(
       new Error(`${label} stopped during startup. Check its local logs and reconnect.`),
       { code: 'CAPRI_SERVICE_EXITED' },
     );
+  if (expected === undefined) expected = await getProcess(name, { signal });
+  signal?.throwIfAborted();
   if (!expected) throw exited();
   const deadline = now() + timeout;
   let checked = -Infinity,
@@ -30,7 +32,8 @@ export async function waitForOwnedService(
   for (;;) {
     signal?.throwIfAborted();
     if (now() - checked >= ownershipInterval) {
-      const current = getProcess(name);
+      const current = await getProcess(name, { signal });
+      signal?.throwIfAborted();
       if (!current || current.pid !== expected.pid || current.startedAt !== expected.startedAt)
         throw exited();
       checked = now();

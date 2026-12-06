@@ -23,6 +23,8 @@ import {
   SPEECH_INSTALL_PLATFORM_UNSUPPORTED,
 } from '../packages/installer/src/speech-components.mjs';
 import { SpeechInstallService } from '../apps/desktop/speech-install-service.mjs';
+import { LanguagePanel } from '../apps/desktop/renderer/language-panel.mjs';
+import { LANGUAGE_DEFAULTS } from '../apps/desktop/renderer/language-settings.mjs';
 import {
   SPEECH_ROCM_GPU_UNSUPPORTED,
   SPEECH_ROCM_WINDOWS_UNSUPPORTED,
@@ -69,12 +71,179 @@ test('the macOS preview does not download Windows speech dependencies', async ()
   assert.equal(service.snapshot().error, SPEECH_INSTALL_PLATFORM_UNSUPPORTED);
   assert.equal(service.snapshot().failedStage, 'checking');
 });
+
+test('Linux voice installation points to platform voice options without a Windows GPU check', async () => {
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'linux',
+        voiceReady: () => false,
+        hardware: () => assert.fail('Windows GPU requirements do not apply on Linux.'),
+        execute: () => assert.fail('Windows setup scripts must not run on Linux.'),
+      }),
+  });
+  service.start({ speech: 'es', recognition: 'off' });
+  await service.task;
+  assert.equal(service.snapshot().errorCode, 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED');
+  assert.match(service.snapshot().error, /See Spoken replies for voice options/);
+});
+
+test('a bundled personal voice installs without a Capri voice download when the shared engine is ready', async () => {
+  const folder = fixture();
+  let installed = false;
+  const service = new SpeechInstallService({
+    root: folder,
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'win32',
+        voiceReady: (location, language, character) => {
+          assert.deepEqual([location, language, character], [folder, 'en', 'johnny']);
+          return installed;
+        },
+        hardware: () => assert.fail('An installed runtime does not need to be provisioned.'),
+        releases: () => assert.fail('The Capri voice must never replace a personal voice.'),
+        execute: () => assert.fail('No setup command is needed for a local voice pack.'),
+      }),
+  });
+  service.start({ speech: 'en', recognition: 'off' }, {
+    voiceCharacter: 'johnny',
+    prepareCharacterVoice: async (signal) => {
+      signal.throwIfAborted();
+      installed = true;
+    },
+  });
+  await service.task;
+  assert.equal(service.snapshot().phase, 'ready');
+  assert.equal(installed, true);
+});
+
+test('Apply languages in Spoken replies starts installation for a missing Johnny voice', async () => {
+  const selection = { ...LANGUAGE_DEFAULTS, interface: 'en', conversation: 'en', speech: 'follow' };
+  const panel = {
+    value: selection,
+    characterId: 'johnny',
+    platform: 'win32',
+    installScope: 'voice',
+    draft: () => selection,
+    characterVoice: (id) => id === 'en' ? { id: 'johnny-en-v1' } : undefined,
+    canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
+    api: {
+      speechAvailability: async () => ({ en: false }),
+      setLanguages: () => assert.fail('Save the language only after the voice install finishes.'),
+    },
+    async installSelected(draft) { assert.equal(draft.speech, 'follow'); },
+  };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), false);
+});
+
+test('changing Johnny conversation language saves the choice without starting a voice download', async () => {
+  const selection = { ...LANGUAGE_DEFAULTS, conversation: 'ru', speech: 'follow' };
+  let saved;
+  const panel = {
+    value: LANGUAGE_DEFAULTS,
+    characterId: 'johnny',
+    platform: 'win32',
+    installScope: null,
+    draft: () => selection,
+    characterVoice: (id) => id === 'ru' ? { id: 'johnny-ru-v1' } : undefined,
+    canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
+    api: {
+      speechAvailability: async () => ({ ru: false }),
+      setLanguages: async (draft) => draft,
+    },
+    show: (draft) => { saved = draft; },
+    installSelected: () => assert.fail('Language settings may offer the voice models without downloading files'),
+  };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
+  assert.equal(saved.conversation, 'ru');
+  assert.equal(saved.speech, 'follow');
+});
+
+test('Russian Johnny repair prepares the character pack and provisions shared Qwen on CPU', async () => {
+  const folder = fixture();
+  let packReady = false;
+  let runtimeReady = false;
+  await installSpeechComponents({ speech: 'ru', recognition: 'off' }, {
+    root: folder,
+    node: process.execPath,
+    platform: 'win32',
+    voiceCharacter: 'johnny',
+    prepareCharacterVoice: async () => { packReady = true; },
+    voiceReady: (location, language, character) => {
+      assert.deepEqual([location, language, character], [folder, 'ru', 'johnny']);
+      return packReady && runtimeReady;
+    },
+    hardware: () => assert.fail('CPU Qwen does not require a supported GPU'),
+    releases: () => assert.fail('Johnny must keep his own voice pack'),
+    free: () => 64 * 2 ** 30,
+    ownerStamp: () => '1',
+    download: async () => 'verified-fixture.zip',
+    execute: async (_program, data) => {
+      const command = unpackCommand(data);
+      if (command[0].endsWith('archive.ps1')) {
+        mkdirSync(path.join(folder, '.runtime/uv'), { recursive: true });
+        writeFileSync(path.join(folder, '.runtime/uv/uv.exe'), 'fixture');
+        return;
+      }
+      assert.ok(command[0].endsWith('setup-qwen-tts.ps1'));
+      assert.deepEqual(command.slice(1), ['-Russian', '-SharedModelOnly']);
+      assert.equal(packReady, true);
+      runtimeReady = true;
+    },
+  });
+  assert.equal(runtimeReady, true);
+});
+
+test('Johnny’s standard multilingual voice installs without replacing either character voice pack', async () => {
+  const folder = fixture();
+  const modelId = 'chatterbox-multilingual-v3';
+  const steps = [];
+  let ready = false;
+  await installSpeechComponents({ speech: 'en', recognition: 'off', modelId }, {
+    root: folder,
+    node: process.execPath,
+    platform: 'win32',
+    voiceCharacter: 'johnny',
+    voiceReady: (_root, language, character, platform, model) => {
+      assert.deepEqual([language, character, platform, model], ['en', 'johnny', 'win32', modelId]);
+      return ready;
+    },
+    hardware: () => ({ gpus: [{ name: 'NVIDIA GeForce RTX 4070' }] }),
+    releases: () => assert.fail('The standard voice does not need a character voice pack.'),
+    free: () => 64 * 2 ** 30,
+    ownerStamp: () => '1',
+    download: async () => 'verified-fixture.zip',
+    execute: async (_program, data) => {
+      const command = unpackCommand(data);
+      if (command[0] === 'archive.ps1') {
+        const destination = command[command.indexOf('-Destination') + 1];
+        const executable = path.join(destination, path.basename(destination) === 'uv' ? 'uv.exe' : 'cmd/git.exe');
+        mkdirSync(path.dirname(executable), { recursive: true });
+        writeFileSync(executable, 'fixture');
+        return;
+      }
+      steps.push(command);
+      if (command[0] === 'setup-multilingual-voice.ps1') ready = true;
+    },
+  });
+  assert.deepEqual(steps, [
+    ['setup-voice-training.ps1', '-DependenciesOnly'],
+    ['setup-multilingual-voice.ps1', '-Language', 'all', '-StockVoice'],
+  ]);
+});
+
 function unpackCommand(args) {
   const component = args[args.indexOf('-Component') + 1];
   const names = {
     archive: 'archive.ps1',
     voice: 'setup-voice-training.ps1',
     multilingual: 'setup-multilingual-voice.ps1',
+    qwen: 'setup-qwen-tts.ps1',
     'recognition-en': 'setup-streaming-asr.ps1',
     'recognition-multi': 'setup-multilingual-asr.ps1',
     'recognition-fast-multi': 'setup-fast-multilingual-asr.ps1',
@@ -129,6 +298,7 @@ function publicVoiceRepair({ credential = async () => null, releases, signal } =
   const options = {
     root: folder,
     node: process.execPath,
+    platform: 'win32',
     free: () => 20 * 2 ** 30,
     ownerStamp: () => '1',
     voiceReady: () => ready,
@@ -295,6 +465,7 @@ test('component repair releases its lock on invalid configuration and never inst
   const options = {
     root: folder,
     node: process.execPath,
+    platform: 'win32',
     hardware: async () => ({ gpus: [] }),
     voiceReady: () => false,
     recognitionReady: () => true,
@@ -324,6 +495,7 @@ test('recognition-only installation downloads the necessary recognizer without v
         {
           root: folder,
           node: process.execPath,
+          platform: 'win32',
           free: () => 4 * 2 ** 30,
           ownerStamp: () => '1',
           hardware: () => {
@@ -358,6 +530,7 @@ test('speech preflight reports required and available space before downloading',
       {
         root: fixture(),
         node: process.execPath,
+        platform: 'win32',
         hardware: async () => ({ gpus: [{ vendor: 'NVIDIA' }] }),
         voiceReady: () => false,
         free: () => 2 * 2 ** 30,
@@ -409,6 +582,7 @@ test('RX 9070 GRE installs a multilingual voice without downloading English weig
     {
       root: folder,
       node: process.execPath,
+      platform: 'win32',
       free: () => 40 * 2 ** 30,
       voiceReady: () => ready,
       ownerStamp: () => '1',
@@ -633,6 +807,7 @@ test('an unsupported GPU is shown as a specific voice installation error', async
     install: (selection, options) =>
       installSpeechComponents(selection, {
         ...options,
+        platform: 'win32',
         voiceReady: () => false,
         hardware: async () => ({ gpus: [] }),
       }),
@@ -652,6 +827,7 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
     install: (selection, options) =>
       installSpeechComponents(selection, {
         ...options,
+        platform: 'win32',
         voiceReady: () => false,
         hardware: async () => ({
           platform: 'win32',

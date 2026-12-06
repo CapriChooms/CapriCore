@@ -67,6 +67,9 @@ class DesktopActions {
         public readonly string Code;
         public InputPreflightException(string code,string message):base(message){Code=code;}
     }
+    sealed class TextDeliveryUnverifiedException : InvalidOperationException {
+        public TextDeliveryUnverifiedException(Exception cause=null):base("Windows received the text, but CapriCore could not verify the field after input.",cause){}
+    }
     static bool Within(AutomationElement element,AutomationElement parent) {
         for(int depth=0;element!=null&&depth<12;depth++,element=TreeWalker.ControlViewWalker.GetParent(element))
             if(Automation.Compare(element,parent))return true;
@@ -251,10 +254,29 @@ class DesktopActions {
         var menus=new List<IntPtr>();EnumWindows((candidate,state)=>{if(OwnedMenu(candidate,window))menus.Add(candidate);return true;},IntPtr.Zero);
         foreach(var menu in menus.Take(4))foreach(var item in BoundedControls(AutomationElement.FromHandle(menu),80,300))yield return item;
     }
+    static bool CommonDialogFilename(IntPtr window,AutomationElement field){
+        if(field.Current.ControlType!=ControlType.Edit||field.Current.AutomationId!="1001")return false;
+        var windowClass=new StringBuilder(128);GetClassName(window,windowClass,windowClass.Capacity);
+        if(windowClass.ToString()!="#32770")return false;
+        var parent=TreeWalker.ControlViewWalker.GetParent(field);
+        return parent!=null&&parent.Current.ControlType==ControlType.ComboBox&&
+            parent.Current.AutomationId=="FileNameControlHost"&&
+            Within(parent,AutomationElement.FromHandle(window));
+    }
     static AutomationElement TypeObservedField(Dictionary<string,object> q,IntPtr window,AutomationElement field,string text) {
         VerifyObservedDraft(q,window,field);
         foreach(int key in new[]{1,2,16,17,18,91,92})if(GetAsyncKeyState(key)<0)
             throw new InputPreflightException("COMPUTER_INPUT_BUSY","Release mouse and modifier keys before text entry. No text was sent.");
+        if(Text(q,"mode")=="replace"&&CommonDialogFilename(window,field)){
+            // The common dialog's autocomplete can move focus during Unicode
+            // input. Set its observed filename atomically without submitting it.
+            InputTarget(q,true);VerifyObservedDraft(q,window,field);
+            var value=(ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern);
+            if(value.Current.IsReadOnly)
+                throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed filename field is read-only. No text was sent.");
+            try{value.SetValue(text);}catch(Exception error){throw new TextDeliveryUnverifiedException(error);}
+            return field;
+        }
         bool address=BrowserAddressField(field,AutomationElement.FromHandle(window));
         if(address){
             // Fullscreen browser chrome animates while the pointer moves. Focus
@@ -673,6 +695,7 @@ class DesktopActions {
                 if(button=="left"||button=="right"||button=="middle")try{Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=button=="right"?16u:button=="middle"?64u:4u}}});}catch{}
                 return D("ok",true,"released",true);
             }
+            if(action=="computer_calculate")return CalculateBoundWindow(q);
             var target=InputTarget(q,true);
             if(action=="computer_type") {
                 string text=Text(q,"text");if(text.Length<1||text.Length>4000)throw new InvalidOperationException("Invalid input text.");
@@ -688,13 +711,21 @@ class DesktopActions {
                 var pattern=(ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern);
                 string next=Text(q,"mode")=="append"?pattern.Current.Value+text:text;
                 if(next.Length>8000)throw new InvalidOperationException("The resulting text is too long.");
-                field=TypeObservedField(q,target,field,text);pattern=(ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern);
-                var timer=Stopwatch.StartNew();
-                // Long real Unicode input can still be queued by Windows after
-                // SendInput returns. Wait for this exact field, never retype it.
-                int verificationMs=Math.Min(5000,1200+text.Length*4);
-                while(timer.ElapsedMilliseconds<verificationMs){InputTarget(q);if(pattern.Current.Value.Replace("\r\n","\n")==next.Replace("\r\n","\n"))return D("ok",true,"typed",true,"submitted",false,"windowId",Text(q,"windowId"),"confirmation","Clicked the field and entered the text without submitting it.");Thread.Sleep(50);}
-                throw new InvalidOperationException("Text entry could not be verified. Check the field before retrying.");
+                field=TypeObservedField(q,target,field,text);
+                try{
+                    pattern=(ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern);
+                    var timer=Stopwatch.StartNew();
+                    // Long Unicode input can still be queued after SendInput returns.
+                    // Recheck the exact field and never inject the same text again.
+                    int verificationMs=Math.Min(5000,1200+text.Length*4);
+                    while(timer.ElapsedMilliseconds<verificationMs){
+                        InputTarget(q);
+                        if(pattern.Current.Value.Replace("\r\n","\n")==next.Replace("\r\n","\n"))
+                            return D("ok",true,"typed",true,"submitted",false,"windowId",Text(q,"windowId"),"confirmation","Entered the text without submitting it.");
+                        Thread.Sleep(50);
+                    }
+                }catch(Exception error){throw new TextDeliveryUnverifiedException(error);}
+                throw new TextDeliveryUnverifiedException();
             }
             if(action=="computer_keys") {
                 int hold=q.ContainsKey("holdMs")?Convert.ToInt32(q["holdMs"]):0;
@@ -1209,7 +1240,9 @@ class DesktopActions {
     }
     static void PressCalculatorTrig(AutomationElement root,string id){
         InvokePattern button=CalculatorButton(root,id);
-        if(button==null){
+        // The flyout closes asynchronously after invoking a function. Recheck its
+        // state if the next function arrives during that transition.
+        for(int attempt=0;button==null&&attempt<2;attempt++){
             var menu=CalculatorToggle(root,"trigButton");
             if(menu==null)throw new InvalidOperationException("Calculator does not expose the trigonometry menu.");
             if(menu.Current.ToggleState==ToggleState.Off)menu.Toggle();
@@ -1220,9 +1253,9 @@ class DesktopActions {
                     if(variant!=null&&variant.Current.ToggleState==ToggleState.On)variant.Toggle();
                 }
             }
-            if(!SpinWait.SpinUntil(()=>(button=CalculatorButton(root,id))!=null,800))
-                throw new InvalidOperationException("Calculator does not expose the requested trigonometric button.");
+            SpinWait.SpinUntil(()=>(button=CalculatorButton(root,id))!=null,800);
         }
+        if(button==null)throw new InvalidOperationException("Calculator does not expose the requested trigonometric button.");
         button.Invoke();
     }
     static bool MatchesCalculatorResult(string label,double expected){
@@ -1233,6 +1266,88 @@ class DesktopActions {
         if(!Double.TryParse(value,System.Globalization.NumberStyles.Float|System.Globalization.NumberStyles.AllowThousands,
             System.Globalization.CultureInfo.CurrentCulture,out actual))return false;
         return actual==expected||Math.Abs(actual-expected)<=Math.Abs(expected)*2e-14;
+    }
+    const string CalculatorAppId="Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+    const string BoundCalculatorOperand=@"[0-9](?: [0-9]){0,8}(?: \. [0-9](?: [0-9]){0,5})?(?: negate)?";
+    const string DisplayCalculatorOperand=@"[-−+]?[0-9]+(?:[.,'’\p{Zs}][0-9]+)*";
+    static InputPreflightException BoundCalculatorUnavailable(){
+        return new InputPreflightException("COMPUTER_CALCULATOR_UNAVAILABLE","The verified Calculator window or a required keypad button is unavailable. No input was sent.");
+    }
+    static decimal BoundCalculatorNumber(string digitButtons){
+        bool negative=digitButtons.EndsWith(" negate",StringComparison.Ordinal);
+        string value=(negative?digitButtons.Substring(0,digitButtons.Length-7):digitButtons).Replace(" ","");
+        return Decimal.Parse((negative?"-":"")+value,System.Globalization.CultureInfo.InvariantCulture);
+    }
+    static bool DisplayCalculatorNumber(string text,decimal expected){
+        string value=Regex.Replace(text.Replace('−','-'),@"[()'’\s]", "");
+        decimal actual;
+        return Decimal.TryParse(value,System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.CurrentCulture,out actual)&&actual==expected;
+    }
+    static bool MatchesBoundCalculatorExpression(string label,decimal left,string operation,decimal right){
+        string operand=@"(?:\("+DisplayCalculatorOperand+@"\)|"+DisplayCalculatorOperand+@")";
+        var expression=Regex.Match(Regex.Replace(label,@"\p{Cf}",""),
+            @"(?<left>"+operand+@")\s*(?<operator>[+−×÷*/-])\s*(?<right>"+operand+@")\s*=\s*$");
+        if(!expression.Success)return false;
+        string symbol=expression.Groups["operator"].Value;
+        return (operation=="plus"?symbol=="+":operation=="minus"?symbol=="-"||symbol=="−":
+            operation=="multiply"?symbol=="*"||symbol=="×":symbol=="/"||symbol=="÷")&&
+            DisplayCalculatorNumber(expression.Groups["left"].Value,left)&&
+            DisplayCalculatorNumber(expression.Groups["right"].Value,right);
+    }
+    static object CalculateBoundWindow(Dictionary<string,object> q){
+        string tokens=Text(q,"buttons");
+        var binary=Regex.Match(tokens,@"^(?<left>"+BoundCalculatorOperand+@") (?<operator>plus|minus|multiply|divide) (?<right>"+BoundCalculatorOperand+@")$");
+        double expected;
+        if(!binary.Success||!Double.TryParse(Text(q,"expected"),System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,out expected)||Double.IsNaN(expected)||Double.IsInfinity(expected))
+            throw BoundCalculatorUnavailable();
+        decimal left=BoundCalculatorNumber(binary.Groups["left"].Value),right=BoundCalculatorNumber(binary.Groups["right"].Value);
+        string operation=binary.Groups["operator"].Value;
+        if(operation=="divide"&&right==0)throw BoundCalculatorUnavailable();
+        var window=InputTarget(q,true);uint pid;GetWindowThreadProcessId(window,out pid);
+        if(!WindowHasApplicationId(window,pid,CalculatorAppId))throw BoundCalculatorUnavailable();
+        var root=AutomationElement.FromHandle(window);
+        object pattern;
+        if(root==null||(root.TryGetCurrentPattern(WindowPattern.Pattern,out pattern)&&((WindowPattern)pattern).Current.IsModal))
+            throw BoundCalculatorUnavailable();
+        var display=ById(root,"CalculatorResults");
+        if(display==null||display.Current.IsOffscreen)throw BoundCalculatorUnavailable();
+        var actions=ScientificInput(tokens).Concat(new[]{"equalButton"}).ToArray();
+        var buttons=new Dictionary<string,InvokePattern>();
+        foreach(var id in actions.Distinct()){
+            var button=CalculatorButton(root,id);
+            if(button==null)throw BoundCalculatorUnavailable();
+            buttons.Add(id,button);
+        }
+        var clear=CalculatorButton(root,"clearButton");
+        var ce=clear==null?CalculatorButton(root,"clearEntryButton"):null;
+        if(clear==null&&ce==null)throw BoundCalculatorUnavailable();
+        InputTarget(q,true);
+        if(ce!=null){
+            ce.Invoke();Thread.Sleep(85);
+            InputTarget(q);
+            clear=CalculatorButton(root,"clearButton");
+            if(clear==null)throw new InvalidOperationException("The selected Calculator keypad changed after clearing its entry.");
+        }
+        clear.Invoke();Thread.Sleep(85);
+        foreach(var id in actions){
+            InputTarget(q);
+            if(!WindowHasApplicationId(window,pid,CalculatorAppId))
+                throw new InvalidOperationException("The bound Calculator identity changed during input.");
+            buttons[id].Invoke();Thread.Sleep(85);
+        }
+        string expressionLabel="",resultLabel="";
+        if(!SpinWait.SpinUntil(()=>{
+            InputTarget(q);
+            var expression=ById(root,"CalculatorExpression");
+            if(expression==null||expression.Current.IsOffscreen||display.Current.IsOffscreen)return false;
+            expressionLabel=Clean(expression.Current.Name,512);
+            resultLabel=Clean(display.Current.Name,240);
+            return MatchesBoundCalculatorExpression(expressionLabel,left,operation,right)&&MatchesCalculatorResult(resultLabel,expected);
+        },700))
+            throw new InvalidOperationException("The selected Calculator did not show the requested expression and result. Check the current display before retrying.");
+        return D("ok",true,"verified",true,"windowId",Text(q,"windowId"),
+            "untrustedExpressionLabel",expressionLabel,"untrustedResultLabel",resultLabel);
     }
     static object CalculateInWindow(AppWindow process,AutomationElement root,string[] ids,double expected,string angle){
         var handle=process.MainWindowHandle;
@@ -1637,6 +1752,7 @@ class DesktopActions {
         if(action=="catalog_discover")return DiscoverApplications(q);
         if(action=="catalog_drives")return D("ok",true,"drives",DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed&&d.IsReady).Select(d=>d.RootDirectory.FullName.ToUpperInvariant()).ToArray());
         if(action=="file_replace")return ReplaceTextFile(q);
+        if(action=="file_launch")return ScopeLaunch(q);
         if(action=="wild_tab_inspect"||action=="wild_tab_close")return WildBrowserTab(q,action=="wild_tab_close");
         if(action=="chess_view"||action=="chess_move"){
             var previous=DpiContext(new IntPtr(-4));
@@ -2136,14 +2252,48 @@ class DesktopActions {
             return WildTabRemoved(window,pid,strip,id)?D("ok",true,"closed",true):none;
         }catch(ElementNotAvailableException){return none;}catch(InvalidOperationException){return none;}catch(ArgumentException){return none;}catch(System.ComponentModel.Win32Exception){return none;}
     }
+    static void CheckLocalExecutable(string file) {
+        if(!file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!File.Exists(file)||file.StartsWith(@"\\"))
+            throw new InvalidOperationException("Invalid local application.");
+        for(var cursor=new FileInfo(file) as FileSystemInfo;cursor!=null;cursor=cursor is FileInfo?((FileInfo)cursor).Directory:((DirectoryInfo)cursor).Parent)
+            if((cursor.Attributes&FileAttributes.ReparsePoint)!=0)
+                throw new InvalidOperationException("Linked application paths are unsupported.");
+    }
+    [StructLayout(LayoutKind.Sequential)] struct LaunchFileInfo {
+        public uint attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME created, accessed, written;
+        public uint volume, sizeHigh, sizeLow, linkCount, indexHigh, indexLow;
+    }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle,out LaunchFileInfo info);
+    static object ScopeLaunch(Dictionary<string,object> q) {
+        string file=Path.GetFullPath(Text(q,"executable"));
+        string scope=Path.GetFullPath(Text(q,"scopeRoot")).TrimEnd('\\')+"\\";
+        if(!file.StartsWith(scope,StringComparison.OrdinalIgnoreCase)||new DriveInfo(Path.GetPathRoot(file)).DriveType!=DriveType.Fixed)
+            throw new InvalidOperationException("Choose an executable on a granted local drive or folder.");
+        CheckLocalExecutable(file);
+        // Hold the verified image without write/delete sharing while Windows opens it.
+        using(var stream=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var reader=new BinaryReader(stream)) {
+            LaunchFileInfo info;
+            if(!GetFileInformationByHandle(stream.SafeFileHandle,out info)||info.linkCount!=1)
+                throw new InvalidOperationException("Linked application paths are unsupported.");
+            if(stream.Length<64||reader.ReadUInt16()!=0x5a4d)
+                throw new InvalidOperationException("Choose a Windows executable image.");
+            stream.Position=60;uint header=reader.ReadUInt32();
+            if(header<64||header>stream.Length-4)
+                throw new InvalidOperationException("Choose a Windows executable image.");
+            stream.Position=header;
+            if(reader.ReadUInt32()!=0x4550)
+                throw new InvalidOperationException("Choose a Windows executable image.");
+            return Catalog(D("executable",file),"catalog_launch");
+        }
+    }
     static object Catalog(Dictionary<string,object> q,string action){
         string packageId=Text(q,"packageId");
         if(packageId.Length>0&&(action!="catalog_launch"||!IsPackagedAppId(packageId)))throw new InvalidOperationException("Invalid installed application identity.");
         string file=packageId.Length==0?Path.GetFullPath(Text(q,"executable")):null;
-        if(file!=null){
-        if(!file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!File.Exists(file)||file.StartsWith(@"\\"))throw new InvalidOperationException("Invalid local application.");
-        for(var cursor=new FileInfo(file) as FileSystemInfo;cursor!=null;cursor=cursor is FileInfo?((FileInfo)cursor).Directory:((DirectoryInfo)cursor).Parent)if((cursor.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException("Linked application paths are unsupported.");
-        }
+        if(file!=null)CheckLocalExecutable(file);
         if(action=="browser_input"){
             string text=Text(q,"text");
             if(!NativeBrowserExecutable(file))throw new InvalidOperationException("Choose a supported browser executable.");
@@ -2299,6 +2449,6 @@ class DesktopActions {
             }
             Console.WriteLine(json.Serialize(Execute(command)));
         }
-        catch(Exception error){var preflight=error as InputPreflightException;var result=D("ok",false,"error",Clean(error.Message,320));if(preflight!=null){result["errorCode"]=preflight.Code;result["inputPerformed"]=false;}Console.WriteLine(json.Serialize(result));Environment.ExitCode=1;}
+        catch(Exception error){var preflight=error as InputPreflightException;var result=D("ok",false,"error",Clean(error.Message,320));if(preflight!=null){result["errorCode"]=preflight.Code;result["inputPerformed"]=false;}else if(error is TextDeliveryUnverifiedException){result["errorCode"]="COMPUTER_TEXT_UNVERIFIED";}Console.WriteLine(json.Serialize(result));Environment.ExitCode=1;}
     }
 }

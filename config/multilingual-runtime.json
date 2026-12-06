@@ -35,6 +35,21 @@
     ],
     "variant": "v3"
   },
+  "tts-stock": {
+    "model": "ResembleAI/chatterbox",
+    "revision": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+    "source": "https://huggingface.co/ResembleAI/chatterbox",
+    "license": "MIT",
+    "directory": "data/speech/chatterbox-multilingual-stock",
+    "files": [
+      {
+        "file": "conds.pt",
+        "source": "tts",
+        "bytes": 107374,
+        "sha256": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e"
+      }
+    ]
+  },
   "tts-pt-br": {
     "model": "ResembleAI/Chatterbox-Multilingual-pt-br",
     "revision": "b3952f18bc2eaa72b9bd7c17d2c4653bcad4770d",

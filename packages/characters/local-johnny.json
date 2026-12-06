@@ -1,0 +1,192 @@
+{
+  "id": "johnny",
+  "name": "Johnny Silverhand",
+  "portrait": "johnny",
+  "directory": "Johnny",
+  "accessTier": "free",
+  "voices": [
+    {
+      "id": "johnny-en-v1",
+      "name": "Johnny English · Chatterbox Turbo",
+      "language": "en",
+      "engineId": "chatterbox-turbo",
+      "revision": "1.0.0",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-en-v1-1.0.0.tar.gz",
+        "localOnly": true,
+        "bytes": 12207049,
+        "unpackedBytes": 13300467,
+        "sha256": "55013aa2703ad7c26b43593df7c47fdfcdfea12283ce38024db0bc30b7e1345d",
+        "inventorySha256": "b674833f24fb94e97ec29e9ccabbd36c258bc7b53ef607ed1d71f2f1f77bdc50"
+      }
+    },
+    {
+      "id": "johnny-ru-v1",
+      "name": "Johnny Silverhand · Qwen3-TTS 1.7B",
+      "language": "ru",
+      "engineId": "qwen3-tts",
+      "revision": "1.0.0",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-ru-v1-1.0.0.tar.gz",
+        "localOnly": true,
+        "bytes": 615895,
+        "unpackedBytes": 672728,
+        "sha256": "8f3f011cf7974cf75d53d2fb410eef8a096470056eee0264d071915edaac486a",
+        "inventorySha256": "b1541d6bb4207bf3cbcdac8212ad0682cc36cafc48a5c91ba5dab50b340aa6d5"
+      }
+    }
+  ],
+  "voiceModes": [
+    "off",
+    "bundled",
+    "qwen-ru"
+  ],
+  "revisions": [
+    {
+      "revision": "1.0.12",
+      "channel": "stable",
+      "minimumCore": "1.4.0-experimental.2",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.12.tar.gz",
+        "localOnly": true,
+        "bytes": 31488901,
+        "unpackedBytes": 31604419,
+        "sha256": "380fca5945a070e2c3d4b013783a83c05c85664553110aad5e96af5d282ef8ae",
+        "inventorySha256": "98d91e3244d416d881a94f99e13bd31e0d2c58ad6cb6b6a38da7f6b01e92225c"
+      }
+    },
+    {
+      "revision": "1.0.11",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.11.tar.gz",
+        "localOnly": true,
+        "bytes": 29038418,
+        "unpackedBytes": 29153152,
+        "sha256": "a54b2b47b3355e89a19745fc5e5ac5eea09c74cc3b87f3e680b13ed501642f99",
+        "inventorySha256": "49be48111ac68af5c7c67bb0e9bf14fdd92f6f582fdce7550e1df7d607c2bbd2"
+      }
+    },
+    {
+      "revision": "1.0.10",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.10.tar.gz",
+        "localOnly": true,
+        "bytes": 28846852,
+        "unpackedBytes": 28960398,
+        "sha256": "c10e45ea63207c7bce080e22ccb896a8e240a3c4e784ceef62f979d77b53ecfc",
+        "inventorySha256": "2aa749b803851f77adf5aefba8b60ea169fed818e7b226c729bcc00bdaa0893b"
+      }
+    },
+    {
+      "revision": "1.0.9",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.9.tar.gz",
+        "localOnly": true,
+        "bytes": 28833241,
+        "unpackedBytes": 28942277,
+        "sha256": "2dd5422eaf211de32e893656f65a09ff0f7bc2f81a2875011912e2a62b65fdc3",
+        "inventorySha256": "b7a7af01bccaf4798634c662b95bad88b5e0e68dc4e77c1465cd8c7df75bdb5a"
+      }
+    },
+    {
+      "revision": "1.0.8",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.8.tar.gz",
+        "localOnly": true,
+        "bytes": 28839392,
+        "unpackedBytes": 28948440,
+        "sha256": "b480e9c39d3f116d4d769a57ad3bb03be1e5e40bd55d35a5686eded935f39d34",
+        "inventorySha256": "a93c8252d415600200fd001e3a9fb08f78078e688bf4aa55f8b6c7b640e37bb2"
+      }
+    },
+    {
+      "revision": "1.0.7",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.7.tar.gz",
+        "localOnly": true,
+        "bytes": 28735410,
+        "unpackedBytes": 28846454,
+        "sha256": "37c4bc4d40a8cccdf6adf6a90a923fc379121eac4a971e96add21d399db8a7e1",
+        "inventorySha256": "96f23bd7232fe879f84741414879ccf2f277e03122c6321d5d4eb8aa843b9f1d"
+      }
+    },
+    {
+      "revision": "1.0.6",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.6.tar.gz",
+        "localOnly": true,
+        "bytes": 31713838,
+        "unpackedBytes": 31804762,
+        "sha256": "cf6fec532025b2a6b4a0e90e51b6b43e8442170cebb7cca2ceef03cc0854ba19",
+        "inventorySha256": "d26cdd00d231d31148cd01b3760cd67dfb09e4af814380ac3827ce5e5c90825d"
+      }
+    },
+    {
+      "revision": "1.0.5",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.5.tar.gz",
+        "localOnly": true,
+        "bytes": 28527705,
+        "unpackedBytes": 28634192,
+        "sha256": "817aefd352de02003d6649678f10c179235227483a36e7c5733f93b01f338f79",
+        "inventorySha256": "c5e4ffc93a64361751a7cfe5d7b360b4b0de1bc630c0d627b4eb1856856b5eb9"
+      }
+    },
+    {
+      "revision": "1.0.4",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.4.tar.gz",
+        "localOnly": true,
+        "bytes": 18364453,
+        "unpackedBytes": 18464236,
+        "sha256": "a9966790f9d69b1c0fc4e0257a8ff21188f5f6f4733ea5811c6bf63a06c46209",
+        "inventorySha256": "e7cd549e89efd8e0673a89ed45675e0c7d0d4a6c33a7dcf2b6a307a6861d5316"
+      }
+    },
+    {
+      "revision": "1.0.3",
+      "channel": "stable",
+      "minimumCore": "1.4.0-0",
+      "beforeCore": "2.0.0",
+      "artifact": {
+        "file": "johnny-3d-1.0.3.tar.gz",
+        "localOnly": true,
+        "bytes": 30584390,
+        "unpackedBytes": 30588896,
+        "sha256": "70c7c6edac9262953eed9a4282743d98e20d55d91b030ae17e658305be5ae712",
+        "inventorySha256": "331a2e73fc46d932602ad080e3619e8cfeb4301ecf9f1e95687ddd01730b7473"
+      }
+    }
+  ]
+}

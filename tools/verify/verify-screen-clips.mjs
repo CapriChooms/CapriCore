@@ -12,12 +12,14 @@ import {
   statSync,
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
-import { MicrophoneService } from '../../apps/desktop/microphone-service.mjs';
+import { settingsView } from './settings-view.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
 
+requireWindowsVerification('Native clip verification');
 const parent = path.join(root, '.runtime/clip-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
@@ -30,6 +32,7 @@ const errors = [],
     source: 'Owned generated fixture only',
     physicalMicrophone: false,
     physicalAudioMuted: true,
+    syntheticRecognition: true,
   };
 const server = createServer(async (req, res) => {
   if (req.url === '/v1/models') {
@@ -61,6 +64,36 @@ const port = server.address().port,
     gatewayPort: port,
   });
 initialize(rt);
+mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    settings: { 'capri.microphone': { enabled: true }, 'capri.screen': { enabled: true } },
+  }),
+);
+const entry = path.join(folder, 'main.mjs');
+const moduleUrl = (file) =>
+  JSON.stringify(pathToFileURL(path.join(root, 'apps/desktop', file)).href);
+writeFileSync(
+  entry,
+  `
+import { ASRWorker } from ${moduleUrl('asr-worker.mjs')};
+globalThis.clipAsrFixture = { packets: 0, worker: null, sessionId: null };
+ASRWorker.prototype.start = async function () { this.child = {}; };
+ASRWorker.prototype.send = async function (command) {
+  if (command.type === 'start') {
+    await this.start();
+    clipAsrFixture.worker = this;
+    clipAsrFixture.sessionId = command.sessionId;
+  }
+  if (command.type === 'pcm' && command.sessionId === clipAsrFixture.sessionId)
+    clipAsrFixture.packets++;
+};
+ASRWorker.prototype.close = function () { this.child = null; };
+await import(${moduleUrl('main.mjs')});
+`,
+);
 const fakeAudio = path.join(folder, 'silent-microphone.wav'),
   wav = Buffer.alloc(44 + 16000 * 2 * 2);
 wav.write('RIFF', 0);
@@ -79,6 +112,9 @@ writeFileSync(fakeAudio, wav);
 const env = {
   ...environment(rt),
   CAPRI_DESKTOP_VERIFICATION_ASR: '1',
+  CAPRI_DESKTOP_VERIFICATION_MOCK_PACKS: '1',
+  CAPRI_DESKTOP_VERIFICATION_VOICE: '0',
+  CAPRI_DESKTOP_VERIFICATION_WAKE: '0',
   CAPRI_DESKTOP_VERIFICATION_DIR: folder,
   CAPRI_DESKTOP_VERIFICATION_PORT: String(port),
   CAPRI_DESKTOP_VERIFICATION_SKIP_START: '1',
@@ -90,7 +126,7 @@ try {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
     args: [
-      path.join(root, 'apps/desktop/main.mjs'),
+      entry,
       '--verification',
       '--use-fake-device-for-media-stream',
       `--use-file-for-fake-audio-capture=${fakeAudio}`,
@@ -153,7 +189,7 @@ try {
     }
     throw Error('Screenshot result did not arrive');
   };
-  await page.locator('#microphone-toggle').click({ force: true });
+  await page.locator('#input-microphone').click();
   await page.waitForFunction(() => document.body.dataset.microphone === 'listening', null, {
     timeout: 60000,
   });
@@ -168,6 +204,7 @@ try {
     while (performance.now() < until) {}
   });
 
+  const packetsAtResume = await application.evaluate(() => globalThis.clipAsrFixture.packets);
   const state = await waitState((value) => Boolean(value.lastScreenshot));
   report.nativeClipMs = Math.round(performance.now() - started);
   assert.equal(
@@ -176,6 +213,15 @@ try {
     'Taking a screenshot must not stop microphone capture',
   );
   assert.equal(state.microphone.sessionId, micBefore);
+  const packetDeadline = Date.now() + 5000;
+  while (Date.now() < packetDeadline) {
+    const packets = await application.evaluate(() => globalThis.clipAsrFixture.packets);
+    if (packets > packetsAtResume) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(
+    (await application.evaluate(() => globalThis.clipAsrFixture.packets)) > packetsAtResume,
+  );
   assert.doesNotMatch(
     await page.locator('#notice').textContent(),
     /audio could not keep up|recognizer stopped/i,
@@ -210,50 +256,27 @@ try {
   assert.deepEqual(readFileSync(file), before);
   assert.equal((await page.evaluate(() => window.capri.bootstrap())).messages.length, 2);
   report.replaySafe = true;
-  // The real voice-submit bridge receives final ASR text through the same microphone service.
-  const worker = new EventEmitter();
-  worker.send = async () => {};
-  worker.close = () => {};
-  let spoken;
-  const microphone = new MicrophoneService({
-    worker,
-    config: { wakeWord: { enabled: true }, autoSend: true, bargeIn: true },
-    emit: () => {},
-    interrupt: () => {},
-    submit: async (value) => {
-      spoken = value;
-      await page.evaluate((value) => window.capri.send(value), value);
-    },
+  // Inject final recognition into the worker of the actual desktop microphone session.
+  await application.evaluate(() => {
+    const { worker, sessionId } = globalThis.clipAsrFixture;
+    worker.emit('transcript', { sessionId, utterance: 0, text: 'clip that', final: true });
   });
-  const capture = await microphone.start();
-  microphone.confirm(capture.sessionId);
-  worker.emit('transcript', {
-    sessionId: capture.sessionId,
-    utterance: 0,
-    text: 'CAPRI CLIP THAT.',
-    final: true,
-  });
-  await waitState((value) => value.lastScreenshot?.id !== first.id && value.messages.length === 4);
-  assert.equal(spoken.text, 'CLIP THAT.');
-  microphone.stop();
+  const voice = await waitState(
+    (value) => value.lastScreenshot?.id !== first.id && value.messages.length === 4,
+  );
+  assert.equal(voice.messages.at(-2).text, 'clip that');
+  assert.equal(voice.messages.at(-1).text, 'Clipped it.');
   report.voiceSubmit = true;
   // Existing observation uses exactly its selected source rather than the native display fallback.
-  await application.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL() === 'capri://desktop/index.html')
-      .webContents.send('capri:event', { type: 'open-screen' }),
-  );
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('#screen-source option')].some((o) =>
-      o.textContent.includes('CAPRI CLIP FIXTURE'),
-    ),
-  );
-  const source = await page
+  const settings = await settingsView(application, 'screen');
+  settings.on('pageerror', (error) => errors.push(error.message));
+  const option = settings
     .locator('#screen-source option')
-    .filter({ hasText: 'CAPRI CLIP FIXTURE' })
-    .getAttribute('value');
-  await page.locator('#screen-source').selectOption(source);
-  await page.locator('#screen-watch-start').click({ force: true });
+    .filter({ hasText: 'CAPRI CLIP FIXTURE' });
+  await option.waitFor({ state: 'attached' });
+  const source = await option.getAttribute('value');
+  await settings.locator('#screen-source').selectOption(source);
+  await settings.locator('#screen-watch-start').click();
   await page.waitForFunction(() => document.getElementById('screen-live-preview').videoWidth > 0);
   const id = randomUUID(),
     liveStarted = performance.now();
@@ -262,7 +285,7 @@ try {
   assert.equal(live.lastScreenshot.source.kind, 'window');
   assert.ok(statSync(path.join(root, live.lastScreenshot.path)).size > 33);
   report.selectedSourceClipMs = Math.round(performance.now() - liveStarted);
-  await page.evaluate(() => window.capri.stopScreenWatch());
+  await settings.locator('#screen-watch-stop').click();
   assert.equal(languageRequests, 0);
   assert.equal(
     readdirSync(path.join(folder, 'screenshots')).filter((name) => name.endsWith('.png')).length,
@@ -288,9 +311,6 @@ try {
 } finally {
   await application?.close();
   await new Promise((resolve) => server.close(resolve));
-  writeFileSync(
-    path.join(root, 'logs/screen-clips-verification.json'),
-    JSON.stringify(report, null, 2),
-  );
+  writeFileSync(path.join(folder, 'report.json'), JSON.stringify(report, null, 2));
 }
 console.log(JSON.stringify(report));

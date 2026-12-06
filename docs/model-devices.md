@@ -8,12 +8,17 @@ device choice does not move an external API onto the user's hardware or start a
 local language model while API mode is active.
 
 The language selector uses the shipped llama backend's own device enumeration.
-CUDA, ROCm and Vulkan ordinals are not Windows Task Manager adapter numbers.
-Backend names distinguish multiple ways to use a card. Voice discovery checks the
-selected voice model's installed PyTorch environment and a tiny arithmetic kernel;
-it does not download or load voice weights. A CPU-only Qwen environment therefore
-does not advertise a GPU it cannot use. Missing environments or incompatible GPUs
-are shown with an explanation rather than a selectable, nonfunctional shortcut.
+CUDA, ROCm and Vulkan ordinals are independent of Windows Task Manager adapter
+numbers. Backend names distinguish multiple ways to use a card. For Python
+voices, discovery checks the installed PyTorch environment and a tiny arithmetic
+kernel without loading voice weights. A CPU-only Qwen environment therefore
+shows CPU and Automatic as its available choices.
+
+Breeze TTS 2 uses the Windows Vulkan driver. Its GPU list is independent of the
+language backend and requires Vulkan 1.2 with 16-bit storage support. Breeze
+saves its own device choice, so switching to another voice engine retains that
+engine's preference. Automatic uses Breeze's native selection, CPU forces its
+CPU backend, and a named GPU restricts Breeze to that physical Vulkan adapter.
 
 Manual selections restrict only that service's child process. Ollama visibility
 does not restrict the voice worker. CPU selection disables GPU visibility and uses
@@ -23,9 +28,10 @@ inference. Existing GPU precision and decoder VRAM protections remain intact.
 Automatic Qwen voice retains its existing CPU default. Training retains its own
 supported backend; these selectors concern inference.
 
-Discovery runs on demand in Settings and when validating a manual GPU at service
-launch, never before each reply or on a continuous monitoring timer. Choices are
-stored in `data/desktop/model-devices.json`, with a strict schema and atomic writes.
+Discovery runs on demand in Settings and when validating a manual GPU. Breeze
+also verifies its chosen adapter when launching synthesis with an explicit GPU.
+Choices are stored in `data/desktop/model-devices.json` and Breeze uses
+`data/desktop/breeze-device.json`. Both files use strict schemas and atomic writes.
 They contain no credentials. CPU/automatic launches need no device-discovery
 subprocess. Restart transactions also update the managed gateway generation
 settings so an old `num_gpu: 0` cannot defeat a later GPU selection.

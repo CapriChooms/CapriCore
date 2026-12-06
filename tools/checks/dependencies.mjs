@@ -6,6 +6,7 @@ import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { createDesktopResources } from '../../apps/desktop/main/resources.mjs';
 
 const runtimeConfiguration = new Set([
+  'config/core.local.schema.json',
   'config/memory-estimates.json',
   'config/llama-models.json',
   'config/voice-runtime.json',

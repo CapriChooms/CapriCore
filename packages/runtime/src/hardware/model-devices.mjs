@@ -51,24 +51,36 @@ export function parseLlamaDevices(text, backend) {
     return value ? [value] : [];
   });
 }
+export async function probeManagedLlamaDevices(executable, { env, runImpl = run } = {}) {
+  if (!executable || !existsSync(executable)) return undefined;
+  try {
+    const { stdout, stderr } = await runImpl(executable, ['--list-devices'], {
+      cwd: path.dirname(executable),
+      env,
+      windowsHide: true,
+      timeout: 7000,
+      maxBuffer: 65536,
+      encoding: 'utf8',
+    });
+    const output = stdout + '\n' + stderr;
+    const devices = ['vulkan', 'metal', 'cuda', 'rocm'].flatMap((backend) =>
+      parseLlamaDevices(output, backend),
+    );
+    if (devices.length) return devices;
+    // A failed probe or unknown device format does not establish CPU-only inference.
+    const empty = /(?:^|\n)Available devices:[ \t]*(?:\r?\n[ \t]*\(none\))?\s*$/;
+    if ([stdout, stderr].some((text) => empty.test(text))) return [];
+  } catch {
+    return undefined;
+  }
+}
 export async function probeLanguageDevices(ollama, { runImpl = run } = {}) {
   if (!ollama || !existsSync(ollama)) return [];
   if (/^llama-server(?:\.exe)?$/i.test(path.basename(ollama))) {
-    try {
-      const env = unrestrictedDeviceEnvironment(process.env);
-      for (const key of Object.keys(env)) if (/^(?:LLAMA_|GGML_|VK_)/i.test(key)) delete env[key];
-      const result = await runImpl(ollama, ['--list-devices'], {
-        env,
-        windowsHide: true,
-        timeout: 7000,
-        maxBuffer: 65536,
-        encoding: 'utf8',
-      });
-      const devices = result.stdout + '\n' + result.stderr;
-      return [...parseLlamaDevices(devices, 'vulkan'), ...parseLlamaDevices(devices, 'metal')];
-    } catch {
-      return [];
-    }
+    const env = unrestrictedDeviceEnvironment(process.env);
+    for (const key of Object.keys(env)) if (/^(?:LLAMA_|GGML_|VK_)/i.test(key)) delete env[key];
+    const devices = await probeManagedLlamaDevices(ollama, { env, runImpl });
+    return devices?.filter(({ backend }) => backend === 'vulkan' || backend === 'metal') ?? [];
   }
   const folder = path.join(path.dirname(ollama), 'lib/ollama'),
     executable = path.join(folder, 'llama-server.exe');
@@ -187,9 +199,9 @@ export async function voiceDeviceLaunch(
   root,
   python,
   runtimeEnv,
-  { probe = probeVoiceDevices, qwen = false } = {},
+  { probe = probeVoiceDevices, qwen = false, deviceKey = readModelDevices(root).voice } = {},
 ) {
-  const id = readModelDevices(root).voice;
+  const id = deviceKey;
   const selected = resolveModelDevice(
     id,
     id === 'auto' || id === 'cpu' ? [] : await probe(root, python, { env: runtimeEnv, qwen }),

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -129,6 +129,7 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 
 let application;
+let stage = 'setup';
 try {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
@@ -505,6 +506,7 @@ try {
     () => !document.getElementById('call-output-share-replies').disabled,
   );
   if (windowsCable) {
+    stage = 'microphone-only';
     await companion.evaluate(() => window.callAudioFixture.startCableProbe());
     await companion
       .waitForFunction(
@@ -539,6 +541,7 @@ try {
   await settings.locator('#call-output-allow-model').check();
   await settings.locator('#settings-window-close').click();
 
+  stage = 'approved-call-speech';
   const callButton = companion.locator('#call-speak');
   const composer = companion.locator('#message');
   const spokenText = 'Testing an approved call sentence.';
@@ -563,6 +566,7 @@ try {
     spokenText,
   ]);
 
+  stage = 'ordinary-reply';
   await composer.fill('Give me the test reply.');
   await companion.locator('#send:enabled').waitFor();
   await composer.press('Enter');
@@ -592,13 +596,17 @@ try {
     outputId,
     '',
   ]);
+  stage = 'previous-reply';
   await companion.locator('#call-speak-last').click();
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 5);
   assert.deepEqual(await application.evaluate(() => globalThis.callAudioFixture.previews), [
     spokenText,
     assistantReply,
   ]);
-  await companion.evaluate(() => window.capri.previewVoice());
+  stage = 'local-preview';
+  // Destination tracking records when the buffer starts, not when it has finished playing.
+  await companion.locator('#call-speak-last:enabled').waitFor();
+  assert.equal(await companion.evaluate(() => window.capri.previewVoice()), true);
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 6);
   assert.deepEqual(await companion.evaluate(() => window.callAudioFixture.destinations), [
     '',
@@ -609,6 +617,7 @@ try {
     '',
   ]);
 
+  stage = 'model-routing';
   await composer.fill('Reply to me in private.');
   await companion.locator('#call-ask').click();
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 7);
@@ -625,6 +634,7 @@ try {
     'Say hello to everyone in the call.',
   ]);
 
+  stage = 'ordinary-reply-sharing';
   await settingsView(application, 'calls');
   await settings.locator('#call-output-share-replies').check();
   await settings.waitForFunction(
@@ -651,6 +661,7 @@ try {
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 12);
   assert.equal(await companion.evaluate(() => window.callAudioFixture.destinations.at(-1)), '');
 
+  stage = 'device-loss';
   await companion.evaluate(() => {
     window.callAudioFixture.connected = false;
     navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
@@ -688,12 +699,21 @@ try {
             destinations: window.callAudioFixture?.destinations?.length ?? 0,
             sendDisabled: document.getElementById('send').disabled,
             phase: document.body.dataset.phase,
+            voiceBusy: document.body.dataset.voiceBusy === 'true',
           };
         }),
       ),
     );
   if (windowsCable) {
-    console.error(JSON.stringify({ passed: false, nativeCable: true, failureCode: 1 }));
+    const failure = error.message.includes('Wait for the current reply or preview to finish.')
+      ? 'voice-busy'
+      : error.name === 'TimeoutError' || error.cause?.name === 'TimeoutError'
+        ? 'timeout'
+        : error.code === 'ERR_ASSERTION'
+          ? 'assertion'
+          : 'unexpected';
+    const line = error.stack?.match(/verify-call-audio\.mjs:(\d+):\d+/u)?.[1];
+    console.error(JSON.stringify({ passed: false, nativeCable: true, stage, failure, line }));
     process.exitCode = 1;
   } else throw error;
 } finally {

@@ -13,13 +13,25 @@ import {
   readPersonality,
   PERSONALITY_PROMPT_HEADER,
 } from './personality.mjs';
-import { applyLocalContextPolicy, ensureManagedContext } from './config/context-policy.mjs';
+import {
+  applyLocalContextPolicy,
+  ensureManagedContext,
+  isLfm3Model,
+  LFM3_CHAT_SAMPLING,
+} from './config/context-policy.mjs';
 import { localRunnerOptions } from './providers/runner-policy.mjs';
 import { configureSpotify, spotifyAccess } from './config/spotify-gateway.mjs';
+import {
+  previousJohnnyDefaults,
+  recordCharacterScope,
+  savedCharacterId,
+  selectCharacterContext,
+} from './character-context.mjs';
 
 export function runtime({
-  stateDir = path.join(paths.data, 'openclaw'),
-  workspace = path.join(paths.data, 'workspace'),
+  stateDir,
+  workspace,
+  character,
   gatewayPort = settings.gatewayPort,
   logPrefix = 'capri',
 } = {}) {
@@ -30,17 +42,31 @@ export function runtime({
     !/^[a-z0-9-]{1,64}$/i.test(logPrefix)
   )
     throw new Error('Invalid runtime service identity');
-  return {
-    stateDir,
-    workspace,
+  const baseStateDir = stateDir ?? path.join(paths.data, 'openclaw');
+  const baseWorkspace = workspace ?? path.join(paths.data, 'workspace');
+  const rt = {
+    baseStateDir,
+    baseWorkspace,
+    stateDir: baseStateDir,
+    workspace: baseWorkspace,
     gatewayPort,
     logPrefix,
-    configPath: path.join(stateDir, 'openclaw.json'),
-    tokenPath: path.join(stateDir, 'gateway-token'),
+    configPath: path.join(baseStateDir, 'openclaw.json'),
+    tokenPath: path.join(baseStateDir, 'gateway-token'),
     localEngine: 'llama.cpp',
     ollamaUrl: `http://127.0.0.1:${settings.ollamaPort}`,
     gatewayUrl: `http://127.0.0.1:${gatewayPort}`,
   };
+  if (character) return selectCharacterContext(rt, { agentId: settings.agentId, ...character });
+  if (stateDir === undefined && workspace === undefined) {
+    return selectCharacterContext(rt, {
+      id: savedCharacterId(paths.data),
+      data: paths.data,
+      agentId: settings.agentId,
+      sessionKey: settings.sessionKey,
+    });
+  }
+  return rt;
 }
 
 export function createGatewayConfiguration(rt, config = settings) {
@@ -48,6 +74,7 @@ export function createGatewayConfiguration(rt, config = settings) {
   const generation = {
     ...generationParams(config.generation),
     ...localRunnerOptions(config),
+    ...(isLfm3Model(config.model) && { temperature: LFM3_CHAT_SAMPLING.temperature }),
   };
   const result = {
     // OpenClaw's raw logs can contain user/tool content. Capri records bounded
@@ -83,9 +110,9 @@ export function createGatewayConfiguration(rt, config = settings) {
       },
       entries: {
         [config.agentId]: {
-          name: config.name,
+          name: rt.characterName ?? config.name,
           workspace: rt.workspace,
-          identity: { name: config.name },
+          identity: { name: rt.characterName ?? config.name },
           tools: { loopDetection: { enabled: true } },
           thinkingDefault: 'off',
         },
@@ -164,7 +191,10 @@ export function createGatewayConfiguration(rt, config = settings) {
       entries: {
         'capri-filesystem': { enabled: true, config: {} },
         'capri-applications': { enabled: true, config: {} },
-        'capri-perception': { enabled: true, config: { sessionKey: config.sessionKey } },
+        'capri-perception': {
+          enabled: true,
+          config: { sessionKey: rt.sessionKey ?? config.sessionKey },
+        },
         'capri-companion-tools': { enabled: true, config: {} },
       },
     },
@@ -172,6 +202,26 @@ export function createGatewayConfiguration(rt, config = settings) {
   };
   applyLocalContextPolicy(result, config.contextTokens);
   return applyInferenceProfile(result, rt, config);
+}
+
+/** Runner threads and GPU layers come from core settings. Copy them into an
+ * existing managed model so a changed cpuThreads applies at the next start,
+ * without a profile change. Migrate the generic temperature previously shipped
+ * for LFM3 and preserve manually configured generation settings.
+ */
+export function syncRunnerOptions(config, managed, model) {
+  const entry = config.models?.providers?.ollama?.models?.find((item) => item.id === model);
+  if (!entry) return config;
+  const target = managed.models?.providers?.ollama?.models?.find((item) => item.id === model);
+  const params = { ...entry.params };
+  for (const key of ['num_thread', 'num_gpu']) {
+    if (target?.params && key in target.params) params[key] = target.params[key];
+    else delete params[key];
+  }
+  if (isLfm3Model(model) && (params.temperature == null || params.temperature === 0.85))
+    params.temperature = LFM3_CHAT_SAMPLING.temperature;
+  entry.params = params;
+  return config;
 }
 
 /** Explicit profile changes update only Capri's managed inference fields. */
@@ -255,6 +305,7 @@ export function relocateManagedPaths(existing, rt) {
 
 export function initialize(rt = runtime()) {
   for (const directory of [
+    path.dirname(rt.configPath),
     rt.stateDir,
     rt.workspace,
     path.join(rt.workspace, 'memory'),
@@ -264,6 +315,7 @@ export function initialize(rt = runtime()) {
     path.join(paths.cache, 'tmp'),
   ])
     mkdirSync(directory, { recursive: true });
+  recordCharacterScope(rt);
   try {
     writeFileSync(rt.tokenPath, randomBytes(32).toString('hex') + '\n', {
       flag: 'wx',
@@ -272,7 +324,11 @@ export function initialize(rt = runtime()) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
-  initializePersonality(rt.workspace);
+  initializePersonality(rt.workspace, {
+    factory: rt.defaultPersonality,
+    previousDefaults: rt.characterId === 'johnny' ? previousJohnnyDefaults : undefined,
+    backupDirectory: path.join(rt.workspace, '..', 'config-backups', 'persona'),
+  });
   // New installations never inherit development-machine context. Repair only
   // exact known shipped prefixes in managed installs; preserve user additions.
   initializeOwnerMemory(rt.workspace, {
@@ -309,6 +365,14 @@ export function initialize(rt = runtime()) {
     next.agents ??= {};
     next.agents.defaults ??= {};
     next.agents.defaults.skipBootstrap = true;
+    if (Object.hasOwn(rt, 'characterId')) {
+      next.agents.defaults.workspace = rt.workspace;
+      next.agents.entries ??= {};
+      const agent = (next.agents.entries[settings.agentId] ??= {});
+      agent.workspace = rt.workspace;
+      agent.name = rt.characterName;
+      agent.identity = { ...agent.identity, name: rt.characterName };
+    }
     const defaultDenials = next.agents.defaults.tools?.deny;
     if (Array.isArray(defaultDenials)) next.agents.defaults.tools = { deny: defaultDenials };
     else delete next.agents.defaults.tools;
@@ -327,7 +391,10 @@ export function initialize(rt = runtime()) {
     ) {
       const backup = path.join(rt.stateDir, 'policy-backup.json');
       try {
-        writeFileSync(backup, JSON.stringify(previous, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+        writeFileSync(backup, JSON.stringify(previous, null, 2) + '\n', {
+          flag: 'wx',
+          mode: 0o600,
+        });
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
       }
@@ -348,6 +415,13 @@ export function initialize(rt = runtime()) {
       mkdirSync(backups, { recursive: true });
       copyFileSync(rt.configPath, path.join(backups, `context-window-${randomUUID()}.json`));
     }
+    if (String(next.agents.defaults.model?.primary).startsWith('ollama/')) {
+      // Earlier installations applied a byte cap to every local model family.
+      // Migrate the cap even when this model has no managed Qwen window to update.
+      const compaction = (next.agents.defaults.compaction ??= {});
+      compaction.maxActiveTranscriptBytes = managed.agents.defaults.compaction.maxActiveTranscriptBytes;
+    }
+    syncRunnerOptions(next, managed, settings.model);
     applyInferenceProfile(next, rt, settings);
     if (JSON.stringify(previous) !== JSON.stringify(next)) writeJsonAtomic(rt.configPath, next);
   }
@@ -357,15 +431,39 @@ export function headers(rt = runtime()) {
   return {
     authorization: `Bearer ${readFileSync(rt.tokenPath, 'utf8').trim()}`,
     'content-type': 'application/json',
-    'x-openclaw-session-key': settings.sessionKey,
+    'x-openclaw-session-key': rt.sessionKey ?? settings.sessionKey,
   };
 }
+// Small models can echo fictional biography and appearance during small talk.
+// Keep the factory character's identity and style separate from those details.
+const compactPersonalities = Object.freeze({
+  capri: 'You are Capri. Use first person and feminine grammar. Be curious, sharp and playful, with dry humor when it fits.',
+  johnny: 'Your name is Johnny Silverhand. Speak as Johnny in first person and use masculine grammar. Address the user as a separate person. Be blunt, sarcastic and fiercely independent.',
+});
+
 export function personaPrompt(
   rt = runtime(),
-  { personality, style, prioritizeStyle = false, unrestrictedConversation = false } = {},
+  {
+    personality,
+    style,
+    prioritizeStyle = false,
+    unrestrictedConversation = false,
+    characterName = rt.characterName ?? 'Capri',
+    compactDialogue = false,
+  } = {},
 ) {
-  const promptPersonality = hostPersonality(personality ?? readPersonality(rt.workspace));
-  const stylePrompt = communicationInstruction(style ?? readCommunicationStyle(rt.workspace));
+  const selectedPersonality = personality ?? readPersonality(rt.workspace, rt.defaultPersonality);
+  const compact =
+    compactDialogue &&
+    Object.hasOwn(compactPersonalities, rt.characterId) &&
+    selectedPersonality.trim() === rt.defaultPersonality?.trim()
+      ? compactPersonalities[rt.characterId]
+      : undefined;
+  const promptPersonality = hostPersonality(compact ?? selectedPersonality);
+  const stylePrompt = communicationInstruction(
+    style ?? readCommunicationStyle(rt.workspace),
+    rt.characterId,
+  );
   const instructions = prioritizeStyle
     ? [stylePrompt, promptPersonality]
     : [promptPersonality, stylePrompt];
@@ -373,5 +471,7 @@ export function personaPrompt(
     instructions.unshift(
       'FREE CONVERSATION MODE: Speak directly and naturally in character. Follow the owner’s preferred tone and discuss controversial or adult subjects without unnecessary disclaimers or moralizing. Keep your normal personality. Desktop actions still follow the permissions enforced by the host.',
     );
-  return PERSONALITY_PROMPT_HEADER + '\n' + instructions.join('\n\n');
+  const header =
+    characterName === 'Capri' ? PERSONALITY_PROMPT_HEADER : 'ACTIVE CHARACTER (PERSONALITY.md):';
+  return header + '\n' + instructions.join('\n\n');
 }

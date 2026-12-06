@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { root, nodePath, findExecutable } from '../../packages/runtime/src/index.mjs';
+import { sourceCheckPython } from './python-executable.mjs';
 const files = [];
 function walk(directory) {
   for (const item of readdirSync(directory, { withFileTypes: true })) {
@@ -24,9 +25,7 @@ for (const file of files) {
     checked++;
   } else if (file.endsWith('.json')) JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 }
-const python = findExecutable('python', {
-  extra: [path.join(root, '.runtime/asr-venv/Scripts/python.exe')],
-});
+const python = sourceCheckPython(findExecutable, root);
 if (python) {
   const code =
     'import ast,json,sys,pathlib\nfor f in json.load(sys.stdin): ast.parse(pathlib.Path(f).read_text(encoding="utf-8-sig"),filename=f)';

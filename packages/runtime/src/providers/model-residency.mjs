@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { request } from '../http.mjs';
+import { isQwen4Model } from '../config/context-policy.mjs';
 import { localRunnerOptions, residentLanguageMatches } from './runner-policy.mjs';
+import { QWEN4_STARTUP_TIMEOUT_MS } from './llama-workers.mjs';
 
 export const IMPORTED_CHAT_ERROR =
   'The imported model did not reply. Try another GGUF file or a smaller context window.';
@@ -8,6 +10,8 @@ export const IMPORTED_CHAT_ERROR =
 export const modelPreparationErrors = Object.freeze({
   CAPRI_LOCAL_LANGUAGE_MODEL_MISSING:
     'Local model files are missing or incomplete. Open Language model settings and prepare the selected model again.',
+  CAPRI_LOCAL_MODEL_CORRUPT:
+    'Local model files are damaged. Run Capri Setup to repair the selected model, or repair imported weights in the Hugging Face library.',
   CAPRI_LLAMA_GPU_UNAVAILABLE:
     'The selected GPU is unavailable to the local model engine. Refresh Model devices and choose an available device.',
   CAPRI_LLAMA_GPU_LOAD_FAILED:
@@ -18,6 +22,8 @@ export const modelPreparationErrors = Object.freeze({
     'The local engine stopped on an illegal CPU instruction. Repair the installation using Capri Setup.',
   CAPRI_LLAMA_ACCESS_VIOLATION:
     'The local model engine crashed. Try CPU in Model devices or repair the installation using Capri Setup.',
+  CAPRI_LLAMA_WINDOWS_DLL_MISSING:
+    'A Windows library required by the local model engine is missing. Repair the Microsoft Visual C++ Redistributable (x64) and retry Capri Setup.',
 });
 
 function preparationHttpError(response) {
@@ -103,7 +109,8 @@ export async function ensureLanguageModelReady(
       };
     const result = await requestImpl(`${url}/api/chat`, {
       method: 'POST',
-      timeout: 180000,
+      // A cold 35B worker can need a full GPU attempt before retrying on CPU.
+      timeout: isQwen4Model(model) ? 2 * QWEN4_STARTUP_TIMEOUT_MS + 30000 : 180000,
       onHttpError: preparationHttpError,
       signal,
       headers: { 'content-type': 'application/json' },

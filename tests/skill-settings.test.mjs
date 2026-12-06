@@ -62,6 +62,42 @@ test('Attachments starts enabled in the composer and respects saved choices', (t
   assert.equal(showComposerSkill(new SkillSettings(file).snapshot(), id), false);
 });
 
+test('portable hosts gate Windows-only skills without erasing their saved preferences', (t) => {
+  const file = fixture(t);
+  const windowsOnly = [
+    'capri.applications',
+    'capri.chess',
+    'capri.computer',
+    'capri.music',
+    'capri.spotify',
+    'capri.user-tools',
+    'capri.voice-calls',
+    'capri.workflows',
+    'capri.youtube-music',
+  ];
+  const windows = new SkillSettings(file, { platform: 'win32' });
+  for (const id of windowsOnly) windows.set({ id, enabled: true });
+  for (const platform of ['darwin', 'linux']) {
+    const portable = new SkillSettings(file, { platform });
+    for (const id of windowsOnly) {
+      assert.equal(portable.enabled(id), false);
+      assert.equal(portable.snapshot()[id].enabled, true);
+      assert.equal(portable.publicSnapshot()[id].supported, false);
+      assert.equal(portable.publicSnapshot()[id].enabled, false);
+      assert.throws(() => portable.set({ id, enabled: true }), { code: 'skill_unsupported' });
+    }
+    assert.throws(
+      () => portable.operationSignal({ skillId: 'capri.workflows', command: 'run' }),
+      { code: 'skill_unsupported' },
+    );
+    portable.set({ id: 'capri.timers', enabled: true });
+    assert.equal(portable.enabled('capri.timers'), true);
+    assert.equal(portable.enabled('capri.attachment-viewer'), true);
+  }
+  const restored = new SkillSettings(file, { platform: 'win32' });
+  assert.ok(windowsOnly.every((id) => restored.enabled(id)));
+});
+
 test('composer modes persist independently of skill activation and other settings', (t) => {
   const file = fixture(t);
   const reasoning = 'capri.reasoning';
@@ -134,4 +170,15 @@ test('skill activation gates operations and aborts in-flight work without blocki
     () => settings.set({ id: 'capri.unknown', enabled: true }),
     /Invalid skill setting/,
   );
+});
+
+test('turning on Web search for the first time does not turn on Internet mode', (t) => {
+  const file = fixture(t);
+  const search = 'capri.web-search';
+  const fresh = new SkillSettings(file);
+  fresh.set({ id: search, enabled: true });
+  assert.equal(fresh.turnMode(search), false);
+  assert.equal(new SkillSettings(file).turnMode(search), false);
+  fresh.setTurnMode(search, true);
+  assert.equal(new SkillSettings(file).turnMode(search), true, 'an explicit choice persists');
 });

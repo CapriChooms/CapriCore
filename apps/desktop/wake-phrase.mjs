@@ -8,6 +8,23 @@ const tokens = (text) =>
     end: match.index + match[0].length,
   }));
 
+const capriAddress = Object.freeze({ id: 'capri', name: 'Capri', words: [1, 2] });
+const johnnyAddress = Object.freeze({ id: 'johnny', name: 'Johnny', words: [4, 3, 2, 1] });
+const johnnyName = /^(?:johnny|johnnie|jonny|joni|johnie|джонни|джони)$/u;
+const johnnyTitle = /^(?:silver\s*hand|сил[ьъ]?вер\s*х[еэи]н[дт])$/u;
+const heardJohnny = /^(?:join me|joinny|jonny|джани|джон и)$/u;
+
+export function characterWakeAddress(id, name) {
+  if (id === 'johnny') return johnnyAddress;
+  if (!id || id === 'capri') return capriAddress;
+  const phrase = typeof name === 'string' ? tokens(name).slice(0, 4) : [];
+  return phrase.length
+    ? { id, name, words: [phrase.length], exact: phrase.map(({ word }) => word).join(' ') }
+    : capriAddress;
+}
+
+export const wakePhraseLabel = ({ name } = capriAddress) => `${name} / Hey, ${name}`;
+
 function phonetic(word) {
   const cyrillic = {
     к: 'k',
@@ -64,17 +81,33 @@ function nameMatch(word, relaxed = false) {
   return edits <= (relaxed ? 2 : 1) ? { exact: edits === 0 } : null;
 }
 
-export function findWakePhrase(text, relaxed = false) {
+function activeNameMatch(parts, relaxed, address) {
+  if (address.id === 'capri') return nameMatch(parts.join(''), relaxed);
+  if (address.id === 'johnny') {
+    if (parts.length === 1 && johnnyName.test(parts[0])) return { exact: true };
+    for (const count of [1, 2]) {
+      if (!johnnyTitle.test(parts.slice(count).join(' '))) continue;
+      const first = parts.slice(0, count).join(' ');
+      if (johnnyName.test(first)) return { exact: true };
+      if (heardJohnny.test(first)) return { exact: false };
+    }
+    return null;
+  }
+  return parts.join(' ') === address.exact ? { exact: true } : null;
+}
+
+export function findWakePhrase(text, relaxed = false, address = capriAddress) {
   const parts = tokens(text);
   // A bare name must start the address, rather than be mentioned in background speech.
   // Stay strict when stripping corrected transcripts: "copy" is a command, not a name.
-  for (const count of [1, 2]) {
+  for (const count of address.words) {
     if (!parts[count - 1]) continue;
-    const match = nameMatch(
+    const match = activeNameMatch(
       parts
         .slice(0, count)
-        .map((part) => part.word)
-        .join(''),
+        .map((part) => part.word),
+      false,
+      address,
     );
     if (match) {
       const end = parts[count - 1].end;
@@ -87,27 +120,37 @@ export function findWakePhrase(text, relaxed = false) {
     }
   }
   for (let i = 0; i < parts.length; i++) {
-    let greeting = parts[i].word,
-      compound;
-    for (const prefix of ['hey', 'hay', 'эй', 'эи'])
-      if (greeting.startsWith(prefix) && greeting.length > prefix.length)
-        compound = nameMatch(greeting.slice(prefix.length), relaxed);
-    if (compound)
-      return {
-        start: parts[i].start,
-        end: parts[i].end,
-        exact: compound.exact,
-        body: text.slice(parts[i].end).replace(/^[\s,.!?;:—–-]+/u, ''),
-      };
+    const greeting = parts[i].word;
+    const compound = /^(?:hey|hay|эй|эи)(.+)$/u.exec(greeting)?.[1];
+    if (compound) {
+      for (const count of address.words) {
+        const last = i + count - 1;
+        if (!parts[last]) continue;
+        const match = activeNameMatch(
+          [compound, ...parts.slice(i + 1, last + 1).map(({ word }) => word)],
+          relaxed,
+          address,
+        );
+        if (match) {
+          const end = parts[last].end;
+          return {
+            start: parts[i].start,
+            end,
+            exact: match.exact,
+            body: text.slice(end).replace(/^[\s,.!?;:—–-]+/u, ''),
+          };
+        }
+      }
+    }
     if (!greetings.has(greeting) && !weakGreetings.has(greeting)) continue;
-    for (const count of [1, 2]) {
+    for (const count of address.words) {
       if (!parts[i + count]) continue;
-      const match = nameMatch(
+      const match = activeNameMatch(
         parts
           .slice(i + 1, i + count + 1)
-          .map((part) => part.word)
-          .join(''),
+          .map((part) => part.word),
         relaxed,
+        address,
       );
       if (!match || (weakGreetings.has(greeting) && !match.exact && !relaxed)) continue;
       const end = parts[i + count].end;
@@ -122,28 +165,15 @@ export function findWakePhrase(text, relaxed = false) {
   return null;
 }
 
-function stripActivatedPrefix(text) {
-  const match = findWakePhrase(text, true);
+function stripActivatedPrefix(text, address) {
+  const match = findWakePhrase(text, true, address);
   if (match) return match.body;
-  const parts = tokens(text);
-  // The full-utterance recognition can omit the greeting but keep the name.
-  for (const count of [1, 2])
-    if (
-      parts[count - 1] &&
-      nameMatch(
-        parts
-          .slice(0, count)
-          .map((part) => part.word)
-          .join(''),
-      )
-    )
-      return text.slice(parts[count - 1].end).replace(/^[\s,.!?;:—–-]+/u, '');
   return text;
 }
 
 export class WakePhraseGate {
   constructor(
-    { enabled = false, commandWindowMs = 10000, ambiguityHoldMs = 120 } = {},
+    { enabled = false, commandWindowMs = 10000, ambiguityHoldMs = 120, address = capriAddress } = {},
     { onWake = () => {}, onReady = () => {}, onSleep = () => {} } = {},
   ) {
     if (
@@ -156,13 +186,13 @@ export class WakePhraseGate {
       ambiguityHoldMs > 500
     )
       throw new Error('Invalid wake phrase settings');
-    Object.assign(this, { enabled, commandWindowMs, ambiguityHoldMs, onWake, onReady, onSleep });
+    Object.assign(this, { enabled, commandWindowMs, ambiguityHoldMs, address, onWake, onReady, onSleep });
     this.state = enabled ? 'waiting' : 'disabled';
     this.floor = 0;
     this.lastUtterance = -1;
   }
   snapshot() {
-    return { wakeState: this.state, wakePhrase: this.enabled ? 'Capri / Hey, Capri' : null };
+    return { wakeState: this.state, wakePhrase: this.enabled ? wakePhraseLabel(this.address) : null };
   }
   cancelCandidate() {
     clearTimeout(this.candidateTimer);
@@ -185,7 +215,7 @@ export class WakePhraseGate {
     this.wakeUtterance = event.utterance;
     this.lastUtterance = event.utterance;
     this.armTimeout();
-    const match = findWakePhrase(event.text);
+    const match = findWakePhrase(event.text, false, this.address);
     const boundary = event.boundaries?.find(
       (word) => word.start < match?.end && word.end >= match.end,
     );
@@ -196,7 +226,7 @@ export class WakePhraseGate {
     if (!this.enabled) return { accepted: true, text: event.text.trim() };
     if (event.utterance < this.floor) return { accepted: false };
     if (this.state === 'waiting') {
-      const match = findWakePhrase(event.text);
+      const match = findWakePhrase(event.text, false, this.address);
       if (!match) {
         this.cancelCandidate();
         return { accepted: false };
@@ -221,7 +251,7 @@ export class WakePhraseGate {
     const text = event.prefixRemoved
       ? event.text
       : event.utterance === this.wakeUtterance
-        ? stripActivatedPrefix(event.text)
+        ? stripActivatedPrefix(event.text, this.address)
         : event.text;
     if (text.trim()) this.armTimeout(Boolean(event.refining));
     return { accepted: true, text: text.trim() };

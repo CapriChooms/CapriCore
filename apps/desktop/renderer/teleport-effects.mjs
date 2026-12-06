@@ -1,6 +1,88 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export const DRAG_LIGHTNING_COLOR = '#f50019';
 
+export const DRAG_LIGHTNING_RANGES = Object.freeze({
+  avatarDragTetherThickness: { min: 10, max: 200, defaultValue: 100 },
+  avatarDragTetherClassicGlow: { min: 0, max: 100, defaultValue: 0 },
+  avatarDragTetherClassicSparkAmount: { min: 0, max: 100, defaultValue: 50 },
+  avatarDragTetherClassicSparkTravel: { min: 0, max: 100, defaultValue: 50 },
+  avatarDragTetherBranches: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherBloom: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherBloomWidth: { min: 25, max: 200, defaultValue: 100 },
+  avatarDragTetherGlints: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherDischargeRate: { min: 50, max: 200, defaultValue: 100 },
+  avatarDragTetherLifetime: { min: 50, max: 200, defaultValue: 100 },
+  avatarDragTetherSparkAmount: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherSparkTravel: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherFlyingAmount: { min: 0, max: 200, defaultValue: 100 },
+  avatarDragTetherFlyingSpeed: { min: 50, max: 200, defaultValue: 100 },
+  avatarDragTetherFlyingSize: { min: 50, max: 200, defaultValue: 100 },
+});
+
+export const DRAG_LIGHTNING_DEFAULTS = Object.freeze({
+  ...Object.fromEntries(
+    Object.entries(DRAG_LIGHTNING_RANGES).map(([key, { defaultValue }]) => [key, defaultValue]),
+  ),
+  avatarDragTetherGlowColor: '#61caff',
+  avatarDragTetherReducedFlash: false,
+});
+
+export const DRAG_TETHER_DEFAULTS = Object.freeze({
+  ...DRAG_LIGHTNING_DEFAULTS,
+  avatarDragTether: true,
+  avatarDragTetherStyle: 'auto',
+  avatarDragTetherColor: DRAG_LIGHTNING_COLOR,
+  avatarDragTetherIntensity: 45,
+  avatarDragTetherChaos: 55,
+  avatarDragTetherDeadZone: 30,
+});
+
+export function resolveDragTetherStyle(style, johnny = false) {
+  return style && style !== 'auto' ? style : johnny ? 'realistic' : 'classic';
+}
+
+const legacyDragLightningKeys = {
+  avatarDragTetherThickness: 'teleportThickness',
+  avatarDragTetherClassicGlow: 'teleportGlow',
+  avatarDragTetherClassicSparkAmount: 'teleportSparkAmount',
+  avatarDragTetherClassicSparkTravel: 'teleportSparkTravel',
+  avatarDragTetherReducedFlash: 'teleportReducedFlash',
+};
+
+function validDragLightningValue(key, value) {
+  if (key === 'avatarDragTetherReducedFlash') return typeof value === 'boolean';
+  if (key === 'avatarDragTetherGlowColor')
+    return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+  const { min, max } = DRAG_LIGHTNING_RANGES[key];
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+export function validDragLightning(settings) {
+  return Object.keys(DRAG_LIGHTNING_DEFAULTS).every((key) =>
+    validDragLightningValue(key, settings[key]),
+  );
+}
+
+export function dragLightningSettings(settings) {
+  const glow = settings?.teleportGlow;
+  return Object.fromEntries(
+    Object.entries(DRAG_LIGHTNING_DEFAULTS).map(([key, fallback]) => {
+      const current = settings?.[key];
+      if (validDragLightningValue(key, current)) return [key, current];
+      if (
+        key === 'avatarDragTetherBloomWidth' &&
+        validDragLightningValue('avatarDragTetherClassicGlow', glow)
+      ) {
+        // The shared glow setting used to add width to the realistic halo.
+        return [key, fallback + Math.round(glow / 7.5)];
+      }
+      const legacyKey = legacyDragLightningKeys[key];
+      const previous = legacyKey && settings?.[legacyKey];
+      return [key, validDragLightningValue(key, previous) ? previous : fallback];
+    }),
+  );
+}
+
 export const TELEPORT_TRAVEL_RANGE = Object.freeze({
   min: 250,
   max: 1500,
@@ -48,11 +130,19 @@ export const SANDEVISTAN_RANGES = Object.freeze({
 export const TELEPORT_EFFECT_DEFAULTS = Object.freeze({
   ...TELEPORT_LIGHTNING_DEFAULTS,
   teleportTravelMs: TELEPORT_TRAVEL_RANGE.defaultValue,
-  teleportStyle: 'lightning',
+  teleportStyle: 'auto',
   ...Object.fromEntries(
     Object.entries(SANDEVISTAN_RANGES).map(([key, { defaultValue }]) => [key, defaultValue]),
   ),
 });
+
+export function resolveTeleportStyle(style, johnny = false) {
+  return style && style !== 'auto' ? style : johnny ? 'digital' : 'lightning';
+}
+
+export function defaultTeleportSound(characterId) {
+  return characterId === 'johnny' ? 'johnny' : 'spark';
+}
 
 export function teleportLightningSettings(settings) {
   return Object.fromEntries(
@@ -86,7 +176,7 @@ export function teleportEffectSettings(settings) {
 
 export function validTeleportEffect(settings) {
   return (
-    ['lightning', 'sandevistan'].includes(settings.teleportStyle) &&
+    ['auto', 'lightning', 'sandevistan', 'digital'].includes(settings.teleportStyle) &&
     validTravelTime(settings.teleportTravelMs) &&
     validTeleportLightning(settings) &&
     Object.entries(SANDEVISTAN_RANGES).every(

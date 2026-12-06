@@ -52,10 +52,6 @@ export async function downloadUpdate(
         fetchImpl: (url, options) =>
           request(url, {
             ...options,
-            signal: AbortSignal.any([
-              ...(options.signal ? [options.signal] : []),
-              AbortSignal.timeout(120000),
-            ]),
             headers: { ...options.headers, accept: 'application/octet-stream' },
           }),
       },

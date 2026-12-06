@@ -6,6 +6,7 @@ import {
   prepareTeleportMotion,
   transitStart,
 } from './avatar-teleport-motion.mjs';
+import { cancelInterfaceFrame, requestInterfaceFrame } from './interface-animation.mjs';
 
 export const TELEPORT_BOLT_MS = ((boltOnlyFrames - transitStart) * 1000) / fps;
 const activeBolts = new WeakMap();
@@ -40,7 +41,7 @@ export function teleportBoltMotion(from, to, bounds, { scale, seed, ...options }
 
 export function clearTeleportBolt(canvas, completed = false) {
   const animation = activeBolts.get(canvas);
-  if (animation) cancelAnimationFrame(animation.frame);
+  if (animation) cancelInterfaceFrame(animation.frame);
   activeBolts.delete(canvas);
   canvas.hidden = true;
   animation?.onFinish(completed);
@@ -79,8 +80,8 @@ export function playTeleportBolt(canvas, options, { speed = 1, onFinish = () => 
     context.clearRect(viewport.x, viewport.y, viewport.width, viewport.height);
     draw(context, { ...options, frame });
     canvas.hidden = false;
-    animation.frame = requestAnimationFrame(paint);
+    animation.frame = requestInterfaceFrame(paint);
   }
-  animation.frame = requestAnimationFrame(paint);
+  animation.frame = requestInterfaceFrame(paint);
   return true;
 }

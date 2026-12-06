@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createRenderer, POSE_RIGS } from './idle-gesture-rig.mjs';
+import { MusicBeatClock } from './music-beat-clock.mjs';
 import { beatPoseChannels, musicRig } from './music-beat-motion.mjs';
 import { gripArt } from './music-grip-art.mjs';
 import { GripBeatLayer } from './music-grip-motion.mjs';
@@ -39,75 +40,25 @@ const cubic = (a, b, c, d, t) => {
   const u = 1 - t;
   return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
 };
-const turn = (beats) => ((beats % 1) + 1) % 1;
-const nearestBeat = (beats) => turn(beats + 0.5) - 0.5;
 const holdMs = 1000 / 12;
-const tempoSmoothingMs = 600;
-
-function advanceTempo(bpm, target, milliseconds) {
-  const decay = Math.exp(-milliseconds / tempoSmoothingMs);
-  return {
-    bpm: target + (bpm - target) * decay,
-    beats: (target * milliseconds + (bpm - target) * tempoSmoothingMs * (1 - decay)) / 60000,
-  };
-}
-
-// Integrate a bounded correction exactly, including the transition from a
-// constant correction speed to exponential convergence near the beat.
-function correctPhase(error, milliseconds, confidence) {
-  const seconds = milliseconds / 1000;
-  const speed = 0.18 * confidence;
-  if (!speed || !seconds || !error) return 0;
-  const tau = 0.9;
-  const threshold = speed * tau;
-  const magnitude = Math.abs(error);
-  const linear = Math.max(0, (magnitude - threshold) / speed);
-  const remaining =
-    seconds <= linear
-      ? magnitude - speed * seconds
-      : Math.min(magnitude, threshold) * Math.exp(-(seconds - linear) / tau);
-  return Math.sign(error) * (magnitude - remaining);
-}
-
-function positionAt(clock, milliseconds) {
-  return (
-    clock.beats +
-    advanceTempo(clock.bpm, clock.target, milliseconds).beats +
-    correctPhase(clock.correction, milliseconds, clock.confidence)
-  );
-}
-
-function beatDelay(clock, beat, milliseconds) {
-  let low = 0,
-    high = milliseconds;
-  for (let iteration = 0; iteration < 20; iteration++) {
-    const middle = (low + high) / 2;
-    if (positionAt(clock, middle) < beat) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
-}
 
 /** A bounded visual envelope. It never detects music or makes audio/network calls. */
 export class MusicAnimation {
   constructor() {
+    this.clock = new MusicBeatClock();
     this.reset();
   }
+  get targetBpm() {
+    return this.clock.targetBpm;
+  }
   reset() {
+    this.clock.reset();
     this.startedAt = null;
     this.lastAt = null;
     this.amount = 0;
     this.bodyStep = '';
     this.bodyAngle = 0;
     this.channels = null;
-    this.rhythmAmount = 0;
-    this.clockStarted = false;
-    this.beats = 0;
-    this.bpm = 0;
-    this.targetBpm = 0;
-    this.correction = 0;
-    this.anchorConfidence = 0;
-    this.anchorKey = '';
     this.nextBeat = 1;
     this.noteBirths = [];
     this.noteIndex = 0;
@@ -145,67 +96,20 @@ export class MusicAnimation {
       return { active: false, amount: 0, angle: 0, dy: 0, notes: [], frameId, frame: 0 };
     }
     const strengthValue = Number.isFinite(strength) ? clamp(strength) : 0.5;
-    const legacy = autoBpm === false || tempo === undefined;
-    const confidence = Number.isFinite(tempoConfidence) ? clamp(tempoConfidence) : 0;
-    const measured =
-      !legacy && Number.isFinite(tempo) && tempo >= 40 && tempo <= 240 && confidence > 0;
-    const rhythmic = !reduced && active && (legacy || measured);
-    const bpm = legacy ? 110 : measured ? tempo : 0;
-    const freshAnchor =
-      measured &&
-      Number.isFinite(wallTime) &&
-      Number.isFinite(beatAt) &&
-      beatAt > 0 &&
-      wallTime - beatAt >= -100 &&
-      wallTime - beatAt <= 5000;
-    const anchorPhase = freshAnchor ? turn(((wallTime - beatAt) * bpm) / 60000) : 0;
-    const rhythmTarget = rhythmic ? (legacy ? 1 : confidence) : 0;
-    this.rhythmAmount += (rhythmTarget - this.rhythmAmount) * (1 - Math.exp(-dt / 260));
-    const previous = {
-      started: this.clockStarted,
-      beats: this.beats,
-      bpm: this.bpm,
-      target: this.targetBpm,
-      correction: this.correction,
-      confidence: this.anchorConfidence,
-    };
-    if (!reduced && this.clockStarted) {
-      const step = advanceTempo(this.bpm, this.targetBpm, dt);
-      const correction = correctPhase(this.correction, dt, this.anchorConfidence);
-      this.beats += step.beats + correction;
-      this.bpm = step.bpm;
-      this.correction -= correction;
-    }
-    if (rhythmic) {
-      if (!this.clockStarted) {
-        this.clockStarted = true;
-        this.beats = freshAnchor ? anchorPhase : 0;
-        this.bpm = bpm;
-        this.nextBeat = Math.floor(this.beats) + 1;
-      }
-      this.targetBpm = bpm;
-      const anchorKey = freshAnchor ? `${beatAt}:${bpm}` : '';
-      if (anchorKey && anchorKey !== this.anchorKey) {
-        this.correction = nearestBeat(anchorPhase - this.beats);
-      }
-      if (freshAnchor) this.anchorConfidence = confidence;
-      this.anchorKey = anchorKey;
-    } else if (this.rhythmAmount < 0.003) {
-      this.clockStarted = false;
-      this.correction = 0;
-      this.anchorKey = '';
-    }
-    if (!freshAnchor) this.correction = 0;
+    const clock = this.clock;
+    const beat = clock.sample(now, { active, autoBpm, tempo, tempoConfidence, beatAt, wallTime, reduced });
+    const { legacy, phase: beatPhase, beatLocked } = beat;
+    const { position, previous, rhythmAmount } = clock;
     const age = Math.max(0, now - (this.startedAt ?? now));
-    if (rhythmic && previous.started && this.beats > previous.beats) {
-      while (this.nextBeat <= this.beats) {
-        const at = now - dt + beatDelay(previous, this.nextBeat, dt);
+    if (beat.beats !== null && previous && position > previous.beats) {
+      while (this.nextBeat <= position) {
+        const at = now - dt + clock.beatDelay(this.nextBeat, dt);
         this.noteBirths = this.noteBirths.filter((birth) => at - birth.at < 3150);
         if (now - at < 3150 && this.noteBirths.length < 7)
           this.noteBirths.push({ index: this.noteIndex++, at });
         this.nextBeat++;
       }
-    } else if (!rhythmic) this.nextBeat = Math.floor(this.beats) + 1;
+    } else if (beat.beats === null || !previous) this.nextBeat = Math.floor(position) + 1;
     this.noteBirths = this.noteBirths.filter((birth) => now - birth.at < 3150);
     if (reduced) this.noteBirths = [];
     const holdTime = !legacy && Number.isFinite(wallTime) ? wallTime : age;
@@ -214,18 +118,14 @@ export class MusicAnimation {
     const stepKey = `${frameId}:${held}:${reduced}`;
     if (stepKey !== this.bodyStep) {
       this.bodyStep = stepKey;
-      let heldBeats = this.beats;
-      if (previous.started && overshoot <= dt) {
-        const heldDt = dt - overshoot;
-        heldBeats = positionAt(previous, heldDt);
-      }
+      const heldBeats = previous && overshoot <= dt ? clock.positionAt(dt - overshoot) : position;
       const phase = heldBeats * 2 * Math.PI;
       this.channels = reduced
         ? null
         : beatPoseChannels(
             frameId,
             heldBeats,
-            this.amount * this.rhythmAmount * (0.55 + 0.45 * strengthValue),
+            this.amount * rhythmAmount * (0.55 + 0.45 * strengthValue),
           );
       const sway = legacy
         ? Math.sin(phase) * 0.85 + Math.sin(phase / 2) * 0.22
@@ -234,7 +134,7 @@ export class MusicAnimation {
       this.bodyAngle = reduced
         ? 0
         : this.amount *
-          ((1 - this.rhythmAmount) * calm + this.rhythmAmount * sway * (0.5 + strengthValue * 0.5));
+          ((1 - rhythmAmount) * calm + rhythmAmount * sway * (0.5 + strengthValue * 0.5));
     }
     const angle = this.bodyAngle;
     const notes =
@@ -254,9 +154,9 @@ export class MusicAnimation {
       amount: this.amount,
       frameId,
       frame: held,
-      tempo: bpm,
-      beatLocked: Boolean(rhythmic && freshAnchor),
-      beatPhase: rhythmic ? turn(this.beats) : null,
+      tempo: beat.tempo,
+      beatLocked,
+      beatPhase,
       angle,
       channels: this.channels,
       dy: 0,
@@ -367,7 +267,7 @@ export class MusicPoseLayer {
       state.dy,
     ];
     if (this.source?.every((value, i) => value === identity[i])) return this.output;
-    if (Object.hasOwn(gripArt, state.frameId)) {
+    if (!state.mannequin && Object.hasOwn(gripArt, state.frameId)) {
       if (!state.channels) return source;
       const image = this.gripFor(state.frameId).image(source, state.channels);
       return image === source ? source : this.record(image, identity);
@@ -396,7 +296,9 @@ export class MusicPoseLayer {
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.save();
     if (this.size !== extent) ctx.scale(this.size / extent, this.size / extent);
-    const [x, y] = MUSIC_POSES[state.frameId]?.anchor ?? pose.anchor;
+    const [x, y] = state.mannequin && state.anchor
+      ? [state.anchor.x, state.anchor.y]
+      : MUSIC_POSES[state.frameId]?.anchor ?? pose.anchor;
     ctx.translate(x, y + (state.dy ?? 0));
     if (state.channels) {
       // Software fallback anchors an entire floor/ceiling/wall contact line.

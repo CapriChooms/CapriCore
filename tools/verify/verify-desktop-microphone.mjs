@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import {
   root,
   runtime,
@@ -14,7 +14,9 @@ import {
   settings,
 } from '../../packages/runtime/src/index.mjs';
 import { startCompanionVoice } from '../../integrations/voice_runtime/host.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
 
+requireWindowsVerification('Native speech recognition');
 const parent = path.join(root, '.runtime/asr-verification');
 const russian = process.argv.includes('--ru');
 mkdirSync(parent, { recursive: true });

@@ -3,6 +3,9 @@ param(
     [Parameter(Mandatory=$true)][string]$Destination,
     [Parameter(Mandatory=$true)][string]$Version,
     [string]$VoicePack,
+    [string]$StagedCharacterFiles,
+    [string]$JohnnyArchive,
+    [string]$StagedJohnnyVoiceFiles,
     [string]$CameraPack,
     [string]$UvArchive,
     [string]$SignTool,
@@ -33,7 +36,8 @@ foreach($folder in @($Source,$Destination)){if(-not [IO.Path]::GetFullPath($fold
 [IO.Directory]::CreateDirectory($Destination)|Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $payload=Join-Path $Destination 'source.zip'
-[IO.Compression.ZipFile]::CreateFromDirectory($Source,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
+# build-installer.mjs writes the payload with portable entry names and Unix modes.
+if(-not (Test-Path -LiteralPath $payload -PathType Leaf)){throw 'The source payload is missing. Run build-installer.mjs.'}
 # Verify the bytes that will be embedded, including changes made after source export.
 $archive=[IO.Compression.ZipFile]::OpenRead($payload)
 try {
@@ -41,7 +45,7 @@ try {
     if(-not $manifestEntry -or $manifestEntry.Length -gt 2MB){throw 'Invalid source payload manifest. Export the source again before building Setup.'}
     $reader=[IO.StreamReader]::new($manifestEntry.Open())
     try{$manifest=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()}
-    if($manifest.schemaVersion -ne 1 -or -not $manifest.files){throw 'Invalid source payload manifest.'}
+    if($manifest.schemaVersion -notin @(1,2) -or -not $manifest.files){throw 'Invalid source payload manifest.'}
     $entries=[Collections.Generic.Dictionary[string,IO.Compression.ZipArchiveEntry]]::new([StringComparer]::Ordinal)
     foreach($entry in $archive.Entries){
         $name=$entry.FullName.Replace('\','/')
@@ -118,9 +122,66 @@ if($UvArchive){
     $uvChecksum=Get-CapriHash $uvPayload
     $uvResource=@('/resource:'+$uvPayload+',CapriUvPayload')
 }
+$characterResource=@()
+$characterChecksum=''
+$characterArchives=@(
+    if($StagedCharacterFiles){
+        $catalog=Read-CapriJson (Join-Path $Source 'packages/characters/catalog.json')
+        $entries=@($catalog.characters | Where-Object {$_.accessTier -eq 'free'} | ForEach-Object {$_.revisions; $_.voices})
+        foreach($name in $StagedCharacterFiles.Split(',')){
+            if($name -cnotmatch '^[a-z0-9][a-z0-9.-]*\.tar\.gz$'){throw 'Invalid staged character archive name.'}
+            $spec=$entries | Where-Object {$_.artifact.file -ceq $name} | Select-Object -First 1
+            @{path=(Join-Path $Destination $name); spec=$spec}
+        }
+    }
+    if($JohnnyArchive){
+        $local=Read-CapriJson (Join-Path $Source 'packages/characters/local-johnny.json')
+        $name=[IO.Path]::GetFileName($JohnnyArchive)
+        $spec=$local.revisions | Where-Object {$_.artifact.file -ceq $name} | Select-Object -First 1
+        @{path=$JohnnyArchive; spec=$spec}
+        if($StagedJohnnyVoiceFiles){
+            foreach($name in $StagedJohnnyVoiceFiles.Split(',')){
+                if($name -cnotmatch '^[a-z0-9][a-z0-9.-]*\.tar\.gz$'){throw 'Invalid staged voice archive name.'}
+                $spec=$local.voices | Where-Object {$_.artifact.file -ceq $name} | Select-Object -First 1
+                @{path=(Join-Path $Destination $name); spec=$spec}
+            }
+        }
+    }
+)
+if($characterArchives.Count){
+    $characterBytes=0L
+    $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($archive in $characterArchives){
+        $archive.path=[IO.Path]::GetFullPath($archive.path)
+        $name=[IO.Path]::GetFileName($archive.path)
+        if(-not $archive.path.StartsWith($releaseRoot,[StringComparison]::OrdinalIgnoreCase)){
+            throw 'Character build input must stay in release.'
+        }
+        Assert-CapriNoLinks $archive.path
+        if(-not $names.Add($name) -or -not $archive.spec -or
+            -not (Test-Path -LiteralPath $archive.path -PathType Leaf) -or
+            (Get-Item -LiteralPath $archive.path).Length -ne $archive.spec.artifact.bytes -or
+            (Get-CapriHash $archive.path) -cne $archive.spec.artifact.sha256){
+            throw ('Bundled character archive differs from its pinned manifest: '+$name)
+        }
+        $characterBytes+=[long]$archive.spec.artifact.bytes
+    }
+    if($characterBytes -gt 128MB){throw 'Bundled character archives exceed the launcher payload limit.'}
+    $characterPayload=Join-Path $Destination 'characters.zip'
+    $zip=[IO.Compression.ZipFile]::Open($characterPayload,[IO.Compression.ZipArchiveMode]::Create)
+    try{
+        foreach($archive in $characterArchives){
+            $name=[IO.Path]::GetFileName($archive.path)
+            $null=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$archive.path,$name,[IO.Compression.CompressionLevel]::NoCompression)
+        }
+    }
+    finally{$zip.Dispose()}
+    $characterChecksum=Get-CapriHash $characterPayload
+    $characterResource=@('/resource:'+$characterPayload+',CapriCharactersPayload')
+}
 $generated=Join-Path $Destination 'PayloadInfo.cs'
 $assemblyVersion=$Version+'.0'
-[IO.File]::WriteAllText($generated,('[assembly:System.Reflection.AssemblyTitle("Capri Setup")]'+[Environment]::NewLine+'[assembly:System.Reflection.AssemblyVersion("'+$assemblyVersion+'")]'+[Environment]::NewLine+'internal static class CapriPayloadInfo { internal const string Sha256="'+$checksum+'"; internal const string VoiceSha256="'+$voiceChecksum+'"; internal const string CameraSha256="'+$cameraChecksum+'"; internal const string UvSha256="'+$uvChecksum+'"; }'))
+[IO.File]::WriteAllText($generated,('[assembly:System.Reflection.AssemblyTitle("CapriCore Setup")]'+[Environment]::NewLine+'[assembly:System.Reflection.AssemblyVersion("'+$assemblyVersion+'")]'+[Environment]::NewLine+'internal static class CapriPayloadInfo { internal const string Sha256="'+$checksum+'"; internal const string VoiceSha256="'+$voiceChecksum+'"; internal const string CameraSha256="'+$cameraChecksum+'"; internal const string UvSha256="'+$uvChecksum+'"; internal const string CharactersSha256="'+$characterChecksum+'"; }'))
 $icon=Join-Path $Destination 'setup.ico'
 # Preserve every size from the reviewed application icon, including small taskbar
 # and Explorer variants, instead of rasterizing the old fallback avatar.
@@ -134,7 +195,7 @@ if ($sign) {
     [IO.Directory]::CreateDirectory($staging) | Out-Null
     $buildExe = Join-Path $staging ([IO.Path]::GetFileName($exe))
 }
-& $csc /nologo /target:winexe /platform:x64 /optimize+ ('/out:'+$buildExe) ('/win32icon:'+$icon) ('/win32manifest:'+(Join-Path $capriBuildRoot 'packages/installer/windows/launcher.manifest')) ('/resource:'+$payload+',CapriPayload') ('/resource:'+(Join-Path $Source 'config/installer-text.json')+',CapriSetupTranslations') @voiceResource @cameraResource @uvResource /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll (Join-Path $capriBuildRoot 'packages/installer/windows/launcher.cs') (Join-Path $capriBuildRoot 'packages/installer/windows/setup-localization.cs') $generated
+& $csc /nologo /target:winexe /platform:x64 /optimize+ ('/out:'+$buildExe) ('/win32icon:'+$icon) ('/win32manifest:'+(Join-Path $capriBuildRoot 'packages/installer/windows/launcher.manifest')) ('/resource:'+$payload+',CapriPayload') ('/resource:'+(Join-Path $Source 'config/installer-text.json')+',CapriSetupTranslations') @voiceResource @cameraResource @uvResource @characterResource /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll (Join-Path $capriBuildRoot 'packages/installer/windows/launcher.cs') (Join-Path $capriBuildRoot 'packages/installer/windows/setup-localization.cs') $generated
 if($LASTEXITCODE -ne 0){throw 'Installer launcher compilation failed.'}
 if ($sign) {
     & $SignTool sign /s My /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampUrl.AbsoluteUri /td SHA256 $buildExe

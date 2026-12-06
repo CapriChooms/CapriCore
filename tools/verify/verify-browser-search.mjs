@@ -26,6 +26,7 @@ let overlay,
     : null,
   turn = 'browser-task';
 const goal = process.env.CAPRI_VERIFY_GOAL ?? 'Прогугли, кто такая Капри в хроме';
+const expectedQuery = process.env.CAPRI_VERIFY_EXPECTED_QUERY;
 const shortcutsOnly = process.env.CAPRI_VERIFY_SHORTCUTS_ONLY === '1';
 const fullscreenGoal = /\bfull[ -]?screen\b|на\s+весь\s+экран|полноэкран/iu.test(goal);
 const pageSearchGoal = /\bsearch\s+(?:bar|box|field)\b|поле поиска|строку поиска/iu.test(goal);
@@ -330,11 +331,14 @@ try {
       );
     } else {
       assert.equal(report.result.ok, true, JSON.stringify(report.result));
-      assert(
-        /(?:Капри|Capri).*Google/iu.test(final.untrustedTitle),
-        'The search results must have loaded.',
-      );
       assert(/google\.[^/]+\/search\?/i.test(address), 'Verify the navigated search address.');
+      if (expectedQuery) {
+        const url = new URL(address.includes('://') ? address : 'https://' + address);
+        assert.equal(url.searchParams.get('q'), expectedQuery);
+        assert(final.untrustedTitle.includes(expectedQuery), 'The current results title must match.');
+      } else {
+        assert(/(?:Капри|Capri).*Google/iu.test(final.untrustedTitle), 'The search results must have loaded.');
+      }
       if (/\b(?:photos|images)\b|картин|изображен/iu.test(goal)) {
         assert(
           report.imageResultsSeen || /[?&](?:udm=2|tbm=isch)(?:&|$)/.test(address),

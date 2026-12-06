@@ -21,6 +21,7 @@ const read = (file) => readFileSync(file, 'utf8').replace(/^\uFEFF/u, '');
 const pages = [
   'interface',
   'license',
+  'character',
   'location',
   'device',
   'conversation',
@@ -65,8 +66,8 @@ export function auditInstallerPreview(source) {
   source = assertPreviewLocation(source);
   const windows = 'packages/installer/windows/';
   const records = [];
-  const production = read(path.join(source, windows, 'wizard-ui.ps1')).includes(
-    'New-Object Capri.Setup.Cyberpunk.',
+  const production = !read(path.join(source, windows, 'wizard-ui.ps1')).includes(
+    ". (Join-Path $PSScriptRoot 'cyberpunk-preview.ps1')",
   );
   for (const [name, options] of [
     ['wizard-ui.ps1', { wizard: true }],

@@ -2,6 +2,7 @@
 import { loadAvatarGestureFaces } from './avatar-face-rig.mjs';
 
 const waveAsset = 'capri://desktop/capri-wave.webp';
+const mannequinWaveAsset = 'capri://desktop/mannequin-wave.webp';
 const canvasSize = 627;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,8 +27,8 @@ function recolorFrame(worker, frame, key, signal) {
 }
 
 export class AvatarWave {
-  constructor(parent, { canPlay, getArtKey = () => '', onChange = () => {} }) {
-    Object.assign(this, { parent, canPlay, getArtKey, onChange });
+  constructor(parent, { canPlay, getArtKey = () => '', isMannequin = () => false, onChange = () => {} }) {
+    Object.assign(this, { parent, canPlay, getArtKey, isMannequin, onChange });
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'avatar-wave';
@@ -68,11 +69,12 @@ export class AvatarWave {
     if (this.run || !this.available() || !globalThis.ImageDecoder) return false;
     const run = (this.run = { controller: new AbortController() });
     const current = () => this.run === run && this.available();
-    const key = this.getArtKey();
+    const mannequin = this.isMannequin();
+    const key = mannequin ? '' : this.getArtKey();
     try {
       const [response, drawFace] = await Promise.all([
-        fetch(waveAsset, { signal: run.controller.signal }),
-        loadAvatarGestureFaces(key).catch(() => null),
+        fetch(mannequin ? mannequinWaveAsset : waveAsset, { signal: run.controller.signal }),
+        mannequin ? null : loadAvatarGestureFaces(key).catch(() => null),
       ]);
       if (!response.ok) throw new Error('Wave artwork unavailable');
       const data = await response.arrayBuffer();

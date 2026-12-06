@@ -38,6 +38,30 @@ class StartupFailureTests(unittest.TestCase):
         self.assertNotIn('private', str(result))
         self.assertEqual(startup_failure(ValueError('other'))['code'], 'CAPRI_VOICE_STARTUP_FAILED')
         self.assertEqual(startup_failure(FileNotFoundError('C:/1455/missing.wav'))['code'], 'CAPRI_VOICE_STARTUP_FAILED')
+
+    def test_device_unavailability_is_reported_as_a_voice_startup_error(self):
+        result = startup_failure(RuntimeError('GPU compute is unavailable. private path'))
+        self.assertEqual(result['code'], 'CAPRI_VOICE_GPU_UNAVAILABLE')
+        self.assertEqual(result['errorClass'], 'RuntimeError')
+        self.assertNotIn('private path', str(result))
+
+    def test_native_loader_diagnostics_without_a_winerror_attribute(self):
+        samples = [
+            FileNotFoundError(
+                "Could not find module 'C:/private/voice.dll' (or one of its dependencies). "
+                "Try using the full path with constructor syntax."
+            ),
+            RuntimeError('[WinError 126] Failed while loading C:/private/voice.pyd'),
+        ]
+        for error in samples:
+            with self.subTest(error_class=type(error).__name__):
+                result = startup_failure(error)
+                self.assertEqual(result['code'], 'CAPRI_VOICE_NATIVE_LIBRARY')
+                self.assertNotIn('private', str(result))
+
+        result = startup_failure(FileNotFoundError('C:/private/voice-profile.json'))
+        self.assertEqual(result['code'], 'CAPRI_VOICE_STARTUP_FAILED')
+
     def test_asr_rejections_are_bounded_codes_and_never_echo_private_content(self):
         self.assertEqual(rejection_code(ValueError('Recognition queue is full')), 'ASR_QUEUE_FULL')
         self.assertEqual(rejection_code(ValueError('private spoken words')), 'ASR_PACKET_REJECTED')

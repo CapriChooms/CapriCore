@@ -14,11 +14,19 @@ import {
   readVoiceSettings,
   readTrainingSettings,
 } from '../../packages/runtime/src/voice-settings.mjs';
+import {
+  characterVoiceRemoved,
+  installedCharacterVoice,
+  johnnyVoiceModel,
+  JOHNNY_STOCK_VOICE,
+} from '../../packages/characters/src/voice-binding.mjs';
 import { writeJsonAtomic } from './storage.mjs';
+import { runtimePython } from './python-venv.mjs';
 import builtinCatalog from '../../config/tts-catalog.json' with { type: 'json' };
 import languages from '../shared/languages.json' with { type: 'json' };
 import { privateLogRecord } from '../../packages/runtime/src/privacy-log.mjs';
 import { writePrivateBytesAtomic } from '../../packages/runtime/src/safe-file.mjs';
+import { characterDirectory } from '../../packages/runtime/src/character-context.mjs';
 import { probeHardware } from '../../packages/runtime/src/hardware/probe.mjs';
 import {
   voiceRocmSupported,
@@ -97,9 +105,18 @@ function qwenVoiceSpec(configRoot, model) {
   );
 }
 
-export function qwenVoiceFilesInstalled(root, configRoot, model) {
+export function qwenVoiceFilesInstalled(root, configRoot, model, characterId = 'capri') {
   const spec = qwenVoiceSpec(configRoot, model);
-  const groups = model.id === RUSSIAN_QWEN_ID ? [spec, spec.accent, spec.pack] : [spec];
+  if (characterId === 'johnny' && model.id === RUSSIAN_QWEN_ID)
+    return [spec, spec.accent].every((group) => voiceFilesInstalled(root, group));
+  const packaged =
+    model.id === RUSSIAN_QWEN_ID
+      ? installedCharacterVoice(root, 'capri-ru-v1', { verifyBytes: false })
+      : null;
+  const packSpec = packaged
+    ? { ...spec.pack, directory: path.relative(root, packaged.root).split(path.sep).join('/') }
+    : spec.pack;
+  const groups = model.id === RUSSIAN_QWEN_ID ? [spec, spec.accent, packSpec] : [spec];
   return groups.every((group) => voiceFilesInstalled(root, group));
 }
 
@@ -136,6 +153,15 @@ export function voiceDataPath(root, relative) {
   return file;
 }
 
+export function companionProfileDirectory(root, configRoot = root) {
+  const companion = readVoiceSettings(root, { configRoot });
+  const official =
+    companion.profileDir === 'data/voices/capri/en/exports/capri-en-v1'
+      ? installedCharacterVoice(root, 'capri-en-v1', { verifyBytes: false })
+      : null;
+  return official?.root ?? voiceDataPath(root, companion.profileDir);
+}
+
 export function readVoiceSelections(root, models) {
   const file = voiceDataPath(root, 'data/speech/voice-selections.json');
   if (!existsSync(file)) return {};
@@ -158,11 +184,26 @@ export function readVoiceSelections(root, models) {
   return value.languages;
 }
 
+export function linuxSystemVoiceChosen(saved, language, platform = process.platform) {
+  return (
+    platform === 'linux' &&
+    LINUX_SYSTEM_VOICE.languages.includes(language) &&
+    (saved === LINUX_SYSTEM_VOICE.id || saved === undefined)
+  );
+}
+
+const linuxVoiceDefaults = Object.fromEntries(
+  [...LINUX_SYSTEM_VOICE.languages, 'multilingual'].map((language) => [
+    language,
+    LINUX_SYSTEM_VOICE.id,
+  ]),
+);
+
 export function selectedVoiceModel(root, language, configRoot = root, platform = process.platform) {
   const file = path.join(configRoot, 'config/tts-catalog.json');
   const models = existsSync(file) ? readJson(file).models : builtinCatalog.models;
   const saved = readVoiceSelections(root, models)[language];
-  if (platform === 'linux' && saved === LINUX_SYSTEM_VOICE.id) return LINUX_SYSTEM_VOICE;
+  if (linuxSystemVoiceChosen(saved, language, platform)) return LINUX_SYSTEM_VOICE;
   const selected =
     (saved === LINUX_SYSTEM_VOICE.id ? undefined : saved) ??
     voiceDefaults[language] ??
@@ -172,28 +213,40 @@ export function selectedVoiceModel(root, language, configRoot = root, platform =
   return model;
 }
 
-export function voiceRuntimes(root, model) {
+export function selectedJohnnyVoiceModel(
+  root,
+  language,
+  selectionRoot = characterDirectory(path.join(root, 'data'), 'johnny'),
+) {
+  return johnnyVoiceModel(language, readVoiceSelections(selectionRoot, builtinCatalog.models)[language]);
+}
+
+export function voiceModelSupportedOnPlatform(model, platform = process.platform) {
+  return model.backend === LINUX_SYSTEM_VOICE.backend ? platform === 'linux' : platform === 'win32';
+}
+
+export function voiceRuntimes(root, model, platform = process.platform) {
   if (model.backend === 'breeze-tts' || model.backend === LINUX_SYSTEM_VOICE.backend) return [];
   if (model.backend !== 'qwen3-tts')
     return [
       {
-        python: path.join(root, '.runtime/voice-training-venv/Scripts/python.exe'),
+        python: runtimePython(root, 'voice-training-venv', platform),
         env: voiceRuntimeEnvironment(root),
       },
     ];
+  const preferredBackends = model.id === RUSSIAN_QWEN_ID ? ['cuda', 'rocm'] : ['rocm', 'cuda'];
   return [
-    ...(model.id === RUSSIAN_QWEN_ID ? [qwenGpuRuntime(root, 'cuda')] : []),
-    qwenGpuRuntime(root, 'rocm'),
+    ...(platform === 'win32' ? preferredBackends.map((backend) => qwenGpuRuntime(root, backend)) : []),
     {
       backend: 'cpu',
-      python: path.join(root, '.runtime/qwen-tts-venv/Scripts/python.exe'),
+      python: runtimePython(root, 'qwen-tts-venv', platform),
       env: {},
     },
   ].filter(Boolean);
 }
 
-export function voiceRuntime(root, model, deviceKey = 'auto') {
-  const runtimes = voiceRuntimes(root, model);
+export function voiceRuntime(root, model, deviceKey = 'auto', platform = process.platform) {
+  const runtimes = voiceRuntimes(root, model, platform);
   if (deviceKey === 'auto' || model.backend !== 'qwen3-tts') return runtimes[0];
   const runtime = runtimes.find(({ backend }) => backend === deviceKey.split(':', 1)[0]);
   if (!runtime)
@@ -203,8 +256,18 @@ export function voiceRuntime(root, model, deviceKey = 'auto') {
   return runtime;
 }
 
-export function voicePython(root, model) {
-  return voiceRuntime(root, model)?.python;
+export function compatibleVoiceDevice(root, model, deviceKey, platform = process.platform) {
+  if (deviceKey === 'auto' || deviceKey === 'cpu') return deviceKey;
+  const backend = deviceKey.split(':', 1)[0];
+  // A saved choice may belong to a previously selected engine or character.
+  if (model.backend === 'qwen3-tts')
+    return voiceRuntimes(root, model, platform).some((runtime) => runtime.backend === backend)
+      ? deviceKey : 'auto';
+  return model.backend !== 'breeze-tts' && backend === 'vulkan' ? 'auto' : deviceKey;
+}
+
+export function voicePython(root, model, platform = process.platform) {
+  return voiceRuntime(root, model, 'auto', platform)?.python;
 }
 
 /** Cross-family switches must restart Python; its dependency sets are isolated. */
@@ -232,6 +295,11 @@ export class VoiceCatalogService {
     installBreeze = installBreezeTts,
     platform = process.platform,
     systemVoice = new LinuxSystemVoice({ executable: () => linuxSystemVoiceExecutable(platform) }),
+    capriProfile = true,
+    characterId = capriProfile ? 'capri' : null,
+    characterVoiceReady = () => false,
+    characterVoicePackAvailable = () => false,
+    selectionRoot = root,
   }) {
     Object.assign(this, {
       root,
@@ -246,9 +314,12 @@ export class VoiceCatalogService {
       installBreeze,
       platform,
       systemVoice,
+      characterVoiceReady,
+      characterVoicePackAvailable,
+      capriProfile,
+      selectionRoot,
     });
-    this.models = readJson(path.join(configRoot, 'config/tts-catalog.json')).models;
-    if (platform === 'linux') this.models.push(LINUX_SYSTEM_VOICE);
+    this.setCharacter(capriProfile, selectionRoot, characterId);
     this.applying = false;
     this.task = null;
     this.controller = null;
@@ -263,16 +334,48 @@ export class VoiceCatalogService {
       lastFailure: null,
     };
   }
+  setCharacter(capriProfile, selectionRoot, characterId = capriProfile ? 'capri' : null) {
+    this.characterId = characterId;
+    this.capriProfile = capriProfile;
+    this.selectionRoot = selectionRoot;
+    this.models = capriProfile
+      ? readJson(path.join(this.configRoot, 'config/tts-catalog.json')).models
+      : [];
+    if (characterId === 'johnny') {
+      for (const language of ['en', 'ru']) {
+        const descriptor = johnnyVoiceModel(language);
+        const base = builtinCatalog.models.find(({ id }) => id === descriptor.id);
+        this.models.push({
+          id: base.id,
+          backend: base.backend,
+          name: 'Johnny Silverhand · ' + (language === 'en' ? 'Chatterbox Turbo' : 'Qwen3-TTS 1.7B'),
+          languages: [language],
+          repository: base.repository,
+          devices: base.devices,
+          voiceIdentity: 'character-adapter',
+        });
+      }
+      if (this.platform === 'win32') this.models.push(JOHNNY_STOCK_VOICE);
+    }
+    if (this.platform === 'linux') this.models.push(LINUX_SYSTEM_VOICE);
+  }
   installed(model) {
     try {
+      if (!voiceModelSupportedOnPlatform(model, this.platform)) return false;
       if (model.backend === LINUX_SYSTEM_VOICE.backend)
         return Boolean(this.systemVoice.executable());
+      if (model.voiceIdentity === 'character-adapter' || model.voiceIdentity === 'standard')
+        return this.characterVoiceReady(this.characterId, model.languages[0], model.id);
       if (model.backend === 'breeze-tts') return Boolean(installedBreezeTts(this.root));
-      const companion = readVoiceSettings(this.root, { configRoot: this.configRoot });
-      const profile = voiceDataPath(this.root, companion.profileDir);
+      const profile = companionProfileDirectory(this.root, this.configRoot);
+      if (
+        characterVoiceRemoved(this.root, model.id) &&
+        (model.id !== 'chatterbox-turbo' || !path.basename(profile).startsWith('capri-trained-'))
+      )
+        return false;
       if (
         !existsSync(path.join(profile, 'voice-profile.json')) ||
-        !existsSync(voicePython(this.root, model))
+        !existsSync(voicePython(this.root, model, this.platform))
       )
         return false;
       if (model.id === 'chatterbox-turbo') {
@@ -292,17 +395,18 @@ export class VoiceCatalogService {
     }
   }
   snapshot() {
-    const selections = readVoiceSelections(this.root, this.models);
+    const selections = readVoiceSelections(this.selectionRoot, this.models);
     if (this.platform !== 'linux') {
       for (const [language, id] of Object.entries(selections)) {
         if (id === LINUX_SYSTEM_VOICE.id) delete selections[language];
       }
     }
-    const breeze = loadBreezeProfile(this.root);
+    const breeze = this.capriProfile ? loadBreezeProfile(this.root) : null;
     return {
       schemaVersion: 1,
       platform: this.platform,
       ...this.value,
+      characterId: this.characterId,
       phase: this.applying ? 'applying' : this.value.phase,
       selections,
       russianQwenCudaReady: Boolean(qwenGpuRuntime(this.root, 'cuda')),
@@ -311,12 +415,31 @@ export class VoiceCatalogService {
       chatterboxInstallBlock: this.chatterboxInstallBlock ?? null,
       breezeSupported: this.platform === 'win32' && process.arch === 'x64',
       breezeVoice: breeze ? { name: breeze.name } : null,
-      models: this.models.map((model) => ({ ...model, installed: this.installed(model) })),
-      defaults: voiceDefaults,
+      models: this.models.map((model) => ({
+        ...model,
+        installed: this.installed(model),
+        ...(model.voiceIdentity === 'character-adapter' && {
+          packAvailable: this.platform === 'win32' &&
+            this.characterVoicePackAvailable(this.characterId, model.languages[0]),
+        }),
+      })).filter((model) => model.voiceIdentity !== 'character-adapter' || model.installed || model.packAvailable),
+      defaults:
+        this.platform === 'linux'
+          ? linuxVoiceDefaults
+          : this.capriProfile
+            ? voiceDefaults
+            : this.characterId === 'johnny'
+              ? {
+                  en: johnnyVoiceModel('en').id,
+                  ru: johnnyVoiceModel('ru').id,
+                  multilingual: JOHNNY_STOCK_VOICE.id,
+                }
+              : {},
     };
   }
   async refresh() {
-    if (this.platform === 'win32' && this.chatterboxInstallBlock === undefined)
+    if ((this.capriProfile || this.characterId === 'johnny') &&
+        this.platform === 'win32' && this.chatterboxInstallBlock === undefined)
       await Promise.resolve()
         .then(() => this.hardware())
         .then((hardware) => {
@@ -340,9 +463,9 @@ export class VoiceCatalogService {
     try {
       if (model.backend === LINUX_SYSTEM_VOICE.backend) await this.systemVoice.prepare(language);
       await this.beforeChange();
-      const languages = readVoiceSelections(this.root, this.models);
+      const languages = readVoiceSelections(this.selectionRoot, this.models);
       languages[language] = modelId;
-      writeJsonAtomic(voiceDataPath(this.root, 'data/speech/voice-selections.json'), {
+      writeJsonAtomic(voiceDataPath(this.selectionRoot, 'data/speech/voice-selections.json'), {
         schemaVersion: 1,
         languages,
       });
@@ -354,6 +477,7 @@ export class VoiceCatalogService {
     return value;
   }
   async importBreezeVoice(source) {
+    if (!this.capriProfile) throw new Error('This voice import is available for Capri.');
     if (this.busy()) throw new Error('Wait for the voice operation to finish.');
     const profile = prepareBreezeProfile(source);
     this.applying = true;
@@ -367,6 +491,9 @@ export class VoiceCatalogService {
   }
   busy() {
     return Boolean(this.applying || this.task);
+  }
+  installingAcceleration() {
+    return Boolean(this.acceleration);
   }
   diagnostics() {
     return {
@@ -389,6 +516,9 @@ export class VoiceCatalogService {
     const model = this.models.find(
       (item) => item.id === modelId && item.languages.includes(language),
     );
+    const characterAdapter = model?.voiceIdentity === 'character-adapter';
+    if (characterAdapter && !(model.backend === 'qwen3-tts' && (cuda === true || rocm === true)))
+      throw new Error('Manage character voice packs in Characters.');
     if (model?.backend === LINUX_SYSTEM_VOICE.backend)
       throw new Error('Install eSpeak NG with your Linux package manager to use the system voice.');
     if (model?.backend === 'breeze-tts') {
@@ -402,19 +532,14 @@ export class VoiceCatalogService {
     if (!model || model.backend !== 'qwen3-tts')
       throw new Error('Use Install and enable in Languages for the Chatterbox voice models.');
     if (this.platform !== 'win32') throw new Error('This voice pack uses the Windows installer.');
-    if (
-      typeof cuda !== 'boolean' ||
-      typeof rocm !== 'boolean' ||
-      (cuda && rocm) ||
-      (cuda && (modelId !== RUSSIAN_QWEN_ID || !this.installed(model)))
-    )
-      throw new Error('Install the Russian Qwen voice before adding NVIDIA acceleration.');
+    if (typeof cuda !== 'boolean' || typeof rocm !== 'boolean' || (cuda && rocm))
+      throw new Error('Select one acceleration package at a time.');
     if (rocm && !this.installed(model))
       throw new Error('Download the Qwen voice model before installing AMD ROCm acceleration.');
     const acceleration = cuda ? 'cuda' : rocm ? 'rocm' : null;
     if (this.root !== this.configRoot)
       throw new Error('Installation is unavailable in interface verification.');
-    if (modelId === RUSSIAN_QWEN_ID) {
+    if (modelId === RUSSIAN_QWEN_ID && !characterAdapter && !acceleration) {
       let included = false;
       try {
         included = voiceFilesInstalled(this.root, qwenVoiceSpec(this.configRoot, model).pack);
@@ -437,6 +562,7 @@ export class VoiceCatalogService {
     }
     const controller = new AbortController();
     this.controller = controller;
+    this.acceleration = acceleration;
     this.publish({
       phase: 'installing',
       installingModelId: modelId,
@@ -558,7 +684,7 @@ export class VoiceCatalogService {
           },
         );
         controller.signal.throwIfAborted();
-        if (!this.installed(model) || (acceleration && !qwenGpuRuntime(this.root, acceleration)))
+        if (acceleration ? !qwenGpuRuntime(this.root, acceleration) : !this.installed(model))
           throw new Error('Voice installation could not be verified.');
         this.publish({ phase: 'ready', stage: null, progress: 100, error: null });
       })
@@ -596,6 +722,7 @@ export class VoiceCatalogService {
       .finally(() => {
         this.task = null;
         this.controller = null;
+        this.acceleration = null;
         unlock();
       });
     return this.snapshot();

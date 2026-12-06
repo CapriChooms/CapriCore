@@ -37,12 +37,23 @@ const russianSounds = {
   ю: 'u',
   я: 'a',
 };
-const normalizeTitle = (title) =>
-  title.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+const spokenNumbers = new Map(
+  ['один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'].map(
+    (name, index) => [name, String(index + 1)],
+  ),
+);
+export const normalizeSteamTitle = (title) =>
+  String(title ?? '')
+    .replace(/[™®©]/gu, '')
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, ' ');
 export const romanizeSteamTitle = (title) =>
   title.toLowerCase().replace(/[а-яё]/gu, (letter) => russianSounds[letter]);
 
 function titleSounds(title) {
+  title = title.replace(/(?<=\s)\p{Script=Cyrillic}+$/u, (word) => spokenNumbers.get(word) ?? word);
   const words = title.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.map(
     (word) =>
@@ -51,15 +62,16 @@ function titleSounds(title) {
         .replace(/ph/gu, 'f')
         .replace(/c(?=[eiy])/gu, 's')
         .replace(/c/gu, 'k')
+        .replace(/([a-z])\1+/gu, '$1')
         .replace(/[aeiouy]/gu, '') || '?',
   );
 }
 
 export function matchSteamTitle(title, games) {
-  const requested = normalizeTitle(title);
+  const requested = normalizeSteamTitle(title);
   const unique = ([first, ...others]) =>
     first && others.every(({ appId }) => appId === first.appId) ? first : null;
-  const exact = games.filter((game) => normalizeTitle(game.name) === requested);
+  const exact = games.filter((game) => normalizeSteamTitle(game.name) === requested);
   if (exact.length) return unique(exact);
   // Speech recognition can write a foreign title in Cyrillic. Only accept a
   // unique match with the same word order, consonants and numbers.
@@ -69,7 +81,7 @@ export function matchSteamTitle(title, games) {
   if (consonants < 4 || (consonants < 6 && !/\d/u.test(requested))) return null;
   return unique(
     games.filter((game) => {
-      const candidate = normalizeTitle(game.name);
+      const candidate = normalizeSteamTitle(game.name);
       return (
         /[a-z]/u.test(candidate) &&
         !/[а-яё]/u.test(candidate) &&
@@ -96,9 +108,9 @@ async function readVdf(file, maxBytes) {
 export function isSteamExecutable(file) {
   return Boolean(
     file &&
-      path.isAbsolute(file) &&
-      !/^[\\/]{2}/u.test(file) &&
-      path.basename(file).toLowerCase() === 'steam.exe',
+    path.isAbsolute(file) &&
+    !/^[\\/]{2}/u.test(file) &&
+    path.basename(file).toLowerCase() === 'steam.exe',
   );
 }
 

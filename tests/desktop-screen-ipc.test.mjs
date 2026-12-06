@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 
-test('screen observation diagnostics retain one startup outcome without source identifiers', async () => {
+test('screen diagnostics retain the most recent failure even after a new observation starts', async () => {
   let now = 500;
   const handlers = new Map();
   const capturePolicy = new ScreenCapturePolicy({
@@ -28,13 +28,54 @@ test('screen observation diagnostics retain one startup outcome without source i
   });
   const [source] = await capturePolicy.discover();
   now = 600;
-  start({ sourceId: source.id });
+  const { id } = start({ sourceId: source.id });
   const diagnostics = diagnosticState(capturePolicy.diagnostics());
   assert.deepEqual(diagnostics.lastWatchStart, {
     code: 'CAPRI_SCREEN_WATCH_ARMED',
     timestampMs: 600,
   });
+  assert.deepEqual(diagnostics.lastWatchFailure, {
+    code: 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE',
+    captureStep: 'prepare',
+    captureType: 'unknown',
+    timestampMs: 500,
+  });
   assert.doesNotMatch(JSON.stringify(diagnostics), /private|window:7:0/u);
+
+  const stop = handlers.get('capri:screen-watch-stop');
+  const failure = { stage: 'capture', name: 'NotReadableError', detail: 'private device detail' };
+  stop({ id: randomUUID(), failure });
+  assert.equal(capturePolicy.diagnostics().lastWatchStart.code, 'CAPRI_SCREEN_WATCH_ARMED');
+  assert.equal(capturePolicy.capture.id, id);
+  now = 601;
+  stop({ id, failure });
+  const failed = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(capturePolicy.capture, null);
+  assert.equal(failed.lastStop.reason, 'failed');
+  assert.deepEqual(failed.lastWatchStart, {
+    code: 'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE',
+    timestampMs: 601,
+  });
+  assert.deepEqual(failed.lastWatchFailure, {
+    ...failed.lastWatchStart,
+    captureStep: 'capture',
+    captureType: 'window',
+  });
+  assert.doesNotMatch(JSON.stringify(failed), /private|window:7:0/u);
+
+  now = 700;
+  const replacement = start({ sourceId: source.id });
+  now = 701;
+  stop({ id: replacement.id, failure: { stage: 'sample', name: 'private sample error' } });
+  const sampling = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(sampling.lastWatchStart.code, 'CAPRI_SCREEN_WATCH_ARMED');
+  assert.deepEqual(sampling.lastWatchFailure, {
+    code: 'CAPRI_SCREEN_WATCH_UPDATE_FAILED',
+    captureStep: 'sample',
+    captureType: 'window',
+    timestampMs: 701,
+  });
+  assert.doesNotMatch(JSON.stringify(sampling), /private|window:7:0/u);
 });
 
 test('a delayed observation stop remains bound to its own capture ID', () => {

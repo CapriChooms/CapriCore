@@ -242,7 +242,7 @@ export class ChatGPTPlanAuth {
         connected: Boolean(p.credentials?.accessToken),
         sharing: Boolean(
           p.credentials?.scopes?.includes('chatgpt.tokens.use.direct') &&
-            p.credentials?.scopes?.includes('resource.invoke'),
+          p.credentials?.scopes?.includes('resource.invoke'),
         ),
       })),
     };

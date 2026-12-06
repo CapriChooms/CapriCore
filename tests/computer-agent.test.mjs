@@ -7,13 +7,22 @@ import { ChatService } from '../apps/desktop/chat-service.mjs';
 import { steamGameGoal, steamMilestones } from '../apps/desktop/steam-task-state.mjs';
 import { matchSteamTitle } from '../apps/desktop/steam-library.mjs';
 import { cyberpunkSteamLaunch } from '../apps/desktop/steam-game-launch.mjs';
-import { computerModeRequest, ownerAppLaunch } from '../apps/desktop/computer-mode-request.mjs';
+import {
+  computerModeRequest,
+  ownerAppLaunch,
+  ownerExecutableLaunch,
+} from '../apps/desktop/computer-mode-request.mjs';
 import { edgerunnersPages, edgerunnersTeaserRequest } from '../apps/desktop/edgerunners-teaser.mjs';
+import {
+  executableDraftIsLocal,
+  ownerExecutableLaunch as rendererExecutableLaunch,
+} from '../apps/desktop/renderer/computer-command.mjs';
 import {
   browserSearchState,
   browserPageState,
   quotedYouTubeSearch,
   explicitBrowserDestination,
+  finalBrowserSearch,
   youtubeWatchRequirement,
   youtubeWatchVerified,
   browserSearchUrl,
@@ -177,6 +186,37 @@ test('navigation accepts Chrome hiding www, while rejecting another site, port, 
     browserNavigationState(view, { ...target, navigationUrl: 'https://google.com/?q=Capri' }),
     'loading',
   );
+});
+
+test('an unfocused address cannot verify navigation or search while the visible document is stale', () => {
+  const query = 'Capri QA';
+  const url = browserSearchUrl(query, 'youtube');
+  const previous = browserSearchUrl('Previous search', 'youtube');
+  const address = { browserAddress: true, focused: false, untrustedValue: url };
+  const document = {
+    browserAddress: true,
+    browserDocumentAddress: true,
+    untrustedLabel: `${query} - YouTube`,
+    untrustedValue: previous,
+  };
+  const view = {
+    window: { windowId: 'native', untrustedTitle: `${query} - YouTube - Google Chrome` },
+    targets: [address, document],
+  };
+  const navigation = { windowId: 'native', navigationUrl: url };
+  const search = { windowId: 'native', text: query, site: 'youtube' };
+  assert.equal(browserNavigationState(view, navigation), 'loading');
+  assert.equal(browserSearchState(view, search), 'loading');
+
+  document.untrustedValue = url;
+  address.untrustedValue = new URL(url).href.replace(/^https:\/\/www\./u, '');
+  view.targets.push({ ...document, untrustedLabel: 'Previous search', untrustedValue: previous });
+  assert.equal(browserNavigationState(view, navigation), 'ready');
+  assert.equal(browserSearchState(view, search), 'ready');
+
+  view.targets[2].untrustedLabel = document.untrustedLabel;
+  assert.equal(browserNavigationState(view, navigation), 'loading');
+  assert.equal(browserSearchState(view, search), 'loading');
 });
 
 test('Netflix home verifies its browse redirect and reports login or profile selection', () => {
@@ -909,7 +949,9 @@ test('the Steam task rejects unrelated tabs, games and repeat Play, then verifie
   assert.deepEqual(planned, []);
 });
 
-async function assertSteamLaunch(goal, installedGame = null) {
+async function assertSteamLaunch(goal, installedGame = null, requestedName = 'алхими фактори') {
+  const gameTitle = installedGame?.name ?? 'Alchemy Factory';
+  const visibleTitle = gameTitle.replace(/™/gu, '');
   const actions = [];
   let state = 'before',
     revision = 0;
@@ -918,8 +960,8 @@ async function assertSteamLaunch(goal, installedGame = null) {
     if (review || state === 'running')
       return {
         action: 'finish',
-        evidence: 'Alchemy Factory is running',
-        summary: 'Launched Alchemy Factory.',
+        evidence: visibleTitle + ' is running',
+        summary: 'Launched ' + visibleTitle + '.',
       };
     return {
       action: 'click',
@@ -930,13 +972,14 @@ async function assertSteamLaunch(goal, installedGame = null) {
     };
   });
   f.agent.applications.findApplications = async (name) => {
+    if (name === requestedName) return [];
     assert.equal(name, 'Steam');
     return [{ name: 'Steam', id: 'steam', executable: 'C:\\Steam\\steam.exe' }];
   };
   if (installedGame) {
     f.agent.resolveSteamGame = async (executable, name) => {
       assert.equal(executable, 'C:\\Steam\\steam.exe');
-      assert.equal(name, 'алхими фактори');
+      assert.equal(name, requestedName);
       return installedGame;
     };
   }
@@ -953,7 +996,7 @@ async function assertSteamLaunch(goal, installedGame = null) {
       });
     if (args.action === 'observe') {
       assert.equal(args.vision, true);
-      assert.equal(f.control.session.steamGame.name, 'Alchemy Factory');
+      assert.equal(f.control.session.steamGame.name, gameTitle);
       const observationId = String(++revision);
       return {
         observationId,
@@ -961,15 +1004,15 @@ async function assertSteamLaunch(goal, installedGame = null) {
         screenAvailable: true,
         steamLibrary: {
           page: 'game',
-          gameTitle: state === 'library' ? 'Another game' : 'Alchemy Factory',
+          gameTitle: state === 'library' ? 'Another game' : visibleTitle,
           launchState: state === 'running' ? 'running' : 'ready',
         },
-        scene: state === 'running' ? 'Alchemy Factory is running' : 'Steam Library',
+        scene: state === 'running' ? visibleTitle + ' is running' : 'Steam Library',
         targets: [
           {
             targetId: 'row-' + observationId,
             steamRole: 'game_row',
-            untrustedLabel: 'Alchemy Factory',
+            untrustedLabel: visibleTitle,
           },
           { targetId: 'play-' + observationId, steamRole: 'play', untrustedLabel: 'Играть' },
         ],
@@ -977,19 +1020,40 @@ async function assertSteamLaunch(goal, installedGame = null) {
     }
     assert.equal(args.action, 'click');
     assert.equal(args.targetId, (state === 'library' ? 'row-' : 'play-') + revision);
-    actions.push(state === 'library' ? 'Alchemy Factory' : 'Играть');
+    actions.push(state === 'library' ? visibleTitle : 'Играть');
     state = state === 'library' ? 'selected' : 'running';
     return { ok: true, windowId: '42' };
   };
   const result = await f.agent.run(goal);
-  assert.equal(result.verified, true);
-  assert.deepEqual(actions, ['Steam', 'Alchemy Factory', 'Играть']);
+  assert.equal(
+    result.verified,
+    true,
+    JSON.stringify({ result, ...f.agent.diagnostics() }),
+  );
+  assert.deepEqual(actions, ['Steam', visibleTitle, 'Играть']);
 }
 
 test('a named game other than Cyberpunk is observed and launched inside Steam', async () => {
   await assertSteamLaunch(
     "Hi, Capri! Can you please use my PC, open Steam, launch Alchemy Factory for me? I'll be glad",
   );
+});
+
+test('a launch from my Steam targets the Steam library and verifies the exact game', async () => {
+  const goal = 'Launch cyberpunk 2077 from my steam.';
+  assert.deepEqual(ownerAppLaunch(goal), { name: 'Steam', single: false });
+  assert.deepEqual(steamGameGoal(goal), { name: 'Cyberpunk 2077', play: true });
+  assert.deepEqual(steamGameGoal('Open Portal 2 via my Steam library.'), {
+    name: 'Portal 2',
+    play: true,
+  });
+  assert.deepEqual(steamGameGoal('Запусти мне Portal 2 из моей библиотеки Steam.'), {
+    name: 'Portal 2',
+    play: true,
+  });
+  assert.equal(steamGameGoal('Launch Portal 2 from my Steam and open Discord.'), null);
+  assert.equal(steamGameGoal('Do not launch Portal 2 from my Steam.'), null);
+  await assertSteamLaunch(goal, { appId: '1091500', name: 'Cyberpunk 2077' }, 'Cyberpunk 2077');
 });
 
 test('a Cyrillic game title uses a unique Steam library match for playing and verifying', async () => {
@@ -1006,6 +1070,33 @@ test('a Cyrillic game title uses a unique Steam library match for playing and ve
   );
   assert.equal(matchSteamTitle('Alchemy Factori', [game]), null);
   await assertSteamLaunch('Привет, используй пк и запусти алхими фактори из стима, пж', game);
+});
+
+test('a spoken launch with the Johnny address finds an installed Steam game without an app shortcut', async () => {
+  const goal = 'Джони, запусти мне Хеллдайверс два.';
+  assert.deepEqual(computerModeRequest(goal, { fullComputerAccess: true }), {
+    enabled: true,
+    run: true,
+  });
+  assert.equal(computerModeRequest(goal), null);
+  assert.equal(
+    computerModeRequest('Джони, не запускай мне Хеллдайверс два.', { fullComputerAccess: true }),
+    null,
+  );
+  assert.deepEqual(ownerAppLaunch('Джони, запусти мне саундклауд.'), {
+    name: 'саундклауд',
+    single: true,
+  });
+  const game = { appId: '553850', name: 'HELLDIVERS™ 2', installed: true };
+  const editions = [game, { appId: '394510', name: 'HELLDIVERS™ Dive Harder Edition' }];
+  assert.equal(matchSteamTitle('Хеллдайверс два', editions), game);
+  assert.equal(matchSteamTitle('HELLDIVERS 2', editions), game);
+  assert.equal(matchSteamTitle('Хеллдайверс три', editions), null);
+  assert.equal(
+    matchSteamTitle('Хеллдайверс два', [...editions, { appId: '44', name: 'Heldivers 2' }]),
+    null,
+  );
+  await assertSteamLaunch(goal, game, 'Хеллдайверс два');
 });
 
 test('an import cannot report success while its modal file picker is still open', async () => {
@@ -1491,6 +1582,217 @@ test('explicit computer task mode waits for the model and persists the actual re
   assert.equal(events.at(-1).assistant.computerTask.status, 'completed');
 });
 
+test('a direct addressed game launch reaches the computer task while web search is enabled', async () => {
+  const goal = 'Джони, запусти мне Хеллдайверс два.';
+  const records = new Map(),
+    events = [];
+  const service = new ChatService({
+    gatewayUrl: 'http://127.0.0.1:1234',
+    agentId: 'capri',
+    store: {
+      snapshot: () => [...records.values()],
+      put: (item) => records.set(item.id, structuredClone(item)),
+    },
+    interfaceState: () => ({
+      fullComputerAccess: true,
+      computerSkillEnabled: true,
+      activeSkills: new Set(['capri.computer', 'capri.web-search']),
+      languages: { conversation: 'ru' },
+    }),
+    computerTask: async (actual) => {
+      assert.equal(actual, goal);
+      return { status: 'completed', steps: 3, summary: 'Игра запущена.' };
+    },
+    selectComputerTool: async (actual, { required }) => {
+      assert.equal(actual, goal);
+      assert.equal(required, true);
+      return true;
+    },
+    selectWebSearch: async () => assert.fail('A local game launch is not a web-search turn'),
+    fetchImpl: async () => assert.fail('The actionable turn should reach the computer skill'),
+    token: () => 'fixture',
+    persona: () => 'Johnny',
+  });
+  await service.send(
+    { id: '11111111-1111-4111-8111-111111111112', text: goal, internet: true },
+    (event) => events.push(event),
+  );
+  assert.equal(events.at(-1).type, 'turn.completed', JSON.stringify(events.at(-1)));
+  assert.equal(events.at(-1).assistant.text, 'Игра запущена.');
+  assert.equal(events.at(-1).assistant.computerTask.status, 'completed');
+});
+
+const localExecutable = String.raw`C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD.exe`;
+const byPathGoal = `Выполни запуск FSD действуя по пути: ${localExecutable}`;
+
+test('an owner executable request preserves the exact path and accepts no appended action', () => {
+  assert.equal(ownerExecutableLaunch, rendererExecutableLaunch);
+  assert.equal(executableDraftIsLocal(byPathGoal, { platform: 'win32', coding: false }), true);
+  assert.equal(executableDraftIsLocal(byPathGoal, { platform: 'win32', coding: true }), false);
+  assert.equal(executableDraftIsLocal(byPathGoal, { platform: 'darwin', coding: false }), false);
+  assert.equal(ownerExecutableLaunch(byPathGoal), localExecutable);
+  assert.equal(ownerExecutableLaunch(`Can you launch "${localExecutable}"?`), localExecutable);
+  const unicode = String.raw`D:\Программы\Тестовая папка\K.exe`;
+  assert.equal(ownerExecutableLaunch(`Джони, запусти «${unicode}».`), unicode);
+  assert.deepEqual(computerModeRequest(byPathGoal, { fullComputerAccess: true }), {
+    enabled: true,
+    run: true,
+  });
+  assert.equal(computerModeRequest(byPathGoal), null);
+  for (const unsafe of [
+    `Launch "${localExecutable}" -server`,
+    `Launch ${localExecutable} & calc.exe`,
+    `Launch ${localExecutable} then close it`,
+    `Do not launch ${localExecutable}`,
+    `Read the note: "Launch ${localExecutable}"`,
+    `Run as administrator: ${localExecutable}`,
+    `Launch as administrator using the path: ${localExecutable}`,
+    `Выполни запуск от имени администратора по пути: ${localExecutable}`,
+    String.raw`Launch \\nas\public\app.exe`,
+    String.raw`Launch \\?\C:\Programs\app.exe`,
+    String.raw`Launch C:\Programs\..\app.exe`,
+    String.raw`Launch Programs\app.exe`,
+    String.raw`Launch C:\Programs\app.exe:other.exe`,
+    String.raw`Open C:\Tools\game.lnk`,
+    'Open https://example.com/app.exe',
+  ]) {
+    assert.equal(ownerExecutableLaunch(unsafe), null, unsafe);
+    assert.equal(executableDraftIsLocal(unsafe, { platform: 'win32', coding: false }), false, unsafe);
+  }
+});
+
+test('an explicit executable route dispatches one existing catalog action and requires a window receipt', async () => {
+  const f = fixture(() => assert.fail('Exact path launches do not need a model plan'));
+  const deliveries = [];
+  let windowVerified = true;
+  f.control.requireSession = () => assert.ok(f.control.session);
+  f.agent.applications.execute = async (_id, args, _approvals, signal) => {
+    signal.throwIfAborted();
+    deliveries.push(args);
+    return { ok: true, launched: true, windowVerified };
+  };
+  assert.equal((await f.agent.run(byPathGoal)).verified, true);
+  windowVerified = false;
+  assert.deepEqual(await f.agent.run(byPathGoal), {
+    ok: false,
+    status: 'incomplete',
+    steps: 1,
+    summary: 'Launch was requested. The application window has not been verified yet.',
+  });
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(f.agent.run(byPathGoal, { signal: cancelled.signal }), { name: 'AbortError' });
+  assert.equal(deliveries.length, 2);
+  assert.deepEqual(deliveries[0], { action: 'launch_executable', executable: localExecutable });
+  assert.deepEqual(deliveries[1], deliveries[0]);
+  assert.deepEqual(f.calls, []);
+  assert.equal(JSON.stringify(f.agent.diagnostics()).includes(localExecutable), false);
+});
+
+test('a local executable launch is never sent to the model or web before existing desktop permission', async () => {
+  let fullComputerAccess = false;
+  const records = new Map(),
+    events = [],
+    delivered = [];
+  const service = new ChatService({
+    gatewayUrl: 'http://127.0.0.1:1234',
+    agentId: 'capri',
+    store: {
+      snapshot: () => [...records.values()],
+      put: (item) => records.set(item.id, structuredClone(item)),
+    },
+    interfaceState: () => ({
+      fullComputerAccess,
+      computerSkillEnabled: true,
+      activeSkills: new Set(['capri.computer', 'capri.web-search']),
+      languages: { conversation: 'ru' },
+    }),
+    computerTask: async (actual) => {
+      delivered.push(actual);
+      return { status: 'completed', steps: 1, summary: 'Приложение открыто.' };
+    },
+    selectComputerTool: () => assert.fail('Exact local path requires no semantic tool selection'),
+    selectWebSearch: () => assert.fail('Local paths must stay off the web'),
+    prepareModel: () => assert.fail('Exact local path requires no model preparation'),
+    fetchImpl: () => assert.fail('Exact local path requires no conversational model'),
+    token: () => 'fixture',
+    persona: () => 'Johnny',
+  });
+  const send = (suffix) =>
+    service.send(
+      { id: '11111111-1111-4111-8111-11111111111' + suffix, text: byPathGoal, internet: true },
+      (event) => events.push(event),
+    );
+  await send('3');
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.computerTask, undefined);
+  assert.deepEqual(delivered, []);
+  fullComputerAccess = true;
+  await send('4');
+  assert.equal(events.at(-1).type, 'turn.completed', JSON.stringify(events.at(-1)));
+  assert.equal(events.at(-1).assistant.computerTask.status, 'completed');
+  assert.deepEqual(delivered, [byPathGoal]);
+});
+
+test('a File access launch works with Full access off while explicit Full mode uses the existing computer task', async () => {
+  const events = [], launches = [], fullTasks = [];
+  const activeSkills = new Set(['capri.files', 'capri.web-search']);
+  const records = new Map();
+  let computerSkillSupported = true;
+  const service = new ChatService({
+    gatewayUrl: 'http://127.0.0.1:1234',
+    agentId: 'capri',
+    store: {
+      snapshot: () => [...records.values()],
+      put: (item) => records.set(item.id, structuredClone(item)),
+    },
+    interfaceState: () => ({
+      fullComputerAccess: false,
+      computerSkillEnabled: computerSkillSupported,
+      computerSkillSupported,
+      activeSkills,
+    }),
+    localFileLaunch: async (input, executable, signal) => {
+      signal.throwIfAborted();
+      launches.push(executable);
+      assert.equal(input.text, byPathGoal);
+      return { status: 'opened' };
+    },
+    computerTask: async (goal) => {
+      fullTasks.push(goal);
+      return { status: 'completed', steps: 1, summary: 'Full task receipt.' };
+    },
+    prepareModel: () => assert.fail('Exact launch does not need a model'),
+    selectWebSearch: () => assert.fail('Do not search for local paths'),
+    fetchImpl: () => assert.fail('Do not send local paths to the gateway'),
+    token: () => 'fixture',
+    persona: () => 'Johnny',
+  });
+  const send = (suffix, options = {}) =>
+    service.send(
+      { id: '11111111-1111-4111-8111-11111111111' + suffix, text: byPathGoal, internet: true, ...options },
+      (event) => events.push(event),
+    );
+  await send('5');
+  assert.equal(events.at(-1).assistant.computerTask.status, 'completed');
+  assert.deepEqual(launches, [localExecutable]);
+  assert.deepEqual(fullTasks, []);
+  await send('6', { mode: 'computer' });
+  assert.deepEqual(fullTasks, [byPathGoal]);
+  assert.deepEqual(launches, [localExecutable]);
+  activeSkills.delete('capri.files');
+  await send('7');
+  assert.equal(events.at(-1).assistant.text, 'Enable File access in Settings first.');
+  assert.deepEqual(launches, [localExecutable]);
+  activeSkills.add('capri.files');
+  computerSkillSupported = false;
+  service.localFileLaunch = null;
+  await send('8');
+  assert.equal(events.at(-1).assistant.text, 'Computer control is unavailable.');
+  assert.deepEqual(launches, [localExecutable]);
+  assert.deepEqual(fullTasks, [byPathGoal]);
+});
+
 test('invented Chrome titles are discarded; a sole verified window can resolve selection without repeating input', async () => {
   const requests = [];
   const f = fixture(async (ctx, { review }) =>
@@ -1910,6 +2212,151 @@ test('YouTube entry offers the default browser and the official address as a sin
   assert.deepEqual(properties.url.enum, [home]);
 });
 
+async function verifyYouTubeVideoRecommendation(feedDisabled) {
+  const home = 'https://www.youtube.com/';
+  const search = browserSearchUrl('обзоры игр', 'youtube');
+  const title = 'How games draw a night sky';
+  const video = home + 'watch?v=19gameVideo';
+  const expectedPages = feedDisabled ? [home, search] : [home];
+  const visited = [];
+  let videoObservations = 0;
+  const plan = async () => assert.fail('This feed request does not need a model action');
+  plan.outline = plan;
+  const f = fixture(plan);
+  const observe = f.control.execute.bind(f.control);
+  f.control.execute = async (args, signal) => {
+    assert.deepEqual(args, { action: 'observe', vision: false });
+    const result = await observe(args, signal);
+    const page = visited.at(-1);
+    result.window = {
+      windowId: 'native-chrome',
+      untrustedTitle: page === search ? 'обзоры игр - YouTube' : page ? 'YouTube' : 'New Tab',
+    };
+    const link = (untrustedLabel, untrustedValue, flags = {}) => ({
+      targetId: untrustedLabel,
+      role: 'ControlType.Hyperlink',
+      pageContent: true,
+      untrustedLabel,
+      untrustedValue,
+      ...flags,
+    });
+    if (!page) result.targets = [];
+    else if (feedDisabled && page === home) {
+      result.targets = [
+        { browserAddress: true, untrustedValue: page },
+        { pageContent: true, untrustedLabel: 'Your YouTube history is off' },
+      ];
+    } else {
+      videoObservations++;
+      result.targets = [
+        { browserAddress: true, untrustedValue: page },
+        link('Unrelated host', 'https://example.com/watch?v=19gameVideo'),
+        link('Invented title', video, { source: 'vision' }),
+        link('Watch', home + 'watch?v=abgeneric23'),
+        link(title, video + '&list=playlist'),
+      ];
+    }
+    return result;
+  };
+  f.agent.applications.execute = async (_id, args) => {
+    assert.deepEqual(args, {
+      action: 'open_url',
+      query: 'Default browser',
+      url: expectedPages[visited.length],
+    });
+    visited.push(args.url);
+    return { ok: true, navigationRequested: true, windowId: 'native-chrome' };
+  };
+
+  const result = await f.agent.run('Открой ютубчик и найди там что-нибудь годное.');
+  assert.equal(result.verified, true);
+  assert.equal(result.steps, expectedPages.length);
+  assert.deepEqual(visited, expectedPages);
+  assert.equal(videoObservations, 2);
+  assert.match(result.summary, new RegExp(title));
+  assert(result.summary.endsWith(video));
+}
+
+test('open-ended YouTube discovery verifies a video from the home feed', () =>
+  verifyYouTubeVideoRecommendation(false));
+test('open-ended YouTube discovery falls back to YouTube search when the feed is disabled', () =>
+  verifyYouTubeVideoRecommendation(true));
+
+test('the reported YouTube request waits for the real results document and verifies its video links', async () => {
+  const home = 'https://www.youtube.com/';
+  const search = browserSearchUrl('video game reviews', 'youtube');
+  const previousWatch = home + 'watch?v=previous123';
+  const videos = [
+    { title: 'How games draw a night sky', url: home + 'watch?v=19gameVideo' },
+    { title: 'Exploring open-world level design', url: home + 'watch?v=openWorld12' },
+  ];
+  for (const failedLoad of [false, true]) {
+    const visited = [];
+    let resultObservations = 0;
+    const f = fixture(async () => assert.fail('The recommendation request has a dedicated route'));
+    f.control.execute = async (args) => {
+      assert.equal(args.action, 'observe');
+      const location = visited.at(-1);
+      const window = { windowId: 'native-chrome', browserExecutable: 'chrome.exe' };
+      if (!location) return { window: { ...window, untrustedTitle: 'New Tab' }, targets: [] };
+      if (location === home)
+        return {
+          window: { ...window, untrustedTitle: 'YouTube' },
+          targets: [
+            { browserAddress: true, untrustedValue: home },
+            { pageContent: true, untrustedLabel: 'Your YouTube history is off' },
+          ],
+        };
+
+      resultObservations++;
+      const ready = resultObservations >= 3 && !failedLoad;
+      const title = ready ? 'video game reviews - YouTube' : 'YouTube';
+      const currentDocument = resultObservations === 2 ? previousWatch : search;
+      return {
+        window: { ...window, untrustedTitle: `${title} - Google Chrome` },
+        targets: [
+          {
+            browserAddress: true,
+            focused: ready,
+            untrustedValue: ready ? search.replaceAll('%20', '+') : search,
+          },
+          {
+            browserAddress: true,
+            browserDocumentAddress: true,
+            untrustedLabel: title,
+            untrustedValue: currentDocument,
+          },
+          ...(failedLoad ? [{ untrustedLabel: 'ERR_CONNECTION_RESET' }] : []),
+          ...videos.map(({ title, url }) => ({
+            role: 'ControlType.Hyperlink',
+            pageContent: true,
+            untrustedLabel: title,
+            untrustedValue: url,
+          })),
+        ],
+      };
+    };
+    f.agent.applications.execute = async (_id, args) => {
+      assert.equal(args.action, 'open_url');
+      assert.equal(args.query, 'Default browser');
+      visited.push(args.url);
+      return { ok: true, navigationRequested: true, windowVerified: false };
+    };
+    const result = await f.agent.run('Find some good videos to watch on yt.');
+    assert.deepEqual(visited, [home, search]);
+    if (failedLoad) {
+      assert.equal(result.status, 'needs_user');
+      assert.match(result.summary, /could not verify that the results loaded/u);
+      assert.equal(f.agent.lastOutcome.reason, 'youtube_recommendation_results_unverified');
+    } else {
+      assert.equal(result.status, 'completed');
+      assert.equal(result.verified, true);
+      assert.equal(resultObservations, 4, 'wait for document/title and then check the videos again');
+      for (const video of videos) assert.ok(result.summary.includes(video.url));
+    }
+  }
+});
+
 test('review accepts a list of observed video titles and rejects a list with an invented title', async () => {
   const titles = ['Why rivers meander', 'A tour of the night sky'];
   let answer = titles.join('; ');
@@ -1998,6 +2445,33 @@ test('a direct browser request never discards another requested action or URL cr
     explicitBrowserDestination('Open Chrome and visit https://name:password@example.com/.'),
     null,
   );
+  const musicSite = 'Open Chrome and visit https://soundcloud.com/';
+  assert.deepEqual(computerModeRequest(musicSite, { fullComputerAccess: true }), {
+    enabled: true,
+    run: true,
+  });
+  assert.equal(computerModeRequest(musicSite), null);
+  assert.equal(
+    computerModeRequest('Open Chrome and visit https://name:password@example.com/.', {
+      fullComputerAccess: true,
+    }),
+    null,
+  );
+});
+
+test('a search result is terminal only when the owner requested that exact final surface', () => {
+  assert.deepEqual(finalBrowserSearch('Open Chrome and search Google for CSS Grid. Leave the Google results open.'), {
+    browser: 'Chrome', site: 'google', query: 'CSS Grid',
+  });
+  assert.deepEqual(finalBrowserSearch('Open Edge then search YouTube for "jazz and blues". Keep the results visible.'), {
+    browser: 'Edge', site: 'youtube', query: 'jazz and blues',
+  });
+  for (const command of [
+    'Open Chrome and search Google for CSS Grid, then open the first result. Leave the results open.',
+    'Open Chrome and search Google for "CSS Grid". Leave the YouTube results open.',
+    'Open Chrome and search Google for CSS Grid. Leave the results open. Copy the first link.',
+    'Do not open Chrome and search Google for CSS Grid. Leave the results open.',
+  ]) assert.equal(finalBrowserSearch(command), null, command);
 });
 
 test('a related music video or an unverified publisher cannot satisfy the requested teaser', () => {

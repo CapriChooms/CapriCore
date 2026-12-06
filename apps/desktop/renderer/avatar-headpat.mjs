@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { avatarFacePose } from './avatar-face-rig.mjs';
 import { AvatarMouthLayer } from './avatar-mouth.mjs';
+import { isMannequinArt, mannequinFaceLayout } from './mannequin-face.mjs';
 
 const expressions = {
   affectionate: 'idle-laughing',
@@ -31,7 +32,9 @@ export class AvatarHeadpat {
   }
 
   setFace(sprite, frameId, tone) {
-    if (!avatarFacePose(frameId) || !Object.hasOwn(expressions, tone)) return false;
+    const mannequin = isMannequinArt(sprite.currentSrc || sprite.src);
+    const pose = mannequin ? mannequinFaceLayout(frameId) : avatarFacePose(frameId);
+    if (!pose || (mannequin && pose[3]) || !Object.hasOwn(expressions, tone)) return false;
     if (sprite !== this.sprite) {
       this.clear();
       this.sprite = sprite;
@@ -84,6 +87,7 @@ export class AvatarHeadpat {
   clear() {
     const faceVisible = Boolean(this.frameId);
     clearTimeout(this.timer);
+    this.layer?.dispose();
     this.layer?.canvas.remove();
     this.hearts?.remove();
     this.layer = this.sprite = this.hearts = null;

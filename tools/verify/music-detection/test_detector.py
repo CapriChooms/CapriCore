@@ -145,11 +145,28 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result["tempo"], 0)
         self.assertEqual(result["tempoConfidence"], 0)
         self.assertEqual(result["beatPhase"], 0)
+        self.assertEqual(result["activityScore"], 0)
         self.assertEqual(len(self.classifier.scores), 3)
         self.classifier.reset()
         self.assertEqual(len(self.classifier.samples), 0)
         self.assertEqual(len(self.classifier.scores), 0)
         self.assertEqual(len(self.classifier.tempo.onsets), 0)
+
+    def test_activity_compares_existing_genre_and_mood_tags(self):
+        logits = np.full((1, 521), -12, dtype=np.float32)
+        original = self.classifier.session
+        self.classifier.session = SimpleNamespace(run=lambda *_: [logits])
+        tone = np.sin(np.arange(8000, dtype=np.float32) * 0.1) * 0.04
+        try:
+            for indexes, sign in ((self.classifier.active_music, 1), (self.classifier.calm_music, -1)):
+                self.classifier.reset()
+                logits.fill(-12)
+                logits[0, indexes[0]] = 12
+                self.classifier.process(packet(0, tone))
+                result = self.classifier.process(packet(1, tone))
+                self.assertGreater(sign * result['activityScore'], 0.99)
+        finally:
+            self.classifier.session = original
 
     def test_quiet_playback_is_boosted_for_inference_but_not_for_activity(self):
         inputs = []

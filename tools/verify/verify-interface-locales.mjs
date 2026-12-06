@@ -7,14 +7,18 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import {
   INTERFACE_LOCALES,
+  characterUiText,
   uiText,
   displayLanguage,
 } from '../../apps/desktop/interface-translations.mjs';
 import { WORKFLOW_ACTION_LABELS } from '../../apps/desktop/renderer/workflows-panel.mjs';
+import { NIGHT_CITY_SLANG } from '../../apps/desktop/language-lexicon.mjs';
+const windows = process.platform === 'win32';
+const settingsText = (key, locale) => characterUiText(key, locale, 'Capri');
 const parent = path.join(root, '.runtime/interface-locales-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'ui-')),
@@ -111,10 +115,12 @@ try {
   const installedVersion = await versionLabel.textContent();
   assert.match(installedVersion, /^v?\d+\.\d+\.\d+/u);
   controls = await settingsView(application, 'languages');
-  await controls.evaluate((steps) => {
-    document.getElementById('workflow-json').value = JSON.stringify(steps);
-    document.getElementById('workflow-edit').click();
-  }, workflowFixture);
+  if (windows) {
+    await controls.evaluate((steps) => {
+      document.getElementById('workflow-json').value = JSON.stringify(steps);
+      document.getElementById('workflow-edit').click();
+    }, workflowFixture);
+  }
   await page.evaluate(() => window.capri.send({ id: crypto.randomUUID(), text: 'Languages' }));
   await page.evaluate(() => {
     const data = document.createElement('p');
@@ -209,6 +215,8 @@ try {
       ['label[for="models-idle-timeout"]', 'Idle timeout (minutes)'],
       ['#settings-group-skills > span', 'Skills'],
       ['#model-device-npu-advanced summary', 'Advanced NPU setup'],
+      ['label[for="holiday-light-mode"]', 'Holiday light mode'],
+      ['#voice-replay-card > h3', 'Reply audio cache'],
     ])
       assert.equal(
         (await controls.locator(selector).textContent()).replace(/\s+/g, ' ').trim(),
@@ -220,27 +228,43 @@ try {
       displayLanguage('en', locale.id),
     );
     assert.deepEqual(
-      await controls.locator('#workflow-steps .workflow-action-label').allTextContents(),
-      workflowFixture.map((step) => uiText(WORKFLOW_ACTION_LABELS[step.action], locale.id)),
-      locale.id + ': translated workflow action labels',
+      await controls.locator('#abbreviation-slang dt').allTextContents(),
+      NIGHT_CITY_SLANG.map(({ term }) => term),
     );
     assert.deepEqual(
-      await controls.locator('#workflow-steps p [data-untranslated]').allTextContents(),
-      ['Open', 'Settings', 'CTRL + A', '-120', 'Menu'],
-      locale.id + ': owner targets remain data',
+      await controls.locator('#abbreviation-slang dd').allTextContents(),
+      NIGHT_CITY_SLANG.map(({ meaning: [description] }) => uiText(description, locale.id)),
+      locale.id + ': slang definitions',
     );
-    assert.deepEqual(
-      JSON.parse(await controls.locator('#workflow-json').inputValue()),
-      workflowFixture,
-      locale.id + ': workflow protocol remains unchanged',
+    assert.equal(
+      await controls.locator('#abbreviation-language option[value="en"]').textContent(),
+      displayLanguage('en', locale.id),
+      locale.id + ': dictionary language name',
     );
+    if (windows) {
+      assert.deepEqual(
+        await controls.locator('#workflow-steps .workflow-action-label').allTextContents(),
+        workflowFixture.map((step) => uiText(WORKFLOW_ACTION_LABELS[step.action], locale.id)),
+        locale.id + ': translated workflow action labels',
+      );
+      assert.deepEqual(
+        await controls.locator('#workflow-steps p [data-untranslated]').allTextContents(),
+        ['Open', 'Settings', 'CTRL + A', '-120', 'Menu'],
+        locale.id + ': owner targets remain data',
+      );
+      assert.deepEqual(
+        JSON.parse(await controls.locator('#workflow-json').inputValue()),
+        workflowFixture,
+        locale.id + ': workflow protocol remains unchanged',
+      );
+    }
     const help =
       'Choose the language of Capri’s replies. Your conversation and memory stay shared when languages change. The interface language is separate.';
     assert.equal(
       (await controls.locator('#language-panel .settings-help').first().textContent())
         .replace(/\s+/g, ' ')
         .trim(),
-      uiText(help, locale.id),
+      settingsText(help, locale.id),
     );
     assert.equal(
       await page.locator('#message').getAttribute('placeholder'),
@@ -318,11 +342,12 @@ try {
       await controls.screenshot({ path: file, animations: 'disabled' });
       report.screenshots.push(file);
       for (const section of ['knowledge', 'workflows', 'user-tools']) {
+        if (await controls.locator(`[data-section="${section}"]`).isDisabled()) continue;
         await settingsView(application, section);
         if (locale.id === 'pt-BR') {
           const skill = SKILL_BY_SECTION[section];
           const description = await controls.locator('#skill-settings-description').textContent();
-          assert.equal(description, uiText(skill.description, locale.id));
+          assert.equal(description, settingsText(skill.description, locale.id));
           assert.notEqual(description, skill.description);
         }
         const panelId = section === 'knowledge' ? 'knowledge' : section;
@@ -380,9 +405,6 @@ try {
   await application?.close();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  writeFileSync(
-    path.join(root, 'logs/interface-locales-verification.json'),
-    JSON.stringify(report, null, 2),
-  );
+  writeFileSync(path.join(folder, 'report.json'), JSON.stringify(report, null, 2));
 }
 console.log(JSON.stringify(report));

@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { skillPreferences } from '../../packages/skills/src/settings-catalog.mjs';
 
@@ -146,10 +146,10 @@ try {
     if (message.text().startsWith('Capri screen startup failed:'))
       processLog.push(message.text() + '\n');
   });
-  const waitState = async (predicate, timeout = 30000, target = page) => {
+  const waitState = async (predicate, timeout = 30000) => {
     const until = Date.now() + timeout;
     while (Date.now() < until) {
-      const state = await target.evaluate(() => window.capri.bootstrap());
+      const state = await companion.evaluate(() => window.capri.bootstrap());
       if (predicate(state)) return state;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -160,8 +160,6 @@ try {
       ({ messages }) =>
         messages.filter(({ role, status }) => role === 'assistant' && status === 'complete')
           .length >= count,
-      30000,
-      companion,
     );
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await companion.evaluate(() => {
@@ -307,7 +305,10 @@ try {
     await companion.waitForSelector('#screen-indicator:not([hidden])');
     assert.equal(await companion.locator('#screen-indicator').getAttribute('aria-pressed'), 'true');
     assert.equal(await companion.locator('#screen-indicator').isVisible(), true);
-    await waitState((state) => Boolean(state.screenObservation.lastAnalysedAt));
+    await waitState(
+      (state) => Boolean(state.screenObservation.lastAnalysedAt),
+      real ? 55000 : 30000,
+    );
     report.firstDescriptionMs = Math.round(performance.now() - observationStarted);
     assert.equal(
       await page.evaluate(async () => {
@@ -352,9 +353,10 @@ try {
     report.foregroundObservationCue = true;
     await waitForReplies(1);
     assert.equal(requests.length, 1);
-    assert.match(requests[0].messages.at(-1).content, /Read-only screen observation/);
+    assert.equal(requests[0].messages.at(-1).content, 'What can you see in the selected window?');
+    assert.match(requests[0].capriTurnContext, /Read-only screen observation/);
     if (!real) {
-      assert.match(requests[0].messages.at(-1).content, /fresh green/i);
+      assert.match(requests[0].capriTurnContext, /fresh green/i);
       assert.equal(analyses, 2, 'Every ordinary foreground request needs a new screen analysis');
       assert.notEqual(
         screenFrames[0],
@@ -378,10 +380,11 @@ try {
           "document.body.style.background='purple'; document.body.innerHTML='<h1>FRESH SECOND QUESTION</h1>';",
         ),
     );
-    await companion.locator('#message').fill('Look at my screen again. What changed?');
+    await companion.locator('#message').fill('Okay, what about now?');
     await companion.locator('#message').press('Enter');
     await waitForReplies(2);
     assert.equal(requests.length, 2);
+    assert.match(requests[1].capriTurnContext, /Read-only screen observation/);
     if (!real) {
       assert.equal(analyses, 3, 'A second question must bypass the background interval');
       assert.notEqual(screenFrames[1], screenFrames[2], 'Every question must capture new pixels');
@@ -389,12 +392,12 @@ try {
     report.consecutiveQuestionsCaptureFreshPixels = true;
     if (!real) {
       rejectForegroundFrame = true;
-      await companion.locator('#message').fill('Can we keep chatting?');
+      await companion.locator('#message').fill('What can you see on my screen now?');
       await companion.locator('#message').press('Enter');
-      await waitForReplies(3);
-      assert.equal(requests.length, 3);
-      assert.match(requests[2].messages.at(-1).content, /Data: null/);
-      assert.doesNotMatch(requests[2].messages.at(-1).content, /fresh green/i);
+      const { messages } = await waitForReplies(3);
+      assert.equal(requests.length, 2);
+      assert.equal(analyses, 4, 'The fixture must exercise an actual failed foreground analysis');
+      assert.equal(messages.findLast(({ role }) => role === 'assistant').text, 'Screen analysis failed');
       assert.equal(
         (await companion.evaluate(() => window.capri.bootstrap())).screenObservation.active,
         true,
@@ -497,16 +500,15 @@ try {
   const settingsPage = application?.windows().find((p) => p.url().endsWith('/settings.html'));
   report.screenForm = await settingsPage
     ?.evaluate(() => ({
-      text: document.getElementById('screen-panel')?.innerText,
+      status: document.getElementById('screen-watch-status')?.textContent,
       startDisabled: document.getElementById('screen-watch-start')?.disabled,
-      source: document.getElementById('screen-source')?.value,
     }))
     .catch(() => null);
   const page = application?.windows()[0];
   if (page && !monitor) {
     report.ui = await page
       .evaluate(async () => ({
-        snapshot: await window.capri.bootstrap(),
+        screenObservation: (await window.capri.bootstrap()).screenObservation,
         notice: document.getElementById('notice').textContent,
       }))
       .catch(() => null);

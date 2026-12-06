@@ -8,6 +8,9 @@ import numpy as np
 from .alignment import remove_wake_prefix
 
 
+PRE_ROLL_SAMPLES = 12800  # 800 ms at the fixed 16 kHz capture rate.
+
+
 class RecognitionSession:
     def __init__(self, vad, session_id, config, queue, emit):
         self.vad, self.session_id, self.queue, self.emit = vad, session_id, queue, emit
@@ -15,6 +18,7 @@ class RecognitionSession:
         self.alive = True
         self.active = False
         self.wake_enabled = config.get('wakeWord', {}).get('enabled', False)
+        self.wake_character = config.get('wakeCharacter', 'capri')
         self.attention = not self.wake_enabled
         self.max_seconds = config['maxUtteranceSeconds']
         self.max_samples = int((self.max_seconds + max(4, config.get('trailingSilenceSeconds', 1.0) + 2)) * 16000)
@@ -23,6 +27,7 @@ class RecognitionSession:
         self.pcm = None
         self.start = 0
         self.turn_start = None
+        self.current_speech_end = self.recognized_speech_end = 0
         self.received_samples, self.next_activity = 0, 0
         self.history = deque()
         self.vad_offset, self.pending_vad = 0, None
@@ -44,10 +49,13 @@ class RecognitionSession:
             self.max_samples = int((self.max_seconds + max(4, seconds + 2)) * 16000)
             self.pending_vad = None
 
+    def audio_start(self, start):
+        # A soft address before a pause can precede VAD detection by most of a
+        # second. A prior completed utterance must never reenter this turn.
+        return max(self.vad_offset, self.recognized_speech_end, start - PRE_ROLL_SAMPLES)
+
     def audio(self, start, end):
-        # VAD onset can lag a quiet first consonant or a short name. Preserve
-        # 400ms before it and a small real tail instead of cropping those words.
-        start = max(self.vad_offset, start - 6400)
+        start = self.audio_start(start)
         end = min(self.received_samples, end + 2400)
         parts = [chunk[max(0, start - offset):min(len(chunk), end - offset)]
                  for offset, chunk in self.history if offset < end and offset + len(chunk) > start]
@@ -74,6 +82,7 @@ class RecognitionSession:
         self.pcm = None
         self.turn_start = None
         self.start = self.received_samples
+        self.current_speech_end = self.received_samples
         self.probes, self.last_probe, self.next_activity = 0, 0, 0
         self.wake_end_sample = None
         self.history.clear()
@@ -103,7 +112,7 @@ class RecognitionSession:
                 self.vad.flush()
             active = self.vad.is_speech_detected() and not finish
             if active and self.turn_start is None:
-                self.turn_start = max(self.vad_offset, self.received_samples - len(pcm) - 6400)
+                self.turn_start = self.audio_start(self.received_samples - len(pcm))
             if (self.turn_start is not None and (active or not self.vad.empty()) and
                     self.received_samples - self.turn_start > self.max_samples):
                 self.discard_turn()
@@ -121,13 +130,15 @@ class RecognitionSession:
                 segment = self.vad.front
                 start = segment.start + self.vad_offset
                 if (len(segment.samples) > self.max_samples or
-                        (self.history and max(self.vad_offset, start - 6400) < self.history[0][0])):
+                        (self.history and self.audio_start(start) < self.history[0][0])):
                     self.discard_turn()
                     return
-                start, audio = self.audio(start, start + len(segment.samples))
+                end = start + len(segment.samples)
+                start, audio = self.audio(start, end)
                 self.vad.pop()
                 if not len(audio):
                     continue
+                self.current_speech_end = max(self.current_speech_end, end)
                 if self.pcm is None:
                     self.start, self.pcm = start, audio
                     self.turn_start = start
@@ -179,6 +190,7 @@ class RecognitionSession:
                 text = result['text']
             self.pcm = None
             self.turn_start = None
+            self.recognized_speech_end = self.current_speech_end
             self.wake_end_sample = None
             self.utterance += 1
             self.revision += 1
@@ -278,7 +290,10 @@ class RecognitionQueue:
                 addressed = session.attention
             started = time.perf_counter()
             if len(audio):
-                result = self.get_recognizer().recognize(audio, wake=kind == 'wake', addressed=addressed)
+                options = {'wake': kind == 'wake', 'addressed': addressed}
+                if session.wake_character == 'johnny':
+                    options['wake_character'] = 'johnny'
+                result = self.get_recognizer().recognize(audio, **options)
             else:
                 result = {'text': ''}
             session.deliver(job, result, (time.perf_counter() - started) * 1000)

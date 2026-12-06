@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'localization.ps1')
+. (Join-Path $PSScriptRoot 'character-options.ps1')
+. (Join-Path $PSScriptRoot 'install-lease.ps1')
 $sourceRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $request=Read-CapriJson $RequestFile
 $env:CAPRI_INSTALL_PAUSE_FILE=Join-Path (Split-Path -Parent $CancelFile) 'pause'
 $version=(Read-CapriJson (Join-Path $sourceRoot 'package.json')).version
-$mutex=$null
+$installLease=$null
 $sessionGuard=$null;$workerExit=1
 function Publish-CapriEvent($Event) {
     $Event.timestamp=[DateTime]::UtcNow.ToString('o')
@@ -50,15 +52,18 @@ try {
     Publish-CapriEvent @{type='stage';step='node'}
     Publish-CapriEvent @{type='activity';step='node';action='checkTarget'}
     if($request.acceptLicense -isnot [bool] -or $request.acceptDownloads -isnot [bool] -or -not $request.acceptLicense -or -not $request.acceptDownloads) { throw 'License acceptance and download consent are required.' }
+    if($request.schemaVersion -notin @(1,2)){throw 'Invalid installer request schema.'}
+    if($request.schemaVersion -eq 2 -or $request.PSObject.Properties['characterId']){
+        $release=(Read-CapriJson (Join-Path $sourceRoot 'config/release.json')).tag
+        $choice=Get-CapriSetupCharacterCatalog $sourceRoot $release | Where-Object {$_.id -ceq $request.characterId} | Select-Object -First 1
+        if(-not $choice -or $choice.revision -cne $request.characterRevision -or $choice.artifact.sha256 -cne $request.characterSha256){throw 'Character selection does not match this Setup catalog.'}
+    }
     if(-not [Environment]::Is64BitOperatingSystem -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') { throw 'Windows x64 is required.' }
     if($request.PSObject.Properties.Name -contains 'voicePack' -and $request.voicePack){$null=Assert-CapriVoicePack $request.voicePack}
     if($request.PSObject.Properties.Name -contains 'bundledVoicePack' -and $request.bundledVoicePack){$null=Assert-CapriVoicePack $request.bundledVoicePack}
     $target=Assert-CapriTarget $request.target $sourceRoot $version
-    $hash=[Security.Cryptography.SHA256]::Create()
-    try { $name=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($target.ToLowerInvariant())))).Replace('-','') } finally { $hash.Dispose() }
-    $mutex=New-Object Threading.Mutex($false,('Local\CapriInstaller-'+$name))
-    if(-not $mutex.WaitOne(0)) { throw 'Another installer is already working on this folder.' }
     $cache=Join-Path $target '.runtime/installer'
+    $installLease=Enter-CapriInstallLease $cache
     Assert-CapriNoLinks $cache
     [IO.Directory]::CreateDirectory($cache) | Out-Null
     $identity=Join-Path $target '.capri-install.json'
@@ -172,7 +177,7 @@ try {
         Expand-CapriArchive $archive (Join-Path $target '.runtime')
         Publish-CapriEvent @{type='activity';step='node';action='verifyRuntime';component='node'}
         if(-not(Test-Path -LiteralPath $node)){throw 'Node bootstrap executable is missing.'}
-        if(-not(Test-CapriNodeRuntime $node)){throw 'The Node/npm runtime is incomplete after extraction. Check file access or quarantine and retry Capri Setup.'}
+        if(-not(Test-CapriNodeRuntime $node)){throw 'The Node/npm runtime is incomplete after extraction. Check file access or quarantine and retry CapriCore Setup.'}
         Write-CapriJson $stamp @{sha256=$spec.sha256;
             version=$spec.version;
             executableSha256=(Get-CapriHash $node)}
@@ -180,6 +185,10 @@ try {
     Publish-CapriEvent @{type='stage-complete';step='node'}
     if($BootstrapOnly){& $node --version;
         $workerExit=$LASTEXITCODE;exit $workerExit}
+    # Bootstrap is complete. Node claims this same lease before mutating the
+    # installation, and remains its owner if this parent is terminated.
+    Remove-CapriInstallLease $installLease.directory $installLease.owner
+    $installLease=$null
     & $node (Join-Path $sourceRoot 'packages/installer/bin/install.mjs') --request $RequestFile --events $EventsFile --cancel $CancelFile --pause $env:CAPRI_INSTALL_PAUSE_FILE
     $workerExit=$LASTEXITCODE;exit $workerExit
 } catch {
@@ -189,5 +198,5 @@ try {
     exit 1
 } finally {
     if($sessionGuard){$sessionGuard.Dispose();Write-CapriJson (Join-Path $SessionDirectory 'worker.done.json') @{exitCode=$workerExit;endedAt=[DateTime]::UtcNow.ToString('o')}}
-    if($mutex){try{$mutex.ReleaseMutex()}catch{};
-        $mutex.Dispose()} }
+    if($installLease){Remove-CapriInstallLease $installLease.directory $installLease.owner}
+}

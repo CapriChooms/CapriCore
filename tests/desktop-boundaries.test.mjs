@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempDisposableSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -13,6 +14,11 @@ import { PointerController } from '../apps/desktop/main/pointer-controller.mjs';
 import { resizeWindowBounds, WINDOW_RESIZE_EDGES } from '../apps/desktop/geometry.mjs';
 import { resizeWorkspace } from '../apps/desktop/main/window-resize-surface.mjs';
 import { ActionApprovals } from '../apps/desktop/action-broker.mjs';
+import { Preferences } from '../apps/desktop/preferences.mjs';
+import {
+  VOICE_DELIVERY_DEFAULTS,
+  validateVoiceDeliverySettings,
+} from '../apps/desktop/voice-delivery-settings.mjs';
 
 test('microphone confirmation cannot accept pending desktop actions', async () => {
   let runs = 0;
@@ -242,7 +248,7 @@ test('desktop resources admit only exact local allowlisted GET requests', async 
   assert(!settingsPolicy.includes('https:'));
 });
 
-test('allowlisted renderer modules and locale catalogs serve only shipped resources', () => {
+test('allowlisted renderer modules and locale catalogs serve only shipped resources', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const resources = createDesktopResources({
     root,
@@ -253,8 +259,7 @@ test('allowlisted renderer modules and locale catalogs serve only shipped resour
   });
   for (const name of ['en', 'ru', 'ar'])
     assert.equal(
-      resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)
-        .status,
+      (await resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)).status,
       200,
     );
   for (const name of ['unknown.json', '%2e%2e/locales/ru.json?source=external'])
@@ -271,13 +276,35 @@ test('allowlisted renderer modules and locale catalogs serve only shipped resour
     for (const [, target] of imports) {
       const url = new URL(target, 'capri://desktop' + pathname);
       assert.equal(
-        resourceResponse({ url: url.href, method: 'GET' }, resources).status,
+        (await resourceResponse({ url: url.href, method: 'GET' }, resources)).status,
         200,
         `${pathname} imports unserved renderer module ${url.pathname}`,
       );
     }
   }
 });
+
+test('bounded assets reject oversize files and cache only the current immutable entry', async () => {
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-resource-'));
+  const file = path.join(fixture.path, 'asset.bin');
+  const route = '/asset.bin';
+  const request = { url: 'capri://desktop' + route, method: 'GET' };
+  const asset = { file, maximumBytes: 4, type: 'application/octet-stream' };
+  const entry = { ...asset, asyncRead: true, immutable: true };
+  const resources = new Map([[route, entry]]);
+  const load = () => resourceResponse(request, resources);
+  writeFileSync(file, 'old');
+  assert.equal(await (await load()).text(), 'old');
+  writeFileSync(file, 'new');
+  assert.equal(await (await load()).text(), 'old');
+  resources.set(route, { ...entry });
+  assert.equal(await (await load()).text(), 'new');
+  resources.set(route, { ...asset, stream: true });
+  assert.equal(await (await load()).text(), 'new');
+  writeFileSync(file, 'too large');
+  assert.equal((await load()).status, 413);
+});
+
 test('IPC rejects subframes, old windows and foreign senders', () => {
   const handlers = new Map(),
     ipc = { handle: (name, callback) => handlers.set(name, callback) },
@@ -330,7 +357,7 @@ test('API settings and the credential cross the restricted settings IPC in one p
   });
 });
 
-test('model folder and device controls are admitted from the actual Settings frame', () => {
+test('model and voice controls are admitted from the actual Settings frame', () => {
   const handlers = new Map(),
     frame = { url: 'capri://desktop/settings.html' };
   const settings = { isDestroyed: () => false, webContents: { mainFrame: frame } };
@@ -348,6 +375,7 @@ test('model folder and device controls are admitted from the actual Settings fra
     'capri:models-folder',
     'capri:model-devices',
     'capri:model-devices-apply',
+    'capri:voice-delivery',
   ]) {
     handle(channel, (value, { role }) => ({ value, role }));
     assert.deepEqual(handlers.get(channel)(event, 'fixture'), {
@@ -359,6 +387,21 @@ test('model folder and device controls are admitted from the actual Settings fra
       /Untrusted/,
     );
   }
+});
+
+test('Breeze playback defaults to streaming and persists only valid modes', () => {
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-voice-delivery-'));
+  const file = path.join(fixture.path, 'voice-delivery.json');
+  const read = () => new Preferences(file, VOICE_DELIVERY_DEFAULTS, validateVoiceDeliverySettings);
+  assert.deepEqual(read().snapshot(), { mode: 'stream' });
+  for (const mode of ['buffered', 'synchronized']) {
+    assert.deepEqual(read().set({ mode }), { mode });
+    assert.deepEqual(read().snapshot(), { mode });
+  }
+  assert.throws(() => read().set({ mode: 'unknown' }), /Invalid Breeze playback mode/);
+  assert.deepEqual(read().snapshot(), { mode: 'synchronized' });
+  assert.deepEqual(read().set(VOICE_DELIVERY_DEFAULTS), { mode: 'stream' });
+  assert.deepEqual(read().snapshot(), { mode: 'stream' });
 });
 test('opaque decoration never affects native hit testing, and drag gestures expire', () => {
   let cursor = { x: 10, y: 10 },
@@ -435,4 +478,20 @@ test('only an opaque sprite press can begin a gesture and be acknowledged on rel
   time += 800;
   assert.equal(pointer.endAvatar(hair, record), true);
   assert.deepEqual(taps, ['head', 'body']);
+});
+
+test('3D press uses the rendered surface instead of the static portrait silhouette', () => {
+  const pointer = new PointerController({ now: () => 10 });
+  const sprite = { x: 10, y: 10, width: 100, height: 100 };
+  const mask = { alpha: new Uint8Array([0]), imageSize: { width: 1, height: 1 } };
+  const point = { x: 23, y: 62 };
+  const reactions = [];
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, 'right-hand'), true);
+  assert.equal(pointer.endAvatar(point, (part) => reactions.push(part)), true);
+  assert.deepEqual(reactions, ['right-hand']);
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, null), false);
+  assert.equal(pointer.beginAvatar({ x: 2, y: 3 }, sprite, mask, true, 'head'), false);
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, 'head'), true);
+  pointer.endAvatar({ x: 40, y: 62 }, (part) => reactions.push(part));
+  assert.deepEqual(reactions, ['right-hand']);
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   constants,
@@ -16,9 +17,13 @@ import {
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { macSupportRoot, prepareMacRuntime } from '../release/macos-runtime.mjs';
 import { settingsView } from './settings-view.mjs';
+import {
+  SETTINGS_SECTIONS,
+  SKILL_BY_SECTION,
+} from '../../apps/desktop/renderer/settings-registry.mjs';
 
 const [target, mode] = process.argv.slice(2);
 const mac = process.platform === 'darwin';
@@ -27,7 +32,7 @@ if (
   (mac && (!target?.endsWith('.app') || (mode && !['--local', '--agent'].includes(mode))))
 )
   throw new Error(
-    'Provide the absolute path to Capri.app on macOS. Run without arguments on Linux.',
+    'Provide the absolute path to CapriCore.app on macOS. Run without arguments on Linux.',
   );
 const root = path.resolve(import.meta.dirname, '../..');
 const app = mac ? realpathSync(target) : null;
@@ -108,10 +113,10 @@ writeFileSync(
 let launched;
 try {
   console.log('Isolated test profile:', home);
-  launched = await _electron.launch({
+  const launchOptions = {
     executablePath: mac
       ? path.join(app, 'Contents/MacOS/Capri')
-      : createRequire(import.meta.url)('electron'),
+      : process.env.CAPRI_VERIFICATION_ELECTRON || createRequire(import.meta.url)('electron'),
     args: [
       ...(mac
         ? ['--use-mock-keychain']
@@ -130,10 +135,12 @@ try {
             CAPRI_DESKTOP_VERIFICATION_DIR: fixture,
             CAPRI_DESKTOP_VERIFICATION_PORT: String(port),
             CAPRI_DESKTOP_VERIFICATION_SKIP_START: '1',
+            CAPRI_DESKTOP_VERIFICATION_CHARACTERS: '1',
           }),
     },
     timeout: 60000,
-  });
+  };
+  launched = await _electron.launch(launchOptions);
   launched.process().stderr.on('data', (data) => {
     const line = data.toString();
     if (/startup failed|Unable to load preload|Failed to load/i.test(line))
@@ -147,6 +154,33 @@ try {
   }));
   assert.equal(profile.packaged, mac);
   assert.ok(profile.data.startsWith(home + path.sep), profile.data);
+  const characters = await settingsView(launched, 'characters');
+  const welcome = characters.locator('[data-characters="welcome"]');
+  const initialCharacters = await characters.evaluate(() =>
+    window.capri.characters({ action: 'snapshot' }),
+  );
+  // A package can initialize its bundled character before Settings opens.
+  // Only wait for onboarding when the character manager actually needs it.
+  if (initialCharacters.firstRun) await welcome.waitFor();
+  if (initialCharacters.active?.characterId !== 'capri') {
+    await characters.evaluate(() =>
+      window.capri.characters({
+        action: 'install',
+        characterId: 'capri',
+        confirmed: true,
+        activate: true,
+      }),
+    );
+  }
+  const activeCharacter = await characters.evaluate(async () =>
+    (await window.capri.characters({ action: 'snapshot' })).active?.characterId,
+  );
+  assert.equal(activeCharacter, 'capri');
+  await welcome.waitFor({ state: 'hidden' });
+  assert.ok(existsSync(path.join(real ? support : fixture, 'Characters/Capri')));
+  assert.equal(existsSync(path.join(real ? support : fixture, 'Characters/Lucy')), false);
+  console.log('PASS selected character installed independently from the platform archive');
+  await characters.locator('#settings-window-close').click();
   await page.waitForFunction(() => document.body.dataset.phase === 'ready', null, {
     timeout: 180000,
   });
@@ -219,13 +253,142 @@ try {
     }
     console.log('PASS macOS activation restores the hidden companion and exits Focus mode');
   }
+  if (mac && !real) {
+    const johnnyCatalog = path.join(resources, 'packages/characters/local-johnny.json');
+    if (existsSync(johnnyCatalog)) {
+      const { revisions } = JSON.parse(readFileSync(johnnyCatalog, 'utf8'));
+      const { artifact, revision } = revisions[0];
+      const archive = path.join(path.dirname(app), artifact.file);
+      if (existsSync(archive)) {
+        const bytes = readFileSync(archive);
+        assert.equal(bytes.length, artifact.bytes);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), artifact.sha256);
+        await page.evaluate(async () => {
+          if (!document.getElementById('history-panel').hidden)
+            document.getElementById('history-close').click();
+          await window.capri.windowAction('portrait', true);
+        });
+        const library = await settingsView(launched, 'characters');
+        const active = await library.evaluate(async (revision) => {
+          await window.capri.characters({
+            action: 'install',
+            characterId: 'johnny',
+            revision,
+            confirmed: true,
+            activate: true,
+          });
+          return (await window.capri.characters({ action: 'snapshot' })).active;
+        }, revision);
+        assert.equal(active.characterId, 'johnny');
+        await library.locator('#settings-window-close').click();
+        await page.waitForSelector('#sprite-region.mesh-ready', { timeout: 90000 });
+        const { messages } = await page.evaluate(() => window.capri.bootstrap());
+        assert.ok(!messages.some(({ text }) => text.includes(token)));
+        const reopened = await settingsView(launched, 'characters');
+        await reopened.evaluate(() =>
+          window.capri.characters({
+            action: 'activate',
+            characterId: 'capri',
+          }),
+        );
+        await reopened.locator('#settings-window-close').click();
+        await page.waitForFunction(() =>
+          document.getElementById('sprite')?.src.includes('/characters/capri/'),
+        );
+        console.log('PASS macOS sibling Johnny archive, rendered mesh and isolated history');
+      }
+    }
+  }
   await page.screenshot({ path: path.join(home, 'companion.png'), omitBackground: true });
   const settings = await settingsView(launched, 'updates');
-  await settings
-    .getByText('Use the preview archive for your platform to update Capri.', { exact: false })
-    .waitFor({ state: 'visible' });
+  await settings.locator('#updates-archive').waitFor({ state: 'visible' });
   assert.equal(await settings.locator('#updates-install').isVisible(), false);
   console.log('PASS native Settings, platform archive updates and isolated profile');
+
+  const windowsOnly = new Set(
+    [
+      'applications',
+      'chess',
+      'computer',
+      'music',
+      'spotify',
+      'user-tools',
+      'voice-calls',
+      'workflows',
+      'youtube-music',
+    ].map((id) => 'capri.' + id),
+  );
+  if (!real) {
+    const navigation = settings.locator('#settings-navigation [data-section]');
+    const expected = SETTINGS_SECTIONS.map(([section]) => section);
+    assert.deepEqual(
+      await navigation.evaluateAll((items) => items.map((item) => item.dataset.section)),
+      expected,
+    );
+    let opened = 0;
+    for (const section of expected) {
+      const tab = `#settings-navigation [data-section="${section}"]`;
+      const button = settings.locator(tab);
+      const unavailable = windowsOnly.has(SKILL_BY_SECTION[section]?.id);
+      assert.equal(await button.isDisabled(), unavailable, section);
+      if (unavailable) continue;
+      await button.click();
+      await settings.locator(tab + '[aria-current="page"]').waitFor();
+      await settings.locator('#companion[aria-busy="false"]').waitFor();
+      opened++;
+    }
+    console.log(`PASS ${opened} supported Settings tabs opened; Windows-only tabs disabled`);
+  }
+
+  for (const id of windowsOnly) {
+    const toggle = settings.locator(`input[data-skill="${id}"]`);
+    assert.equal(await toggle.isDisabled(), true, id);
+    assert.equal(await toggle.isChecked(), false, id);
+  }
+  assert.equal(await settings.locator('input[data-skill="capri.timers"]').isEnabled(), true);
+  const calculator = await settingsView(launched, 'calculator');
+  assert.equal(await calculator.locator('#calculator-show-window').isVisible(), false);
+  const voice = await settingsView(launched, 'voice');
+  if (mac) {
+    await voice.locator('#voice-source-api[aria-pressed="true"]').waitFor();
+    await voice.locator('#voice-source-local').click();
+    assert.match(
+      await voice.locator('#language-speech option').first().textContent(),
+      /text only/i,
+    );
+  } else {
+    await voice.locator('#voice-model-choice option[value="linux-system-voice"]').waitFor({
+      state: 'attached',
+    });
+    assert.deepEqual(
+      await voice
+        .locator('#voice-model-choice option')
+        .evaluateAll((options) => options.map(({ value }) => value)),
+      ['linux-system-voice'],
+    );
+  }
+  assert.equal(await voice.locator('#language-install-speech').isVisible(), false);
+  console.log('PASS portable skill and spoken voice availability controls');
+  if (mac && !real) {
+    const alwaysOnTop = await settings.evaluate(async () => {
+      const { windowSettings } = await window.capri.bootstrap();
+      const selected = !windowSettings.alwaysOnTop;
+      await window.capri.windowAction('always-on-top', selected);
+      return selected;
+    });
+    await launched.close();
+    launched = null;
+    launched = await _electron.launch(launchOptions);
+    const restarted = await launched.firstWindow();
+    await restarted.waitForFunction(() => document.body.dataset.phase === 'ready');
+    const snapshot = await restarted.evaluate(() => window.capri.bootstrap());
+    assert.equal(snapshot.characters.active.characterId, 'capri');
+    assert.equal(snapshot.windowSettings.alwaysOnTop, alwaysOnTop);
+    assert.ok(
+      snapshot.messages.some(({ role, text }) => role === 'assistant' && text.includes(token)),
+    );
+    console.log('PASS macOS warm restart preserves active character, history and window setting');
+  }
 } finally {
   if (launched) {
     const deadline = setTimeout(() => launched.process().kill(), 45000);

@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src capri://desktop/index.html capri://desktop/capri-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json capri://desktop/hall-of-fame.json capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src capri://desktop/model/ capri://desktop/ui-sounds/ capri://desktop/index.html capri://desktop/capri-wave.webp capri://desktop/mannequin-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json capri://desktop/hall-of-fame.json capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     />
-    <title>Capri Settings</title>
+    <title>CapriCore</title>
     <link rel="icon" type="image/svg+xml" href="/brand/capricore.svg" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="cyberpunk.css" />
@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="developer-panel.css" />
     <link rel="stylesheet" href="credits.css" />
     <link rel="stylesheet" href="avatar-gallery.css" />
+    <link rel="stylesheet" href="characters-panel.css" />
     <link rel="stylesheet" href="resource-monitor.css" />
     <link rel="stylesheet" href="avatar-sleep.css" />
     <link rel="stylesheet" href="avatar-headpat.css" />
@@ -25,7 +26,22 @@
   </head>
   <body class="settings-window" data-settings-loading>
     <header id="settings-header">
-      <strong>CAPRI <small>SETTINGS</small></strong>
+      <strong class="settings-heading-brand">
+        <span
+          class="settings-wordmark"
+          role="img"
+          aria-label="CapriCore"
+          dir="ltr"
+          data-untranslated
+        >
+          <img src="/brand/capricore.svg" alt="" />
+          <span
+            ><span class="settings-wordmark-capri">CAPRI</span>
+            <span class="settings-wordmark-core">CORE</span></span
+          >
+        </span>
+        <small>SETTINGS</small>
+      </strong>
       <div id="settings-header-actions">
         <div id="settings-draft-actions" hidden>
           <button id="settings-stay" type="button">Keep editing</button>
@@ -103,7 +119,262 @@
       <main id="companion" aria-busy="true">
         <button id="settings-open" class="sr-only">Settings</button>
         <div id="settings-forms">
-          <section id="resource-monitor-panel" class="preferences-panel" aria-labelledby="resource-monitor-title" hidden>
+          <section
+            id="credits-panel"
+            class="preferences-panel"
+            data-panel-cut="12"
+            data-hit-region
+            aria-labelledby="credits-title"
+            hidden
+          >
+            <h2 id="credits-title">Credits</h2>
+            <template id="credits-template">
+              <div class="preferences-content credits-content">
+                <header class="settings-card credits-hero">
+                  <div class="credits-emblem" aria-hidden="true" data-untranslated>
+                    <svg viewBox="0 0 52 52" fill="none">
+                      <path d="M36 12H20l-9 9v18h25l6-6H21V23l5-5h10" />
+                      <path d="M32 25h10v10" />
+                    </svg>
+                  </div>
+                  <div class="credits-heading-copy">
+                    <h3>Hall of Fame</h3>
+                    <p class="credits-hero-description" data-inline-help>
+                      The people who bring Capri to life.
+                    </p>
+                  </div>
+                </header>
+
+                <section
+                  class="settings-card credits-team-section"
+                  aria-labelledby="credits-team-title"
+                >
+                  <h3 id="credits-team-title">The team</h3>
+                  <ul id="credits-team" class="credits-team"></ul>
+                </section>
+
+                <div class="credits-future-grid">
+                  <section
+                    class="settings-card credits-future-card"
+                    aria-labelledby="credits-major-title"
+                  >
+                    <div class="credits-reserved-icon" aria-hidden="true" data-untranslated>◇</div>
+                    <h3 id="credits-major-title">Major supporters</h3>
+                    <ul id="credits-major-supporters" class="credits-reserved-list">
+                      <li>
+                        <span>Reserved</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >01</span
+                        >
+                      </li>
+                      <li>
+                        <span>Reserved</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >02</span
+                        >
+                      </li>
+                      <li>
+                        <span>Reserved</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >03</span
+                        >
+                      </li>
+                    </ul>
+                  </section>
+                  <section
+                    class="settings-card credits-future-card"
+                    aria-labelledby="credits-helpers-title"
+                  >
+                    <div class="credits-reserved-icon" aria-hidden="true" data-untranslated>+</div>
+                    <h3 id="credits-helpers-title">Community helpers</h3>
+                    <ul id="credits-community-helpers" class="credits-reserved-list">
+                      <li>
+                        <span>Pending</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >01</span
+                        >
+                      </li>
+                      <li>
+                        <span>Pending</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >02</span
+                        >
+                      </li>
+                      <li>
+                        <span>Pending</span
+                        ><span class="credits-reserved-index" aria-hidden="true" data-untranslated
+                          >03</span
+                        >
+                      </li>
+                    </ul>
+                  </section>
+                </div>
+
+                <section
+                  class="settings-card credits-supporters-section"
+                  aria-labelledby="credits-supporters-title"
+                >
+                  <h3 id="credits-supporters-title">Early access supporters</h3>
+                  <div class="credits-roster-toolbar">
+                    <div class="credits-count">
+                      <strong id="credits-count" data-untranslated>—</strong><span>Supporters</span>
+                    </div>
+                    <div id="credits-search-field" class="credits-search-field" hidden>
+                      <label for="credits-search">Find a nickname</label>
+                      <input
+                        id="credits-search"
+                        type="search"
+                        maxlength="39"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-controls="credits-supporters"
+                      />
+                    </div>
+                  </div>
+                  <div
+                    id="credits-list-state"
+                    class="credits-list-state"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    <span class="credits-state-light" aria-hidden="true" data-untranslated></span>
+                    <p id="credits-status" data-inline-help>Loading supporter list…</p>
+                  </div>
+                  <button id="credits-retry" class="credits-retry" type="button" hidden>
+                    Try again
+                  </button>
+                  <p
+                    id="credits-no-matches"
+                    class="credits-no-matches"
+                    role="status"
+                    aria-live="polite"
+                    hidden
+                    data-inline-help
+                  >
+                    No matching nicknames.
+                  </p>
+                  <ul id="credits-supporters" class="credits-supporters" hidden></ul>
+                </section>
+              </div>
+            </template>
+          </section>
+          <section id="developer-panel" class="preferences-panel" data-panel-cut="12" hidden>
+            <h2>For developers</h2>
+            <template id="developer-template">
+              <div class="preferences-content">
+                <section class="settings-card" id="developer-refresh-card">
+                  <div class="developer-toolbar settings-actions">
+                    <button type="button" id="developer-refresh">Refresh</button>
+                    <label
+                      ><input type="checkbox" id="developer-live" checked /> Live refresh</label
+                    >
+                  </div>
+                  <p class="settings-help" data-inline-help>
+                    Technical counters only. Conversations, memory, images and API keys are not
+                    shown.
+                  </p>
+                  <p id="developer-status" class="settings-help" role="status"></p>
+                </section>
+                <section class="settings-card" aria-labelledby="developer-timing-title">
+                  <h3 id="developer-timing-title">Response timing</h3>
+                  <label for="developer-turn">Recent requests</label>
+                  <select id="developer-turn"></select>
+                  <p id="developer-empty" class="settings-help">
+                    No measurements yet. Send a message to Capri, then refresh.
+                  </p>
+                  <div id="developer-turn-details" hidden>
+                    <p id="developer-turn-meta" class="settings-help" data-untranslated></p>
+                    <div id="developer-metrics" class="developer-metrics"></div>
+                    <div class="settings-actions">
+                      <button id="developer-copy-turn" type="button">Copy timing summary</button>
+                    </div>
+                    <h4>Pipeline stages</h4>
+                    <p class="settings-help" data-inline-help>
+                      Some stages overlap. Missing measurements are shown as a dash; stage times
+                      should not be added together.
+                    </p>
+                    <div id="developer-phases"></div>
+                    <h4>Model calls</h4>
+                    <p class="settings-help" data-inline-help>
+                      Model-reported load, prompt evaluation and generation times are available for
+                      local Ollama. External APIs may not provide these counters.
+                    </p>
+                    <div id="developer-calls"></div>
+                    <details class="developer-events">
+                      <summary>All timing events</summary>
+                      <p class="settings-help" data-inline-help>
+                        Event offsets across processes use system timestamps. Paired stage durations
+                        use each process's own clock.
+                      </p>
+                      <div id="developer-events"></div>
+                    </details>
+                  </div>
+                </section>
+                <section class="settings-card" aria-labelledby="developer-logs-title">
+                  <h3 id="developer-logs-title">Logs</h3>
+                  <label for="developer-log">Log file</label
+                  ><select id="developer-log"></select>
+                  <p id="developer-log-status" class="settings-help" role="status"></p>
+                  <pre
+                    id="developer-log-content"
+                    tabindex="0"
+                    aria-label="Technical log"
+                    data-untranslated
+                  ></pre>
+                  <p class="settings-help" data-inline-help>
+                    Only the latest log tail is shown. Private text and unknown fields are omitted.
+                    Nothing is uploaded.
+                  </p>
+                  <div class="settings-actions">
+                    <button type="button" id="developer-folder">Open logs folder</button>
+                  </div>
+                </section>
+              </div>
+            </template>
+          </section>
+          <section
+            id="characters-panel"
+            class="preferences-panel characters-panel"
+            aria-labelledby="characters-title"
+            hidden
+          >
+            <h2 id="characters-title">Characters</h2>
+            <div class="preferences-content">
+              <div class="character-welcome" data-characters="welcome" hidden>
+                <p class="settings-help">Choose a character</p>
+              </div>
+              <div class="characters-carousel" role="group" aria-labelledby="characters-title">
+                <button type="button" data-characters="previous" aria-label="Previous character"></button>
+                <div
+                  class="character-stage"
+                  data-characters="stage"
+                  role="group"
+                  aria-label="Preview"
+                  tabindex="0"
+                ></div>
+                <button type="button" data-characters="next" aria-label="Next character"></button>
+              </div>
+              <article data-characters="details" class="settings-card" data-untranslated></article>
+              <progress data-characters="progress" aria-label="Installing…" hidden></progress>
+              <p
+                class="settings-help"
+                data-characters="status"
+                role="status"
+                data-untranslated
+                hidden
+              ></p>
+              <div class="settings-actions">
+                <button type="button" data-characters="cancel" hidden>Cancel</button>
+              </div>
+            </div>
+          </section>
+          <section
+            id="resource-monitor-panel"
+            class="preferences-panel"
+            aria-labelledby="resource-monitor-title"
+            hidden
+          >
             <h2 id="resource-monitor-title">Resource monitoring</h2>
             <div class="preferences-content resource-monitor">
               <header class="resource-monitor-status">
@@ -116,7 +387,10 @@
             <template id="resource-chart-template">
               <article class="resource-card">
                 <header class="resource-card-heading">
-                  <div><h3></h3><p></p></div>
+                  <div>
+                    <h3></h3>
+                    <p></p>
+                  </div>
                   <select hidden></select>
                 </header>
                 <div class="resource-ring">
@@ -155,10 +429,20 @@
                 </div>
                 <div class="avatar-gallery-caption">
                   <h3 id="avatar-gallery-selection" data-untranslated></h3>
-                  <button id="avatar-gallery-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
+                  <button
+                    id="avatar-gallery-zoom-out"
+                    type="button"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                  >
                     &minus;
                   </button>
-                  <button id="avatar-gallery-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">
+                  <button
+                    id="avatar-gallery-zoom-in"
+                    type="button"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                  >
                     +
                   </button>
                   <button

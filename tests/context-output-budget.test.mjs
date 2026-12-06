@@ -13,15 +13,12 @@ import { applyOpenClawCompatibility } from '../scripts/openclaw-compat.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
 
 applyOpenClawCompatibility(root);
-const { r: applySettings } = await import(
-  '../node_modules/openclaw/dist/agent-settings-Cd93QvEL.mjs'
-);
-const { l: precheck } = await import(
-  '../node_modules/openclaw/dist/preemptive-compaction-CuIHDyof.mjs'
-);
-const { createOllamaStreamFn } = await import(
-  '../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs'
-);
+const { r: applySettings } =
+  await import('../node_modules/openclaw/dist/agent-settings-Cd93QvEL.mjs');
+const { l: precheck } =
+  await import('../node_modules/openclaw/dist/preemptive-compaction-CuIHDyof.mjs');
+const { createOllamaStreamFn } =
+  await import('../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs');
 
 const aliases = [
   'capri-qwen3.5:0.8b',
@@ -30,6 +27,9 @@ const aliases = [
   'capri-qwen3.5:9b',
   'gemma4:e2b',
   'ministral-3:3b',
+  'lfm3:1.7b-qad',
+  'lfm3:1.7b',
+  'lfm3-vl:2b',
   'capri-hf-0123456789abcdef01234567:latest',
 ];
 const model = (id = 'gemma4:e2b') => ({
@@ -172,7 +172,7 @@ test('loopback OpenAI profiles compact on prompt pressure and reserve the actual
         contextTokens: 32768,
       },
     );
-    assert.equal(cfg.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
+    assert.equal(cfg.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
   }
 
   const cloud = profile('https://example.com/v1', 32768);

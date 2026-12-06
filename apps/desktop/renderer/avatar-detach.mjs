@@ -17,9 +17,22 @@ import {
   sandevistanStamps,
   sandevistanViewport,
 } from './sandevistan-motion.mjs';
+import {
+  drawJohnnyTeleport,
+  johnnyTeleportSprite,
+  johnnyTeleportStage,
+  johnnyTeleportViewport,
+  loadTeleportFrame,
+  prepareJohnnyTeleport,
+} from './johnny-teleport-motion.mjs';
 import { AvatarHeadpat } from './avatar-headpat.mjs';
+import { johnnyDesktopSeat } from './johnny-desktop-seats.mjs';
+import { AvatarTapReaction } from './avatar-tap-reaction.mjs';
+import { CharacterMesh } from './character-mesh.mjs';
 import { playAvatarObservation } from './avatar-observation.mjs';
 import { AvatarWave } from './avatar-wave.mjs';
+import { isMannequinArt, mannequinFaceLayout } from './mannequin-face.mjs';
+import { useMannequinGeometry } from '../avatar-mannequin-geometry.mjs';
 import { ART_KEY, artKeyForImage, artKeyFromUrl, withArtKey } from './avatar-colors.mjs';
 import { AvatarSurfacePerformance } from './avatar-surface-performance.mjs';
 import { cameraBreathScale, CameraFramePublisher, cameraPoseMotion } from './call-camera-frame.mjs';
@@ -27,7 +40,7 @@ import { showAvatarTapEffect } from './avatar-tap-effect.mjs';
 import { ReplyPages } from './reply-pages.mjs';
 import { detachedReplyLayout } from './detached-reply-layout.mjs';
 import { replyBubbleOutline } from './reply-bubble-outline.mjs';
-import { AvatarMouthLayer, avatarPoseLandmarks } from './avatar-mouth.mjs';
+import { AvatarMouthLayer, avatarPoseLandmarks, meshMouthAperture } from './avatar-mouth.mjs';
 import { faceAnimations, faceFrames } from './avatar-face-expressions.mjs';
 import {
   avatarFacePose,
@@ -37,7 +50,7 @@ import {
 } from './avatar-face-rig.mjs';
 import { AvatarDragTether } from './avatar-drag-tether.mjs';
 import { applyInterfaceTheme } from './interface-theme.mjs';
-import { musicAnimationReady, musicBreathingTempo } from './music-listening-settings.mjs';
+import { guitarMusicActive, musicAnimationReady, musicBreathingTempo } from './music-listening-settings.mjs';
 import { SIGNAL_STATES } from './presence-model.mjs';
 import { avatarGripPose, avatarGripSwing } from '../avatar-grip-rig.mjs';
 import { avatarSeatHinge, avatarSeatSwing } from '../avatar-body-regions.mjs';
@@ -56,6 +69,11 @@ const effectInterval = 1000 / 60;
 const trailInterval = 1000 / 30;
 const parked = document.getElementById('parked-avatar');
 const parkedImage = parked.querySelector('img');
+let characterMesh, meshMode = 'idle', meshSpeaking = false;
+let meshSeat = null;
+let character3dEnabled = true;
+let character3dSoftware = false;
+let meshPoseEffects = TELEPORT_LIGHTNING_DEFAULTS;
 const stage = parked.querySelector('.avatar-pose-stage');
 const portrait = parked.querySelector('.avatar-portrait');
 const gripBehind = parked.querySelector('[data-layer="behind"]');
@@ -104,6 +122,7 @@ function drawReplySurface(bubble, faceX, faceY, anchorX) {
         : '';
 }
 const replyToggle = document.getElementById('avatar-reply-toggle');
+const replyReplay = document.getElementById('avatar-reply-replay');
 const replyNavigation = document.getElementById('avatar-reply-controls');
 const replyPrevious = document.getElementById('avatar-reply-previous');
 const replyNext = document.getElementById('avatar-reply-next');
@@ -117,11 +136,13 @@ let replyFontRevision = 0;
 const mouth = new AvatarMouthLayer(parkedImage, { onReady: redrawMouth });
 const tether = new AvatarDragTether();
 const pat = new AvatarHeadpat(document.body, redrawMouth);
+const tapReaction = new AvatarTapReaction();
+let tapReactionTimer;
 const context = effect.getContext('2d', { alpha: true });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const defaultAnchor = { x: 627 / 1254, y: 1166 / 1254 };
-const spriteAddress = /^capri:\/\/desktop\/(?:sprite\.png|sprites\/[a-z0-9_-]+\.png)(?:\?c=[a-f0-9]{18})?$/i;
-const perchSprite = /\/desktop-perch(?:-[a-z]+)?\.png(?:\?|$)/;
+const spriteAddress = /^capri:\/\/desktop\/(?:sprite\.png|sprites\/[a-z0-9_-]+\.png|characters\/[a-z0-9-]+\/[a-z0-9_.-]+\/sprite-[a-z0-9_-]+\.png)(?:\?c=[a-f0-9]{18})?$/i;
+const perchSprite = /\/(?:sprite-)?desktop-perch(?:-[a-z]+)?\.png(?:\?|$)/;
 const decodedFrames = new Map();
 let artKey = '';
 
@@ -169,6 +190,7 @@ let sleeping = false;
 const wave = new AvatarWave(parked, {
   canPlay: () => !parked.hidden && document.body.dataset.presentation !== 'dialogue',
   getArtKey: () => artKeyForImage(parkedImage),
+  isMannequin: () => isMannequinArt(parkedImage.src),
   onChange: ensureMusicAnimation,
 });
 const surface = new AvatarSurfacePerformance(stage, {
@@ -188,21 +210,26 @@ const surface = new AvatarSurfacePerformance(stage, {
   },
 });
 window.addEventListener('pagehide', () => {
+  clearTimeout(tapReactionTimer);
+  characterMesh?.dispose();
   surface.dispose();
   beatBody.clear();
+  mouth.dispose();
+  decodedFrames.clear();
 }, { once: true });
 const cameraApi = globalThis.capriAvatarCamera;
 if (cameraApi) {
   const cameraPublisher = new CameraFramePublisher({
     image: () => {
       if (parked.hidden || document.body.dataset.presentation === 'dialogue') return null;
+      if (characterMesh && !characterMesh.canvas.hidden) return characterMesh.cameraImage();
       if (!surface.canvas.hidden) return surface.canvas;
       return wave.image ?? beatBody.image(mouth.image(parkedImage), cameraMusic);
     },
     breathScale: () => cameraBreathScale(parkedImage, parked.dataset.poseFrame === 'pose-sleep'),
     poseMotion: (image) =>
       poseMotion.hasAttribute('data-active') && image === mouth.image(parkedImage)
-        ? cameraPoseMotion(parked.dataset.poseFrame)
+        ? cameraPoseMotion(parked.dataset.poseFrame, Date.now(), displayedRig())
         : null,
     send: cameraApi.publishFrame,
     sendPreview: cameraApi.publishPreview,
@@ -226,14 +253,19 @@ let replyLabels = { show: 'Show reply', hide: 'Hide reply' };
 function paintFace(now) {
   faceFrame = 0;
   if (document.body.dataset.presentation === 'dialogue' || parked.hidden || document.hidden) return;
+  if (characterMesh) return;
   const frameId = frameIdFor(parkedImage.src);
-  const clip = [desktopClip, desktopBlink].find(
+  const tapFace = !sleeping ? tapReaction.face(now, motionPreference.matches) : null;
+  const idleClip = [desktopClip, desktopBlink].find(
     (item) => item && now - item.start < faceAnimations[item.id].duration,
   );
+  const clip = tapFace
+    ? (tapFace.clip ?? (idleClip?.id === 'blink' ? idleClip : null))
+    : idleClip;
   const running =
-    clip && avatarFacePose(frameId) && !sleeping && !surface.active && !wave.image && !motionPreference.matches &&
-    !pat.expression;
-  const expression = sleeping ? 'idle-blink_closed' : (pat.expression ?? desktopExpression);
+    clip && displayedFacePose(frameId) && !sleeping && !surface.active && !wave.image && !motionPreference.matches &&
+    (tapFace || !pat.expression);
+  const expression = sleeping ? 'idle-blink_closed' : (tapFace?.expression ?? pat.expression ?? desktopExpression);
   mouth.update(
     parkedImage,
     sleeping ? 'closed' : mouthShape,
@@ -269,6 +301,7 @@ function setMusic(value) {
     typeof value !== 'object' ||
     Array.isArray(value) ||
     (value.autoBpm !== undefined && typeof value.autoBpm !== 'boolean') ||
+    (value.musicMood != null && !['calm', 'active'].includes(value.musicMood)) ||
     ['enabled', 'hearingMusic', 'notes', 'motion'].some((key) => typeof value[key] !== 'boolean') ||
     !Number.isFinite(value.energy) ||
     value.energy < 0 ||
@@ -289,6 +322,7 @@ function setMusic(value) {
     notes: value.notes,
     motion: value.motion,
     autoBpm: value.autoBpm !== false,
+    musicMood: value.musicMood ?? null,
     energy: value.energy,
     tempo: value.tempo,
     tempoConfidence: value.tempoConfidence ?? (value.tempo ? 1 : 0),
@@ -299,6 +333,7 @@ function setMusic(value) {
 }
 
 function ensureMusicAnimation() {
+  if (characterMesh) return;
   if (document.body.dataset.presentation === 'dialogue') return;
   if (!musicFrame) musicFrame = requestAnimationFrame(animateMusic);
 }
@@ -318,6 +353,7 @@ function animateMusic(now) {
   }
   const allowed = Boolean(
     pose &&
+      tapReaction.level !== 3 &&
       musicAnimationReady(music) &&
       !sleeping &&
       !wave.image &&
@@ -328,7 +364,7 @@ function animateMusic(now) {
       !pat.expression,
   );
   if (!pose) musicAnimation.reset();
-  const state = musicAnimation.sample(now, {
+  let state = musicAnimation.sample(now, {
     active: allowed,
     strength: music.energy,
     autoBpm: music.autoBpm !== false,
@@ -338,6 +374,13 @@ function animateMusic(now) {
     reduced,
     frameId: id,
   });
+  if (displayedRig() === 'mannequin')
+    state = {
+      ...state,
+      mannequin: true,
+      channels: null,
+      ...(parkedAnchor && { anchor: { x: parkedAnchor.x * 1254, y: parkedAnchor.y * 1254 } }),
+    };
   cameraMusic = allowed && music.motion ? state : null;
   let showBody = false;
   if (
@@ -397,14 +440,17 @@ function animateMusic(now) {
 }
 
 function frameIdFor(url) {
-  const id = /\/([a-z0-9_-]+)\.png(?:\?|$)/i.exec(url)?.[1];
+  const id = /\/(?:sprite-)?([a-z0-9_-]+)\.png(?:\?|$)/i.exec(url)?.[1];
   return id === 'sprite' ? 'neutral' : (id ?? '');
 }
+
+const displayedRig = (url = parkedImage.src) => isMannequinArt(url) ? 'mannequin' : 'capri';
+const displayedFacePose = (id) => displayedRig() === 'mannequin' ? mannequinFaceLayout(id) : avatarFacePose(id);
 
 function setMouth(shape) {
   if (!['closed', 'small', 'round', 'wide'].includes(shape)) return false;
   mouthShape = shape;
-  if (shape !== 'closed' && avatarFacePose(frameIdFor(parkedImage.src))) surface.stop();
+  if (shape !== 'closed' && displayedFacePose(frameIdFor(parkedImage.src))) surface.stop();
   redrawMouth();
   return true;
 }
@@ -437,7 +483,7 @@ function loadSprite(url, tintColor) {
     const key = artKey;
     const image = await loadFrame(url, key);
     const id = frameIdFor(url);
-    const pose = avatarFacePose(id);
+    const pose = isMannequinArt(url) ? null : avatarFacePose(id);
     const rig = pose && pose !== 'neutral' && (await loadAvatarFaceRig(key).catch(() => null));
     const art = rig ? composeAvatarFace(image, rig(image, id), avatarFaceState(id)) : image;
 
@@ -494,19 +540,46 @@ async function prepare(message) {
   )
     return false;
   if (!setPresentation(message.presentation ?? 'character')) return false;
+  character3dEnabled = message.character3dEnabled !== false;
+  character3dSoftware = message.character3dSoftware === true;
+  useMannequinGeometry(message.characterGeometry);
+  const digital = message.presentation !== 'dialogue' && message.effects?.teleportStyle === 'digital';
   const next = { ...message, anchor };
+  delete next.snapshot;
   prepared = next;
   const tintColor =
-    message.effects?.teleportStyle === 'sandevistan'
+    digital || message.effects?.teleportStyle === 'sandevistan'
       ? null
       : (message.effects?.teleportColor ?? TELEPORT_LIGHTNING_DEFAULTS.teleportColor);
   const loading = loadSprite(message.spriteUrl, tintColor);
   try {
+    const animateDigital = digital && !message.reduceMotion && !motionPreference.matches && context;
+    if (
+      character3dEnabled && animateDigital && johnnyTeleportSprite(message.spriteUrl) &&
+      message.park !== false && !characterMesh
+    ) {
+      // Start loading the destination mesh early. The decoded sprite can carry
+      // the handoff while the mesh finishes uploading on busy or slower systems.
+      showPose(arrival?.spriteUrl ?? message.spriteUrl, arrival?.dock);
+    }
     const arriving =
       arrival && message.park !== false && arrival.spriteUrl !== message.spriteUrl
         ? loadSprite(arrival.spriteUrl, tintColor)
         : loading;
-    [next.sprite, next.arrivalSprite] = await Promise.all([loading, arriving]);
+    const [sprite, arrivalSprite] = await Promise.all([loading, arriving]);
+    const snapshot = animateDigital ? await loadTeleportFrame(message.snapshot) : null;
+    try {
+      if (prepared !== next) return false;
+      next.sprite = sprite;
+      next.arrivalSprite = arrivalSprite;
+      if (animateDigital) {
+        next.johnny = prepareJohnnyTeleport(next, snapshot ?? sprite.art);
+        if (arrivalSprite !== sprite)
+          next.johnnyArrivalMotion = prepareJohnnyTeleport(next, arrivalSprite.art);
+      }
+    } finally {
+      snapshot?.close();
+    }
     return prepared === next;
   } catch {
     if (spritePromise === loading) spritePromise = undefined;
@@ -562,9 +635,15 @@ function flushPlacement() {
   parkedPoint = next.point;
   const dx = parkedPoint.x - placementOrigin.x,
     dy = parkedPoint.y - placementOrigin.y;
-  parked.style.transform = `translate3d(${dx}px,${dy}px,0)`;
+  const resized = parkedPoint.scale !== placementOrigin.scale;
+  if (resized) placeParked(parkedPoint, parkedAnchor);
+  else parked.style.transform = `translate3d(${dx}px,${dy}px,0)`;
   if (pat.hearts && heartPlacement?.node === pat.hearts)
     pat.hearts.style.transform = `translate3d(${parkedPoint.x - heartPlacement.x}px,${parkedPoint.y - heartPlacement.y}px,0)`;
+  if (resized) {
+    positionHud();
+    return;
+  }
   if (!hudPlacement) return;
   const base = hudPlacement;
   const moveX = parkedPoint.x - base.x,
@@ -600,7 +679,6 @@ function setPlacement({ point, revision } = {}) {
     frameRequest ||
     !validPoint(point) ||
     !placementOrigin ||
-    point.scale !== placementOrigin.scale ||
     !Number.isSafeInteger(revision) ||
     revision <= placementRevision
   )
@@ -626,6 +704,32 @@ function settlePlacement(revision) {
 }
 
 function showPose(url, dock) {
+  if (johnnyTeleportSprite(url)) {
+    const frameId = frameIdFor(url);
+    meshSeat = johnnyDesktopSeat(frameId);
+    if (character3dEnabled) {
+      characterMesh ??= new CharacterMesh(parked.querySelector('.avatar-portrait'), () => ({
+        visible: !parked.hidden && document.body.dataset.presentation !== 'dialogue',
+        poseEffects: !parked.hidden && !prepared && !flight ? meshPoseEffects : null,
+        seated: meshSeat?.clip,
+        ambient: !sleeping && !musicDragging && tapReaction.level !== 3,
+        tapReaction: sleeping ? null : tapReaction,
+        mode: meshMode,
+        music: tapReaction.level !== 3 && guitarMusicActive(music) && meshMode === 'idle'
+          ? music : null,
+        mouth: meshSpeaking ? meshMouthAperture(mouthShape) :
+          meshMode === 'talk' ? .45 + .4 * Math.sin(performance.now() * .015) : 0,
+      }), undefined, { floorGuitar: true, software: character3dSoftware });
+    }
+    rasterPose = gripPose = null;
+    stage.removeAttribute('data-mirror');
+    parked.dataset.dock = dock ?? '';
+    parked.dataset.poseFrame = meshSeat ? frameId : '';
+    return;
+  }
+  characterMesh?.dispose();
+  characterMesh = null;
+  meshSeat = null;
   const seated = perchSprite.test(url);
   if (seated && seatShins.dataset.source !== url) {
     seatShins.dataset.source = url;
@@ -633,7 +737,8 @@ function showPose(url, dock) {
   }
   const name = seated ? 'seat' : (dock ?? '');
   const frameId = frameIdFor(url);
-  const pose = avatarPoseLandmarks(frameId);
+  const kind = displayedRig(url);
+  const pose = avatarPoseLandmarks(frameId, kind);
   if (parked.dataset.dock === name && parked.dataset.poseFrame === (pose ? frameId : '')) {
     // The moving parts are cropped copies of the current frame, including its palette.
     if (pose)
@@ -646,7 +751,7 @@ function showPose(url, dock) {
   parked.toggleAttribute('data-legacy-seat', seated);
   lastSwing = undefined;
   rasterPose = pose;
-  gripPose = pose ? null : avatarGripPose(name);
+  gripPose = pose || kind === 'mannequin' ? null : avatarGripPose(name);
   movingLimbs = [];
   poseMotion.replaceChildren();
   gripBehind.replaceChildren();
@@ -681,7 +786,7 @@ function showPose(url, dock) {
 }
 
 function prepareRasterMotion(frameId, url) {
-  const segments = avatarPoseSegments(frameId);
+  const segments = avatarPoseSegments(frameId, displayedRig(url));
   if (!segments.length) return;
   const defs = svgNode('defs', {});
   const clip = svgNode('clipPath', {
@@ -765,7 +870,7 @@ function scheduleBlink() {
   if (
     parked.hidden ||
     surface.active ||
-    !avatarFacePose(frameIdFor(parkedImage.src)) ||
+    !displayedFacePose(frameIdFor(parkedImage.src)) ||
     sleeping ||
     motionPreference.matches ||
     Object.hasOwn(MUSIC_POSES, frameIdFor(parkedImage.src))
@@ -799,11 +904,17 @@ function parkedState() {
   return { ...replyState(), reducedMotion: motionPreference.matches };
 }
 
-async function park({ point, anchor, url, dock } = {}) {
+async function park({
+  point, anchor, url, dock, characterGeometry, character3dEnabled: meshEnabled,
+  character3dSoftware: meshSoftware,
+} = {}) {
   finishArrival();
   if (flight || !validPoint(point) || !validAnchor(anchor) || !spriteAddress.test(url))
     return false;
   cancelPlacement();
+  character3dEnabled = meshEnabled !== false;
+  character3dSoftware = meshSoftware === true;
+  useMannequinGeometry(characterGeometry);
   const image = await loadFrame(url);
   surface.stop();
   parkedPoint = point;
@@ -840,9 +951,12 @@ async function setFrame(value) {
     const image = await loadFrame(url);
     if (request !== frameRequest) return false;
     const frameId = frameIdFor(url);
+    const pose = johnnyTeleportSprite(url)
+      ? johnnyDesktopSeat(frameId)
+      : avatarPoseLandmarks(frameId, displayedRig(url));
     const poseChanged =
       parked.dataset.dock !== (perchSprite.test(url) ? 'seat' : (dock ?? '')) ||
-      parked.dataset.poseFrame !== (avatarPoseLandmarks(frameId) ? frameId : '');
+      parked.dataset.poseFrame !== (pose ? frameId : '');
     const moved =
       point &&
       (point.x !== parkedPoint.x || point.y !== parkedPoint.y || point.scale !== parkedPoint.scale);
@@ -906,9 +1020,9 @@ function positionHud() {
   // Face and crown landmarks on each registered sprite canvas.
   const perched = perchSprite.test(parkedImage.src);
   const head = gripPose?.head ?? { x: 0, y: 0, scale: 1 };
-  const focusX = rasterPose?.face[0] ?? head.x + (perched ? 649 : 642) * head.scale;
-  const focusY = rasterPose?.face[1] ?? head.y + (perched ? 488 : 394) * head.scale;
-  const crown = rasterPose?.crown ?? head.y + (perched ? 195 : 112) * head.scale;
+  const focusX = meshSeat?.head.x ?? rasterPose?.face[0] ?? head.x + (perched ? 649 : 642) * head.scale;
+  const focusY = meshSeat?.head.y ?? rasterPose?.face[1] ?? head.y + (perched ? 488 : 394) * head.scale;
+  const crown = meshSeat?.head.crown ?? rasterPose?.crown ?? head.y + (perched ? 195 : 112) * head.scale;
   const faceX = left + ((gripPose?.mirror ? 1254 - focusX : focusX) / 1254) * scale;
   const faceY = top + (focusY / 1254) * scale;
   const crownY = top + (crown / 1254) * scale;
@@ -1016,6 +1130,10 @@ function replyState() {
       const { x, y, width, height } = button.getBoundingClientRect();
       replyControls.push({ action, x, y, width, height });
     }
+  if (!parked.hidden && !reply.hidden && !replyReplay.hidden) {
+    const { x, y, width, height } = replyReplay.getBoundingClientRect();
+    replyControls.push({ action: 'replay', replyId: replyReplay.dataset.replyId, x, y, width, height });
+  }
   return {
     replyEdge,
     replyControls,
@@ -1034,7 +1152,10 @@ function replyState() {
 function replyFits(text) {
   const style = getComputedStyle(replyText);
   replyMeasure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const width = Math.max(1, replyText.clientWidth - 24);
+  const width = Math.max(
+    1,
+    replyText.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+  );
   const lines = Math.max(
     1,
     Math.floor((Math.min(150, innerHeight - 88) - 18) / parseFloat(style.lineHeight)),
@@ -1070,6 +1191,7 @@ function renderReply() {
   if (width < 24) {
     replyText.textContent = replySnapshot.text.trim();
     replyNavigation.hidden = true;
+    replyReplay.hidden = true;
     return;
   }
   if (replyDirty || width !== replyLayoutWidth) {
@@ -1079,6 +1201,8 @@ function renderReply() {
   }
   const view = replyPages.view();
   replyText.textContent = view.text;
+  replyReplay.hidden = !view.text || !replySnapshot.replayable.has(view.replyId);
+  replyReplay.dataset.replyId = replyReplay.hidden ? '' : view.replyId;
   replyNavigation.hidden = view.total < 2 || !view.text;
   replyPrevious.disabled = !view.previous;
   replyNext.disabled = !view.next;
@@ -1093,7 +1217,7 @@ function showHud() {
   setReplyNear(replyNear);
 }
 
-function setReply({ text, turnId, collapsed, autoCollapsed, history } = {}) {
+function setReply({ text, turnId, collapsed, autoCollapsed, history, replayable } = {}) {
   if (typeof text !== 'string' || typeof turnId !== 'string') return false;
   if (turnId !== replyTurn) {
     replyTurn = turnId;
@@ -1103,7 +1227,9 @@ function setReply({ text, turnId, collapsed, autoCollapsed, history } = {}) {
     replyCollapsed = autoCollapsed;
     replyNear = false;
   }
-  replySnapshot = { text, turnId, history };
+  replayable = new Set(Array.isArray(replayable) ? replayable.slice(-30) : []);
+  reply.toggleAttribute('data-playable', replayable.size > 0);
+  replySnapshot = { text, turnId, history, replayable };
   replyDirty = true;
   renderReply();
   replyToggle.setAttribute('aria-label', replyCollapsed ? replyLabels.show : replyLabels.hide);
@@ -1131,6 +1257,9 @@ function stepReply(direction) {
 function setStatus(value) {
   const { text = '', color, replyLabels: labels } = value ?? {};
   if (value !== null && (typeof text !== 'string' || !/^#[\da-f]{6}$/i.test(color))) return false;
+  meshMode = ['listen','think','talk'].includes(value?.motion) ? value.motion : 'idle';
+  meshSpeaking = value?.speaking === true;
+  meshPoseEffects = value?.poseEffects ?? TELEPORT_LIGHTNING_DEFAULTS;
   const wasSleeping = sleeping;
   sleeping = value?.sleeping === true;
   if (sleeping !== wasSleeping) {
@@ -1159,6 +1288,10 @@ function setStatus(value) {
   }
   if (typeof labels?.navigation === 'string')
     replyNavigation.setAttribute('aria-label', labels.navigation);
+  if (typeof labels?.replay === 'string') {
+    replyReplay.setAttribute('aria-label', labels.replay);
+    replyReplay.title = labels.replay;
+  }
   const clean = text.trim();
   if (status.textContent !== clean) status.textContent = clean;
   if (color)
@@ -1178,7 +1311,14 @@ function setStatus(value) {
 function resizeEffect() {
   const bounds = { width: innerWidth, height: innerHeight };
   let region;
-  if (flight.effects?.teleportStyle === 'sandevistan') {
+  if (flight.johnny) {
+    const incoming = flight.johnnyArrival;
+    region = johnnyTeleportViewport(
+      incoming ? flight.to : flight.from,
+      incoming ? (flight.arrival?.anchor ?? flight.anchor) : flight.anchor,
+      bounds,
+    );
+  } else if (flight.effects?.teleportStyle === 'sandevistan') {
     flight.sandevistan ??= prepareSandevistan({
       ...flight,
       arrivalAnchor: flight.arrival?.anchor,
@@ -1290,6 +1430,55 @@ function paint() {
   if (run.park === false && frame >= arrivalStart) markArrivalReady(run);
 }
 
+function paintJohnny(run, elapsed) {
+  const stage = johnnyTeleportStage(run.johnny, elapsed);
+  if (!stage) {
+    effect.hidden = true;
+    return;
+  }
+  if (run.johnnyArrival !== stage.arrival || !run.region) {
+    run.johnnyArrival = stage.arrival;
+    resizeEffect();
+  }
+  const { x, y, width, height } = run.region;
+  context.clearRect(x, y, width, height);
+  effect.hidden = width === 1 && height === 1;
+  if (!effect.hidden) {
+    drawJohnnyTeleport(context, (stage.arrival && run.johnnyArrivalMotion) || run.johnny, stage.arrival ? run.to : run.from,
+      stage.arrival ? (run.arrival?.anchor ?? run.anchor) : run.anchor, stage);
+  }
+  if (stage.arrival && stage.split < 0.14 && run.park !== false && run.parkedClip === undefined) {
+    // Warm a live frame behind the last strips, so a destination doesn't flash a still portrait.
+    parked.style.visibility = 'hidden';
+    run.revealMesh = true;
+    parkArrival(run);
+    characterMesh?.drawNow();
+  }
+}
+
+function playJohnny(run) {
+  effect.dataset.style = 'johnny';
+  let lastExposure = -1;
+  const step = (now) => {
+    if (flight !== run) return;
+    if (motionPreference.matches) return complete(run);
+    const elapsed = Math.max(0, now - run.started);
+    const exposure = Math.floor((elapsed + 1) * 60 / 1000);
+    if (exposure > lastExposure || elapsed >= run.johnny.travelMs) {
+      paintJohnny(run, elapsed);
+      lastExposure = exposure;
+    }
+    if (elapsed >= run.johnny.travelMs) {
+      const waitingForMesh = run.revealMesh && characterMesh?.canvas.hidden &&
+        !characterMesh.canvas.dataset.error && elapsed < run.johnny.travelMs + 160;
+      if (!waitingForMesh) return complete(run);
+    }
+    run.raf = requestAnimationFrame(step);
+  };
+  step(performance.now());
+  return run.played;
+}
+
 function complete(run = flight) {
   if (!run) return true;
   if (run.completed) return run.result;
@@ -1304,7 +1493,9 @@ function complete(run = flight) {
     if (artKeyFromUrl(parkedImage.src) !== artKey)
       void setFrame({ url: parkedImage.src, dock: parked.dataset.dock });
   }
+  if (run.revealMesh) parked.style.visibility = '';
   effect.hidden = true;
+  delete effect.dataset.style;
   // Parked animation uses the same sprite element without a full-screen canvas.
   effect.width = effect.height = 1;
   run.result = arrival && park !== false ? parkedState() : true;
@@ -1387,6 +1578,7 @@ async function play(startAt) {
   const delay = Number.isFinite(startAt) ? Math.min(100, startAt - Date.now()) : 0;
   const started = performance.now() + delay;
   run.started = started;
+  if (run.johnny) return playJohnny(run);
   resizeEffect();
   const travelMs = teleportTravelTime(run.effects);
   const frameAt = run.sandevistan
@@ -1429,18 +1621,26 @@ async function play(startAt) {
 }
 
 function pulse({ x, y, count, tone }) {
-  if (sleeping || parked.hidden || ![x, y, count].every(Number.isFinite)) return;
+  if (tapReaction.level === 3 || sleeping || parked.hidden || ![x, y, count].every(Number.isFinite)) return;
   surface.stop();
+  if (characterMesh?.model && !characterMesh.canvas.hidden) {
+    showAvatarTapEffect(document.body, { x, y, count, tone, id: 'avatar-tap' });
+    return;
+  }
   if (Object.hasOwn(MUSIC_POSES, frameIdFor(parkedImage.src))) {
     headpat({ x, y });
     return;
   }
-  if (!pat.hearts) pat.react(parkedImage, frameIdFor(parkedImage.src), tone);
+  if (!pat.hearts && !tapReaction.active) pat.react(parkedImage, frameIdFor(parkedImage.src), tone);
   showAvatarTapEffect(document.body, { x, y, count, tone, id: 'avatar-tap' });
 }
 
 function headpat(point) {
-  if (!sleeping && !parked.hidden) {
+  if (!tapReaction.active && !sleeping && !parked.hidden) {
+    if (characterMesh?.model && !characterMesh.canvas.hidden) {
+      pulse({ ...point, count: 1, tone: 'affectionate' });
+      return;
+    }
     surface.stop();
     pat.play(
       parkedImage,
@@ -1506,14 +1706,47 @@ globalThis.capriAvatarDetach = Object.freeze({
   prepare,
   park,
   play,
+  settleFlight(willPark) {
+    if (flight) return complete(flight);
+    if (prepared || parked.hidden === willPark) return false;
+    return willPark ? parkedState() : true;
+  },
   finishArrival,
+  captureTeleportFrame() {
+    return parked.hidden ? null : characterMesh?.captureTeleportFrame();
+  },
+  pickPart(point) {
+    if (
+      parked.hidden ||
+      document.body.dataset.presentation === 'dialogue' ||
+      !Number.isFinite(point?.x) ||
+      !Number.isFinite(point?.y)
+    )
+      return null;
+    const part = characterMesh?.pick(point);
+    return part === undefined ? { fallback: true } : { part };
+  },
   whenSettled,
   pulse,
   headpat,
+  setTapReaction(level) {
+    if (!tapReaction.set(level)) return false;
+    surface.stop();
+    pat.clear();
+    if (level === 3) wave.stop();
+    clearTimeout(tapReactionTimer);
+    if (level !== 3 && tapReaction.duration)
+      tapReactionTimer = setTimeout(redrawMouth, tapReaction.duration);
+    redrawMouth();
+    return true;
+  },
   playWave() {
     surface.stop();
     if (wave.available()) pat.clear();
     void wave.play();
+  },
+  playJohnnyGesture(request) {
+    return Date.now() <= request?.expires && characterMesh?.playGesture(request.name) === true;
   },
   async playSurface({ action, side } = {}) {
     const point = parkedPoint;

@@ -22,6 +22,7 @@ import { noLinks } from '../../packages/installer/src/policy.mjs';
 import { validateVoicePack } from '../../packages/installer/src/voice-pack.mjs';
 import { exportSource, hasSourceCredential } from '../release/source-export.mjs';
 import { exportVoicePack } from '../release/voice-pack-export.mjs';
+import { writeZip } from '../release/zip-writer.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const hash = (file) => digest(readFileSync(file));
@@ -107,8 +108,8 @@ export function transformPreviewSource(original, { wizard = false, budget = fals
         'theme initialization',
       );
       replaceOnce(
-        'Update-CapriCyberpunkTheme $form',
-        'Update-CapriCyberpunkPreview $form',
+        'Update-CapriCyberpunkTheme $body',
+        'Update-CapriCyberpunkPreview $body',
         'theme refresh',
       );
     } else {
@@ -309,6 +310,7 @@ export function buildCyberpunkPreview({ voicePack, baseline, baselineSha256, sta
   });
   const output = path.join(folder, 'build');
   mkdirSync(output);
+  writeZip(path.join(output, 'source.zip'), source);
   runPowerShell(
     [
       '-File',

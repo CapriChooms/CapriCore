@@ -62,7 +62,7 @@ test('clean installs neither request secure storage nor create dialogue encrypti
   });
   assert.equal(privacy, null);
   assert.deepEqual(readdirSync(f.directory), []);
-  new TranscriptStore(f.file, { privacy }).put(message('Synthetic new dialogue'));
+  await new TranscriptStore(f.file, { privacy }).put(message('Synthetic new dialogue'));
   assert.equal(JSON.parse(readFileSync(f.file)).messages[0].text, 'Synthetic new dialogue');
   assert.equal(existsSync(f.keyFile), false);
 });
@@ -98,7 +98,7 @@ test('old OS-wrapped keys recover sealed history without writing or refreshing a
   assert.deepEqual(readFileSync(f.file), bytes, 'Reading does not rewrite old history');
   assert.equal(readFileSync(f.keyFile, 'utf8'), record);
   assert.equal(privacy.seal, undefined, 'Compatibility decoder cannot encrypt');
-  store.put(message('Synthetic later dialogue'));
+  await store.put(message('Synthetic later dialogue'));
   assert.equal(JSON.parse(readFileSync(f.file)).messages.length, 2);
 });
 
@@ -131,9 +131,9 @@ for (const cause of [
       privacy = legacyPrivateFileReader(cause === 'wrong key' ? randomBytes(32) : key);
     const store = new TranscriptStore(f.file, { privacy });
     assert.ok(store.warning);
-    store.put(message('Synthetic live response'));
+    assert.equal(await store.put(message('Synthetic live response')), false);
     assert.deepEqual(readFileSync(f.file), bytes);
-    assert.throws(() => store.persist({ schemaVersion: 1, messages: [] }));
+    assert.equal(await store.flush(), false);
   });
 
 test('old encrypted image previews remain readable while new images use ordinary PNG files', () => {

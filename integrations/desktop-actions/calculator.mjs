@@ -2,6 +2,62 @@
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+const calculatorNumber = String.raw`[-−]?\d{1,9}(?:\.\d{1,6})?`;
+const calculatorOperator = String.raw`(?:[+−*/×÷-]|times|plus|minus|divided by)`;
+const calculatorExpression = `(${calculatorNumber})\\s*(${calculatorOperator})\\s*(${calculatorNumber})`;
+const calculatorApp = String.raw`(?:the\s+)?(?:Windows\s+)?Calculator`;
+const calculatorRequest = String.raw`(?:please\s+|(?:can|could|would) you\s+)?(?:(?:use (?:my|the) (?:PC|computer)(?: to)?[,:]?\s+))?`;
+const calculatorSuffix = String.raw`(?:[.,;]?\s*(?:and\s+)?(?:leave|show|keep)\s+(?:the\s+)?(?:final\s+)?(?:result|answer)\s+(?:visible|(?:on|in)\s+(?:the\s+)?(?:display|window|app)))?[.!?]?`;
+const russianCalculatorRequest = String.raw`(?:(?:капри|джон+и(?:\s+сильверхенд)?)[,.!\s:]+)?(?:пожалуйста[,\s]+)?(?:(?:используй|воспользуйся) (?:моим|мой) (?:ПК|компьютером|компьютер)[,.]?\s+)?`;
+const russianCalculatorAction = String.raw`(?:вычисли|посчитай|рассчитай)`;
+const russianCalculatorSuffix = String.raw`(?:[.,;]?\s*(?:и\s+)?(?:оставь|покажи)\s+(?:результат|ответ)\s+на\s+экране)?[.!?]?`;
+const calculatorRequests = [
+  new RegExp(
+    `^${calculatorRequest}(?:(?:open|launch)\\s+${calculatorApp}\\s+and\\s+|use\\s+${calculatorApp}\\s+to\\s+)(?:calculate|compute|work out)\\s+${calculatorExpression}${calculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    `^${calculatorRequest}(?:calculate|compute|work out)\\s+${calculatorExpression}\\s+(?:in|with|using)\\s+${calculatorApp}${calculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    String.raw`^${russianCalculatorRequest}(?:открой|запусти) калькулятор(?: Windows)? и ${russianCalculatorAction}\s+${calculatorExpression}${russianCalculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    String.raw`^${russianCalculatorRequest}${russianCalculatorAction}\s+${calculatorExpression}\s+(?:в|на)\s+калькуляторе(?:\s+Windows)?${russianCalculatorSuffix}$`,
+    'iu',
+  ),
+];
+const calculatorOperatorAliases = {
+  '\u2212': '-',
+  '×': '*',
+  '÷': '/',
+  times: '*',
+  plus: '+',
+  minus: '-',
+  'divided by': '/',
+};
+
+/** Match an explicit, standalone owner request for elementary arithmetic in Calculator. */
+export function ownerCalculatorCalculation(goal) {
+  if (typeof goal !== 'string' || goal.length > 500 || /[\r\n]/u.test(goal)) return null;
+  const parsed = calculatorRequests.map((pattern) => pattern.exec(goal.trim())).find(Boolean);
+  if (!parsed) return null;
+  const [, left, operator, right] = parsed;
+  return {
+    action: 'calculate',
+    app: 'calculator',
+    mode: 'scientific',
+    showWindow: true,
+    expression:
+      left.replace('−', '-') +
+      (calculatorOperatorAliases[operator.toLowerCase()] ?? operator) +
+      right.replace('−', '-'),
+  };
+}
+
 export const CALCULATOR_PROPERTIES = {
   mode: { type: 'string', enum: ['scientific', 'programmer', 'convert', 'date'] },
   angleUnit: {

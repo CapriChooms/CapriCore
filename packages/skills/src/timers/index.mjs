@@ -11,6 +11,7 @@ export const timerSkill = {
     commands: {
       start: { input: noInput, output: noInput, sources: ['host'] },
       suspend: { input: noInput, output: noInput, sources: ['host'] },
+      tick: { input: noInput, output: noInput, sources: ['host'] },
       snapshot: { input: noInput, output: Array.isArray, sources: ['host', 'settings'] },
       execute: { input: isRecord, output: isRecord, sources: ['host', 'settings', 'tool'] },
       read: {
@@ -38,6 +39,8 @@ export const timerSkill = {
             return service.start();
           case 'suspend':
             return service.suspend();
+          case 'tick':
+            return service.tick();
           case 'snapshot':
             return service.snapshot();
           case 'execute':
@@ -64,6 +67,7 @@ export function timerClient(core) {
   return {
     start: () => host('start'),
     suspend: () => host('suspend'),
+    tick: async () => host('tick'),
     snapshot: () => host('snapshot'),
     conversation: {
       read: (text) => host('read', text),

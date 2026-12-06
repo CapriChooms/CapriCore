@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { applyOpenClawCompatibility } from '../scripts/openclaw-compat.mjs';
+import { writePrivateBytesAtomic } from '../packages/runtime/src/safe-file.mjs';
 import { d as toolPolicyRestrictsTools } from '../node_modules/openclaw/dist/tool-policy-14GRhbFd.mjs';
 import { n as buildAgentSystemPrompt } from '../node_modules/openclaw/dist/system-prompt-Dx_lziwQ.mjs';
 
@@ -66,6 +67,28 @@ test('reviewed OpenClaw fixes apply once and safely resume a partially patched i
   assert.equal(applyOpenClawCompatibility(f.dir), true);
   assert.equal(readFileSync(f.file('b'), 'utf8'), 'after b');
   assert.equal(applyOpenClawCompatibility(f.dir), false);
+});
+
+test('an interrupted atomic patch run leaves whole files and can restart from reviewed hashes', (t) => {
+  const f = fixture(t);
+  const interrupted = new Error('Fixture stopped before the second atomic replacement');
+  assert.throws(() => applyOpenClawCompatibility(f.dir, { verifyOnly: true }), {
+    code: 'CAPRI_OPENCLAW_PATCH_REQUIRED',
+  });
+  assert.throws(
+    () =>
+      applyOpenClawCompatibility(f.dir, {
+        replace(file, content) {
+          if (file === f.file('b')) throw interrupted;
+          writePrivateBytesAtomic(file, content);
+        },
+      }),
+    (error) => error === interrupted,
+  );
+  assert.equal(readFileSync(f.file('a'), 'utf8'), 'after a');
+  assert.equal(readFileSync(f.file('b'), 'utf8'), 'before b');
+  assert.equal(applyOpenClawCompatibility(f.dir), true);
+  assert.equal(applyOpenClawCompatibility(f.dir, { verifyOnly: true }), false);
 });
 
 test('an unknown dependency version or changed file prevents all compatibility writes', (t) => {
@@ -155,22 +178,32 @@ test('deliberate chat-only profiles tolerate only an empty or memory-only one-tu
   );
 });
 
-test('an intentional Capri dialogue mask is distinct from broken tool allowlists', () => {
+test('authenticated Capri conversation may continue when optional memory tools are unavailable', () => {
   const manifest = JSON.parse(
     readFileSync(new URL('../integrations/openclaw-compat/patches.json', import.meta.url), 'utf8'),
   );
   const patch = manifest.patches.find((entry) => entry.file.includes('builtin-openclaw-'));
-  const edit = patch.edits.find((edit) => edit.after.includes('const capriDialogueOnly ='));
+  const edit = patch.edits.findLast((edit) => edit.after.includes('const capriDialogueOnly ='));
   const declaration = edit.after.split('const emptyExplicitToolAllowlistError')[0];
   const allowed = new Function('attempt', declaration + '\nreturn capriDialogueOnly;');
-  assert.equal(allowed({ agentId: 'capri', toolsAllow: [] }), true);
-  for (const attempt of [
-    { agentId: 'other', toolsAllow: [] },
-    { agentId: 'capri' },
-    { agentId: 'capri', toolsAllow: ['spotify_control'] },
-    { agentId: 'capri', toolsAllow: ['missing_plugin'] },
+  const owner = { agentId: 'capri', messageChannel: 'webchat', senderIsOwner: true };
+  const memoryMask = ['memory_search', 'memory_get'];
+  assert.equal(allowed({ ...owner, toolsAllow: [] }), true);
+  assert.equal(allowed({ ...owner, toolsAllow: memoryMask }), true);
+  assert.equal(allowed({ ...owner, toolsAllow: [...memoryMask].reverse() }), true);
+  assert.equal(allowed({ ...owner, toolsAllow: memoryMask, senderIsOwner: false }), false);
+  assert.equal(allowed({ ...owner, toolsAllow: memoryMask, messageChannel: 'telegram' }), false);
+  assert.equal(allowed({ ...owner, toolsAllow: [], agentId: 'other' }), false);
+  for (const toolsAllow of [
+    undefined,
+    ['memory_search'],
+    ['memory_search', 'memory_search'],
+    [...memoryMask, 'desktop_control'],
+    ['spotify_control'],
+    ['application_control'],
+    ['missing_plugin'],
   ])
-    assert.equal(allowed(attempt), false);
+    assert.equal(allowed({ ...owner, toolsAllow }), false);
 });
 
 test('host-marked loopback companions keep a compact prompt across dialogue and tool scopes', () => {

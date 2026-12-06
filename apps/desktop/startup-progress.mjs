@@ -5,6 +5,8 @@ const estimates = { core: 15, models: 12, recognition: 8, voice: 25 };
 const coreStartupMessages = Object.freeze({
   CAPRI_LLAMA_BUNDLE_INCOMPLETE:
     'Your saved data has been preserved. Repair Capri with the installer and try again.',
+  CAPRI_LLAMA_QWEN4_RUNTIME:
+    'Qwen4 requires llama.cpp b13030 or newer. Update or repair the CapriCore installation, then restart CapriCore.',
   CAPRI_LLAMA_LINUX_GLIBC:
     'This llama.cpp binary needs a newer glibc. Install a llama-server build for this Linux distribution.',
   CAPRI_GATEWAY_RUNTIME_MISSING:
@@ -22,9 +24,70 @@ const coreStartupMessages = Object.freeze({
 const linuxCoreStartupMessages = Object.freeze({
   CAPRI_LLAMA_BUNDLE_INCOMPLETE:
     'Install llama.cpp for Linux and add llama-server to PATH, then reconnect.',
+  CAPRI_LLAMA_QWEN4_RUNTIME:
+    'Qwen4 requires llama.cpp b13030 or newer. Update llama-server for this Linux distribution, then restart CapriCore.',
   CAPRI_GATEWAY_RUNTIME_MISSING: 'Run npm ci in the Capri folder, then reconnect.',
   CAPRI_MEMORY_MODEL_MISSING: 'Run npm run models:pull to install the local memory model.',
 });
+
+export const coreStartupSteps = new Set([
+  'prepare',
+  'platform-model-setup',
+  'voice-release',
+  'api-proxy',
+  'gateway-restart',
+  'gateway-probe',
+  'local-service',
+  'language-model',
+  'model-inventory',
+  'memory-model',
+  'gateway-start',
+]);
+
+const startupDiagnosticCodes = new Set([
+  ...Object.keys(coreStartupMessages),
+  'CAPRI_MAC_MODEL_SETUP',
+  'CAPRI_LLAMA_WINDOWS_DLL_MISSING',
+  'CAPRI_SERVICE_IDENTITY_UNAVAILABLE',
+  'CAPRI_OPENCLAW_PATCH_REQUIRED',
+  'EADDRINUSE',
+  'EACCES',
+  'EPERM',
+  'ENOENT',
+  'ENOSPC',
+  'EBUSY',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ERR_DLOPEN_FAILED',
+  'ERR_MODULE_NOT_FOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+export function coreStartupDiagnostic(error, step, elapsedMs) {
+  const code = [error?.code, error?.cause?.code].find((item) => startupDiagnosticCodes.has(item));
+  const status =
+    error?.status ??
+    error?.httpStatus ??
+    (typeof error?.message === 'string'
+      ? Number(/^HTTP ([45]\d{2}) from\b/.exec(error.message)?.[1])
+      : undefined);
+  const exitCode = error?.exitCode;
+  return {
+    coreStartupStep: coreStartupSteps.has(step) ? step : 'prepare',
+    code: code ?? 'CAPRI_CORE_STARTUP_FAILED',
+    errorName: ['TypeError', 'SyntaxError', 'RangeError', 'TimeoutError'].includes(error?.name)
+      ? error.name
+      : 'Error',
+    elapsedMs: Math.max(0, Math.round(elapsedMs)),
+    ...(Number.isInteger(status) && status >= 400 && status <= 599 && { httpStatus: status }),
+    ...(Number.isSafeInteger(exitCode) &&
+      exitCode >= -0x80000000 &&
+      exitCode <= 0xffffffff && {
+        exitCode: exitCode >>> 0,
+      }),
+  };
+}
 
 export function coreStartupFailure(error, { platform = 'win32' } = {}) {
   if (!Object.hasOwn(coreStartupMessages, error?.code))

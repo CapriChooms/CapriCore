@@ -109,7 +109,12 @@ export const fileAccessSkill = skill(
   'capri.file-access',
   {
     snapshot: { input: noInput, output: fileAccessSnapshot, sources: ['host'] },
-    grant: { input: string, output: fileAccessSnapshot, sources: settingsAndCompanion },
+    grant: {
+      input: (value) => string(value) || (isRecord(value) && string(value.root) &&
+        value.launchOnly === true && Object.keys(value).length === 2),
+      output: fileAccessSnapshot,
+      sources: settingsAndCompanion,
+    },
     write: {
       input: (value) => isRecord(value) && folderId(value.id) && boolean(value.write),
       output: fileAccessSnapshot,

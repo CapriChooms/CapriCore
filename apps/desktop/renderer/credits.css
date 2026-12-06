@@ -100,6 +100,7 @@
 }
 #credits-panel .credits-name-gradient {
   display: inline-block;
+  user-select: text;
   max-inline-size: 100%;
   color: var(--name-a);
   background: linear-gradient(

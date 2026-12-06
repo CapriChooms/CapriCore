@@ -10,9 +10,9 @@ export const skillGuides = {
     step(
       '#memory-view',
       'Open saved memories',
-      'Find the facts you have saved by asking Capri to remember something or by adding a note here. Private memory is a separate vault.',
+      'See the facts saved for the active character, including notes you added here and facts you asked the character to remember. Private memory is a separate vault.',
       'Открой список воспоминаний',
-      'Здесь находятся факты, которые ты добавил вручную или попросил Капри запомнить. Для конфиденциальных записей есть отдельная «Личная память».',
+      'Здесь хранятся факты для выбранного персонажа. Это записи, которые ты добавил вручную или попросил персонажа запомнить. Для конфиденциальных записей есть отдельная «Личная память».',
     ),
     step(
       '#saved-memory-new',
@@ -32,10 +32,10 @@ export const skillGuides = {
     ),
     step(
       '#memory-automatic',
-      'Choose what Capri remembers on her own',
-      'With automatic saving on, the active model can extract preferences after replying. Turn it off to keep saving deliberate.',
-      'Выбери, что Капри запоминает сама',
-      'При автосохранении активная модель может выделять твои предпочтения после ответа. Выключи его, чтобы сохранять факты только по запросу.',
+      'Choose what the character remembers automatically',
+      'With automatic saving on, the active model can extract preferences after replying. A direct request to save a fact works even when Conversation memory is off.',
+      'Выбери, что персонаж запоминает автоматически',
+      'При автосохранении активная модель может выделять твои предпочтения после ответа. Прямая просьба сохранить факт работает даже при выключенной памяти диалогов.',
     ),
     step(
       '#context-clear',
@@ -566,9 +566,9 @@ export const skillGuides = {
     step(
       '#music-listening-auto-bpm',
       'Match motion to the beat',
-      'Turn on automatic BPM matching to let animations follow tempo when the music signal is clear.',
+      'Enable automatic BPM matching to follow the detected beat. Johnny plays one down-and-up stroke per beat and nods once per stroke while standing. He can still play at a steady pace when the beat is unclear.',
       'Подстрой движения под ритм',
-      'Включи автоматическую подстройку BPM, чтобы анимации следовали темпу, когда музыкальный сигнал хорошо распознаётся.',
+      'Включи автоматическую подстройку BPM, чтобы движения совпадали с распознанным ритмом. Джонни делает один взмах вниз и обратно на каждую долю. Стоя он ещё и кивает один раз за взмах. Если ритм неясен, Джонни может играть в своём темпе.',
     ),
     step(
       '#music-listening-enabled',
@@ -587,27 +587,32 @@ export const skillGuides = {
     step(
       '#music-listening-motion',
       'Move with the track',
-      'Capri moves to the music in her current pose. You can turn motion and floating notes on or off separately.',
+      'Johnny plays with his wrist on calm tracks and uses broader forearm strokes on energetic tracks. You can control movement and floating notes separately.',
       'Двигайся под музыку',
-      'Капри двигается под музыку в текущей позе. Движение и парящие ноты включаются отдельно.',
+      'Под спокойные треки Джонни играет кистью, а под энергичные переходит на размашистые движения предплечьем. Движение и парящие ноты включаются отдельно.',
     ),
   ],
-  'avatar-skill': [
+  teleport: [
     step(
       '#teleport-style',
       'Choose a teleport animation',
-      'Lightning strikes between the two points. Sandevistan leaves colored copies as Capri flies.',
+      'Automatic uses the current character’s default. Johnny’s default, Visual glitch, breaks the character into vertical strips. Lightning connects two points, and Sandevistan leaves colored copies along the route.',
       'Выбери анимацию телепорта',
-      'Молния соединяет две точки разрядом. С Sandevistan Капри пролетает между ними и оставляет цветные копии.',
+      'Режим «Автоматически» выбирает стандартный эффект текущего персонажа. У Джонни это «Визуальные помехи», которые разбивают изображение на вертикальные полосы. Молния соединяет две точки, а Sandevistan оставляет цветные копии на пути.',
       '#teleport-travel-time',
     ),
-    step(
+    [
       '#teleport-preview-play',
-      'Preview a teleport effect',
-      'Replay the effect without moving the desktop avatar.',
-      'Посмотри эффект телепортации',
-      'Запусти предпросмотр, чтобы увидеть эффект без перемещения аватара.',
-    ),
+      [
+        'Preview the teleport effect',
+        'Use Preview to see and hear the selected teleport effect with your current character.',
+      ],
+      [
+        'Посмотри эффект телепорта',
+        'Нажми «Предпросмотр», чтобы увидеть выбранный эффект и услышать его звук у текущего персонажа.',
+      ],
+      { interfaceCopy: false },
+    ],
     step(
       '#teleport-color',
       'Style teleport lightning',
@@ -642,31 +647,70 @@ export const skillGuides = {
     step(
       '#teleport-sound',
       'Choose a teleport sound',
-      'Select a sound or Off to move silently. Use Preview to try the effect.',
+      'Pick Spark, Thunder, Pulse or Disintegration, or select Off for silence. Disintegration is Johnny’s default sound. Preview plays the selected sound.',
       'Выбери звук телепорта',
-      'Выбери звук или отключи его для бесшумного перемещения. Проверить эффект можно в предпросмотре.',
+      'Выбери «Искра», «Гром», «Импульс» или «Распад». Для бесшумного перемещения отключи звук. У Джонни по умолчанию выбран «Распад». Кнопка «Предпросмотр» воспроизведёт выбранный звук.',
     ),
     step(
       '#avatar-drag-tether',
-      'Show lightning when you drag Capri',
-      'The drag effect follows pointer movement on the desktop. It can be enabled separately from teleport lightning.',
+      'Show lightning while dragging',
+      'Hold the left mouse button on the character and move the pointer to see the drag effect. Choose Lightning or Realistic lightning for this effect. Releasing the button triggers the selected teleport animation.',
       'Покажи молнию при перетаскивании',
-      'Эффект следует за курсором на рабочем столе. Он включается отдельно от молнии телепортации.',
+      'Зажми левую кнопку мыши на персонаже и перемести указатель, чтобы увидеть молнию. Для неё можно выбрать «Молния» или «Реалистичная молния». После отпускания кнопки проиграется выбранная анимация телепорта.',
+      '#avatar-drag-tether-style',
+    ),
+    step(
+      '#avatar-drag-tether-preview-play',
+      'Preview drag lightning',
+      'Hold the left mouse button and drag inside the grid to test how the lightning follows the pointer. Preview plays the effect without moving the character.',
+      'Посмотри молнию при перетаскивании',
+      'Зажми левую кнопку мыши и проведи по сетке, чтобы увидеть, как молния следует за указателем. Кнопка «Предпросмотр» показывает эффект без перемещения персонажа.',
     ),
     step(
       '#avatar-drag-tether-color',
       'Drag lightning color',
-      'Choose the color of the bolt that follows the pointer while you hold Capri. The teleport effect on release has its own color setting.',
+      'Choose the color of the classic lightning that follows the pointer while you hold the character. The teleport effect on release has its own color setting.',
       'Цвет молнии при перетаскивании',
-      'Выбери цвет молнии, которая тянется за курсором, пока ты держишь Капри. У эффекта телепортации после отпускания свой цвет.',
+      'Выбери цвет обычной молнии, которая тянется за курсором, пока ты держишь персонажа. Для эффекта телепорта после отпускания цвет задаётся отдельно.',
     ),
     step(
       '#avatar-drag-tether-intensity',
       'Adjust drag lightning and its dead zone',
-      'Intensity adds sparks and branches. Chaos spreads them out. The dead zone sets how far the pointer moves before the effect starts.',
+      'Intensity controls how pronounced the effect is. Chaos changes its spread. The dead zone sets how far the pointer moves before the effect starts.',
       'Настрой молнию и мёртвую зону',
-      'Интенсивность добавляет искры и ветви. Хаотичность увеличивает их разброс. Мёртвая зона задаёт, насколько нужно сдвинуть курсор до появления эффекта.',
-      '#avatar-drag-tether-chaos, #avatar-drag-tether-dead-zone',
+      'Интенсивность влияет на заметность эффекта. Хаотичность меняет его разброс. Мёртвая зона задаёт, насколько нужно сдвинуть курсор до появления эффекта.',
+      '#avatar-drag-tether-chaos, #avatar-drag-tether-dead-zone, #avatar-drag-tether-thickness, #avatar-drag-tether-branches',
+    ),
+    step(
+      '#avatar-drag-tether-glow-color',
+      'Tune realistic lightning glow',
+      'The lightning stays white. Adjust the glow around it and the flash when each branch appears. Set how often new branches appear and how long they last.',
+      'Настрой свечение реалистичной молнии',
+      'Нити остаются белыми. Параметры свечения управляют ореолом, а яркость вспышек задаётся отдельно. Частота разрядов и время жизни нитей меняют скорость обновления формы.',
+      '#avatar-drag-tether-bloom, #avatar-drag-tether-bloom-width, #avatar-drag-tether-glints, #avatar-drag-tether-discharge-rate, #avatar-drag-tether-lifetime',
+    ),
+    step(
+      '#avatar-drag-tether-flying-amount',
+      'Tune drag lightning sparks',
+      'The flying sparks move between the two points. Adjust their count, speed and size separately from the particles that scatter from the lightning.',
+      'Настрой искры при перетаскивании',
+      'Летящие искры движутся между двумя точками. Их количество, скорость и размер настраиваются отдельно от искр, которые разлетаются от молнии.',
+      '#avatar-drag-tether-flying-speed, #avatar-drag-tether-flying-size, #avatar-drag-tether-spark-amount, #avatar-drag-tether-spark-travel, #avatar-drag-tether-classic-spark-amount, #avatar-drag-tether-classic-spark-travel',
+    ),
+    step(
+      '#avatar-drag-tether-reduced-flash',
+      'Reduce bright drag flashes',
+      'Reduce flashes while dragging. The animation when you release the mouse has its own setting.',
+      'Приглуши вспышки при перетаскивании',
+      'Сделай вспышки мягче, пока держишь персонажа. Для анимации после отпускания кнопки есть отдельная настройка.',
+    ),
+    step(
+      '#teleport-reset',
+      'Restore default effect settings',
+      'Teleport effects and Drag lightning each have a Reset settings to defaults button. Use the one in the section you want to reset.',
+      'Восстанови настройки эффектов',
+      'В блоках эффектов телепорта и молнии при перетаскивании есть свои кнопки «Восстановить настройки по умолчанию». Нажми кнопку в нужном блоке.',
+      '#avatar-drag-tether-reset',
     ),
     step(
       '#avatar-snap-radius',
@@ -675,13 +719,20 @@ export const skillGuides = {
       'Настрой расстояние привязки к краю',
       'При большем расстоянии Капри легче закрепить у края окна или экрана. На схеме показаны активные области.',
     ),
-    step(
+  ],
+  'avatar-skill': [
+    [
       '#avatar-tap-gap',
-      'Set the maximum pause between taps',
-      'Ten taps on the same part can trigger a reaction. This setting controls how long each pause in the sequence can be.',
-      'Задай максимальную паузу между нажатиями',
-      'Десять нажатий на одну область могут вызвать реакцию. Здесь задаётся допустимый перерыв между соседними нажатиями.',
-    ),
+      [
+        'Discover reactions to repeated taps',
+        'Repeated taps on the same body part can trigger stronger reactions. Set the maximum pause between taps here. If the character asks for a break, apologize to resume the conversation.',
+      ],
+      [
+        'Посмотри реакции на повторные нажатия',
+        'Повторные нажатия на одну часть тела могут вызвать более сильную реакцию. Здесь задаётся максимальная пауза между нажатиями. Если персонаж попросит оставить его в покое, извинись, чтобы продолжить диалог.',
+      ],
+      { interfaceCopy: true },
+    ],
   ],
   initiative: [
     step(

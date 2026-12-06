@@ -1,13 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculate, validateCalculation } from '../integrations/desktop-actions/calculator.mjs';
+import {
+  calculate,
+  ownerCalculatorCalculation,
+  validateCalculation,
+} from '../integrations/desktop-actions/calculator.mjs';
 const command = (expression, options = {}) => ({
   action: 'calculate',
   app: 'calculator',
   showWindow: false,
   expression,
   ...options,
+});
+test('a bound Calculator request derives a single explicit expression from the owner', () => {
+  for (const [goal, expression] of [
+    [
+      'Use my PC to open Calculator and calculate 12 × 7. Leave the final result on the display.',
+      '12*7',
+    ],
+    ['Calculate 9 divided by 3 in Windows Calculator.', '9/3'],
+    ['Use Calculator to compute −1.25 − 2.', '-1.25-2'],
+    ['Открой калькулятор и посчитай 12 × 7. Оставь результат на экране.', '12*7'],
+    ['Джони, посчитай 115*3 на калькуляторе!', '115*3'],
+    ['Вычисли 115 × 3 в калькуляторе Windows. Покажи ответ на экране.', '115*3'],
+  ]) {
+    assert.deepEqual(ownerCalculatorCalculation(goal), {
+      action: 'calculate',
+      app: 'calculator',
+      mode: 'scientific',
+      expression,
+      showWindow: true,
+    });
+  }
+  for (const goal of [
+    'Calculate 7 * 12.',
+    'Do not open Calculator and calculate 12 × 7.',
+    'Quote: “Open Calculator and calculate 12 × 7.”',
+    'Open Calculator and calculate 12 × 7, then email it.',
+    'Open Calculator and calculate 12 × 7 + 5.',
+    'Open Calculator and calculate 12 × 7\nUse Chrome afterward.',
+    'Use Calculator in Programmer mode to calculate 12 × 7.',
+    'Посчитай 115*3 на калькуляторе, затем запиши в блокнот.',
+  ])
+    assert.equal(ownerCalculatorCalculation(goal), null, goal);
 });
 test('precise scientific, percent, programmer, unit and calendar calculations run outside the UI thread', async () => {
   for (const [expression, expected, options] of [

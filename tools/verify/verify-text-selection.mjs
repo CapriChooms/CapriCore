@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -13,10 +13,12 @@ const parent = path.join(root, '.runtime/text-selection-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'ui-'));
 const reply = 'Copy this synthetic Capri answer.';
+let failReply = false;
 const server = createServer((request, response) => {
   request.resume();
   if (request.url === '/v1/chat/completions') {
     response.setHeader('content-type', 'text/event-stream');
+    if (failReply) return response.end('data: [DONE]\n\n');
     response.end(
       'data: ' +
         JSON.stringify({ choices: [{ delta: { content: reply } }] }) +
@@ -167,6 +169,28 @@ try {
     'Conversation requests support text selection too',
   );
   report.historyAnswerSelection = true;
+  await page.locator('#history-toggle').click();
+  failReply = true;
+  await page.evaluate(() => window.capri.send({ id: crypto.randomUUID(), text: 'Test notice' }));
+  const notice = page.locator('#notice-message');
+  await notice.waitFor({ state: 'visible' });
+  const selectedNotice = await dragText(page, notice);
+  assert.match(selectedNotice, /local model|response/i);
+  await page.evaluate(() => {
+    document.addEventListener('copy', (event) => {
+      event.preventDefault();
+      window.verifiedNoticeCopy = { text: document.getSelection().toString(), trusted: event.isTrusted };
+    }, { once: true });
+  });
+  await page.keyboard.press('Control+c');
+  await page.waitForFunction(() => window.verifiedNoticeCopy, undefined, { timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => window.verifiedNoticeCopy), {
+    text: selectedNotice,
+    trusted: true,
+  });
+  report.noticeCopy = true;
+  failReply = false;
+  await page.locator('#notice-dismiss').click();
   const settings = await settingsView(application, 'general');
   assert.match(
     await dragText(settings, settings.locator('#general-panel h2'), { ink: true }),
@@ -206,7 +230,7 @@ try {
     [0, 'Editable filter'.length],
   );
   await search.fill('');
-  await settingsView(application, 'avatar-skill');
+  await settingsView(application, 'teleport');
   const checkbox = settings.locator('#teleport-reduced-flash');
   const optionLabel = settings.locator('#teleport-reduced-flash + span');
   const checked = await checkbox.isChecked();

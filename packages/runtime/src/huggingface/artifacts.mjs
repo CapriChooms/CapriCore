@@ -132,6 +132,12 @@ export async function downloadArtifact(spec, folder, options = {}) {
   } = options;
   if (!/^[a-f0-9]{64}$/.test(spec.sha256) || !Number.isSafeInteger(spec.bytes) || spec.bytes <= 0)
     throw new Error(`${source} artifact has no verified size and SHA-256.`);
+  const { rangeBytes } = spec;
+  if (
+    rangeBytes !== undefined &&
+    (!Number.isSafeInteger(rangeBytes) || rangeBytes < 1 || rangeBytes > 128 * 1024 ** 2)
+  )
+    throw new Error('Invalid artifact range size.');
   if (filename !== spec.sha256 && filename !== `sha256-${spec.sha256}`)
     throw new Error('Invalid artifact filename.');
   if (existingFile) {
@@ -166,18 +172,25 @@ export async function downloadArtifact(spec, folder, options = {}) {
     }
     unlinkSync(partial);
   }
-  for (let attempt = 0; attempt < 4; attempt++) {
+  let continuedRange = false;
+  for (let attempt = 0; attempt < 4;) {
     signal?.throwIfAborted();
     let offset = existsSync(partial) ? statSync(partial).size : 0;
+    let end = rangeBytes ? Math.min(spec.bytes, offset + rangeBytes) - 1 : spec.bytes - 1;
     if ((await diskFree(folder)) < spec.bytes - offset + 64 * 1024 ** 2)
       throw new Error(`There is not enough free disk space for this ${source} model.`);
     let response, reader, handle;
     try {
-      onProgress({ status: 'connecting', completed: offset, total: spec.bytes, file: spec.path });
+      if (!continuedRange || attempt)
+        onProgress({ status: 'connecting', completed: offset, total: spec.bytes, file: spec.path });
       response = await requestFile(spec.url, {
         ...options,
         timeout: 2 * 60 * 60 * 1000,
-        headers: offset ? { range: `bytes=${offset}-` } : {},
+        headers: rangeBytes
+          ? { range: `bytes=${offset}-${end}` }
+          : offset
+            ? { range: `bytes=${offset}-` }
+            : {},
       });
       if (![200, 206].includes(response.status))
         throw source === 'Hugging Face'
@@ -185,12 +198,15 @@ export async function downloadArtifact(spec, folder, options = {}) {
           : new Error(`${source} download failed (HTTP ${response.status}).`);
       if (
         response.status === 206 &&
-        response.headers.get('content-range') !== `bytes ${offset}-${spec.bytes - 1}/${spec.bytes}`
+        response.headers.get('content-range') !== `bytes ${offset}-${end}/${spec.bytes}`
       )
         throw new Error(`${source} returned an invalid byte range.`);
-      if (response.status === 200) offset = 0;
+      if (response.status === 200) {
+        offset = 0;
+        end = spec.bytes - 1;
+      }
       const length = response.headers.get('content-length');
-      if (length !== null && Number(length) !== spec.bytes - offset)
+      if (length !== null && Number(length) !== end - offset + 1)
         throw new Error(`${source} file size differs from the resolved manifest.`);
       reader = response.body?.getReader();
       if (!reader) throw new Error(`${source} returned an empty file.`);
@@ -210,13 +226,13 @@ export async function downloadArtifact(spec, folder, options = {}) {
         ]).finally(() => clearTimeout(timer));
         if (chunk.done) break;
         completed += chunk.value.byteLength;
-        if (completed > spec.bytes) throw new Error(`${source} file exceeds its declared size.`);
+        if (completed > end + 1) throw new Error(`${source} file exceeds its declared size.`);
         let written = 0;
         while (written < chunk.value.byteLength) {
           const result = await handle.write(chunk.value.subarray(written));
           written += result.bytesWritten;
         }
-        if (Date.now() - previous >= 250 || completed === spec.bytes) {
+        if (Date.now() - previous >= 250 || completed === end + 1) {
           if ((await diskFree(folder)) < 32 * 1024 ** 2)
             throw new Error('Free disk space was exhausted during the model download.');
           onProgress({
@@ -232,7 +248,12 @@ export async function downloadArtifact(spec, folder, options = {}) {
       await handle.sync();
       await handle.close();
       handle = null;
-      if (completed !== spec.bytes) throw new Error(`${source} download was incomplete.`);
+      if (completed !== end + 1) throw new Error(`${source} download was incomplete.`);
+      if (completed < spec.bytes) {
+        continuedRange = true;
+        attempt = 0;
+        continue;
+      }
       onProgress({ status: 'verifying', file: spec.path, completed, total: spec.bytes });
       if ((await fileHash(partial, signal)) !== spec.sha256) {
         unlinkSync(partial);
@@ -256,6 +277,7 @@ export async function downloadArtifact(spec, folder, options = {}) {
         throw new Error(`${source} download could not be completed. Retry to resume.`);
       }
       await delay(retryDelay * 2 ** attempt, undefined, { signal });
+      attempt++;
     }
   }
 }

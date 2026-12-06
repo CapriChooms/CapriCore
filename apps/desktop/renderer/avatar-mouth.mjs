@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { artKeyFromUrl } from './avatar-colors.mjs';
 
-import { faceAnimations } from './avatar-face-expressions.mjs';
+import { faceAnimations, tapAnimations } from './avatar-face-expressions.mjs';
+import {
+  isMannequinArt,
+  mannequinFaceFeatures,
+  mannequinFaceLandmarks,
+  mannequinFaceLayout,
+  paintMannequinFace,
+} from './mannequin-face.mjs';
 import {
   avatarFacePose,
   avatarFaceState,
@@ -10,6 +17,11 @@ import {
 } from './avatar-face-rig.mjs';
 
 const shapes = ['closed', 'small', 'round', 'wide'];
+const meshApertures = [0, 0.24, 0.5, 0.84];
+
+export function meshMouthAperture(shape) {
+  return meshApertures[shapes.indexOf(shape)] ?? 0;
+}
 
 // Measured on the normalized CapriDesign exports. Angles are relative to the
 // rendered raster, including the inverted jaw. The right grip is its own drawing.
@@ -106,7 +118,8 @@ const frameAliases = new Map([
   ['crouch-neutral', 'pose-crouch'],
 ]);
 
-export function avatarPoseLandmarks(frameId) {
+export function avatarPoseLandmarks(frameId, kind) {
+  if (kind === 'mannequin') return mannequinFaceLandmarks(frameId);
   const id = frameAliases.get(frameId) ?? avatarFacePose(frameId) ?? frameId;
   return Object.hasOwn(poseLandmarks, id) ? poseLandmarks[id] : null;
 }
@@ -154,8 +167,9 @@ export class AvatarMouthLayer {
 
   update(image, shape, frameId, expression, clip, now = performance.now()) {
     const { canvas, sprite } = this;
+    const mannequin = isMannequinArt(sprite.currentSrc || sprite.src);
     if (
-      !avatarFacePose(frameId) ||
+      !(mannequin ? mannequinFaceLayout(frameId) : avatarFacePose(frameId)) ||
       !image ||
       sprite.naturalWidth !== faceSize ||
       !sprite.complete
@@ -163,6 +177,7 @@ export class AvatarMouthLayer {
       canvas.hidden = true;
       return;
     }
+    if (mannequin) return this.paintMannequin(image, shape, frameId, expression, clip, now);
     const key = artKeyFromUrl(sprite.currentSrc || sprite.src);
     if (this.rigKey !== key) {
       canvas.hidden = true;
@@ -181,7 +196,7 @@ export class AvatarMouthLayer {
       }
       return;
     }
-    const timeline = clip && faceAnimations[clip.id];
+    const timeline = clip && (faceAnimations[clip.id] ?? tapAnimations[clip.id]);
     const elapsed = timeline ? now - clip.start : 0;
     const running = timeline && elapsed < timeline.duration;
     // Sample at most 30 face textures a second, independently of the CRT.
@@ -225,6 +240,45 @@ export class AvatarMouthLayer {
     canvas.hidden = false;
   }
 
+  paintMannequin(image, shape, frameId, expression, clip, now) {
+    const { canvas, sprite } = this;
+    const layout = mannequinFaceLayout(frameId);
+    if (layout[3]) {
+      canvas.hidden = true;
+      return;
+    }
+    const timeline = clip && (faceAnimations[clip.id] ?? tapAnimations[clip.id]);
+    const elapsed = timeline ? Math.max(0, now - clip.start) : 0;
+    const running = timeline && elapsed < timeline.duration;
+    const age = running ? Math.floor(elapsed * 0.03) / 0.03 : 0;
+    const source = [image, sprite.currentSrc, frameId, shape, expression, running && clip.id, age];
+    if (!this.source?.every((value, i) => source[i] === value)) {
+      const span = 2 * Math.ceil(110 * (layout[4] ?? 1));
+      const x = Math.round(layout[0]) - span / 2;
+      const y = Math.round(layout[1]) - span / 2;
+      if (!this.patch?.mannequin || this.patch.bounds[0] !== x || this.patch.bounds[1] !== y || this.patch.bounds[2] !== span) {
+        this.patch = { bounds: [x, y, span, span], mannequin: true };
+        canvas.width = canvas.height = span;
+        canvas.dataset.patch = '';
+        Object.assign(canvas.style, {
+          left: `${(x / faceSize) * 100}%`,
+          top: `${(y / faceSize) * 100}%`,
+          width: `${(span / faceSize) * 100}%`,
+          height: `${(span / faceSize) * 100}%`,
+        });
+      }
+      this.source = source;
+      canvas.avatarArtKey = '';
+      canvas.avatarTextureRevision = (canvas.avatarTextureRevision ?? 0) + 1;
+      const context = canvas.getContext('2d');
+      context.clearRect(0, 0, span, span);
+      paintMannequinFace(
+        context, mannequinFaceFeatures(frameId, expression, source[5], age, shape), x, y,
+      );
+    }
+    canvas.hidden = false;
+  }
+
   image(fallback) {
     if (this.canvas.hidden || this.source[1] !== this.sprite.currentSrc) return fallback;
     this.texture ??= Object.assign(document.createElement('canvas'), {
@@ -240,5 +294,14 @@ export class AvatarMouthLayer {
     ctx.drawImage(canvas, x, y);
     texture.avatarTextureRevision = canvas.avatarTextureRevision;
     return texture;
+  }
+
+  dispose() {
+    this.loadingKey = this.rigKey = undefined;
+    this.rig = this.patch = this.source = null;
+    this.canvas.hidden = true;
+    this.canvas.width = this.canvas.height = 1;
+    if (this.texture) this.texture.width = this.texture.height = 1;
+    this.texture = null;
   }
 }

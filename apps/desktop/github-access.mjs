@@ -18,11 +18,35 @@ export function githubTokenUrl(kind = 'fine-grained') {
 const validToken = (value) =>
   typeof value === 'string' && /^(?:github_pat_|ghp_)[A-Za-z0-9_]{20,240}$/.test(value);
 
-export function credentialStorage(safeStorage, platform = process.platform) {
+export function credentialStorage(
+  safeStorage,
+  platform = process.platform,
+  { timeoutMs = 3000 } = {},
+) {
+  // On KDE the KWallet check can wait forever for a wallet prompt. Report
+  // secure storage as unavailable after a short wait so Settings still loads;
+  // a later answer from the same check is used by the next request.
+  let pending = null;
+  let last = false;
+  const asyncAvailable = () => {
+    pending ??= Promise.resolve()
+      .then(() => safeStorage.isAsyncEncryptionAvailable())
+      .then(Boolean, () => false)
+      .then((value) => {
+        pending = null;
+        return (last = value);
+      });
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(last), timeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([pending, late]).finally(() => clearTimeout(timer));
+  };
   return {
     available: async () => {
       const available = safeStorage.isAsyncEncryptionAvailable
-        ? await safeStorage.isAsyncEncryptionAvailable()
+        ? await asyncAvailable()
         : safeStorage.isEncryptionAvailable();
       return (
         available &&

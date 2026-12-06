@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { UserTools } from '../apps/desktop/user-tools.mjs';
+import { UserTools, toolNetworkBlockError } from '../apps/desktop/user-tools.mjs';
 import { toolManifest, validateToolArguments } from '../apps/desktop/tool-manifest.mjs';
 const parent = path.resolve('.runtime/0.6.2/tool-tests');
 mkdirSync(parent, { recursive: true });
@@ -35,6 +35,17 @@ after(() => {
   assert.match(path.basename(resolved), /^suite-/);
   rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 });
+
+test('network isolation errors identify only trusted Windows operation names and codes', () => {
+  const denied = toolNetworkBlockError({ code: 5, networkOperation: 'FwpmSubLayerAdd0' });
+  assert.match(denied.message, /The tool was not started\. \(FwpmSubLayerAdd0, Windows 5\)/u);
+  assert.match(denied.message, /check permissions for Windows Filtering Platform/u);
+
+  const invalid = toolNetworkBlockError({ code: 'private', networkOperation: 'foreign input' });
+  assert.match(invalid.message, /\(Windows 0\)$/u);
+  assert.doesNotMatch(invalid.message, /foreign|private/u);
+});
+
 function preparePythonRuntime() {
   const installed = path.resolve('.runtime/python');
   const candidates = existsSync(installed)

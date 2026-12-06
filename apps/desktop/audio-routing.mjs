@@ -60,7 +60,7 @@ export function nativeMusicPackets({ muted, deliver }) {
   let offset = 0;
   let sequence = 0;
   let gap = false;
-  return (pcm) => {
+  return (pcm, capturedAt) => {
     if (muted()) {
       offset = 0;
       gap = true;
@@ -71,7 +71,7 @@ export function nativeMusicPackets({ muted, deliver }) {
     offset += pcm.byteLength;
     if (offset !== packet.byteLength) return;
     if (gap && sequence) sequence++;
-    deliver(sequence++, packet);
+    deliver(sequence++, packet, capturedAt);
     packet = Buffer.allocUnsafe(32000);
     offset = 0;
     gap = false;

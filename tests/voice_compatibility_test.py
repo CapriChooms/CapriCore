@@ -50,7 +50,7 @@ class VoiceCompatibilityTests(unittest.TestCase):
               patch.object(training, 'write_json') as write):
             report = training.doctor(config, runtime_only=True)
         source.assert_called_once_with()
-        compute.assert_called_once_with(torch)
+        compute.assert_called_once_with(torch, on_step=training.runtime_progress)
         model.assert_not_called()
         torch.cuda.mem_get_info.assert_not_called()
         write.assert_not_called()
@@ -157,6 +157,20 @@ class VoiceCompatibilityTests(unittest.TestCase):
         torch.arange.side_effect = RuntimeError('CUDA error: no kernel image is available for execution on the device')
         self.assertFalse(cuda_preflight(torch)['kernelReady'])
         torch.arange.assert_called_once()
+
+    def test_compute_probe_reports_last_attempted_stage_on_gpu_failure(self):
+        torch = self.fake_torch((12, 0), '12.8')
+        value = MagicMock()
+        ((value + 1) * 2).sum().item.return_value = 272.0
+        torch.arange.return_value = value
+        torch.eye.side_effect = RuntimeError('GPU matrix failure')
+        stages = []
+
+        report = cuda_preflight(torch, on_step=stages.append)
+
+        self.assertFalse(report['kernelReady'])
+        self.assertEqual(stages, ['checking GPU availability', 'reading GPU properties',
+                                  'verifying GPU arithmetic', 'verifying GPU matrix multiplication'])
 
     def test_compute_check_runs_arithmetic_and_matrix_operations(self):
         # No exact-SM equality gate: sm_86 cubins support Ada sm_89 too.

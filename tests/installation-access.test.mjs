@@ -88,6 +88,18 @@ test('corrupt permissions never trigger implicit reset or renewed installation a
   assert.equal(await fs.readFile(f.file, 'utf8'), '{broken');
 });
 
+test('write access can be revoked while the selected folder is missing', async () => {
+  const f = await fixture();
+  const removed = path.join(f.folder, 'removed');
+  await fs.mkdir(removed);
+  const scope = f.permissions.grant(removed).find(({ root }) => root === removed);
+  f.permissions.update(scope.id, true);
+  await fs.rmdir(removed);
+  f.permissions.update(scope.id, false);
+  await fs.mkdir(removed);
+  assert.throws(() => f.permissions.scope(scope.id, true), /read-only/);
+});
+
 test('the file service rejects creation and replacement inside the installation', async (t) => {
   const f = await fixture();
   f.permissions.snapshot();

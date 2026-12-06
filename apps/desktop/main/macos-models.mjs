@@ -10,31 +10,41 @@ export async function prepareMacModels({
   root,
   settings,
   localChat,
+  warmMemory = true,
   signal,
   confirm,
   progress,
   store = new LlamaModelStore(root, { embeddingModel: settings.embeddingModel }),
 }) {
   signal.throwIfAborted();
-  const required = new Set([...(localChat ? [settings.model] : []), settings.embeddingModel]);
+  const required = new Map(warmMemory ? [[settings.embeddingModel, false]] : []);
+  if (localChat) required.set(settings.model, true);
   const missing = [];
-  for (const name of required) {
+  // Prepare the selected chat model before any optional semantic memory transfer.
+  for (const [name, requiredForChat] of [...required].sort((a, b) => Number(b[1]) - Number(a[1]))) {
     try {
       store.get(name);
       continue;
     } catch (error) {
-      if (error.code !== 'ENOENT' && error.status !== 404) throw error;
+      if (error.code !== 'ENOENT' && error.status !== 404) {
+        if (requiredForChat) throw error;
+        continue;
+      }
     }
     const upstream = store.upstream(name);
-    if (!Object.hasOwn(pinned, upstream))
+    if (!Object.hasOwn(pinned, upstream)) {
+      if (!requiredForChat) continue;
       throw Object.assign(new Error('Restore the selected model in Settings, then reconnect.'), {
         code: 'CAPRI_MAC_MODEL_SETUP',
       });
+    }
     const spec = pinned[upstream];
     const bytes = spec.nativeModel
-      ? spec.nativeModel.bytes + spec.extraProjector.bytes
+      ? spec.nativeModel.bytes +
+        (spec.extraWeights ?? []).reduce((total, file) => total + file.bytes, 0) +
+        (spec.extraProjector?.bytes ?? 0)
       : spec.layers.reduce((total, layer) => total + layer.size, 0);
-    missing.push({ name, upstream, bytes });
+    missing.push({ name, upstream, bytes, requiredForChat });
   }
   if (!missing.length) return true;
   const total = missing.reduce((sum, item) => sum + item.bytes, 0);
@@ -53,7 +63,7 @@ export async function prepareMacModels({
     signal,
   });
   signal.throwIfAborted();
-  if (approved.response !== 0) return false;
+  if (approved.response !== 0) return !missing.some((item) => item.requiredForChat);
   let previous = 0;
   for (const item of missing) {
     const update = (completed, verifying = false) => {
@@ -73,6 +83,7 @@ export async function prepareMacModels({
       });
     } catch (error) {
       signal.throwIfAborted();
+      if (!item.requiredForChat) continue;
       throw Object.assign(
         new Error(error.message + ' Select Reconnect to resume.', { cause: error }),
         {

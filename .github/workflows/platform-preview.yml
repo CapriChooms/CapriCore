@@ -2,7 +2,8 @@ name: Capri platform previews
 on:
   workflow_dispatch:
   push:
-    branches: ['codex/ports-*']
+    branches: ['codex/ports-*', 'testing/candidate']
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -41,54 +42,99 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends openbox xcompmgr dbus-x11
+          sudo apt-get install -y --no-install-recommends openbox xcompmgr dbus-x11 x11-utils espeak-ng apparmor
       - name: Check platform integration
-        run: >-
-          node --test tests/platform-updates.test.mjs tests/startup-update-check.test.mjs
-          tests/update-notification.test.mjs tests/patch-notes.test.mjs
-          tests/model-startup.test.mjs tests/api-model-startup.test.mjs
-          tests/runtime-foundation.test.mjs tests/managed-shutdown.test.mjs
-          tests/runtime-macos.test.mjs tests/build-macos.test.mjs
-          tests/macos-model-setup.test.mjs tests/macos-llama-runtime.test.mjs
-          tests/desktop-boundaries.test.mjs tests/desktop-window.test.mjs
-          tests/startup-intro-gate.test.mjs tests/settings-window.test.mjs
+        run: |
+          scratch=$(mktemp -d "$RUNNER_TEMP/capri-test-XXXXXX")
+          # macOS exposes /var as an alias. Private-storage fixtures require the physical path.
+          export TMPDIR="$(cd "$scratch" && pwd -P)"
+          node --test --test-concurrency=2 \
+            tests/platform-updates.test.mjs tests/startup-update-check.test.mjs \
+            tests/update-notification.test.mjs tests/patch-notes.test.mjs \
+            tests/model-startup.test.mjs tests/api-model-startup.test.mjs \
+            tests/model-devices.test.mjs tests/model-selection.test.mjs \
+            tests/llama-backend.test.mjs tests/model-residency.test.mjs \
+            tests/desktop-chat.test.mjs tests/conversation-budget.test.mjs tests/response-timing.test.mjs \
+            tests/runtime-foundation.test.mjs tests/managed-shutdown.test.mjs \
+            tests/runtime-macos.test.mjs tests/build-macos.test.mjs \
+            tests/macos-model-setup.test.mjs tests/macos-llama-runtime.test.mjs \
+            tests/desktop-boundaries.test.mjs tests/desktop-window.test.mjs tests/desktop-launcher.test.mjs \
+            tests/startup-intro-gate.test.mjs tests/settings-window.test.mjs \
+            tests/skill-settings.test.mjs tests/character-manager.test.mjs \
+            tests/linux-system-voice.test.mjs tests/voice-startup.test.mjs tests/voice-effects.test.mjs \
+            tests/resource-monitor.test.mjs tests/scientific-calculator.test.mjs tests/chess.test.mjs \
+            tests/desktop-screen-ipc.test.mjs tests/saved-memory.test.mjs \
+            tests/web-search.test.mjs tests/web-search-tool.test.mjs tests/web-search-query.test.mjs \
+            tests/music-detector-provision.test.mjs tests/diagnostic-report.test.mjs \
+            tests/voice-installation.test.mjs tests/voice-library.test.mjs
+      - name: Fetch published character packs for a source-only snapshot
+        if: github.repository == 'CapriChooms/Capri'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Character packs have their own revisions and can be reused before the core tag is published.
+          tag=$(node -p 'new URL(require("./packages/characters/catalog.json").characters[0].revisions[0].artifact.url).pathname.split("/").at(-2)')
+          if [ ! -f assets/capri/sprites/v1/runtime-sprite-set.json ]; then
+            mkdir -p "$RUNNER_TEMP/capri-character-packs"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'capri-*.tar.gz' \
+              --dir "$RUNNER_TEMP/capri-character-packs"
+          fi
+          pack=$(node -p 'require("./packages/characters/local-johnny.json").revisions[0].artifact.file')
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$pack"; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$pack" --dir "$RUNNER_TEMP"
+          fi
       - name: Build and verify the distribution
+        id: distribution
         env:
           CAPRI_TARGET: ${{ matrix.platform }}
+          DEBUG: pw:browser
         run: |
           output="$RUNNER_TEMP/capri-preview"
-          node tools/release/build-platform-preview.mjs "$CAPRI_TARGET" --output "$output"
+          pack_args=()
+          if [ -d "$RUNNER_TEMP/capri-character-packs" ]; then
+            pack_args=(--character-artifacts "$RUNNER_TEMP/capri-character-packs")
+          fi
+          node tools/release/build-platform-preview.mjs "$CAPRI_TARGET" --output "$output" "${pack_args[@]}"
           (cd "$output" && shasum -a 256 -c ./*.sha256)
+          for pack in "$output"/[a-z]*.tar.gz; do cp "$pack" "$RUNNER_TEMP/"; done
           if [ "$CAPRI_TARGET" = linux ]; then
-            tar -xzf "$output"/*.tar.gz -C "$RUNNER_TEMP"
+            tar -xzf "$output"/Capri-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
             cd "$RUNNER_TEMP"/Capri-*-linux-x86_64
             test -x ./start-capri.sh
             bash -n ./start-capri.sh
             npm ci --cache "$GITHUB_WORKSPACE/.runtime/npm-cache"
-            node node_modules/electron/install.js
+            if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] &&
+               [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ]; then
+              printf 'abi <abi/4.0>,\ninclude <tunables/global>\n"%s" flags=(unconfined) {\n  userns,\n}\n' \
+                "$PWD/node_modules/electron/dist/electron" > "$RUNNER_TEMP/capri-preview-apparmor"
+              sudo apparmor_parser -r "$RUNNER_TEMP/capri-preview-apparmor"
+            fi
             xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -euc '
               openbox &
               manager=$!
               xcompmgr -n &
               compositor=$!
               trap "kill $manager $compositor 2>/dev/null || true" EXIT
+              if ! node tools/verify/verify-linux-launcher.mjs; then
+                if [ -f logs/desktop.stderr.log ]; then tail -n 25 logs/desktop.stderr.log; fi
+                exit 1
+              fi
               node tools/verify/verify-platform-preview.mjs
             '
           else
             ditto -x -k "$output"/*.zip "$RUNNER_TEMP"
-            codesign --verify --deep --strict "$RUNNER_TEMP/Capri.app"
+            codesign --verify --deep --strict "$RUNNER_TEMP/CapriCore.app"
             for launch in 1 2; do
               echo "Packaged desktop launch $launch"
-              node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/Capri.app"
+              node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app"
             done
-            codesign --verify --deep --strict "$RUNNER_TEMP/Capri.app"
+            codesign --verify --deep --strict "$RUNNER_TEMP/CapriCore.app"
           fi
       - name: Verify packaged macOS with local inference
         if: matrix.platform == 'macos'
         timeout-minutes: 16
         run: |
-          tag=$(node -p 'require("./config/release.json").tag')
-          case "$tag" in *-experimental.*) exit 0 ;; esac
           node --input-type=module <<'NODE'
           import { LlamaModelStore } from './packages/runtime/src/providers/llama-model-store.mjs';
           const store = new LlamaModelStore(process.cwd());
@@ -98,11 +144,125 @@ jobs:
             console.log('Verified model layers:', model);
           }
           NODE
-          node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/Capri.app" --agent
+          node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app" --local
+          node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app" --agent
+      - name: Download pinned Linux runtime and model layers
+        if: matrix.platform == 'linux'
+        timeout-minutes: 8
+        run: |
+          curl --fail --location --retry 2 --max-time 120 --output "$RUNNER_TEMP/llama.tar.gz" \
+            https://github.com/ggml-org/llama.cpp/releases/download/b13030/llama-b13030-bin-ubuntu-x64.tar.gz
+          echo "c2346f8fec68a454e66fb6afb9586b7bd76d4e2fd2a68cd317d57139ec28218e  $RUNNER_TEMP/llama.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/llama"
+          echo "CAPRI_LLAMA_PATH=$(find "$RUNNER_TEMP/llama" -type f -name llama-server -print -quit)" >>"$GITHUB_ENV"
+          cd "$RUNNER_TEMP"/Capri-*-linux-x86_64
+          # The launcher smoke test started with the default model and ports.
+          # Preserve that test profile separately before starting local inference.
+          mv -- data "$RUNNER_TEMP/capri-launcher-smoke-data"
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          import { LlamaModelStore } from './packages/runtime/src/providers/llama-model-store.mjs';
+          const store = new LlamaModelStore(process.cwd());
+          const signal = AbortSignal.timeout(5 * 60 * 1000);
+          for (const model of ['qwen3.5:0.8b', 'bge-m3:latest']) {
+            await store.pull(model, { signal });
+            console.log('Verified model layers:', model);
+          }
+          writeFileSync('config/core.local.json', JSON.stringify({
+            model: 'capri-qwen3.5:0.8b',
+            upstreamModel: 'qwen3.5:0.8b',
+            gatewayPort: 18991,
+            ollamaPort: 18992,
+            acceleration: 'cpu',
+            contextTokens: 16384,
+            experimentalContext: true,
+            generation: { temperature: 0 },
+          }));
+          NODE
+      - name: Verify the Linux package with local inference and skills
+        if: matrix.platform == 'linux'
+        timeout-minutes: 9
+        env:
+          OPENCLAW_LOG_LEVEL: error
+        run: |
+          cd "$RUNNER_TEMP"/Capri-*-linux-x86_64
+          cp "$GITHUB_WORKSPACE/tools/verify/verify-linux-local-model.mjs" tools/verify/
+          test -x "$CAPRI_LLAMA_PATH"
+          "$CAPRI_LLAMA_PATH" --list-devices
+          scratch=$(mktemp -d "$RUNNER_TEMP/capri-qa-XXXXXX")
+          mkdir -m 700 "$scratch/home" "$scratch/cache" "$scratch/tmp"
+          export HOME="$scratch/home" XDG_CACHE_HOME="$scratch/cache" TMPDIR="$scratch/tmp"
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -euc '
+            openbox &
+            manager=$!
+            xcompmgr -n &
+            compositor=$!
+            trap "kill $manager $compositor 2>/dev/null || true" EXIT
+            node tools/verify/verify-linux-local-model.mjs
+          '
+      - name: Collect local runtime diagnostics
+        if: always() && matrix.platform == 'linux'
+        run: |
+          if [ ! -d "$RUNNER_TEMP"/Capri-*-linux-x86_64 ]; then exit 0; fi
+          cd "$RUNNER_TEMP"/Capri-*-linux-x86_64
+          for file in logs/response-desktop.jsonl logs/response-provider.jsonl logs/gateway-startup.jsonl logs/gateway.stderr.log logs/llama.stderr.log; do
+            if [ -f "$file" ]; then printf '\n%s\n' "$file"; tail -n 15 "$file"; fi
+          done
+          for file in /tmp/openclaw/openclaw-*.log "$RUNNER_TEMP"/capri-qa-*/tmp/openclaw*/openclaw-*.log; do
+            if [ -f "$file" ]; then
+              node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                import { redactor } from "./apps/desktop/diagnostics/redact.mjs";
+                const { text } = redactor({ root: process.cwd(), home: process.env.HOME });
+                for (const line of readFileSync(process.argv[1], "utf8").trim().split("\n").slice(-16))
+                  console.log(text(line).slice(0, 1200));
+              ' "$file"
+            fi
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.distribution.outcome == 'success' && github.ref != 'refs/heads/testing/candidate' }}
         with:
           name: capri-preview-${{ matrix.platform }}
           path: ${{ runner.temp }}/capri-preview/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  confirm:
+    name: Confirm ${{ matrix.platform }} testing branch
+    needs: preview
+    if: ${{ !cancelled() && github.repository == 'CapriChooms/Capri' && github.ref == 'refs/heads/testing/candidate' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, macos]
+    steps:
+      - name: Advance the platform branch to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100"
+          result=$(gh api "$jobs")
+          if ! jq -e --arg name "$PLATFORM preview" --arg sha "$GITHUB_SHA" '
+            any(.jobs[]; .name == $name and .head_sha == $sha and .conclusion == "success")
+          ' <<<"$result" >/dev/null; then
+            echo "No successful $PLATFORM run for $GITHUB_SHA. Leaving testing/$PLATFORM at its last successful commit."
+            exit 0
+          fi
+          candidate_ref="repos/$GITHUB_REPOSITORY/git/ref/heads/testing/candidate"
+          candidate_sha=$(gh api "$candidate_ref" --jq .object.sha)
+          if [ "$candidate_sha" != "$GITHUB_SHA" ]; then
+            echo "A newer candidate is available. Skipping promotion of $GITHUB_SHA."
+            exit 0
+          fi
+          platform_ref="repos/$GITHUB_REPOSITORY/git/refs/heads/testing/$PLATFORM"
+          promoted=$(gh api --method PATCH "$platform_ref" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha)
+          test "$promoted" = "$GITHUB_SHA"
+          echo "testing/$PLATFORM now points to $promoted"

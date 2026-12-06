@@ -128,8 +128,14 @@ test(
       path.join(path.dirname(node), 'node_modules/npm'),
       { recursive: true },
     );
-    // BootstrapOnly still loads the worker's shared error/localization helpers.
-    for (const name of ['worker.ps1', 'common.ps1', 'localization.ps1']) {
+    // BootstrapOnly loads these helpers before taking the installation lease.
+    for (const name of [
+      'worker.ps1',
+      'common.ps1',
+      'localization.ps1',
+      'character-options.ps1',
+      'install-lease.ps1',
+    ]) {
       const file = path.join(source, 'packages/installer/windows', name);
       mkdirSync(path.dirname(file), { recursive: true });
       copyFileSync(path.join(root, 'packages/installer/windows', name), file);
@@ -162,7 +168,7 @@ $hash=Get-CapriHash $zip;$cached=Join-Path $cache ($hash+'.zip');Move-Item -Lite
 Write-CapriJson (Join-Path $Source 'config/installer.json') @{minimumWindowsBuild=19045;artifacts=@{node=@{directory='${runtime}';url='${nodeArtifact.url}';sha256=$hash;version='${nodeArtifact.version}';bytes=(Get-Item -LiteralPath $cached).Length}}}
 Write-CapriJson (Join-Path $Target '.capri-install.json') @{schemaVersion=1;productId='capri.desktop';version='0.3.4';root=$Target;installId=[Guid]::NewGuid().ToString()}
 Write-CapriJson (Join-Path $cache 'node.json') @{sha256=$hash;executableSha256=(Get-CapriHash $Node)}
-Write-CapriJson $Request @{target=$Target;acceptLicense=$true;acceptDownloads=$true}
+Write-CapriJson $Request @{schemaVersion=1;target=$Target;acceptLicense=$true;acceptDownloads=$true}
 $broken=Join-Path (Split-Path -Parent $Node) 'node_modules/npm/node_modules/@sigstore/tuf/dist/appdata.js'
 if(-not(Test-CapriNodeRuntime $Node)){throw 'Healthy native npm failed preflight'}
 Remove-Item -LiteralPath $broken
@@ -190,7 +196,13 @@ exit $LASTEXITCODE
       ],
       { windowsHide: true, encoding: 'utf8', timeout: 110000 },
     );
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const eventsPath = path.join(base, 'events.jsonl');
+    const events = existsSync(eventsPath) ? readFileSync(eventsPath, 'utf8') : '';
+    assert.equal(
+      result.status,
+      0,
+      [result.error?.message, result.stdout, result.stderr, events].join('\n'),
+    );
     assert.equal(
       existsSync(
         path.join(
@@ -201,6 +213,7 @@ exit $LASTEXITCODE
       true,
     );
     assert.equal(readFileSync(canary, 'utf8'), 'private canary');
-    assert.match(readFileSync(path.join(base, 'events.jsonl'), 'utf8'), /stage-complete/);
+    assert.match(events, /stage-complete/);
+    assert.equal(existsSync(path.join(target, '.runtime/installer/install.lock.json')), false);
   },
 );

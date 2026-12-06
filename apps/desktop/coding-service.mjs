@@ -324,7 +324,7 @@ export class CodingService {
     const entries = [];
     let remaining = offset;
     try {
-      for (let row; (row = directory.readSync()); ) {
+      for (let row; (row = directory.readSync());) {
         if (privateProjectPart(row.name) || (!row.isFile() && !row.isDirectory())) continue;
         if (remaining > 0) {
           remaining--;

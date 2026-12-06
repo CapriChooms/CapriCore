@@ -1,7 +1,9 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { loadMusicArtwork } from './music-artwork.mjs';
+import { johnnyDesktopSeats, johnnySeatCanvas } from './renderer/johnny-desktop-seats.mjs';
+import { DEFAULT_MANNEQUIN_GEOMETRY, validateMannequinGeometry } from './avatar-mannequin-geometry.mjs';
 
 export const ACTIVE_AVATAR_CATALOG = 'assets/capri/sprites/v1/runtime-sprite-set.json';
 export const ACTIVE_AVATAR_POSES = 'assets/capri/sprites/poses-v2/runtime-poses.json';
@@ -12,11 +14,12 @@ export const AVATAR_SOURCE_REPAIR_MESSAGE =
   'The setup source is incomplete or damaged: Capri artwork is missing or damaged. Download CapriSetup from the GitHub Releases page, or extract a complete source archive with the Capri artwork manifests and PNG files. Your existing installation data is preserved.';
 
 /** The release artwork is a required component, independent of voice/model options. */
-export function requireCapriAvatar(root, { source = false } = {}) {
+export function requireCapriAvatar(root, { source = false, spriteUrl } = {}) {
   try {
     const catalog = loadAvatarCatalog(path.join(root, ACTIVE_AVATAR_CATALOG), {
       poseManifest: path.join(root, ACTIVE_AVATAR_POSES),
       musicRoot: root,
+      spriteUrl,
     });
     if (!catalog.animated) throw new Error('The Capri animation catalog is required');
     return catalog;
@@ -27,6 +30,135 @@ export function requireCapriAvatar(root, { source = false } = {}) {
     error.code = source ? 'CAPRI_ARTWORK_SOURCE_INVALID' : 'CAPRI_ARTWORK_INVALID';
     throw error;
   }
+}
+
+/** Start a validated pack or the small text-only portrait. Pack files never
+ * fall through to another character's artist assets when a revision is damaged. */
+export function loadCharacterAvatar(active, resourceRoot) {
+  const fallback = (failure) => {
+    const catalog = loadAvatarCatalog(path.join(resourceRoot, FALLBACK_AVATAR_CATALOG));
+    return {
+      catalog,
+      characterId: null,
+      packRevision: null,
+      artRoot: resourceRoot,
+      rigKind: 'neutral',
+      diagnostics: {
+        mode: 'neutral',
+        manifest: FALLBACK_AVATAR_CATALOG,
+        animated: catalog.animated,
+        frames: catalog.frames.length,
+        ...(failure ? { failure: { code: 'INVALID_CHARACTER_ART', message: failure.message } } : {}),
+      },
+      warning: failure ? 'Character artwork is unavailable. Open Characters to repair it.' : null,
+    };
+  };
+  if (!active) return fallback();
+  const { characterId, revision: packRevision, root: artRoot, manifest } = active;
+  try {
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(characterId) || !/^[a-z0-9_.-]{1,64}$/i.test(packRevision))
+      throw Error('Invalid avatar pack identity');
+    const spriteUrl = (id) =>
+      `capri://desktop/characters/${characterId}/${packRevision}/sprite-${id}.png`;
+    const rigPath = packAsset(artRoot, manifest.rig ?? 'Rig/rig.json', 16 * 1024);
+    const rig = JSON.parse(readFileSync(rigPath, 'utf8'));
+    if (rig?.schemaVersion !== 1) throw Error('Unsupported character rig schema');
+    let catalog, geometry;
+    if (rig.kind === 'capri' && characterId === 'capri') {
+      catalog = requireCapriAvatar(artRoot, { spriteUrl });
+    } else if (rig.kind === 'mesh3d' && manifest.rigFormat === 'mesh-3d-v1') {
+      catalog = loadAvatarCatalog(packAsset(artRoot, rig.spriteManifest), {
+        spriteUrl,
+        ...(characterId === 'johnny' && { johnnyPreviewRoot: resourceRoot }),
+      });
+      const files = (level) => ({
+        mesh: packAsset(artRoot, level.mesh, 48 * 1024 ** 2),
+        atlas: packAsset(artRoot, level.atlas, 8 * 1024 ** 2),
+      });
+      const original = files(rig);
+      // Older installed packs have one mesh and still support every display quality.
+      catalog.modelFiles = Object.fromEntries(['high', 'medium', 'low'].map((quality) => [
+        quality, rig.levels?.[quality] ? files(rig.levels[quality]) : original,
+      ]));
+    } else if (rig.kind === 'mannequin') {
+      catalog = loadAvatarCatalog(packAsset(artRoot, rig.spriteManifest), {
+        poseManifest: packAsset(artRoot, rig.poseManifest, 16 * 1024),
+        poseFilePrefix: characterId,
+        musicRoot: rig.music === true ? artRoot : null,
+        musicCharacter: characterId,
+        spriteUrl,
+      });
+      if (!catalog.animated) throw Error('The selected avatar must define an animation catalog');
+      if (catalog.canvas.width !== 1254 || catalog.canvas.height !== 1254)
+        throw Error('The mannequin rig must use the registered canvas');
+      catalog.waveFile = packAsset(artRoot, rig.wave ?? `assets/${characterId}/wave.webp`, 20 * 1024 * 1024);
+      const registered = [catalog.frames.find(({ id }) => id === catalog.defaultId), ...catalog.desktopPoseFrames];
+      geometry = validateMannequinGeometry(
+        rig.geometry ?? DEFAULT_MANNEQUIN_GEOMETRY,
+        {
+          characterId,
+          revision: packRevision,
+          requiredPoses: registered.map(({ id }) => id),
+          anchorsById: new Map(registered.map(({ id, anchor }) => [id, anchor])),
+        },
+      );
+    } else throw Error('Unsupported character rig');
+    return {
+      catalog,
+      characterId,
+      packRevision,
+      artRoot,
+      rigKind: rig.kind,
+      geometry,
+      diagnostics: { mode: 'character', characterId, packRevision, animated: catalog.animated, frames: catalog.frames.length },
+      warning: null,
+    };
+  } catch (error) {
+    return fallback(error);
+  }
+}
+
+function loadJohnnyDesktopSeats(root, canvas, spriteUrl) {
+  if (canvas.width !== johnnySeatCanvas || canvas.height !== johnnySeatCanvas) return [];
+  return Object.entries(johnnyDesktopSeats).flatMap(([id, pose]) => {
+    let file;
+    try {
+      file = packAsset(root, `packages/characters/previews/johnny-${pose.clip}.png`, 2 * 1024 ** 2);
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+    assertSpritePng(file, canvas, undefined, false, 'Invalid Johnny seat preview');
+    return [
+      Object.freeze({
+        id,
+        frameId: id,
+        pose: pose.pose,
+        expression: 'neutral_small_smile',
+        kind: 'reviewed_pose',
+        canPersist: false,
+        label: pose.label,
+        description: pose.label,
+        anchor: pose.anchor,
+        visibleBounds: pose.visibleBounds,
+        url: spriteUrl(id),
+        file,
+      }),
+    ];
+  });
+}
+
+function packAsset(root, name, maxBytes = 512 * 1024) {
+  const parts = typeof name === 'string' ? name.split('/') : [];
+  if (!parts.length || parts.some((part) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$/.test(part)))
+    throw Error('Invalid avatar resource path');
+  const prefix = realpathSync(root);
+  const expected = path.join(prefix, ...parts);
+  const asset = realpathSync(expected);
+  const info = statSync(asset);
+  if (asset !== expected || !info.isFile() || info.size > maxBytes)
+    throw Error('Invalid avatar resource');
+  return asset;
 }
 
 /** Keep text chat available, but never silently substitute the procedural symbol. */
@@ -81,8 +213,48 @@ const EXPRESSIONS = {
   ],
 };
 
+const defaultSpriteUrl = (id) => `capri://desktop/sprites/${id}.png`;
+const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const pngScanBuffer = Buffer.allocUnsafe(64 * 1024);
+
+function assertSpritePng(file, canvas, expectedHash, requireAlpha, badImage, badChecksum) {
+  const descriptor = openSync(file, 'r');
+  try {
+    let size = readSync(descriptor, pngScanBuffer, 0, pngScanBuffer.length, null);
+    if (
+      size < 33 ||
+      !pngScanBuffer.subarray(0, 8).equals(pngMagic) ||
+      pngScanBuffer.readUInt32BE(16) !== canvas.width ||
+      pngScanBuffer.readUInt32BE(20) !== canvas.height ||
+      (requireAlpha && pngScanBuffer[25] !== 6)
+    ) throw Error(badImage);
+    if (expectedHash !== undefined) {
+      if (typeof expectedHash !== 'string' || !/^[0-9a-f]{64}$/.test(expectedHash))
+        throw Error(badChecksum);
+      const hash = createHash('sha256');
+      do {
+        hash.update(pngScanBuffer.subarray(0, size));
+        size = readSync(descriptor, pngScanBuffer, 0, pngScanBuffer.length, null);
+      } while (size > 0);
+      if (hash.digest('hex') !== expectedHash) throw Error(badChecksum);
+    }
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 /** Asset metadata is configuration, never a filename or URL supplied by the LLM. */
-export function loadAvatarCatalog(manifestFile, { poseManifest, musicRoot } = {}) {
+export function loadAvatarCatalog(
+  manifestFile,
+  {
+    poseManifest,
+    musicRoot,
+    musicCharacter = 'capri',
+    poseFilePrefix = 'capri',
+    spriteUrl = defaultSpriteUrl,
+    johnnyPreviewRoot,
+  } = {},
+) {
   if (statSync(manifestFile).size > 512 * 1024) throw new Error('Sprite manifest exceeds limit');
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8').replace(/^\uFEFF/, ''));
   const animated = manifest.schemaVersion === 2;
@@ -115,15 +287,8 @@ export function loadAvatarCatalog(manifestFile, { poseManifest, musicRoot } = {}
     const file = realpathSync(path.join(folder, item.file));
     if (!file.startsWith(folder + path.sep) || statSync(file).size > 20 * 1024 * 1024)
       throw new Error('Sprite asset outside catalogue or too large');
-    const bytes = readFileSync(file);
-    if (
-      bytes.length < 33 ||
-      !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
-      bytes.readUInt32BE(16) !== manifest.canvas.width ||
-      bytes.readUInt32BE(20) !== manifest.canvas.height
-    ) {
-      throw new Error(`Sprite ${item.id} must use the shared PNG canvas`);
-    }
+    assertSpritePng(file, manifest.canvas, item.sha256, false,
+      `Sprite ${item.id} must use the shared PNG canvas`, 'Sprite checksum mismatch');
     if (
       animated &&
       (item.kind === 'walk_frame' ||
@@ -131,12 +296,6 @@ export function loadAvatarCatalog(manifestFile, { poseManifest, musicRoot } = {}
         typeInvalid(item, manifest.canvas))
     )
       throw new Error('Invalid or excluded animation frame');
-    if (
-      item.sha256 !== undefined &&
-      (!/^[0-9a-f]{64}$/.test(item.sha256) ||
-        createHash('sha256').update(bytes).digest('hex') !== item.sha256)
-    )
-      throw new Error('Sprite checksum mismatch');
     ids.add(item.id);
     if (item.canPersist !== false) pairs.add(`${item.pose}/${item.expression}`);
     const [label, description] = EXPRESSIONS[item.expression] ?? [
@@ -159,13 +318,16 @@ export function loadAvatarCatalog(manifestFile, { poseManifest, musicRoot } = {}
             visibleBounds: item.visibleBounds,
           }
         : {}),
-      url: `capri://desktop/sprites/${item.id}.png`,
+      url: spriteUrl(item.id),
       file,
     });
   });
-  const musicArtwork = musicRoot ? loadMusicArtwork(musicRoot) : { frames: [], notes: [] };
+  const musicArtwork = musicRoot
+    ? loadMusicArtwork(musicRoot, { characterId: musicCharacter, spriteUrl })
+    : { frames: [], notes: [] };
   const desktopPoseFrames = [
-    ...(poseManifest ? loadPoseFrames(poseManifest, manifest.canvas) : []),
+    ...(poseManifest ? loadPoseFrames(poseManifest, manifest.canvas, poseFilePrefix, spriteUrl) : []),
+    ...(johnnyPreviewRoot ? loadJohnnyDesktopSeats(johnnyPreviewRoot, manifest.canvas, spriteUrl) : []),
     ...musicArtwork.frames,
   ];
   if (desktopPoseFrames.some((frame) => ids.has(frame.id))) throw new Error('Duplicate pose ID');
@@ -228,7 +390,9 @@ export function loadAvatarCatalog(manifestFile, { poseManifest, musicRoot } = {}
         (frame) =>
           (frame.pose === 'idle' &&
             (PORTRAIT_KINDS.has(frame.kind) || WINK_FRAMES.has(frame.id))) ||
-          (frame.kind === 'reviewed_pose' && frame.anchor.name === 'ground'),
+          (frame.kind === 'reviewed_pose' &&
+            frame.anchor.name === 'ground' &&
+            !(johnnyPreviewRoot && Object.hasOwn(johnnyDesktopSeats, frame.id))),
       )
     : frames;
   const portraitIds = new Set(portraitFrames.map((frame) => frame.id));
@@ -290,7 +454,7 @@ const poseAnchors = new Map([
   ['pose-sleep', 'ground'],
 ]);
 
-function loadPoseFrames(file, canvas) {
+function loadPoseFrames(file, canvas, prefix, spriteUrl) {
   if (statSync(file).size > 16384) throw new Error('Pose manifest exceeds limit');
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
   if (
@@ -309,7 +473,7 @@ function loadPoseFrames(file, canvas) {
       !name ||
       seen.has(item.id) ||
       item.anchor?.name !== name ||
-      item.file !== `capri-${item.id.slice(5)}.png` ||
+      item.file !== `${prefix}-${item.id.slice(5)}.png` ||
       typeof item.pose !== 'string' ||
       !NAME.test(item.pose) ||
       typeof item.description !== 'string' ||
@@ -331,16 +495,8 @@ function loadPoseFrames(file, canvas) {
     const asset = realpathSync(path.join(folder, item.file));
     if (asset !== path.join(folder, item.file) || statSync(asset).size > 20 * 1024 * 1024)
       throw new Error('Reviewed pose asset outside catalogue or too large');
-    const bytes = readFileSync(asset);
-    if (
-      bytes.length < 33 ||
-      !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
-      bytes.readUInt32BE(16) !== canvas.width ||
-      bytes.readUInt32BE(20) !== canvas.height ||
-      bytes[25] !== 6 ||
-      createHash('sha256').update(bytes).digest('hex') !== item.sha256
-    )
-      throw new Error('Reviewed pose PNG or checksum mismatch');
+    assertSpritePng(asset, canvas, item.sha256, true,
+      'Reviewed pose PNG or checksum mismatch', 'Reviewed pose PNG or checksum mismatch');
     return Object.freeze({
       id: item.id,
       frameId: item.id,
@@ -352,7 +508,7 @@ function loadPoseFrames(file, canvas) {
       description: item.description,
       anchor: item.anchor,
       visibleBounds: item.visibleBounds,
-      url: `capri://desktop/sprites/${item.id}.png`,
+      url: spriteUrl(item.id),
       file: asset,
     });
   });

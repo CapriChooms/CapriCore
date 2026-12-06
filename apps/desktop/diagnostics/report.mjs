@@ -13,9 +13,12 @@ import { diagnosticZip } from './archive.mjs';
 import { ACTIVE_AVATAR_CATALOG } from '../avatar-catalog.mjs';
 import { loadBreezeProfile } from '../breeze-voice.mjs';
 import { linuxSystemVoiceExecutable } from '../linux-system-voice.mjs';
+import { runtimePython } from '../python-venv.mjs';
 import {
   selectedVoiceModel,
+  selectedJohnnyVoiceModel,
   voiceDataPath,
+  compatibleVoiceDevice,
   voiceRuntime,
   voiceRuntimeKind,
 } from '../voice-catalog-service.mjs';
@@ -23,6 +26,7 @@ import { diagnosticState, isDiagnosticControlValue } from './state.mjs';
 import { diagnosticModelId } from '../../../packages/runtime/src/privacy-log.mjs';
 import { readModelDevices } from '../../../packages/runtime/src/model-device-settings.mjs';
 import { installedBreezeTts } from '../../../packages/installer/src/breeze-tts-install.mjs';
+import { installedCharacterVoice } from '../../../packages/characters/src/voice-binding.mjs';
 
 const run = promisify(execFile),
   KB = 1024;
@@ -110,11 +114,11 @@ const pick = (value, keys) =>
   );
 const failure = (error) => ({
   available: false,
-  code: error.code ?? error.name,
+  code: error.code ?? error.cause?.code ?? error.name,
   error: error.message,
 });
 
-const chatterboxPython = '.runtime/voice-training-venv/Scripts/python.exe';
+const chatterboxPython = runtimePython('.', 'voice-training-venv').replaceAll(path.sep, '/');
 const chatterboxEngines = new Set(['turbo', 'multilingual-v3', 'tts-pt-br']);
 const localVoiceEngines = new Set([
   ...chatterboxEngines,
@@ -124,13 +128,23 @@ const localVoiceEngines = new Set([
   'qwen3-tts-ru-lora',
 ]);
 
-function reportVoiceSelection(root, snapshot, config, health) {
+function reportVoiceSelection(root, snapshot, config, health, johnny) {
   const language = snapshot.voice?.configuredLanguage ?? snapshot.voice?.language;
   if (language === 'off') return { engine: 'off' };
   if (snapshot.voiceApi?.enabled === true || snapshot.voice?.source === 'api')
     return { engine: 'external-api' };
 
   const active = health?.activeEngine;
+  if (johnny) {
+    if (active === 'espeak-ng') return { engine: active };
+    try {
+      const model = selectedJohnnyVoiceModel(root, language);
+      if (model) return { engine: voiceRuntimeKind(model), model };
+    } catch {
+      // Older reports may contain unreadable or stale per-character settings.
+    }
+    return { engine: localVoiceEngines.has(active) ? active : 'unknown' };
+  }
   // A prepared process can lag behind the per-language preference after a model switch.
   if (language && (snapshot.voice?.configuredLanguage || !localVoiceEngines.has(active))) {
     try {
@@ -199,6 +213,7 @@ export async function createDiagnosticReport({
   health = async () => ({ available: false, error: 'Health check not provided' }),
   resourceProbe = async () => ({ available: false }),
 }) {
+  const johnny = snapshot.voice?.characterId === 'johnny';
   snapshot = diagnosticState(snapshot);
   const problem = validateReport(input),
     id = randomUUID(),
@@ -242,9 +257,10 @@ export async function createDiagnosticReport({
       .then(resourceProbe)
       .catch(() => ({ available: false })),
   ]);
-  const { engine, model } = reportVoiceSelection(root, snapshot, voiceConfig, healthInfo);
+  const { engine, model } = reportVoiceSelection(root, snapshot, voiceConfig, healthInfo, johnny);
   const turbo = engine === 'turbo';
   const usesChatterbox = chatterboxEngines.has(engine);
+  const multilingualComponent = { 'tts-pt-br': 'tts-pt-br', 'multilingual-v3': 'tts' }[engine];
   const systemVoice =
     engine === 'espeak-ng' ? { available: Boolean(linuxSystemVoiceExecutable()) } : null;
   const breeze =
@@ -258,7 +274,8 @@ export async function createDiagnosticReport({
     .then(() => {
       if (usesChatterbox) return pythonProbe(root);
       if (model?.backend === 'qwen3-tts') {
-        const runtime = voiceRuntime(root, model, readModelDevices(root).voice);
+        const requested = readModelDevices(root).voice;
+        const runtime = voiceRuntime(root, model, compatibleVoiceDevice(root, model, requested));
         return pythonProbe(root, { runtime, checkChatterbox: false });
       }
       return null;
@@ -299,27 +316,52 @@ export async function createDiagnosticReport({
     ...(avatarManifest.available === false ? { failure: avatarManifest } : {}),
     files: avatarFiles,
   };
-  let profile = null;
-  if (turbo && typeof voiceConfig.profileDir === 'string') {
+  let profile = null, profileDir;
+  if (turbo) {
     try {
-      profile = await json(root, path.join(voiceConfig.profileDir, 'voice-profile.json'));
+      if (johnny) {
+        const installed = installedCharacterVoice(root, 'johnny-en-v1', { verifyBytes: false });
+        if (installed) profileDir = path.relative(root, installed.root);
+      } else if (typeof voiceConfig.profileDir === 'string') {
+        profileDir = voiceConfig.profileDir;
+      }
+      if (profileDir) profile = await json(root, path.join(profileDir, 'voice-profile.json'));
     } catch (e) {
       warnings.push('Voice profile: ' + e.message);
     }
   }
   let voicePaths = usesChatterbox ? [chatterboxPython] : [];
+  const expectedVoiceBytes = new Map();
+  if (multilingualComponent) {
+    const manifest = await meta('config/multilingual-runtime.json');
+    const components = [multilingualComponent, ...(model?.voiceIdentity === 'standard' ? ['tts-stock'] : [])];
+    for (const component of components) {
+      const spec = manifest[component];
+      if (!/^data\/speech\/[a-z\d_-]+$/i.test(spec?.directory ?? '') || !Array.isArray(spec.files)) continue;
+      for (const { file, bytes } of spec.files.slice(0, 8).filter(Boolean)) {
+        if (
+          !/^[a-z\d_-]+\.(?:pt|safetensors|json)$/i.test(file ?? '') ||
+          !Number.isSafeInteger(bytes) ||
+          bytes <= 0
+        )
+          continue;
+        expectedVoiceBytes.set(path.posix.join(spec.directory, file), bytes);
+      }
+    }
+    voicePaths.push(...expectedVoiceBytes.keys());
+  }
   if (turbo) {
     const [training, upstream] = await Promise.all([
       meta('config/voice-training.json'),
       meta('config/voice-upstream.json'),
     ]);
-    if (typeof voiceConfig.profileDir === 'string') {
+    if (profileDir) {
       const references = Object.values(profile?.references ?? {})
         .map((reference) => reference?.file)
         .filter((file) => typeof file === 'string');
       voicePaths = voicePaths.concat(
         ['voice-profile.json', 'adapter.json', 'adapter.safetensors', ...references].map((file) =>
-          path.join(voiceConfig.profileDir, file),
+          path.join(profileDir, file),
         ),
       );
     }
@@ -334,9 +376,9 @@ export async function createDiagnosticReport({
   }
   const voiceFiles = await Promise.all(voicePaths.slice(0, 40).map(fileInfo));
   let adapterChecksum = 'not checked';
-  if (turbo && typeof voiceConfig.profileDir === 'string') {
+  if (profileDir) {
     try {
-      const name = path.join(voiceConfig.profileDir, 'adapter.safetensors'),
+      const name = path.join(profileDir, 'adapter.safetensors'),
         info = voiceFiles.find((f) => f.file === name);
       if (info?.exists && info.bytes <= 32 * 1024 ** 2) {
         const data = await tail(root, name, 32 * 1024 ** 2, true);
@@ -425,10 +467,15 @@ export async function createDiagnosticReport({
       ]),
     },
     profile: pick(profile, ['engine', 'language']),
-    files: voiceFiles.map((item, index) => ({
-      ...item,
-      file: item.file === chatterboxPython ? item.file : `voice-component-${index}`,
-    })),
+    files: voiceFiles.map((item, index) => {
+      const expectedBytes = expectedVoiceBytes.get(item.file);
+      const file = item.file === chatterboxPython ? item.file : `voice-component-${index}`;
+      return {
+        ...item,
+        file: expectedBytes ? path.posix.basename(item.file) : file,
+        ...(expectedBytes ? { expectedBytes } : {}),
+      };
+    }),
     adapterChecksum,
     python,
     ...(breeze ? { breeze } : {}),
@@ -581,13 +628,17 @@ export async function createDiagnosticReport({
       `The last reply failed during ${last.phase ?? 'unknown'} after ${last.elapsedMs ?? 'unknown'} ms (${last.errorName ?? 'Error'}).${stage}${deadline}`,
     );
   }
-  const watchStartCode = snapshot.screenCapture?.lastWatchStart?.code;
+  const watchFailure = snapshot.screenCapture?.lastWatchFailure;
+  const watchStartCode = watchFailure?.code ?? snapshot.screenCapture?.lastWatchStart?.code;
   if (
     typeof watchStartCode === 'string' &&
-    watchStartCode.startsWith('CAPRI_SCREEN_WATCH_') &&
+    /^CAPRI_SCREEN_WATCH_[A-Z_]{1,60}$/u.test(watchStartCode) &&
     watchStartCode !== 'CAPRI_SCREEN_WATCH_ARMED'
-  )
-    findings.push(`The last screen observation request failed before capture (${watchStartCode}).`);
+  ) {
+    const step = isDiagnosticControlValue('captureStep', watchFailure?.captureStep)
+      ? ' during ' + watchFailure.captureStep : '';
+    findings.push(`The last recorded screen observation failure occurred${step} (${watchStartCode}).`);
+  }
   if (snapshot.artwork?.mode === 'fallback')
     findings.push('The desktop is displaying the procedural fallback instead of Capri artwork.');
   for (const item of avatarFiles.filter((f) => !f.exists))
@@ -612,6 +663,10 @@ export async function createDiagnosticReport({
     );
   for (const item of voice.files.filter((f) => !f.exists))
     findings.push('Missing voice component: ' + item.file);
+  for (const item of voice.files.filter(
+    (f) => f.exists && f.expectedBytes && f.bytes !== f.expectedBytes,
+  ))
+    findings.push('Voice component size mismatch: ' + item.file);
   if (systemVoice?.available === false)
     findings.push('The eSpeak NG executable is unavailable to Capri.');
   if (breeze && !(healthInfo?.activeEngine === 'breeze-tts' && healthInfo.ready === true)) {
@@ -643,6 +698,7 @@ export async function createDiagnosticReport({
   }
   for (const [label, exit] of [
     ['GPU process', snapshot.windowGraphics?.lastGpuExit],
+    ['GPU process in the previous graphics mode', snapshot.windowGraphics?.lastFallback?.lastGpuExit],
     ['Companion renderer', snapshot.windowGraphics?.lastRendererExit],
   ])
     if (isDiagnosticControlValue('processReason', exit?.processReason))

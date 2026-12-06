@@ -104,7 +104,7 @@ class ParakeetRecognizer:
             provider='cpu', sample_rate=16000, decoding_method=config['decodingMethod'], model_type='nemo_transducer',
             max_active_paths=config['maxActivePaths'], modeling_unit='bpe', bpe_vocab=bpe_vocabulary(ROOT, paths['tokens']))
 
-    def recognize(self, pcm, *, wake=False, addressed=False):
+    def recognize(self, pcm, *, wake=False, addressed=False, wake_character='capri'):
         phrases = self.phrases['wake'] if wake else self.phrases['commands'] if addressed else '/'.join(filter(None, self.phrases.values()))
         stream = self.engine.create_stream(phrases if self.biased and phrases else None)
         stream.accept_waveform(16000, pcm)
@@ -131,7 +131,7 @@ class WhisperRecognizer:
         english['folder'] = ROOT / json.loads((ROOT / 'config/companion-asr.json').read_text(encoding='utf-8'))['modelDir']
         self.wake_engine = ParakeetRecognizer(english)
 
-    def recognize(self, pcm, *, wake=False, addressed=False):
+    def recognize(self, pcm, *, wake=False, addressed=False, wake_character='capri'):
         if wake:
             return self.wake_engine.recognize(pcm, wake=True)
         from contextlib import nullcontext
@@ -139,13 +139,14 @@ class WhisperRecognizer:
         # and release it even if decoding or word alignment fails.
         reuse = getattr(self.engine, 'reuse_encoder', nullcontext)
         with reuse():
-            return self._recognize_utterance(pcm)
+            return self._recognize_utterance(pcm, wake_character)
 
-    def _recognize_utterance(self, pcm):
+    def _recognize_utterance(self, pcm, wake_character='capri'):
+        hotwords = 'Johnny Silverhand, Джонни Сильверхенд, Spotify' if wake_character == 'johnny' else 'Capri, Spotify'
         segments, info = self.engine.transcribe(
             pcm, language=self.language, task='transcribe', beam_size=5, best_of=1,
             temperature=0, condition_on_previous_text=False, word_timestamps=True,
-            vad_filter=False, hotwords='Capri, Spotify', hallucination_silence_threshold=1.0,
+            vad_filter=False, hotwords=hotwords, hallucination_silence_threshold=1.0,
             max_new_tokens=440)
         text, boundaries = '', []
         for segment in segments:

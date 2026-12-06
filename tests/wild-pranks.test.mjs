@@ -115,3 +115,16 @@ test('an explicit preview works while automatic pranks are off; a stopped load s
   assert.equal(windows[1].shownWithoutFocus, undefined);
   assert.equal(windows[1].isDestroyed(), true);
 });
+
+test('a tap prank can show a cursor-only decoy after permission is checked', async (t) => {
+  const { pranks, windows } = fixture();
+  t.after(() => pranks.pause());
+  assert.equal(await pranks.play(false, () => false, { cursorOnly: true }), false);
+  assert.equal(windows.length, 0);
+  assert.equal(await pranks.play(false, () => true, { cursorOnly: true }), true);
+  assert.equal(windows[0].ignoreMouseEvents, true);
+  assert.equal(windows[0].options.focusable, false);
+  assert.match(windows[0].source, /"variant":"glitch"/);
+  assert.match(windows[0].source, /"cursorOnly":true/);
+  assert.doesNotMatch(windows[0].source, /"artKey"/);
+});

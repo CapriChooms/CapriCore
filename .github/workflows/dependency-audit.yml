@@ -4,6 +4,7 @@ on:
     paths:
       - 'config/**'
       - 'package-lock.json'
+      - 'native/desktop-teleport/Cargo.lock'
       - '.github/workflows/dependency-audit.yml'
   push:
     branches: [main]
@@ -49,6 +50,13 @@ jobs:
           # Exit code 1 means the inventory contains reported vulnerabilities.
           "$RUNNER_TEMP/osv-scanner" scan source "${locks[@]}" --all-packages --format=cyclonedx-1-6 --output-file=python-sbom.cdx.json || test "$?" -eq 1
           "$RUNNER_TEMP/osv-scanner" scan source "${locks[@]}" --format=json --output-file=python-audit.json
+      - name: Audit the native teleport Cargo lock with OSV
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          lock=--lockfile=native/desktop-teleport/Cargo.lock
+          "$RUNNER_TEMP/osv-scanner" scan source "$lock" --all-packages --format=cyclonedx-1-6 --output-file=rust-sbom.cdx.json || test "$?" -eq 1
+          "$RUNNER_TEMP/osv-scanner" scan source "$lock" --format=json --output-file=rust-audit.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
@@ -58,3 +66,5 @@ jobs:
             python-sbom.cdx.json
             npm-audit.json
             python-audit.json
+            rust-sbom.cdx.json
+            rust-audit.json

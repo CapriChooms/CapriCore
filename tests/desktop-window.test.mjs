@@ -9,9 +9,8 @@ import {
 } from '../apps/desktop/geometry.mjs';
 import {
   compactReplyHeight,
-  fittedReplyHeight,
-  REPLY_SPACE,
-  replySpaceFor,
+  clampReplySpace,
+  REPLY_SPACE_MAX,
 } from '../apps/desktop/renderer/reply-geometry.mjs';
 
 test('corner placement respects the taskbar, negative monitor coordinates and missing monitors', () => {
@@ -65,17 +64,9 @@ test('IPC hit regions cannot expand interaction outside the companion window', (
   }
   const footprint = { x: 90, y: 500, width: 290, height: 181 };
   const bounds = { width: 380, height: 680 };
-  assert.equal(
-    validateRegions({ controls: [], sprite, replyCollapsed: true, replyMotion: true }, bounds)
-      .replyCollapsed,
-    true,
-  );
-  assert.throws(() => validateRegions({ controls: [], sprite, replyCollapsed: 'true' }, bounds));
-  assert.throws(() => validateRegions({ controls: [], sprite, replyMotion: 'true' }, bounds));
-  assert.equal(validateRegions({ controls: [], sprite, replySpace: 76 }, bounds).replySpace, 76);
-  for (const replySpace of [0, -1, 1.5, NaN, REPLY_SPACE + 1, '76']) {
-    assert.throws(() => validateRegions({ controls: [], sprite, replySpace }, bounds));
-  }
+  assert.equal(validateRegions({ controls: [], sprite, replyInset: 52 }, bounds).replyInset, 52);
+  for (const replyInset of [-1, 1.5, '52', REPLY_SPACE_MAX + 1])
+    assert.throws(() => validateRegions({ controls: [], sprite, replyInset }, bounds));
   assert.deepEqual(validateRegions({ controls: [], sprite, footprint }, bounds).footprint, {
     ...footprint,
     height: 180,
@@ -85,22 +76,18 @@ test('IPC hit regions cannot expand interaction outside the companion window', (
   );
 });
 
-test('fitted reply height adds only the requested space above the compact window', () => {
-  const full = 660;
-  assert.equal(fittedReplyHeight(full, 0), compactReplyHeight(full));
-  assert.equal(fittedReplyHeight(full, 76), compactReplyHeight(full) + 76);
-  assert.equal(fittedReplyHeight(full, REPLY_SPACE), full);
-  assert.equal(fittedReplyHeight(330, 76), 330);
+test('reply reserve leaves enough room for the rest of the companion on short displays', () => {
+  assert.equal(compactReplyHeight(660), 512);
+  assert.equal(compactReplyHeight(330), 300);
+  assert.equal(compactReplyHeight(260), 260);
 });
 
-test('subtitle pages and visible streaming replies keep one native window height', () => {
-  const frameHeights = [119, 141, 73];
-  const spaces = (streaming, pageCount) =>
-    frameHeights.map((height) => replySpaceFor(height, { streaming, pageCount }));
-  assert.deepEqual(spaces(false, 3), [REPLY_SPACE, REPLY_SPACE, REPLY_SPACE]);
-  assert.deepEqual(spaces(true, 1), [REPLY_SPACE, REPLY_SPACE, REPLY_SPACE]);
-  assert.equal(replySpaceFor(54, { streaming: true, pageCount: 0 }), 76);
-  assert.equal(replySpaceFor(73, { streaming: false, pageCount: 1 }), 95);
+test('a user-sized reply keeps a bounded reserve independently of message length', () => {
+  assert.equal(clampReplySpace(15), 88);
+  assert.equal(clampReplySpace(175.2), 175);
+  assert.equal(clampReplySpace(360), 300);
+  assert.equal(compactReplyHeight(660, 175), 485);
+  assert.equal(compactReplyHeight(420, 300), 300);
 });
 
 test('CRT hit testing samples the curved image and rejects out-of-range texture pixels', () => {

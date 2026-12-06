@@ -96,8 +96,9 @@ def prepare_reference(engine, reference_file, **kwargs):
         module = getattr(engine, name, None)
         if isinstance(module, torch.nn.Module):
             module.eval().requires_grad_(False)
-    with torch.inference_mode():
-        engine.prepare_conditionals(str(reference_file), **kwargs)
+    if reference_file is not None:
+        with torch.inference_mode():
+            engine.prepare_conditionals(str(reference_file), **kwargs)
     conditionals = getattr(engine, 'conds', None)
     reference = getattr(conditionals, 'gen', None)
     if isinstance(reference, dict):

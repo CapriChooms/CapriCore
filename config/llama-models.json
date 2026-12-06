@@ -75,6 +75,50 @@
       }
     ]
   },
+  "qwen4:35b-a3b": {
+    "nativeModel": {
+      "path": "Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
+      "bytes": 15092736096,
+      "sha256": "01099c649b59bf60a5560403b198c0b95267fa631393d108e8ad2580b130be38",
+      "rangeBytes": 67108864
+    },
+    "extraWeights": [
+      {
+        "path": "Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "rangeBytes": 67108864
+      }
+    ]
+  },
+  "lfm3:1.7b-qad": {
+    "nativeModel": {
+      "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/4b423c332fd97961416f2e8b69467758fd27370d/LFM3-1.7B-QAD-Q4_0.gguf",
+      "bytes": 1049615680,
+      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
+    }
+  },
+  "lfm3:1.7b": {
+    "nativeModel": {
+      "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/4b423c332fd97961416f2e8b69467758fd27370d/LFM3-1.7B-Q4_K_M.gguf",
+      "bytes": 1099627808,
+      "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
+    }
+  },
+  "lfm3-vl:2b": {
+    "nativeModel": {
+      "url": "https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/1add221a5ea6c047fcf1eaaf2d247939d7cf8849/LFM3-VL-2B-Q4_K_M.gguf",
+      "bytes": 1099627808,
+      "sha256": "56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb"
+    },
+    "extraProjector": {
+      "url": "https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/1add221a5ea6c047fcf1eaaf2d247939d7cf8849/mmproj-LFM3-VL-2B-Q8_0.gguf",
+      "bytes": 203031872,
+      "sha256": "c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab"
+    }
+  },
   "ministral-3:3b": {
     "nativeModel": {
       "url": "https://huggingface.co/ggml-org/Ministral-3-3B-Instruct-2512-GGUF/resolve/742ab8db17d5c8ee5dc8f5afb5acfc2da1c33b26/Ministral-3-3B-Instruct-2512-Q8_0.gguf",

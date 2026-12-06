@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { normalizeNamedPresets } from './named-presets.mjs';
+
 export const THEME_DEFAULTS = Object.freeze({
   preset: 'capri',
   hue: 174,
@@ -66,6 +68,10 @@ export function validateInterfaceTheme(value = THEME_DEFAULTS) {
 }
 
 export const matchingPanelSaturation = (saturation) => Math.min(100, Math.round(saturation * 1.1));
+
+export function normalizeInterfaceThemePresets(value) {
+  return normalizeNamedPresets(value, validateInterfaceTheme);
+}
 
 export function interfaceThemeColors(value) {
   const theme = validateInterfaceTheme(value);

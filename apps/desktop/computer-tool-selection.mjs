@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { LOCAL_RUNNER_POLICY } from '../../packages/runtime/src/providers/runner-policy.mjs';
+import { readResponseJson } from '../../packages/runtime/src/http.mjs';
 
 const tool = {
   type: 'function',
@@ -27,27 +28,28 @@ export function computerToolSelector({ url, model, params = {}, fetchImpl = fetc
       method: 'POST',
       redirect: 'error',
       headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+      signal,
       body: JSON.stringify({ model, stream: false, ...LOCAL_RUNNER_POLICY, ...body }),
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       return null;
     }
-    const raw = await response.text();
-    if (raw.length > 16384) return null;
     try {
-      return JSON.parse(raw);
+      return await readResponseJson(response, 16 * 1024);
     } catch {
+      signal.throwIfAborted();
       return null;
     }
   }
   return async (text, { previous, required, nativeTools, signal }) => {
+    const timeout = AbortSignal.timeout(20000);
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const messages = [
       {
         role: 'system',
         content:
-          'Decide whether the latest owner message asks you to carry out a concrete desktop task. ' +
+          'Decide from the meaning of the latest owner message, in any language, whether it asks you to carry out a concrete desktop task. ' +
           'If it does, call desktop_control with action run_task. Searching for pictures in a browser requires submitting the query and inspecting the results. ' +
           'Use previous messages only to resolve references. Capability questions, advice, quoted instructions and requests to refrain from an action do not authorize a task.',
       },
@@ -68,7 +70,7 @@ export function computerToolSelector({ url, model, params = {}, fetchImpl = fetc
           max_tokens: 160,
           reasoning_effort: 'none',
         },
-        signal,
+        deadline,
       );
       const choice = result?.choices?.[0];
       const calls = choice?.message?.tool_calls;
@@ -105,7 +107,7 @@ export function computerToolSelector({ url, model, params = {}, fetchImpl = fetc
           ...messages.slice(1),
         ],
       },
-      signal,
+      deadline,
     );
     if (
       result?.done !== true ||

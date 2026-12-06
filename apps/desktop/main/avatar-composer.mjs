@@ -255,11 +255,11 @@ export class AvatarComposer {
     const pointer = isPoint(this.pointer) ? this.pointer : this.screen?.getCursorScreenPoint?.();
     const pinned = Boolean(
       this.keepVisible ||
-        this.focused ||
-        this.state?.draft?.length ||
-        this.state?.attachments?.length ||
-        this.state?.microphone?.listening ||
-        this.state?.microphone?.loading,
+      this.focused ||
+      this.state?.draft?.length ||
+      this.state?.attachments?.length ||
+      this.state?.microphone?.listening ||
+      this.state?.microphone?.loading,
     );
     const visible = pinned || avatarComposerProximity(pointer, this.targetBounds);
     this.setPresentation(visible);

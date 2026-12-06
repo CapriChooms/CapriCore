@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
+import { runtimePython } from './python-venv.mjs';
 
 const reportedStartupCodes = new Set([
   'ASR_START_DEPENDENCIES',
@@ -29,10 +30,7 @@ const canRecoverStartup = (error) =>
 const asrEnvironment = (root) => path.join(root, '.runtime/asr-venv');
 
 export function asrPython(root) {
-  return path.join(
-    asrEnvironment(root),
-    process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
-  );
+  return runtimePython(root, 'asr-venv');
 }
 
 export function asrSitePackages(root) {

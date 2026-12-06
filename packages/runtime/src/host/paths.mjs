@@ -1,15 +1,31 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bundledLlamaPath } from './llama-bundle.mjs';
+import { bundledLlamaPath, LEGACY_LLAMA_VERSION, llamaBundleReady } from './llama-bundle.mjs';
 
 export const resourceRoot = path.resolve(fileURLToPath(new URL('../../../../', import.meta.url)));
 
+function linked(file) {
+  return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+}
+
+/** A bundle marker can be broken when the previous copy of the app has moved. */
+export function packagedMacRoot(source, { home = homedir(), exists = linked } = {}) {
+  if (!/\.app\/Contents\/Resources\/capri$/u.test(source.split(path.sep).join('/'))) return null;
+  const support = path.join(home, 'Library', 'Application Support', 'CapriCore');
+  return exists(path.join(support, '.capri-bundle')) ? support : null;
+}
+
 /** A packaged Mac app keeps its mutable installation outside the signed bundle.
  * Source checkouts and other platforms keep their installation-relative paths. */
-export function runtimeRoot(source, { platform = process.platform, env = process.env } = {}) {
-  const directory = platform === 'darwin' && env.CAPRI_MACOS_RUNTIME_ROOT;
-  if (!directory) return source;
+export function runtimeRoot(
+  source,
+  { platform = process.platform, env = process.env, packaged = packagedMacRoot } = {},
+) {
+  if (platform !== 'darwin') return source;
+  const directory = env.CAPRI_MACOS_RUNTIME_ROOT;
+  if (!directory) return packaged(source) ?? source;
   if (!path.isAbsolute(directory)) throw new Error('CAPRI_MACOS_RUNTIME_ROOT must be absolute.');
   return path.resolve(directory);
 }
@@ -47,7 +63,12 @@ export function findExecutable(
 
 export function resolveExecutables(
   settings,
-  { env = process.env, executable = process.execPath, platform = process.platform } = {},
+  {
+    env = process.env,
+    executable = process.execPath,
+    platform = process.platform,
+    installation = root,
+  } = {},
 ) {
   const explicit = (variable, fallback) => {
     if (!env[variable]) return fallback;
@@ -57,7 +78,7 @@ export function resolveExecutables(
   };
   const bundledNode =
     platform === 'win32'
-      ? path.join(paths.cache, `node-v${settings.nodeVersion}-win-x64/node.exe`)
+      ? path.join(installation, `.runtime/node-v${settings.nodeVersion}-win-x64/node.exe`)
       : null;
   const node = explicit(
     'CAPRI_NODE_PATH',
@@ -67,16 +88,24 @@ export function resolveExecutables(
       extra: [/^node(?:\.exe)?$/i.test(path.basename(executable)) ? executable : null, bundledNode],
     }),
   );
+  const legacyWindows =
+    platform === 'win32' && settings.llamaVersion !== LEGACY_LLAMA_VERSION
+      ? bundledLlamaPath(installation, LEGACY_LLAMA_VERSION, platform)
+      : null;
   const llama = explicit(
     'CAPRI_LLAMA_PATH',
     findExecutable('llama-server', {
       env,
       platform,
       extra:
-        platform === 'win32' || platform === 'darwin'
-          ? [bundledLlamaPath(root, settings.llamaVersion, platform)]
-          : [],
-    }),
+        platform === 'win32'
+          ? [bundledLlamaPath(installation, settings.llamaVersion, platform)]
+          : platform === 'darwin'
+            ? [installation, resourceRoot].map((directory) =>
+                bundledLlamaPath(directory, settings.llamaVersion, platform),
+              )
+            : [],
+    }) ?? (legacyWindows && llamaBundleReady(legacyWindows) ? legacyWindows : null),
   );
   return Object.freeze({
     node,

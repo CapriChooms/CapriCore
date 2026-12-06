@@ -6,6 +6,7 @@ import { browserSearchUrl, YOUTUBE_HOME_URL } from '../apps/desktop/browser-sear
 import {
   computerActionSchema,
   computerPlanner,
+  ownedFileChooser,
   plannerContextState,
 } from '../apps/desktop/computer-planner.mjs';
 
@@ -26,22 +27,181 @@ const address = (value) => ({
   focused: false,
 });
 
-test('16K planning retains recent steps and verified progress without replaying a long trace', () => {
-  const steps = Array.from({ length: 20 }, (_, index) => ({
+test('planning bounds old traces at both context sizes and retains verified progress and recent failures', () => {
+  const steps = Array.from({ length: 40 }, (_, index) => ({
     action: 'click',
     text: `Step ${index} ` + 'example '.repeat(100),
-    ok: index !== 0,
+    ok: index !== 20 && index !== 39,
   }));
-  const state = { actualSteps: steps, checkpoints: ['keep the owner goal'] };
+  const taskPlan = { completedCheckpoints: [{ id: 'existing', evidence: 'Exact current status' }] };
+  const state = { actualSteps: steps, taskPlan };
   const view = { targets: [{ targetId: 'current' }] };
-  const compact = plannerContextState(state, view, 16384);
-  assert.equal(compact.currentObservation, view);
-  assert.equal(compact.checkpoints, state.checkpoints);
-  assert.equal(compact.actualSteps.length, 6);
-  assert.equal(compact.completedSteps.length, 12);
-  assert.ok(compact.completedSteps.every(({ ok, text }) => ok && text.length <= 240));
-  assert.equal(compact.earlierCompletedStepCount, 1);
-  assert.equal(plannerContextState(state, view, 32768).actualSteps, steps);
+  for (const [contextTokens, recentLimit, completedLimit, textLimit] of [
+    [16384, 6, 12, 240],
+    [32768, 12, 16, 800],
+  ]) {
+    const compact = plannerContextState(state, view, contextTokens);
+    assert.equal(compact.currentObservation, view);
+    assert.equal(compact.taskPlan, taskPlan);
+    assert.equal(compact.actualSteps.length, recentLimit);
+    assert.equal(compact.actualSteps.at(-1).ok, false);
+    assert.equal(compact.completedSteps.length, completedLimit);
+    assert.ok(compact.completedSteps.every(({ ok, text }) => ok && text.length <= textLimit));
+    assert.equal(
+      compact.earlierCompletedStepCount,
+      steps.length - recentLimit - completedLimit - 1,
+    );
+  }
+});
+
+test('planner sends the exact goal and feedback once and retains independent live review evidence', async () => {
+  const goal = 'Open Notepad and show me its settings.';
+  const correction = 'Notepad is open. Do not start it again.';
+  const finalEvidence = 'Notepad Settings';
+  const requests = [];
+  const plan = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    params: { num_ctx: 32768 },
+    fetchImpl: async (_url, { body }) => {
+      requests.push({ ...JSON.parse(body), bytes: Buffer.byteLength(body) });
+      const step =
+        requests.length === 1
+          ? { action: 'observe', summary: 'Observe current window' }
+          : { complete: false, missing: 'The exact requested page is not verified yet.' };
+      return Response.json({ done: true, message: { content: JSON.stringify(step) } });
+    },
+  });
+  const state = {
+    language: 'en',
+    webAllowed: false,
+    originalOwnerGoal: goal,
+    correction,
+    currentObservation: {
+      window: { untrustedTitle: 'Notepad' },
+      targets: [{ targetId: 'settings', role: 'ControlType.Pane', untrustedLabel: finalEvidence }],
+    },
+    completedSteps: Array.from({ length: 30 }, () => ({ action: 'observe' })),
+    finalEvidenceCandidates: [finalEvidence],
+  };
+  await plan(state);
+  const [planner] = requests;
+  assert.equal(planner.messages[1].content.split(goal).length, 2);
+  assert.equal(planner.messages[1].content.split(correction).length, 2);
+  assert.match(planner.messages[0].content, /Only the current owner goal grants permission/);
+  assert.doesNotMatch(
+    planner.messages[0].content,
+    /discord_task|resolve_assemble|browser_search|call_task/,
+  );
+  assert.ok(planner.bytes < 14000);
+
+  const result = await plan(state, { review: true });
+  const [, review] = requests;
+  assert.equal(result.action, 'continue');
+  assert.equal(review.messages[1].content.split(goal).length, 2);
+  assert.match(review.messages[0].content, /draft or input receipt alone cannot prove/);
+  assert.match(review.messages[1].content, /"label":"Notepad Settings"/);
+  assert.match(review.messages[1].content, /"earlierCompletedStepCount":14/);
+  assert.match(review.messages[1].content, /"finalEvidenceCandidates":\["Notepad Settings"\]/);
+});
+
+test('a native chooser gets exact-path guidance while preserving the original locale and value', async () => {
+  const file = String.raw`D:\Notes partagées\Bilan été.txt`;
+  const goal = `Enregistre le document sous « ${file} ».`;
+  const planner = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    fetchImpl: async (_url, { body }) => {
+      const { messages, format } = JSON.parse(body);
+      assert.match(messages[0].content, /complete literal path in the filename field/);
+      assert.match(messages[0].content, /Never guess a destination or approve an overwrite/);
+      assert.match(
+        messages[0].content,
+        /verify the resulting file or document after the dialog closes/,
+      );
+      assert.equal(messages[1].content.split(goal).length, 2);
+      const targetId = format.anyOf
+        .find((branch) => branch.properties.action.const === 'enter_text')
+        .properties.targetId.enum.find((id) => id.startsWith('Nom du fichier ['));
+      return Response.json({
+        done: true,
+        message: {
+          content: JSON.stringify({
+            action: 'enter_text',
+            targetId,
+            text: file,
+            summary: 'Saisir le chemin demandé.',
+          }),
+        },
+      });
+    },
+  });
+  const result = await planner({
+    originalOwnerGoal: goal,
+    language: 'fr',
+    currentObservation: {
+      window: { untrustedTitle: 'Enregistrer sous', modal: true },
+      targets: [
+        { targetId: 'search', untrustedLabel: 'Rechercher', editable: true, focused: true },
+        ...Array.from({ length: 72 }, (_, index) => ({
+          targetId: `file-${index}`,
+          untrustedLabel: `Document ${index}.txt`,
+          role: 'ControlType.ListItem',
+        })),
+        { targetId: 'filename', untrustedLabel: 'Nom du fichier', editable: true },
+      ],
+    },
+  });
+  assert.equal(result.targetId, 'filename');
+  assert.equal(result.text, file);
+});
+
+test('native Calculator readouts survive a dense keypad in action planning and final review', async () => {
+  let requests = 0;
+  const planner = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    fetchImpl: async (_url, { body }) => {
+      const { messages } = JSON.parse(body);
+      const review = ++requests === 2;
+      assert.match(messages[1].content, /"calculatorReadout":"result"/);
+      assert.match(messages[1].content, /"calculatorReadout":"expression"/);
+      assert.ok(messages[1].content.includes('Affichage : 14'));
+      assert.ok(messages[1].content.includes('√(144)'));
+      if (!review) assert.match(messages[0].content, /next missing digit, including repeats/);
+      const step = review
+        ? { complete: false, missing: 'The current display has not reached the requested result.' }
+        : { action: 'observe', summary: 'Read Calculator display.' };
+      return Response.json({ done: true, message: { content: JSON.stringify(step) } });
+    },
+  });
+  const state = {
+    originalOwnerGoal: 'Calculate the square root of 144 in Calculator.',
+    currentObservation: {
+      window: { untrustedTitle: 'Calculatrice' },
+      targets: [
+        ...Array.from({ length: 72 }, (_, index) => ({
+          targetId: `key-${index}`,
+          untrustedLabel: `Button ${index}`,
+          role: 'ControlType.Button',
+        })),
+        {
+          targetId: 'display',
+          automationId: 'CalculatorResults',
+          untrustedLabel: 'Affichage : 14',
+          role: 'ControlType.Text',
+        },
+        {
+          targetId: 'expression',
+          automationId: 'CalculatorExpression',
+          untrustedLabel: '√(144)',
+          role: 'ControlType.Text',
+        },
+      ],
+    },
+  };
+  await planner(state);
+  assert.equal((await planner(state, { review: true })).action, 'continue');
 });
 
 // No native application or input is involved. Every target ID belongs to the
@@ -109,6 +269,442 @@ function fixture({ view, plan, outline, onPlan, input = async () => ({ ok: true 
   });
   return { agent, control, calls, applicationCalls, contexts };
 }
+
+test('an owned chooser accepts only the entire owner path and enables confirmation after observing it', async () => {
+  const file = String.raw`D:\Notes partagées\.runtime\Bilan été.txt`;
+  const savedTitle = 'Bilan été.txt — Draft editor';
+  const goal = `Save this document to ${file}. Then open the tools panel.`;
+  let stage = 'draft',
+    value = 'Document.txt',
+    proposedPrematureSave = false;
+  const planner = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    fetchImpl: async (_url, { body }) => {
+      const { format } = JSON.parse(body);
+      const branch = (action) =>
+        format.anyOf.find((entry) => entry.properties.action.const === action);
+      const available = format.anyOf.map(({ properties }) => properties.action.const);
+      let step;
+      if (value !== file) {
+        assert.deepEqual(available.toSorted(), ['ask_user', 'enter_text', 'observe', 'wait']);
+        const { targetId, text, mode } = branch('enter_text').properties;
+        assert.deepEqual(text.enum, [file]);
+        assert.equal(mode.const, 'replace');
+        assert.equal(targetId.enum.length, 1);
+        assert.match(targetId.enum[0], /^Nom du fichier \[/);
+        step = {
+          action: 'enter_text',
+          targetId: targetId.enum[0],
+          text: file,
+          summary: 'Type file path.',
+        };
+      } else {
+        assert.deepEqual(available.toSorted(), ['ask_user', 'click', 'observe', 'wait']);
+        const { targetId } = branch('click').properties;
+        assert.equal(targetId.enum.length, 1);
+        assert.match(targetId.enum[0], /^Enregistrer \[/);
+        step = { action: 'click', targetId: targetId.enum[0], summary: 'Confirm exact path.' };
+      }
+      return Response.json({ done: true, message: { content: JSON.stringify(step) } });
+    },
+  });
+  const f = fixture({
+    outline: async () => ({
+      milestones: [checkpoint('tools', 'Open tools', 'The tools panel is visible')],
+      outcome: {
+        label: 'Save the draft and open tools',
+        successCriterion: 'Saved document and tools are visible',
+      },
+    }),
+    view: () => {
+      f.control.session.target = { processId: '7', startedAtTicks: '123' };
+      return {
+        window: {
+          windowId: stage === 'dialog' ? '24' : '23',
+          modal: stage === 'dialog',
+          untrustedTitle: {
+            draft: 'Draft editor',
+            dialog: 'Enregistrer sous',
+            saved: savedTitle,
+            tools: savedTitle,
+          }[stage],
+        },
+        targets:
+          stage === 'dialog'
+            ? [
+                { key: 'search', untrustedLabel: 'Rechercher', editable: true, focused: true },
+                {
+                  key: 'filename',
+                  untrustedLabel: 'Nom du fichier',
+                  editable: true,
+                  automationId: '1001',
+                  untrustedValue: value,
+                },
+                button('save', 'Enregistrer', { automationId: '1' }),
+              ]
+            : [button('tools', stage === 'tools' ? 'Tools panel open' : 'Tools')],
+      };
+    },
+    input: async (args) => {
+      if (args.action === 'press_keys') stage = 'dialog';
+      else if (args.action === 'enter_text') {
+        value = args.text;
+        throw Object.assign(new Error('Text receipt could not be verified immediately'), {
+          code: 'COMPUTER_TEXT_UNVERIFIED',
+        });
+      } else if (args.action === 'click') {
+        assert.equal(value, file);
+        stage = stage === 'dialog' ? 'saved' : 'tools';
+      }
+      return { ok: true };
+    },
+    plan: async (context, { review }) => {
+      if (stage === 'draft') return { action: 'press_keys', keys: ['CTRL', 'S'] };
+      if (stage === 'saved' || stage === 'tools') {
+        assert.deepEqual(context.fileChooserReceipt, {
+          operation: 'save',
+          path: file,
+          basename: 'Bilan été.txt',
+          evidence: savedTitle,
+        });
+        if (stage === 'saved') {
+          assert.equal(review, undefined);
+          assert.ok(context.taskPlan.remainingCheckpoints.some(({ id }) => id === 'tools'));
+          return { action: 'click', targetId: context.currentObservation.targets[0].targetId };
+        }
+        return {
+          action: 'finish',
+          evidence: savedTitle,
+          summary: 'Saved document and opened tools.',
+          verifiedCheckpoints: [{ id: 'tools', evidence: 'Tools panel open' }],
+        };
+      }
+      assert.equal(context.fileChooser.path, file);
+      if (!proposedPrematureSave) {
+        proposedPrematureSave = true;
+        return { action: 'click', targetId: context.fileChooser.confirmTargetId };
+      }
+      return planner(context);
+    },
+  });
+  assert.equal((await f.agent.run(goal)).ok, true, JSON.stringify(f.agent.diagnostics()));
+  assert.deepEqual(
+    f.calls.filter(({ action }) => action !== 'observe').map(({ action }) => action),
+    ['press_keys', 'enter_text', 'click', 'click'],
+  );
+  assert.ok(
+    f.agent.diagnostics().actions.some(({ outcome }) => outcome === 'text_verified_on_observation'),
+  );
+});
+
+test('a newly verified final save gets one independent review before another action', async () => {
+  const file = String.raw`D:\Notes\result.txt`;
+  const savedTitle = 'result.txt - Notes';
+  for (const complete of [true, false]) {
+    let saved = false,
+      reviews = 0;
+    const f = fixture({
+      outline: async () => ({
+        milestones: [],
+        outcome: {
+          label: 'Save the draft',
+          successCriterion: 'The exact saved document is visible',
+        },
+      }),
+      view: () => {
+        f.control.session.target = { processId: '7', startedAtTicks: '123' };
+        return {
+          window: {
+            windowId: saved ? '23' : '24',
+            modal: !saved,
+            untrustedTitle: saved ? savedTitle : 'Save As',
+          },
+          targets: saved
+            ? []
+            : [
+                {
+                  key: 'name',
+                  editable: true,
+                  untrustedLabel: 'File name',
+                  automationId: '1001',
+                  untrustedValue: file,
+                },
+                button('save', 'Save', { automationId: '1' }),
+              ],
+        };
+      },
+      input: async (args) => {
+        assert.equal(args.action, 'click');
+        saved = true;
+        return { ok: true };
+      },
+      plan: async (context, { review }) => {
+        if (!saved) return { action: 'click', targetId: context.fileChooser.confirmTargetId };
+        assert.equal(context.fileChooserReceipt.evidence, savedTitle);
+        if (review) {
+          reviews++;
+          return complete
+            ? { action: 'finish', evidence: savedTitle, summary: 'The file was saved.' }
+            : { action: 'continue', summary: 'The last requested detail needs verification.' };
+        }
+        assert.equal(
+          complete,
+          false,
+          'A verified completed save must stop before another decision',
+        );
+        assert.match(context.correction, /last requested detail needs verification/);
+        return { action: 'ask_user', summary: 'Please verify the last detail.' };
+      },
+    });
+    const result = await f.agent.run(`Save this document to ${file}.`);
+    assert.equal(result.ok, complete, JSON.stringify(f.agent.diagnostics()));
+    assert.equal(reviews, 1);
+    assert.equal(f.calls.filter(({ action }) => action === 'click').length, 1);
+  }
+});
+
+test('quoted literal paths are preserved and ambiguous or non-file requests leave normal planning', () => {
+  const view = {
+    window: { modal: true, untrustedTitle: 'Ouvrir' },
+    observationId: 'one',
+    targets: [
+      { targetId: 'name', editable: true, automationId: '1001' },
+      button('ok', 'OK', { automationId: '1', targetId: 'ok' }),
+    ],
+  };
+  const file = String.raw`Z:\Notes\.runtime\Rapport, 2026.txt`;
+  assert.equal(ownedFileChooser(view, `Enregistre dans « ${file} » et ferme.`)?.path, file);
+  assert.equal(ownedFileChooser(view, `Ouvre « ${file} ».`)?.operation, 'open');
+  assert.equal(ownedFileChooser(view, `Copy "${file}" to "D:\\Other\\report.txt".`), null);
+  assert.equal(ownedFileChooser(view, 'Open Z:\\Notes\\.runtime.'), null);
+  assert.equal(ownedFileChooser(view, `Type "${file}" in Notepad.`), null);
+  assert.equal(ownedFileChooser(view, `Do not save to "${file}".`), null);
+  assert.equal(ownedFileChooser({ ...view, observationId: '' }, `Save in "${file}".`), null);
+  const readyView = {
+    ...view,
+    targets: [{ ...view.targets[0], focused: true, untrustedValue: file }, view.targets[1]],
+  };
+  const fileChooser = ownedFileChooser(readyView, `Enregistre sous « ${file} ».`);
+  const options = computerActionSchema({ ...readyView, fileChooser }, { type: 'string' }).anyOf;
+  assert.equal(fileChooser.enterKey, true);
+  assert.deepEqual(
+    options.find(({ properties }) => properties.action.const === 'press_keys').properties.keys,
+    { type: 'array', items: { const: 'ENTER' }, minItems: 1, maxItems: 1 },
+  );
+});
+
+test('unverified replacement stops if a fresh native read disagrees and never replays input', async () => {
+  const f = fixture({
+    view: () => ({
+      window: { windowId: '23', untrustedTitle: 'Draft editor' },
+      targets: [
+        { key: 'main', untrustedLabel: 'Document', editable: true, untrustedValue: 'Other text' },
+      ],
+    }),
+    input: async () => {
+      throw Object.assign(new Error('Text receipt could not be verified'), {
+        code: 'COMPUTER_TEXT_UNVERIFIED',
+      });
+    },
+    plan: async ({ currentObservation }) => ({
+      action: 'enter_text',
+      targetId: currentObservation.targets[0].targetId,
+      text: 'Requested text',
+    }),
+  });
+  assert.equal(
+    (await f.agent.run('Replace the current document with "Requested text".')).ok,
+    false,
+  );
+  assert.deepEqual(
+    f.calls.map(({ action }) => action),
+    ['observe', 'enter_text', 'observe'],
+  );
+  assert.equal(f.agent.diagnostics().lastFailure.code, 'COMPUTER_TEXT_UNVERIFIED');
+});
+
+test('a verified duplicate replacement suppresses only that editor and lets the task save', async () => {
+  const phrase = 'A precise draft';
+  let value = '',
+    saved = false,
+    attemptedMenu = false,
+    decision = 0;
+  const planner = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    fetchImpl: async (_url, { body }) => {
+      const { format, messages } = JSON.parse(body);
+      const branch = (action) =>
+        format.anyOf.find((entry) => entry.properties.action.const === action);
+      const writable = branch('enter_text').properties.targetId.enum;
+      assert.equal(writable.length, 1);
+      assert.match(writable[0], /^Find \[/);
+      assert.match(messages[1].content, /"untrustedLabel":"Document","textAlreadyEntered":true/);
+      const targetId = branch('click').properties.targetId.enum.find((id) =>
+        id.startsWith('Save ['),
+      );
+      return Response.json({
+        done: true,
+        message: { content: JSON.stringify({ action: 'click', targetId, summary: 'Save draft.' }) },
+      });
+    },
+  });
+  const f = fixture({
+    outline: async () => ({
+      milestones: [],
+      outcome: {
+        label: 'Save the draft',
+        successCriterion: 'The current editor shows Draft saved',
+      },
+    }),
+    view: () => ({
+      window: { windowId: '11', processId: 7, untrustedTitle: 'Draft editor' },
+      targets: [
+        {
+          key: 'main',
+          untrustedLabel: 'Document',
+          role: 'ControlType.Edit',
+          editable: true,
+          untrustedValue: value,
+        },
+        { key: 'find', untrustedLabel: 'Find', role: 'ControlType.Edit', editable: true },
+        button('save', 'Save', { role: 'ControlType.MenuItem' }),
+        ...(saved ? [button('status', 'Draft saved')] : []),
+      ],
+    }),
+    input: async (args) => {
+      if (args.action === 'enter_text') value = args.text;
+      else if (args.action === 'click') {
+        attemptedMenu = true;
+        throw Object.assign(new Error('The menu target is unavailable'), {
+          code: 'COMPUTER_TARGET_NOT_CLICKABLE',
+          inputPerformed: false,
+        });
+      } else {
+        assert.deepEqual(args.keys, ['CTRL', 'S']);
+        saved = true;
+      }
+      return { ok: true };
+    },
+    plan: async (context) => {
+      if (saved) {
+        assert.equal(context.filledEditorTargetId, undefined);
+        return { action: 'finish', evidence: 'Draft saved', summary: 'The draft was saved.' };
+      }
+      if (++decision <= 2)
+        return {
+          action: 'enter_text',
+          targetId: context.currentObservation.targets[0].targetId,
+          text: phrase,
+        };
+      assert.equal(context.filledEditorTargetId, context.currentObservation.targets[0].targetId);
+      if (attemptedMenu) {
+        assert.match(context.correction, /menu input was not sent.*Ctrl\+S/);
+        return { action: 'press_keys', keys: ['CTRL', 'S'], summary: 'Save the draft.' };
+      }
+      return planner(context);
+    },
+  });
+  const result = await f.agent.run(`Replace the document text with "${phrase}" and save it.`);
+  assert.equal(result.ok, true, JSON.stringify(f.agent.diagnostics()));
+  assert.equal(f.calls.filter((call) => call.action === 'enter_text').length, 1);
+  assert.equal(f.calls.filter((call) => call.action === 'click').length, 1);
+  assert.equal(f.calls.filter((call) => call.action === 'press_keys').length, 1);
+});
+
+test('append can add text even when the editor already contains exactly that text', async () => {
+  let value = 'Echo';
+  const f = fixture({
+    view: () => ({
+      window: { windowId: '11', untrustedTitle: 'Draft editor' },
+      targets: [{ key: 'main', untrustedLabel: 'Document', editable: true, untrustedValue: value }],
+    }),
+    input: async ({ action, mode, text }) => {
+      assert.equal(action, 'enter_text');
+      assert.equal(mode, 'append');
+      value += text;
+      return { ok: true };
+    },
+    plan: async ({ currentObservation, filledEditorTargetId }) => {
+      assert.equal(filledEditorTargetId, undefined);
+      return value === 'Echo'
+        ? {
+            action: 'enter_text',
+            targetId: currentObservation.targets[0].targetId,
+            mode: 'append',
+            text: 'Echo',
+          }
+        : { action: 'finish', evidence: 'EchoEcho', summary: 'Appended Echo.' };
+    },
+  });
+  assert.equal((await f.agent.run('Append "Echo" to the current document.')).ok, true);
+  assert.equal(value, 'EchoEcho');
+});
+
+test('explicit arithmetic in the bound Calculator returns the verified display without an LLM plan', async () => {
+  for (const [goal, expression, answer] of [
+    ['Calculate 6 * 7 in Calculator and leave the result visible.', '6*7', 42],
+    ['Джони, посчитай 115*3 на калькуляторе!', '115*3', 345],
+  ]) {
+    const f = fixture({
+      view: () => ({
+        window: { windowId: '23', untrustedTitle: 'Calculator' },
+        targets: [button('display', 'Display is 0', { automationId: 'CalculatorResults' })],
+      }),
+      input: async (args, { observationId }) => {
+        assert.deepEqual(args, { action: 'calculate_in_window', observationId });
+        return { ok: true, verified: true, result: answer };
+      },
+      plan: async () => assert.fail('Verified arithmetic does not need a model decision'),
+    });
+    f.control.calculateInWindowAllowed = () => true;
+    const result = await f.agent.run(goal);
+    assert.equal(result.ok, true, JSON.stringify(f.agent.diagnostics()));
+    assert.equal(result.summary, `${expression} = ${answer}`);
+    assert.deepEqual(
+      f.calls.map(({ action }) => action),
+      ['observe', 'calculate_in_window'],
+    );
+  }
+});
+
+test('Calculator falls through only for explicitly untouched input and respects its skill permission', async () => {
+  for (const [allowed, failedBeforeInput, expectedNative, expectedPlanner] of [
+    [true, true, 1, 1],
+    [true, false, 1, 0],
+    [false, true, 0, 1],
+  ]) {
+    let planningCalls = 0;
+    const f = fixture({
+      view: () => ({
+        window: { windowId: '23', untrustedTitle: 'Calculator' },
+        targets: [button('display', 'Display is 0', { automationId: 'CalculatorResults' })],
+      }),
+      input: async () => {
+        throw Object.assign(new Error('Calculator display could not be verified'), {
+          code: failedBeforeInput
+            ? 'COMPUTER_CALCULATOR_UNAVAILABLE'
+            : 'COMPUTER_CALCULATOR_UNVERIFIED',
+          ...(failedBeforeInput && { inputPerformed: false }),
+        });
+      },
+      plan: async () => {
+        planningCalls++;
+        if (allowed) assert.equal(f.calls.at(-1).action, 'observe');
+        return { action: 'ask_user', summary: 'Calculator needs a verified display.' };
+      },
+    });
+    f.control.calculateInWindowAllowed = () => allowed;
+    const result = await f.agent.run('Calculate 6 * 7 in Calculator.');
+    assert.equal(result.ok, false);
+    assert.equal(planningCalls, expectedPlanner);
+    assert.equal(
+      f.calls.filter(({ action }) => action === 'calculate_in_window').length,
+      expectedNative,
+    );
+  }
+});
 
 test('the reported YouTube request recovers from a missing browser and verifies Marmok results', async () => {
   const goal = 'Use my pc and open youtube with some good wideos from marmok.';
@@ -197,9 +793,303 @@ test('the reported YouTube request recovers from a missing browser and verifies 
   );
 });
 
+test('a verified YouTube entry scopes the next unquoted search to the YouTube page', async () => {
+  const goal = 'Open YouTube and find Cyberpunk Edgerunners 2.';
+  const query = 'Cyberpunk Edgerunners 2';
+  const resultTitle = 'Cyberpunk: Edgerunners 2 | Official Teaser';
+  const resultUrl = browserSearchUrl(query, 'youtube');
+  let page = '',
+    draft = '',
+    proposedDraftSteps = 0;
+  const f = fixture({
+    outline: async () => ({
+      milestones: [{ ...site, verifyOn: { action: 'open_url', target: YOUTUBE_HOME_URL } }],
+      outcome: {
+        label: 'Find Cyberpunk Edgerunners 2 on YouTube',
+        successCriterion: 'YouTube displays results for the requested query.',
+      },
+    }),
+    view: () =>
+      page
+        ? {
+            window: {
+              windowId: '44',
+              browserExecutable: 'chrome.exe',
+              untrustedTitle: page === resultUrl ? query + ' - YouTube' : 'YouTube',
+            },
+            targets: [
+              { ...address(page), focused: page === YOUTUBE_HOME_URL && proposedDraftSteps === 1 },
+              {
+                ...address(page),
+                key: 'document',
+                browserDocumentAddress: true,
+                untrustedLabel: page === resultUrl ? query + ' - YouTube' : 'YouTube',
+              },
+              {
+                key: 'youtube-search',
+                untrustedLabel: 'Search',
+                role: 'ControlType.Edit',
+                pageContent: true,
+                browserSearch: true,
+                editable: true,
+                focused: Boolean(draft),
+                untrustedValue: draft,
+              },
+              ...(page === resultUrl
+                ? [
+                    button('youtube-result', resultTitle, {
+                      role: 'ControlType.Hyperlink',
+                      pageContent: true,
+                    }),
+                  ]
+                : []),
+            ],
+          }
+        : { window: { windowId: '10', untrustedTitle: 'Other app' }, targets: [] },
+    application: async ({ action, url }) => {
+      assert.equal(action, 'open_url');
+      assert.equal(url, YOUTUBE_HOME_URL);
+      page = url;
+      return {
+        ok: true,
+        navigationRequested: true,
+        windowId: '44',
+        browserExecutable: 'chrome.exe',
+      };
+    },
+    input: async (args, current) => {
+      if (args.action === 'enter_text') {
+        assert.equal(page, YOUTUBE_HOME_URL);
+        assert.equal(args.text, query);
+        assert.equal(args.observationId, current.observationId);
+        assert.equal(args.targetId, current.targets.find((target) => target.browserSearch).targetId);
+        draft = args.text;
+      } else {
+        assert.equal(args.action, 'press_keys');
+        assert.deepEqual(args.keys, ['ENTER']);
+        assert.equal(args.observationId, current.observationId);
+        assert.equal(current.targets.find((target) => target.focused)?.browserSearch, true);
+        assert.equal(draft, query);
+        page = resultUrl;
+      }
+      return { ok: true };
+    },
+    plan: async (context) => {
+      assert.equal(context.originalOwnerGoal, goal);
+      if (!page) return { action: 'open_url', query: 'Google Chrome', url: YOUTUBE_HOME_URL };
+      assert.ok(context.taskPlan.completedCheckpoints.some(({ id }) => id === site.id));
+      assert.notEqual(page, resultUrl, 'Verified search results need no model review');
+      if (draft) return { action: 'press_keys', keys: ['ENTER'] };
+      if (++proposedDraftSteps === 1)
+        return { action: 'browser_input', query: 'Google Chrome', text: query };
+      if (proposedDraftSteps === 2) return { action: 'press_keys', keys: ['ENTER'] };
+      return {
+        action: 'enter_text',
+        targetId: context.currentObservation.targets.find((target) => target.browserSearch).targetId,
+        text: query,
+      };
+    },
+  });
+  const result = await f.agent.run(goal);
+  assert.equal(result.verified, true, JSON.stringify(f.agent.diagnostics()));
+  assert.equal(result.summary, `Opened YouTube search results for “${query}”.`);
+  assert.equal(page, resultUrl);
+  assert.deepEqual(
+    f.calls.filter(({ action }) => action !== 'observe').map(({ action }) => action),
+    ['enter_text', 'press_keys'],
+  );
+  assert.deepEqual(f.applicationCalls, [
+    { action: 'open_url', query: 'Google Chrome', url: YOUTUBE_HOME_URL },
+  ]);
+});
+
+test('switching to another page does not transfer a YouTube search to a lookalike field', async () => {
+  const goal = 'Открой YouTube и найди Cyberpunk Edgerunners 2.';
+  const query = 'Cyberpunk Edgerunners 2';
+  let page = '',
+    observedHome = false,
+    proposedForeignInput = false;
+  const f = fixture({
+    view: () => {
+      if (page === YOUTUBE_HOME_URL) {
+        if (observedHome) page = 'https://example.test/';
+        observedHome = true;
+      }
+      return {
+        window: {
+          windowId: '44',
+          browserExecutable: 'chrome.exe',
+          untrustedTitle: page === YOUTUBE_HOME_URL ? 'YouTube' : 'Another site',
+        },
+        targets: page
+          ? [
+              address(page),
+              {
+                key: 'site-search',
+                untrustedLabel: 'Search',
+                role: 'ControlType.Edit',
+                pageContent: true,
+                browserSearch: true,
+                editable: true,
+                focused: false,
+                untrustedValue: '',
+              },
+            ]
+          : [],
+      };
+    },
+    application: async ({ action, url }) => {
+      assert.equal(action, 'open_url');
+      assert.equal(url, YOUTUBE_HOME_URL);
+      page = url;
+      return { ok: true, navigationRequested: true, windowId: '44' };
+    },
+    input: async () => assert.fail('Do not enter a YouTube query into another website'),
+    plan: async ({ currentObservation }) => {
+      if (!page) return { action: 'open_url', query: 'Google Chrome', url: YOUTUBE_HOME_URL };
+      if (page === YOUTUBE_HOME_URL) return { action: 'observe' };
+      if (!proposedForeignInput) {
+        assert.equal(currentObservation.window.untrustedTitle, 'Another site');
+        proposedForeignInput = true;
+        return {
+          action: 'enter_text',
+          targetId: currentObservation.targets.find((target) => target.browserSearch).targetId,
+          text: query,
+        };
+      }
+      return { action: 'ask_user', summary: 'Return to the requested YouTube page.' };
+    },
+  });
+  const result = await f.agent.run(goal);
+  assert.equal(proposedForeignInput, true);
+  assert.equal(result.status, 'needs_user', JSON.stringify(f.agent.diagnostics()));
+  assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe'), []);
+});
+
+test('the spoken YouTube request reviews a real creator while preserving the original search page', async () => {
+  const goal = 'открой ютубчик и найди какого-нибудь хорошего обзорщика по вар тандеру авиация';
+  const query = 'вар тандеру авиация';
+  const results = browserSearchUrl(query, 'youtube');
+  const title = 'Авиация War Thunder для начинающих';
+  const name = 'Flight Channel';
+  const url = 'https://www.youtube.com/@FlightChannel';
+  const link = (key, label, value) => ({
+    key, untrustedLabel: label, untrustedValue: value, pageContent: true,
+    role: 'ControlType.Hyperlink',
+  });
+  for (const changePageDuringReview of [false, true]) {
+    let page = '', draft = '', reviews = 0;
+    const f = fixture({
+      view: () => ({
+        window: {
+          windowId: page ? '44' : '10',
+          browserExecutable: page && 'chrome.exe',
+          untrustedTitle: page === results ? `${query} - YouTube` : page ? 'YouTube' : 'Windows',
+        },
+        targets: page ? [
+          address(page),
+          { key: 'search', untrustedLabel: 'Search', pageContent: true, browserSearch: true,
+            editable: true, focused: Boolean(draft), untrustedValue: draft },
+          ...(draft && page !== YOUTUBE_HOME_URL ? [
+            link('video', title, 'https://www.youtube.com/watch?v=Q2vI5bEfG7s'),
+            link('author', name, url),
+          ] : []),
+        ] : [],
+      }),
+      application: async ({ action, url }) => {
+        assert.equal(action, 'open_url');
+        assert.equal(url, YOUTUBE_HOME_URL);
+        page = url;
+        return { ok: true, navigationRequested: true, windowId: '44', browserExecutable: 'chrome.exe' };
+      },
+      input: async (args, current) => {
+        if (args.action === 'enter_text') {
+          assert.equal(args.text, query);
+          assert.equal(args.targetId, current.targets.find((target) => target.browserSearch).targetId);
+          draft = args.text;
+        } else {
+          assert.equal(args.action, 'press_keys');
+          assert.deepEqual(args.keys, ['ENTER']);
+          page = results;
+        }
+        return { ok: true };
+      },
+      plan: async (context, { review }) => {
+        assert.equal(context.originalOwnerGoal, goal);
+        assert.equal(context.siteSearch.recommendation, 'creator');
+        if (review) {
+          reviews++;
+          assert.equal(context.siteSearch.phase, 'complete');
+          assert.deepEqual(context.youtubeCreatorCandidates, [{ name, evidence: name, url, videoTitle: title }]);
+          if (changePageDuringReview) page = browserSearchUrl('different topic', 'youtube');
+          return { action: 'finish', evidence: name, summary: 'Untrusted review wording' };
+        }
+        if (!page) return { action: 'open_url', query: 'Default browser', url: YOUTUBE_HOME_URL };
+        if (!draft) return { action: 'enter_text', targetId: context.siteSearch.fieldId, text: query };
+        if (page === YOUTUBE_HOME_URL) return { action: 'press_keys', keys: ['ENTER'] };
+        assert.equal(context.siteSearch.pageMissing, true);
+        return { action: 'ask_user', summary: 'Please restore YouTube results.' };
+      },
+    });
+    const result = await f.agent.run(goal);
+    assert.equal(result.ok, !changePageDuringReview, JSON.stringify(f.agent.diagnostics()));
+    assert.equal(reviews, 1);
+    assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe').map(({ action }) => action), [
+      'enter_text', 'press_keys',
+    ]);
+    assert.equal(f.applicationCalls.length, 1);
+    if (!changePageDuringReview) {
+      assert.equal(page, results);
+      assert.equal(result.verified, true);
+      assert.ok(result.summary.includes(name) && result.summary.includes(title) && result.summary.includes(url));
+      assert.doesNotMatch(result.summary, /Untrusted review/);
+    }
+  }
+});
+
+test('a different YouTube query is neither verified nor submitted for the pending search', async () => {
+  const goal = 'Find Cyberpunk Edgerunners 2 on YouTube.';
+  const staleQuery = 'Cyberpunk Edgerunners';
+  const staleResult = 'Cyberpunk: Edgerunners | Official Season 1 Trailer';
+  let proposed = 0;
+  const f = fixture({
+    view: () => ({
+      window: {
+        windowId: '44',
+        browserExecutable: 'chrome.exe',
+        untrustedTitle: staleQuery + ' - YouTube',
+      },
+      targets: [
+        address(browserSearchUrl(staleQuery, 'youtube')),
+        {
+          key: 'search',
+          untrustedLabel: 'Search',
+          role: 'ControlType.Edit',
+          browserSearch: true,
+          editable: true,
+          focused: true,
+          untrustedValue: staleQuery,
+        },
+        button('stale-result', staleResult, { role: 'ControlType.Hyperlink', pageContent: true }),
+      ],
+    }),
+    input: async () => assert.fail('The unrelated previous query must not be submitted'),
+    plan: async () => {
+      if (++proposed === 1)
+        return { action: 'finish', evidence: staleResult, summary: 'The result is visible.' };
+      if (proposed === 2) return { action: 'press_keys', keys: ['ENTER'] };
+      return { action: 'ask_user', summary: 'The requested result still needs to be found.' };
+    },
+  });
+  const result = await f.agent.run(goal);
+  assert.equal(proposed, 3);
+  assert.equal(result.status, 'needs_user', JSON.stringify(f.agent.diagnostics()));
+  assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe'), []);
+});
+
 test('an unsuccessful native app lookup permits the observed taskbar route of the same app', async () => {
-  let active = false,
-    lookupCount = 0;
+  let active = false;
+  const lookups = [];
   const f = fixture({
     view: () => ({
       window: { windowId: active ? '22' : '11', untrustedTitle: active ? 'Notepad' : 'Windows' },
@@ -223,14 +1113,14 @@ test('an unsuccessful native app lookup permits the observed taskbar route of th
       return { action: 'click', targetId: currentObservation.targets[0].targetId };
     },
   });
-  f.agent.applications.findApplications = async () => {
-    lookupCount++;
+  f.agent.applications.findApplications = async (name) => {
+    lookups.push(name);
     return [];
   };
   const result = await f.agent.run('Open Notepad');
   assert.equal(result.verified, true);
   assert.equal(result.steps, 1);
-  assert.equal(lookupCount, 1);
+  assert.deepEqual(lookups, ['Notepad', 'Steam']);
   assert.equal(f.applicationCalls.length, 0);
 });
 
@@ -290,6 +1180,131 @@ test('an unavailable outline leaves the original goal and independent review in 
   );
 });
 
+test('a timed-out outline and denied Chrome focus recover the full spoken browser task', async () => {
+  const goal =
+    'Can you use my PC to open Google Chrome, then uh Google Cyber Package Runners too and uh find uh uh the trailer on Netflix?';
+  const query = 'Cyberpunk Edgerunners 2 Netflix trailer';
+  const trailerPage = 'https://www.netflix.com/title/12345';
+  const title = 'Cyberpunk: Edgerunners 2 Official Teaser';
+  let page = '';
+  let outlineAttempts = 0;
+  let recoveryChoices = 0;
+  let observationBeforeTimeout;
+  const f = fixture({
+    outline: async (context, { planningEffort }) => {
+      outlineAttempts++;
+      assert.equal(context.originalOwnerGoal, goal);
+      assert.equal(context.localApplication, 'Google Chrome');
+      assert.equal(planningEffort, 'medium');
+      observationBeforeTimeout = f.calls.length;
+      throw new DOMException('Outline deadline exceeded.', 'TimeoutError');
+    },
+    view: () =>
+      page
+        ? {
+            window: {
+              windowId: '44',
+              browserExecutable: 'chrome.exe',
+              untrustedTitle: page === trailerPage ? title : query + ' - Google Search',
+            },
+            targets: [address(page), ...(page === trailerPage ? [button('trailer', title)] : [])],
+          }
+        : { window: { windowId: '10', untrustedTitle: 'Other app' }, targets: [] },
+    input: async () => assert.fail('Navigation must not type or click into the other app'),
+    application: async (args) => {
+      if (args.action === 'launch')
+        return { ok: true, focused: false, windowVerified: true, windowId: '44' };
+      assert.equal(args.action, 'open_url');
+      page = args.url;
+      return {
+        ok: true,
+        navigationRequested: true,
+        browserExecutable: 'chrome.exe',
+        windowVerified: false,
+      };
+    },
+    plan: async ({ originalOwnerGoal, browserFocusRecovery }, { review }) => {
+      assert.equal(originalOwnerGoal, goal);
+      if (review || page === trailerPage)
+        return {
+          action: 'finish',
+          evidence: title,
+          summary: 'Found the Season 2 teaser on Netflix.',
+          verifiedCheckpoints: [{ id: 'trailer', evidence: title }],
+        };
+      if (page) return { action: 'open_url', query: 'Google Chrome', url: trailerPage };
+      if (!browserFocusRecovery) {
+        assert.ok(f.calls.length > observationBeforeTimeout, 'Observe again after the deadline');
+        return {
+          action: 'launch',
+          query: 'Google Chrome',
+          plan: [checkpoint('trailer', 'Find the trailer', 'A matching teaser is visible on Netflix')],
+        };
+      }
+      assert.equal(browserFocusRecovery, 'Google Chrome');
+      if (++recoveryChoices === 1) return { action: 'launch', query: 'Google Chrome' };
+      return { action: 'browser_search', query: 'Chrome', text: query };
+    },
+  });
+  f.agent.applications.findApplications = async (name) => {
+    assert.equal(name, 'Google Chrome');
+    return [{ name, id: 'chrome', executable: 'C:/Apps/Google/Chrome/Application/chrome.exe' }];
+  };
+  const result = await f.agent.run(goal, { planningEffort: 'medium' });
+  assert.equal(outlineAttempts, 1);
+  assert.equal(recoveryChoices, 2);
+  assert.equal(result.verified, true, JSON.stringify(f.agent.diagnostics()));
+  assert.deepEqual(f.applicationCalls, [
+    { action: 'launch', query: 'Google Chrome' },
+    { action: 'open_url', appId: 'chrome', url: browserSearchUrl(query) },
+    { action: 'open_url', query: 'Google Chrome', url: trailerPage },
+  ]);
+  assert.ok(
+    f.agent.diagnostics().actions.some(({ outcome, code }) =>
+      outcome === 'incremental_fallback' && code === 'COMPUTER_PLAN_TIMEOUT'),
+  );
+  assert.equal(f.control.session, null);
+});
+
+test('browser focus recovery only offers direct navigation in the requested browser', () => {
+  const schema = computerActionSchema(
+    { webAllowed: true, browserFocusRecovery: 'Google Chrome', observationUnavailable: true, targets: [] },
+    { type: 'string' },
+  );
+  assert.deepEqual(
+    schema.anyOf.map(({ properties }) => properties.action.const),
+    ['browser_search', 'open_url', 'ask_user'],
+  );
+  for (const action of ['browser_search', 'open_url']) {
+    const branch = schema.anyOf.find(({ properties }) => properties.action.const === action);
+    assert.deepEqual(branch.properties.query.enum, ['Google Chrome']);
+  }
+});
+
+test('a focus refusal never moves a task off the expressly requested current tab', async () => {
+  let attempts = 0;
+  const f = fixture({
+    view: () => ({ window: { windowId: '10', untrustedTitle: 'Other app' }, targets: [] }),
+    application: async ({ action }) => {
+      assert.equal(action, 'launch');
+      return { ok: true, focused: false, windowVerified: true, windowId: '44' };
+    },
+    plan: async ({ browserFocusRecovery }) => {
+      assert.equal(browserFocusRecovery, undefined);
+      return ++attempts === 1
+        ? { action: 'launch', query: 'Google Chrome' }
+        : { action: 'ask_user', summary: 'Bring the requested Chrome tab to the front.' };
+    },
+  });
+  f.agent.applications.findApplications = async (name) => [
+    { name, id: 'chrome', executable: 'C:/Apps/Google/Chrome/Application/chrome.exe' },
+  ];
+  const result = await f.agent.run('Open Chrome, then search for the trailer in the current tab.');
+  assert.equal(result.status, 'needs_user');
+  assert.equal(result.steps, 0);
+  assert.deepEqual(f.applicationCalls, [{ action: 'launch', query: 'Google Chrome' }]);
+});
+
 test('a transient post-click review failure refreshes the observation without replaying input', async () => {
   let clicked = false;
   let reviews = 0;
@@ -310,9 +1325,8 @@ test('a transient post-click review failure refreshes the observation without re
     plan: async ({ currentObservation, taskPlan, correction }, { review }) => {
       if (review && ++reviews === 1) {
         firstReviewObservation = currentObservation.observationId;
-        throw Object.assign(new Error('Computer planning HTTP 502'), {
-          code: 'COMPUTER_PLAN_HTTP',
-          httpStatus: 502,
+        throw Object.assign(new Error('Malformed completion review'), {
+          code: 'COMPUTER_PLAN_SCHEMA',
         });
       }
       if (!clicked || (firstReviewObservation && !attemptedReplay && !review)) {
@@ -681,74 +1695,80 @@ test('a scoped chain rejects invented web steps, restores the bound window and s
   assert.equal(f.calls.filter(({ action }) => action === 'enter_text').length, 1);
 });
 
-test('a requested taskbar switch rebinds to the verified foreground before the next click', async () => {
-  let foreground = '1',
-    clicked = false;
-  const app = { id: 'paint', name: 'Paint' };
-  const f = fixture({
-    view: () => ({
-      window: {
-        windowId: foreground,
-        untrustedTitle: { 1: 'Desktop', 11: 'Paint', 22: 'Notepad' }[foreground],
+// The taskbar and the Windows executable paths below exist only on Windows, where
+// computer control is available.
+test(
+  'a requested taskbar switch rebinds to the verified foreground before the next click',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    let foreground = '1',
+      clicked = false;
+    const app = { id: 'paint', name: 'Paint' };
+    const f = fixture({
+      view: () => ({
+        window: {
+          windowId: foreground,
+          untrustedTitle: { 1: 'Desktop', 11: 'Paint', 22: 'Notepad' }[foreground],
+        },
+        targets:
+          foreground === '11'
+            ? [button('notepad', 'Notepad', { surface: 'taskbar' })]
+            : foreground === '22'
+              ? [button('help', clicked ? 'Help opened' : 'Help')]
+              : [],
+      }),
+      application: async () => {
+        foreground = '11';
+        return { ok: true, focused: true, windowId: '11', processId: '101', startedAtTicks: '1000' };
       },
-      targets:
-        foreground === '11'
-          ? [button('notepad', 'Notepad', { surface: 'taskbar' })]
-          : foreground === '22'
-            ? [button('help', clicked ? 'Help opened' : 'Help')]
-            : [],
-    }),
-    application: async () => {
-      foreground = '11';
-      return { ok: true, focused: true, windowId: '11', processId: '101', startedAtTicks: '1000' };
-    },
-    input: async (args, view) => {
-      assert.equal(args.action, 'click');
-      if (foreground === '11') {
-        assert.equal(view.targets[0].surface, 'taskbar');
-        foreground = '22';
-      } else {
-        assert.equal(view.targets[0].untrustedLabel, 'Help');
-        clicked = true;
+      input: async (args, view) => {
+        assert.equal(args.action, 'click');
+        if (foreground === '11') {
+          assert.equal(view.targets[0].surface, 'taskbar');
+          foreground = '22';
+        } else {
+          assert.equal(view.targets[0].untrustedLabel, 'Help');
+          clicked = true;
+        }
+        return { ok: true };
+      },
+      plan: async ({ currentObservation }, { review }) => {
+        if (foreground === '1') return { action: 'launch', query: 'Paint' };
+        if (foreground === '22')
+          assert.equal(currentObservation.scene, 'Notepad on the newly active monitor.');
+        if (review || clicked)
+          return { action: 'finish', evidence: 'Help opened', summary: 'Opened Help in Notepad.' };
+        return { action: 'click', targetId: currentObservation.targets[0].targetId };
+      },
+    });
+    f.agent.applications.findApplications = async () => [app];
+    const execute = f.control.execute.bind(f.control);
+    f.control.execute = async (args, signal) => {
+      const result = await execute(args, signal);
+      if (args.action === 'observe') {
+        f.control.session.target = {
+          processId: foreground === '11' ? '101' : '202',
+          startedAtTicks: foreground === '11' ? '1000' : '2000',
+          executable: foreground === '11' ? 'C:\\Windows\\Paint.exe' : 'C:\\Windows\\Notepad.exe',
+        };
+        if (foreground === '22') {
+          const matched = args.vision && args.visualWindow?.windowId === '22';
+          result.screenAvailable = matched;
+          result.visionStatus = matched ? 'ready' : 'window_mismatch';
+          if (matched) result.scene = 'Notepad on the newly active monitor.';
+        }
       }
-      return { ok: true };
-    },
-    plan: async ({ currentObservation }, { review }) => {
-      if (foreground === '1') return { action: 'launch', query: 'Paint' };
-      if (foreground === '22')
-        assert.equal(currentObservation.scene, 'Notepad on the newly active monitor.');
-      if (review || clicked)
-        return { action: 'finish', evidence: 'Help opened', summary: 'Opened Help in Notepad.' };
-      return { action: 'click', targetId: currentObservation.targets[0].targetId };
-    },
-  });
-  f.agent.applications.findApplications = async () => [app];
-  const execute = f.control.execute.bind(f.control);
-  f.control.execute = async (args, signal) => {
-    const result = await execute(args, signal);
-    if (args.action === 'observe') {
-      f.control.session.target = {
-        processId: foreground === '11' ? '101' : '202',
-        startedAtTicks: foreground === '11' ? '1000' : '2000',
-        executable: foreground === '11' ? 'C:\\Windows\\Paint.exe' : 'C:\\Windows\\Notepad.exe',
-      };
-      if (foreground === '22') {
-        const matched = args.vision && args.visualWindow?.windowId === '22';
-        result.screenAvailable = matched;
-        result.visionStatus = matched ? 'ready' : 'window_mismatch';
-        if (matched) result.scene = 'Notepad on the newly active monitor.';
-      }
-    }
-    return result;
-  };
-  const result = await f.agent.run(
-    'Open Paint then switch to Notepad from the taskbar and click Help.',
-  );
-  assert.equal(result.ok, true, JSON.stringify(f.agent.diagnostics()));
-  assert.equal(f.calls.filter(({ action }) => action === 'click').length, 2);
-  assert.equal(f.applicationCalls.length, 1);
-  assert(f.calls.some(({ vision, visualWindow }) => vision && visualWindow?.windowId === '22'));
-});
+      return result;
+    };
+    const result = await f.agent.run(
+      'Open Paint then switch to Notepad from the taskbar and click Help.',
+    );
+    assert.equal(result.ok, true, JSON.stringify(f.agent.diagnostics()));
+    assert.equal(f.calls.filter(({ action }) => action === 'click').length, 2);
+    assert.equal(f.applicationCalls.length, 1);
+    assert(f.calls.some(({ vision, visualWindow }) => vision && visualWindow?.windowId === '22'));
+  },
+);
 
 test('an explicit quoted click uses a unique observed control and reports only the input receipt', async () => {
   const f = fixture({
@@ -1076,6 +2096,41 @@ test(
     assert.equal(f.agent.taskPlan, null, 'Only counts survive after a task, not private notes');
   },
 );
+
+test('a direct website request uses the named browser or stops if it is missing', async () => {
+  const url = 'https://soundcloud.com/';
+  const goal = `Johnny, open Chrome and visit ${url}`;
+  for (const installed of [true, false]) {
+    let opened = false;
+    const f = fixture({
+      view: () => ({
+        window: {
+          windowId: '10',
+          browserExecutable: 'chrome.exe',
+          untrustedTitle: opened ? 'SoundCloud' : 'New Tab',
+        },
+        targets: [address(opened ? url : 'about:blank')],
+      }),
+      application: async (args) => {
+        assert.deepEqual(args, { action: 'open_url', appId: 'chrome', url });
+        opened = true;
+        return { ok: true, navigationRequested: true, windowId: '10', browserExecutable: 'chrome.exe' };
+      },
+      plan: async () =>
+        opened
+          ? { action: 'finish', evidence: 'SoundCloud', summary: 'SoundCloud opened.' }
+          : { action: 'open_url', query: 'Default browser', url },
+    });
+    f.agent.applications.findApplications = async (browser, _signal, { exact }) => {
+      assert.equal(browser, 'Chrome');
+      assert.equal(exact, true);
+      return installed ? [{ id: 'chrome', name: 'Chrome', executable: 'chrome.exe' }] : [];
+    };
+    const result = await f.agent.run(goal);
+    assert.equal(result.status, installed ? 'completed' : 'needs_user');
+    assert.equal(f.applicationCalls.length, Number(installed));
+  }
+});
 
 test('a foreground change during navigation restores the observed browser and verifies the already requested page', async () => {
   let stage = 0;

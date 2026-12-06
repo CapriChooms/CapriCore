@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DesktopCatalog } from '../apps/desktop/desktop-catalog.mjs';
 import { ActionApprovals } from '../apps/desktop/action-broker.mjs';
 import { FilePermissions } from '../integrations/filesystem/permissions.mjs';
+import { confirmedReceiptRetentionMs } from '../packages/runtime/src/operation-receipts.mjs';
 const parent = path.resolve('.runtime/catalog-unit');
 mkdirSync(parent, { recursive: true });
 function fixture(bridge = async () => ({ ok: true }), options = {}) {
@@ -138,6 +139,37 @@ test('launch_executable with a human name resolves only through the permitted ca
     await f.catalog.close();
   }
 });
+
+test('an active owner turn can launch from File access without Full access, with revocation checked at dispatch', async () => {
+  const calls = [];
+  const f = fixture(async (_root, command, { stillAllowed }) => {
+    assert.ok(stillAllowed());
+    calls.push(command);
+    return { ok: true, launched: true, windowVerified: true, windowId: '512', processId: 123, startedAtTicks: '456' };
+  });
+  const signal = new AbortController().signal;
+  const executable = path.join(f.root, 'Scoped.exe');
+  writeFileSync(executable, 'Fixture');
+  try {
+    assert.equal(await f.catalog.launchFromFileAccess('absent', executable, signal, () => true), null);
+    f.filePermissions.grant(f.root);
+    assert.deepEqual(await f.catalog.launchFromFileAccess('not-owner', executable, signal, () => false), { status: 'denied' });
+    assert.deepEqual(await f.catalog.launchFromFileAccess('owner', executable, signal, () => true), { status: 'opened' });
+    assert.deepEqual(calls, [{ action: 'file_launch', executable, scopeRoot: f.root }]);
+    await assert.rejects(f.catalog.execute('model', { action: 'launch_executable', executable }, f.approvals), /Full computer access/);
+
+    const queued = Promise.withResolvers();
+    const blocker = f.catalog.operation('blocker', { action: 'test' }, () => queued.promise, signal);
+    const pending = f.catalog.launchFromFileAccess('pending', executable, signal, () => true);
+    f.filePermissions.revoke(f.filePermissions.load()[0].id);
+    queued.resolve(null);
+    await blocker;
+    assert.deepEqual(await pending, { status: 'denied' });
+    assert.equal(calls.length, 1);
+  } finally {
+    await f.catalog.close();
+  }
+});
 test('app catalog defaults to no permissions, remembers explicit grants and journals mutations idempotently', async () => {
   let calls = 0;
   const f = fixture(async (_root, command) => ({ ok: true, command, call: ++calls }));
@@ -159,6 +191,42 @@ test('app catalog defaults to no permissions, remembers explicit grants and jour
   f.catalog.update({ id: app.id, remove: true });
   assert.equal(f.catalog.apps().length, 0);
   await f.catalog.close();
+});
+
+test('completed desktop receipts expire while an uncertain legacy operation remains fenced', async () => {
+  let now = Date.parse('2026-03-24T00:00:00Z');
+  const { catalog } = fixture(undefined, { now: () => now });
+  try {
+    catalog.db
+      .prepare(
+        `
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+      INSERT INTO operations SELECT 'old-' || i, 'fixture', 'complete', '{}', ? FROM n
+    `,
+      )
+      .run(now);
+    const args = { action: 'fixture' };
+    await assert.rejects(
+      catalog.operation('uncertain', args, () => {
+        throw new Error('partial');
+      }),
+      /partial/,
+    );
+    const result = await catalog.operation('confirmed', args, () => ({ ok: true }));
+    assert.deepEqual(
+      await catalog.operation('confirmed', args, () => assert.fail('Duplicated a recent action')),
+      result,
+    );
+    now += confirmedReceiptRetentionMs + 1;
+    assert.deepEqual(await catalog.operation('later', args, () => ({ ok: true })), result);
+    assert.equal(catalog.db.prepare('SELECT count(*) AS n FROM operations').get().n, 2);
+    await assert.rejects(
+      catalog.operation('uncertain', args, () => assert.fail('Duplicated an uncertain action')),
+      /partially completed/,
+    );
+  } finally {
+    await catalog.close();
+  }
 });
 
 test('a browser name resolves without an ID and launch binds following inspection only to its owner turn', async () => {

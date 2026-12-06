@@ -6,11 +6,20 @@ import torch
 from .qwen_provision import specification, verify_files
 
 
-def load_assets(root):
+def load_assets(root, pack=None, character='capri'):
     spec = specification(root, russian=True)
     model = verify_files(root, spec)
     accent = verify_files(root, spec['accent'])
-    pack = verify_files(root, spec['pack'])
+    if character == 'johnny':
+        if pack is None:
+            raise ValueError('The verified Johnny Russian voice is missing')
+        # character_voice_directory verified the complete inventory before model loading.
+    elif character == 'capri':
+        pack = verify_files(root, (
+            {**spec['pack'], 'directory': pack.relative_to(root).as_posix()} if pack else spec['pack']
+        ))
+    else:
+        raise ValueError('Unknown Russian voice character')
     base_sha = next(item['sha256'] for item in spec['files'] if item['file'] == 'model.safetensors')
     return model, accent, pack, base_sha
 
@@ -33,12 +42,14 @@ def mark_stress(accentuator, text):
 
 
 @torch.no_grad()
-def load_prompt(engine, pack, base_sha):
+def load_prompt(engine, pack, base_sha, character='capri'):
     from qwen_tts import VoiceClonePromptItem
     from safetensors import safe_open
 
     decoder = engine.model.speech_tokenizer.model.decoder
-    with safe_open(str(pack / 'capri-ru-decoder-lora.safetensors'), framework='pt') as adapter:
+    if character not in {'capri', 'johnny'}:
+        raise ValueError('Unknown Russian voice character')
+    with safe_open(str(pack / f'{character}-ru-decoder-lora.safetensors'), framework='pt') as adapter:
         metadata = adapter.metadata()
         if metadata.get('baseSha256') != base_sha or metadata.get('rank') != '8' or metadata.get('alpha') != '8':
             raise ValueError('Capri Russian LoRA does not match the verified Qwen model')
@@ -48,7 +59,7 @@ def load_prompt(engine, pack, base_sha):
                 weight = getattr(block[1], projection).weight
                 a, b = (adapter.get_tensor(f'{key}.{part}') for part in ('a', 'b'))
                 weight.add_((b @ a).to(weight))
-    with safe_open(str(pack / 'capri-ru-prompt.safetensors'), framework='pt') as reference:
+    with safe_open(str(pack / f'{character}-ru-prompt.safetensors'), framework='pt') as reference:
         metadata = reference.metadata()
         if metadata.get('baseSha256') != base_sha:
             raise ValueError('Capri Russian reference does not match the verified Qwen model')

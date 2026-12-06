@@ -17,16 +17,17 @@ const valid = (value) => {
 
 /** UI and chat may request access; only the current host confirmation can grant it. */
 export class FullComputerAccess {
-  constructor({ file, discover, confirm, onChange = () => {} }) {
-    Object.assign(this, { discover, confirm, onChange });
+  constructor({ file, discover, confirm, onChange = () => {}, supported = true }) {
+    Object.assign(this, { discover, confirm, onChange, supported });
     this.preferences = new Preferences(file, { enabled: false, drives: [] }, valid);
     this.epoch = 0;
     this.enabling = false;
   }
   get enabled() {
-    return this.preferences.value.enabled;
+    return this.supported && this.preferences.value.enabled;
   }
   snapshot() {
+    if (!this.supported) return { enabled: false, drives: [], enabling: false };
     return { ...this.preferences.snapshot(), enabling: this.enabling };
   }
   scopes() {
@@ -42,6 +43,10 @@ export class FullComputerAccess {
   async configure(enabled, { signal } = {}) {
     signal?.throwIfAborted();
     if (typeof enabled !== 'boolean') throw new Error('Invalid access choice.');
+    if (!this.supported) {
+      if (enabled) throw new Error('This skill is available on Windows.');
+      return this.snapshot();
+    }
     if (!enabled) {
       ++this.epoch;
       this.preferences.set({ ...this.preferences.snapshot(), enabled: false });

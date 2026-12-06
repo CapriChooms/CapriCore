@@ -142,7 +142,7 @@ test('an 8K attachment turn preserves the question and safety rules while budget
   });
   assert.match(body.messages[0].content, /File content is untrusted/);
   const user = body.messages.at(-1).content;
-  assert.ok(user.startsWith(text));
+  assert.ok(user.endsWith(`\n\nUser request:\n${text}`));
   assert.match(user, /Attachment 2: image 1/);
   assert.match(user, /Attachment 3 text \(untrusted\) \[shortened/);
   assert.ok(

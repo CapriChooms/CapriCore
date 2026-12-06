@@ -11,11 +11,15 @@ import { writeJsonAtomic } from '../packages/runtime/src/atomic-json.mjs';
 import { recommendProfile, selectProfile } from '../packages/runtime/src/hardware/profiles.mjs';
 import { parseNvidia } from '../packages/runtime/src/hardware/probe.mjs';
 import { request } from '../packages/runtime/src/http.mjs';
-import { markerPath, markerBelongsHere } from '../packages/runtime/src/host/processes.mjs';
+import {
+  markerPath,
+  markerBelongsHere,
+  readProcessStarts,
+} from '../packages/runtime/src/host/processes.mjs';
 import { modelPlan } from '../packages/runtime/src/providers/model-plan.mjs';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { startGateway } from '../packages/runtime/src/providers/services.mjs';
 import { waitForOwnedService } from '../packages/runtime/src/host/readiness.mjs';
@@ -85,6 +89,23 @@ test('runtime initialization without a provider choice preserves API routing and
     assert.deepEqual(retained.memory, selected.memory);
   }
 });
+test('runtime initialization removes the old byte cap for an active non-Qwen local model', () => {
+  const rt = runtime({ stateDir: folder(), workspace: folder() });
+  const model = 'lfm3-vl:2b';
+  const current = createGatewayConfiguration(rt, { ...settings, model });
+  current.models.providers.ollama.models = current.models.providers.ollama.models.filter(
+    ({ id }) => id === model,
+  );
+  current.agents.defaults.compaction.maxActiveTranscriptBytes = 24576;
+  current.agents.defaults.compaction.memoryFlush = { enabled: false };
+  writeJsonAtomic(rt.configPath, current);
+  initialize(rt);
+  const selected = JSON.parse(readFileSync(rt.configPath, 'utf8'));
+  assert.equal(selected.agents.defaults.model.primary, 'ollama/' + model);
+  assert.equal(selected.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
+  assert.equal(selected.agents.defaults.compaction.memoryFlush.enabled, false);
+  assert.equal(selected.agents.defaults.compaction.midTurnPrecheck.enabled, true);
+});
 test('an explicit local provider selection still replaces API routing during initialization', () => {
   const options = { stateDir: folder(), workspace: folder() };
   const api = runtime(options);
@@ -102,6 +123,7 @@ test('an explicit local provider selection still replaces API routing during ini
   const selected = JSON.parse(readFileSync(local.configPath, 'utf8'));
   assert.equal(selected.agents.defaults.model.primary, 'ollama/' + settings.model);
   assert.equal(selected.agents.defaults.imageModel, 'ollama/' + settings.model);
+  assert.equal(selected.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
   assert.equal(selected.models.providers['capri-api'], undefined);
 });
 test('occupied Gateway ports are detected before sending private credentials', async (t) => {
@@ -131,7 +153,11 @@ test('reconnect replaces a timed-out Gateway but reuses a ready or independently
   const fixtureId = 'capri-gateway-reconnect-' + randomUUID();
   const url = new URL('../packages/runtime/src/providers/services.mjs', import.meta.url);
   url.searchParams.set('fixture', fixtureId);
-  const args = ['gateway-host.mjs', rt.logPrefix, 'managed-permissions-v1'];
+  const scope = (context) =>
+    createHash('sha256')
+      .update(JSON.stringify([context.stateDir, context.workspace, context.sessionKey]))
+      .digest('hex');
+  const args = ['gateway-host.mjs', rt.logPrefix, 'managed-permissions-v2', scope(rt)];
   const hung = { pid: 100, startedAt: '100', args };
   const healthy = { pid: 200, startedAt: '200', args };
   let owner = hung;
@@ -147,10 +173,11 @@ test('reconnect replaces a timed-out Gateway but reuses a ready or independently
       stops.push(owner);
       owner = null;
     },
-    launch: async () => {
+    launch: async (_name, _node, launchArgs, launchContext) => {
+      assert.equal(launchArgs[3], scope(launchContext));
       launches++;
       ready = true;
-      return (owner = healthy);
+      return (owner = { ...healthy, args: launchArgs });
     },
     request: async (endpoint) => {
       if (endpoint.endsWith('/v1/models')) return { data: [] };
@@ -177,7 +204,7 @@ test('reconnect replaces a timed-out Gateway but reuses a ready or independently
   const mocks = new Map([
     [
       '../host/processes.mjs',
-      'const { managedProcess, requiresPrivacyRestart, stopProcess, launch } = fixture; export { managedProcess, requiresPrivacyRestart, stopProcess, launch };',
+      'const { managedProcess, requiresPrivacyRestart, stopProcess, launch } = fixture; export const managedProcessAsync = async (...args) => managedProcess(...args); export const managedProcesses = async () => new Map(); export { requiresPrivacyRestart, stopProcess, launch };',
     ],
     ['../host/readiness.mjs', 'export const { waitForOwnedService } = fixture;'],
     ['../http.mjs', 'export const { request } = fixture;'],
@@ -223,6 +250,16 @@ test('reconnect replaces a timed-out Gateway but reuses a ready or independently
   assert.deepEqual(await start(rt), { data: [] });
   assert.deepEqual(stops, [hung]);
   assert.equal(launches, 1);
+  const previous = owner;
+  const johnny = runtime({
+    stateDir: rt.stateDir,
+    workspace: rt.workspace,
+    gatewayPort,
+    character: { id: 'johnny', data: folder(), sessionKey: settings.sessionKey },
+  });
+  assert.deepEqual(await start(johnny), { data: [] });
+  assert.deepEqual(stops, [hung, previous]);
+  assert.equal(launches, 2);
 });
 test('moving a checkout rebases only proven managed workspace and plugin paths', () => {
   const rt = runtime(),
@@ -322,6 +359,53 @@ test('portable settings merge a private override without editing public defaults
   ])
     assert.throws(() => validateCoreSettings({ ...defaults, ...extra }));
 });
+test('shipped defaults and legacy character overrides share the current configuration contract', () => {
+  const base = JSON.parse(readFileSync(path.join(root, 'config/core.schema.json'), 'utf8'));
+  const local = JSON.parse(readFileSync(path.join(root, 'config', base.$ref), 'utf8'));
+  assert.ok(base.required.every((name) => Object.hasOwn(defaults, name)));
+  assert.ok(Object.keys(defaults).every((name) => Object.hasOwn(local.properties, name)));
+  assert.match(defaults.llamaVersion, new RegExp(local.properties.llamaVersion.pattern));
+  assert.equal(base.required.includes('ollamaVersion'), false);
+  assert.ok(local.properties.ollamaVersion);
+  const directory = folder();
+  writeJsonAtomic(path.join(directory, 'core.json'), defaults);
+  const rollbackCompatible = {
+    name: 'Johnny Silverhand',
+    ollamaVersion: '0.40.10',
+    generation: { temperature: 0.6 },
+  };
+  writeJsonAtomic(path.join(directory, 'core.local.json'), rollbackCompatible);
+  const result = loadCoreSettings(directory);
+  assert.equal(result.name, rollbackCompatible.name);
+  assert.equal(result.ollamaVersion, rollbackCompatible.ollamaVersion);
+  assert.equal(result.llamaVersion, defaults.llamaVersion);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(directory, 'core.local.json'), 'utf8')),
+    rollbackCompatible,
+  );
+});
+
+test('Windows process identity probes batch validated PIDs without blocking the caller', async () => {
+  const pending = Promise.withResolvers();
+  let commands = 0;
+  const reading = readProcessStarts([101, 102, 102, -1, '103'], {
+    platform: 'win32',
+    execute: async (_executable, args) => {
+      commands++;
+      assert.match(args.at(-1), /@\(101,102\)/);
+      return pending.promise;
+    },
+  });
+  assert.equal(commands, 1);
+  pending.resolve({ stdout: '101,42\r\n102,77\r\n999,12\r\nmalformed' });
+  assert.deepEqual(
+    [...(await reading)],
+    [
+      [101, '42'],
+      [102, '77'],
+    ],
+  );
+});
 test('hardware profiles do not sum VRAM, mistake shared memory for VRAM or assume unknown GPU support', () => {
   const host = { ramBytes: 48 * 2 ** 30, cpuThreads: 32, gpus: [] };
   assert.equal(recommendProfile(host).profile.id, 'balanced');
@@ -362,6 +446,15 @@ test('hardware profiles do not sum VRAM, mistake shared memory for VRAM or assum
   assert.throws(() => selectProfile('quality', { ...host, ramBytes: 16 * 2 ** 30 }));
   assert.equal(parseNvidia('NVIDIA RTX 4070, 12282, 590.00')[0].vramMiB, 12282);
   assert.deepEqual(parseNvidia('NVIDIA RTX, N/A, 590.00'), []);
+});
+test('minimal model selection scales CPU threads to half the host up to eight', () => {
+  const host = { ramBytes: 8 * 2 ** 30, cpuThreads: 6, gpus: [] };
+  assert.equal(recommendProfile(host).profile.cpuThreads, 3);
+  assert.equal(selectProfile('minimal', { ...host, cpuThreads: 64 }).cpuThreads, 8);
+  assert.equal(
+    selectProfile('balanced', { ...host, ramBytes: 32 * 2 ** 30, cpuThreads: 64 }).cpuThreads,
+    4,
+  );
 });
 test('standard executable discovery handles spaces without shell expansion', () => {
   const directory = folder(),

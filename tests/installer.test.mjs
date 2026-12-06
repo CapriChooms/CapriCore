@@ -12,6 +12,7 @@ import {
   copyFileSync,
   unlinkSync,
   chmodSync,
+  truncateSync,
   readdirSync,
   renameSync,
   linkSync,
@@ -28,6 +29,14 @@ import {
 import { fetchArtifact, artifactUrl, fileHash } from '../packages/installer/src/download.mjs';
 import { runCommand } from '../packages/installer/src/commands.mjs';
 import { install } from '../packages/installer/src/engine.mjs';
+import {
+  installSetupCharacter,
+  retainSetupCharacterArchive,
+  setupCharacterCacheBytes,
+  setupCharacterCatalog,
+  setupCharacterVoice,
+} from '../packages/installer/src/character-selection.mjs';
+import localJohnny from '../packages/characters/local-johnny.json' with { type: 'json' };
 import { estimateInstallStorage } from '../packages/installer/src/storage-estimate.mjs';
 import {
   BUNDLED_VOICE_PROFILE,
@@ -39,6 +48,8 @@ import {
 import { findFreePort } from '../packages/installer/src/ports.mjs';
 import { installationLock } from '../packages/installer/src/lock.mjs';
 import { ACTIVE_AVATAR_CATALOG, requireCapriAvatar } from '../apps/desktop/avatar-catalog.mjs';
+import { characterCatalog } from '../packages/characters/src/catalog.mjs';
+import { openCharacterStore } from '../packages/characters/src/store.mjs';
 import { LLAMA_VULKAN_FILES } from '../packages/runtime/src/host/llama-bundle.mjs';
 import {
   readModelDevices,
@@ -50,7 +61,10 @@ import {
 } from '../packages/runtime/src/host/electron-bundle.mjs';
 import { temporaryFolders } from './temporary-folders.mjs';
 
-const folder = temporaryFolders('capri-installer-unit-');
+const folder = temporaryFolders(
+  'capri-installer-unit-',
+  process.platform === 'win32' ? path.join(root, '.runtime', 'test-tmp') : undefined,
+);
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const spec = json(path.join(root, 'config/installer.json'));
@@ -61,7 +75,11 @@ function extractElectronFixture(target) {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(
       file,
-      name === 'version' ? spec.artifacts.electron.version : 'runtime fixture - never executed',
+      name === 'version'
+        ? spec.artifacts.electron.version
+        : name === 'electron.exe'
+          ? 'MZ runtime fixture - never executed'
+          : 'runtime fixture - never executed',
     );
   }
 }
@@ -85,6 +103,240 @@ const request = (target) => ({
   acceptLicense: true,
   acceptDownloads: true,
 });
+
+test('versioned Setup requests require the selected record from the pinned character catalog', () => {
+  const target = folder();
+  const [capri] = characterCatalog.characters.find(({ id }) => id === 'capri').revisions;
+  const options = { sourceRoot: root, version: '1.4.0', hardware, freeBytes: Infinity };
+  const selected = {
+    ...request(target),
+    schemaVersion: 2,
+    characterId: 'capri',
+    characterRevision: capri.revision,
+    characterSha256: capri.artifact.sha256,
+  };
+  assert.equal(validateRequest(selected, options).character.characterId, 'capri');
+  assert.throws(
+    () => validateRequest({ ...selected, characterId: 'lucy' }, options),
+    /unknown character/i,
+  );
+  for (const characterId of ['none', '', null, undefined]) {
+    assert.throws(
+      () =>
+        validateRequest(
+          { ...selected, characterId, characterRevision: '', characterSha256: '' },
+          options,
+        ),
+      /choose a character/i,
+    );
+  }
+  assert.throws(
+    () => validateRequest({ ...request(target), characterId: 'none' }, options),
+    /choose a character/i,
+  );
+  assert.throws(
+    () => validateRequest({ ...selected, voiceMode: 'qwen-ru' }, options),
+    /unavailable|language/i,
+  );
+  assert.throws(
+    () => validateRequest({ ...selected, characterSha256: '0'.repeat(64) }, options),
+    /catalog/,
+  );
+  assert.throws(() => validateRequest({ ...selected, acceptDownloads: false }, options), /consent/);
+  const spoken = validateRequest(
+    {
+      ...selected,
+      characterId: 'capri',
+      characterRevision: capri.revision,
+      characterSha256: capri.artifact.sha256,
+      voiceMode: 'bundled',
+    },
+    options,
+  );
+  assert.equal(spoken.characterVoice.voiceId, 'capri-en-v1');
+  assert.ok(spoken.characterVoice.requiredBytes > spoken.characterVoice.downloadBytes);
+});
+
+test('Setup keeps the Johnny package local and rejects altered payloads before caching them', async () => {
+  const sourceRoot = folder();
+  const target = folder();
+  const version = '1.4.0';
+  const [johnny] = localJohnny.revisions;
+  const selected = {
+    ...request(target),
+    schemaVersion: 2,
+    characterId: 'johnny',
+    characterRevision: johnny.revision,
+    characterSha256: johnny.artifact.sha256,
+  };
+  const context = { sourceRoot, version, hardware };
+  assert.throws(() => validateRequest(selected, context), /local character package is missing/);
+  const bundled = path.join(sourceRoot, '.bundled-characters');
+  mkdirSync(bundled);
+  writeFileSync(path.join(bundled, johnny.artifact.file), 'altered package');
+  assert.equal(validateRequest(selected, context).character.downloadBytes, 0);
+  assert.throws(() => validateRequest({ ...selected, voiceMode: 'qwen' }, context), /unavailable/);
+  assert.throws(
+    () => validateRequest({ ...selected, voiceMode: 'bundled' }, context),
+    /local voice package is missing/,
+  );
+  const [english, russian] = localJohnny.voices;
+  for (const { artifact } of [english, russian])
+    writeFileSync(path.join(bundled, artifact.file), 'bundled candidate');
+  const englishPlan = validateRequest({ ...selected, voiceMode: 'bundled' }, context);
+  assert.equal(englishPlan.characterVoice.voiceId, english.id);
+  assert.equal(englishPlan.characterVoice.downloadBytes, 0);
+  const russianVoiceRequest = { ...selected, conversationLanguage: 'ru', voiceMode: 'qwen-ru' };
+  const cpu = { ...context, hardware: { ...hardware, gpus: [] } };
+  assert.equal(validateRequest(russianVoiceRequest, cpu).characterVoice.voiceId, russian.id);
+  assert.throws(() => validateRequest({ ...selected, voiceMode: 'bundled' }, cpu), /GPU|CUDA|ROCm/i);
+  assert.throws(
+    () => validateRequest({ ...russianVoiceRequest, voiceMode: 'bundled' }, context),
+    /conversation language/,
+  );
+  assert.throws(
+    () => validateRequest({ ...selected, voiceMode: 'qwen-ru' }, context),
+    /conversation language/,
+  );
+  assert.throws(
+    () => validateRequest({ ...selected, voiceMode: 'bundled', voicePack: bundled }, context),
+    /included voice pack/,
+  );
+  await assert.rejects(
+    retainSetupCharacterArchive(sourceRoot, target, version),
+    /failed verification/,
+  );
+  assert.equal(existsSync(path.join(target, '.runtime/character-artifacts')), false);
+});
+
+test('Setup estimates and installs the pinned Capri voice from its local bundle or cache', async () => {
+  const sourceRoot = folder();
+  const target = folder();
+  const bundled = path.join(sourceRoot, '.bundled-characters');
+  const cache = path.join(target, '.runtime/character-artifacts');
+  const version = 'v1.4.0-experimental.2';
+  const { artifact } = characterCatalog.characters[0].voices.find(({ id }) => id === 'capri-en-v1');
+  const bundleFile = path.join(bundled, artifact.file);
+  const cacheFile = path.join(cache, artifact.file);
+  const character = { characterId: 'capri' };
+  mkdirSync(bundled, { recursive: true });
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(bundleFile, 'bundled candidate');
+  writeFileSync(cacheFile, 'cached candidate');
+  const plan = setupCharacterVoice(character, 'bundled', target, version, sourceRoot);
+  assert.equal(plan.downloadBytes, 0);
+  assert.equal(plan.requiredBytes, artifact.unpackedBytes + 4 * 1024 ** 2);
+  assert.equal(setupCharacterCacheBytes(sourceRoot, target, version), artifact.bytes);
+  const checked = [];
+  const store = {
+    install(selection, options) {
+      assert.deepEqual(selection, { ...character, voiceId: plan.voiceId, revision: plan.revision });
+      assert.equal(options.acceptDownload, true);
+      assert.equal(options.sourceRoot, undefined);
+      checked.push(options.archive);
+    },
+  };
+  const selection = { ...character, voiceId: plan.voiceId, revision: plan.revision };
+  const options = { file: artifact.file, sourceRoot, target, legacyRoot: target };
+  await installSetupCharacter(store, selection, options);
+  // Both sources are intentionally fake; the real store verifies the package.
+  await assert.rejects(
+    retainSetupCharacterArchive(sourceRoot, target, version),
+    /failed verification/,
+  );
+  unlinkSync(bundleFile);
+  assert.equal(
+    setupCharacterVoice(character, 'bundled', target, version, sourceRoot).downloadBytes,
+    0,
+  );
+  await installSetupCharacter(store, selection, options);
+  assert.deepEqual(checked, [bundleFile, cacheFile]);
+});
+
+test('a missing private character asset identifies the same pinned file and sidecar recovery', async () => {
+  const sourceRoot = folder();
+  const target = folder();
+  const file = 'capri-1.0.0.tar.gz';
+  const selection = { characterId: 'capri', revision: '1.0.0' };
+  const visited = [];
+  const failedDownload = Object.assign(new Error('Dependency download failed: HTTP 404'), {
+    httpStatus: 404,
+  });
+  const store = {
+    install(requested, options) {
+      assert.equal(requested, selection);
+      visited.push(options.sourceRoot);
+      if (options.sourceRoot)
+        throw Object.assign(new Error('Legacy character files differ'), {
+          code: 'CHARACTER_LEGACY_MISMATCH',
+        });
+      throw failedDownload;
+    },
+  };
+  await assert.rejects(
+    installSetupCharacter(store, selection, { file, sourceRoot, target, legacyRoot: target }),
+    (error) => {
+      assert.equal(error.code, 'CHARACTER_DOWNLOAD_NOT_FOUND');
+      assert.equal(error.httpStatus, 404);
+      assert.equal(error.cause, failedDownload);
+      assert.match(error.message, /capri-1.0.0.tar.gz \(HTTP 404\)/u);
+      assert.match(error.message, /same release.*next to the Setup .exe and retry/u);
+      return true;
+    },
+  );
+  assert.deepEqual(visited, [target, undefined]);
+});
+
+test(
+  'a rejected character archive preserves the previous application source',
+  {
+    skip: process.platform !== 'win32',
+  },
+  async () => {
+    const target = folder();
+    const release = folder();
+    const [johnny] = localJohnny.revisions;
+    writeJsonAtomic(path.join(target, '.capri-install.json'), {
+      schemaVersion: 1,
+      productId: 'capri.desktop',
+      installId: randomUUID(),
+      root: target,
+      version: '1.3.1',
+    });
+    const core = path.join(target, 'config/core.json');
+    writeJsonAtomic(core, { fixture: 'previous application' });
+    writeFileSync(path.join(release, johnny.artifact.file), 'damaged archive fixture');
+    const previous = process.env.CAPRI_SETUP_LAUNCHER;
+    process.env.CAPRI_SETUP_LAUNCHER = path.join(release, 'fake-setup.exe');
+    try {
+      await assert.rejects(
+        install(
+          {
+            ...request(target),
+            schemaVersion: 2,
+            characterId: 'johnny',
+            characterRevision: johnny.revision,
+            characterSha256: johnny.artifact.sha256,
+          },
+          {
+            sourceRoot: root,
+            nodeExecutable: process.execPath,
+            hardware,
+            free: () => 512 * 2 ** 30,
+            register: false,
+            execute: () => assert.fail('A rejected character may not install the application'),
+          },
+        ),
+        /archive|checksum|size/iu,
+      );
+      assert.deepEqual(JSON.parse(readFileSync(core, 'utf8')), { fixture: 'previous application' });
+      assert.equal(openCharacterStore(target).snapshot().active, null);
+    } finally {
+      if (previous === undefined) delete process.env.CAPRI_SETUP_LAUNCHER;
+      else process.env.CAPRI_SETUP_LAUNCHER = previous;
+    }
+  },
+);
 
 test(
   'resumable dependency downloads reject existing hard-linked or dangling-link partials before any request or write',
@@ -297,7 +549,7 @@ test('cancellation never promotes a partial dependency to the verified cache', a
   assert.equal(existsSync(path.join(target, info.sha256 + '.zip')), false);
   assert.equal(existsSync(path.join(target, info.sha256 + '.zip.part')), false);
 });
-test('installation rejects an insufficient disk probe before writing or running dependencies', async () => {
+test('installation rejects an insufficient disk probe before writing or running dependencies', { skip: process.platform !== 'win32' }, async () => {
   const target = path.join(folder(), 'disk-space-install');
   const events = [];
   let probes = 0;
@@ -386,6 +638,7 @@ async function transactionFixture({
   missingEmbedding = false,
   voiceLanguage = '',
   damageAvatar = false,
+  selectedCharacter = damageAvatar ? 'capri' : '',
   readOnlySource = false,
   damagedLlama = false,
   inferenceMode,
@@ -398,6 +651,9 @@ async function transactionFixture({
   gpuName,
   llamaState,
   failLlamaPromotion = false,
+  missingLlamaWindowsLibraries = false,
+  failStop = false,
+  failRegistration = false,
   selectedProfile,
   languageDeviceChoice,
   languageUpgrade,
@@ -409,6 +665,18 @@ async function transactionFixture({
     controller = new AbortController(),
     events = [],
     modelCommands = [];
+  const selectedEntry = setupCharacterCatalog.characters.find(({ id }) => id === selectedCharacter);
+  const selection = selectedEntry?.revisions[0];
+  if (selectedCharacter === 'johnny') {
+    const store = openCharacterStore(target, { catalog: setupCharacterCatalog });
+    await store.install(
+      { characterId: selectedCharacter, revision: selection.revision },
+      { acceptDownload: true, sourceRoot: root },
+    );
+  }
+  const characterFolder =
+    selection &&
+    path.join(target, 'Characters', selectedEntry.directory, 'revisions', selection.revision);
   writeJsonAtomic(path.join(target, '.capri-install.json'), {
     schemaVersion: 1,
     productId: 'capri.desktop',
@@ -533,6 +801,12 @@ async function transactionFixture({
   }
   const execute = async (file, args, options) => {
     assert.equal(options.env.OPENCLAW_GATEWAY_TOKEN, undefined);
+    if (args.at(-1) === 'stop' && failStop) throw Error('fixture stop failure');
+    if (
+      failRegistration &&
+      args.some((arg) => arg.endsWith('/register.ps1') || arg.endsWith('\\register.ps1'))
+    )
+      throw Error('fixture registration failure');
     if (args.some((arg) => arg.endsWith('setup-voice-training.ps1'))) {
       options.output('Downloading torch (2.4GiB)');
       options.output(
@@ -567,6 +841,11 @@ async function transactionFixture({
         8 * 60 * 60 * 1000,
         'Slow speech downloads need more than one hour',
       );
+    if (args.includes('--version') && path.basename(file) === 'llama-server.exe') {
+      assert.equal(options.timeoutMs, 10000);
+      if (missingLlamaWindowsLibraries)
+        throw Object.assign(new Error('fixture Windows loader failure'), { exitCode: 0xc0000135 });
+    }
     if (args.includes('setup') || args.includes('doctor'))
       assert.equal(options.timeoutMs, 60 * 60 * 1000, 'Local setup keeps its original deadline');
     if (args.some((arg) => arg.endsWith('archive.ps1'))) {
@@ -591,7 +870,7 @@ async function transactionFixture({
           version: spec.artifacts.electron.version,
         });
       if (cancel) controller.abort(new Error('cancel transaction fixture'));
-      if (damageAvatar) unlinkSync(path.join(target, ACTIVE_AVATAR_CATALOG));
+      if (damageAvatar) unlinkSync(path.join(characterFolder, ACTIVE_AVATAR_CATALOG));
     }
     if (args.includes('setup'))
       writeJsonAtomic(path.join(target, 'config/core.local.json'), {
@@ -631,6 +910,12 @@ async function transactionFixture({
   const running = install(
     {
       ...request(target),
+      ...(selection && {
+        schemaVersion: 2,
+        characterId: selectedCharacter,
+        characterRevision: selection.revision,
+        characterSha256: selection.artifact.sha256,
+      }),
       ...(routerNativeFailure && { router: true }),
       voicePack: (includedReference && voiceMode !== 'bundled') || repairReference ? '' : voicePack,
       ...(includedReference ? { bundledVoicePack: voicePack } : {}),
@@ -664,7 +949,7 @@ async function transactionFixture({
         : qwen
           ? { ...hardware, gpus: [] }
           : hardware,
-      register: false,
+      register: failRegistration,
       renameRuntime: (from, to) => {
         if (
           failLlamaPromotion &&
@@ -688,7 +973,37 @@ async function transactionFixture({
       },
     },
   );
-  if (damageAvatar) await assert.rejects(running, /artwork is missing or damaged/);
+  if (failStop) {
+    await assert.rejects(running, /recovery could not finish/i);
+    assert.equal(existsSync(path.join(target, '.runtime/installer/setup-active.json')), true);
+    assert.equal(readFileSync(canary, 'utf8'), 'private memory canary');
+    assert.equal(
+      events.some(({ type }) => type === 'complete'),
+      false,
+    );
+    return;
+  }
+  if (failRegistration) {
+    await assert.rejects(running, /files were installed and verified/i);
+    assert.equal(existsSync(path.join(target, '.runtime/installer/setup-active.json')), false);
+    assert.equal(
+      json(path.join(target, '.capri-install.json')).version,
+      json(path.join(root, 'package.json')).version,
+    );
+    assert.equal(readFileSync(canary, 'utf8'), 'private memory canary');
+    return;
+  }
+  if (missingLlamaWindowsLibraries) {
+    await assert.rejects(running, /0xC0000135.*Microsoft Visual C\+\+ Redistributable/);
+    const state = json(path.join(target, '.runtime/installer/state.json'));
+    assert.equal(state.steps.ollama.status, 'failed');
+    assert.deepEqual(modelCommands, []);
+    assert.deepEqual(json(path.join(target, 'config/core.local.json')), previousModel);
+    assert.equal(readFileSync(canary, 'utf8'), 'private memory canary');
+    assert.equal(events.some(({ type }) => type === 'complete'), false);
+    return;
+  }
+  if (damageAvatar) await assert.rejects(running, /Character|ENOENT/);
   else if (missingEmbedding)
     await assert.rejects(running, /A required model is not ready: capri-embed/);
   else if (fail || cancel || cancelModels || failLlamaPromotion) await assert.rejects(running);
@@ -840,11 +1155,14 @@ async function transactionFixture({
       events.find((event) => event.type === 'complete').modelsReady,
       Boolean(selectedProfile),
     );
-    const sourceAvatar = requireCapriAvatar(root);
-    assert.deepEqual(
-      requireCapriAvatar(target).frames.map(({ id }) => id),
-      sourceAvatar.frames.map(({ id }) => id),
-    );
+    assert.equal(existsSync(path.join(target, ACTIVE_AVATAR_CATALOG)), false);
+    const current = openCharacterStore(target).resolveActive();
+    assert.equal(current?.characterId ?? '', selectedCharacter);
+    if (selectedCharacter === 'capri')
+      assert.deepEqual(
+        requireCapriAvatar(characterFolder).frames.map(({ id }) => id),
+        requireCapriAvatar(root).frames.map(({ id }) => id),
+      );
     if (inferenceMode === 'api') {
       assert.deepEqual(modelCommands, [['--embedding-only']]);
       assert.deepEqual(json(path.join(target, 'data/desktop/inference-api.json')), {
@@ -864,7 +1182,9 @@ async function transactionFixture({
   if (readOnlySource) {
     assert.equal(
       readFileSync(replaced, 'utf8'),
-      readFileSync(path.join(root, 'tools/setup/python-runtime.ps1'), 'utf8'),
+      fail
+        ? 'old managed source fixture'
+        : readFileSync(path.join(root, 'tools/setup/python-runtime.ps1'), 'utf8'),
     );
     const backups = path.join(target, '.runtime/installer/backups');
     assert.ok(
@@ -968,6 +1288,21 @@ test(
   () => transactionFixture({ readOnlySource: true }),
 );
 test(
+  'a failed dependency install rolls back Setup source replacement',
+  { skip: process.platform !== 'win32' },
+  () => transactionFixture({ fail: true, readOnlySource: true }),
+);
+test(
+  'an unverified Setup shutdown retains the interrupted-installation receipt',
+  { skip: process.platform !== 'win32' },
+  () => transactionFixture({ failStop: true }),
+);
+test(
+  'a shell registration failure follows verification and preserves the committed Setup',
+  { skip: process.platform !== 'win32' },
+  () => transactionFixture({ failRegistration: true }),
+);
+test(
   'installation transaction never reports success after a failed component',
   { skip: process.platform !== 'win32' },
   () => transactionFixture({ fail: true }),
@@ -977,6 +1312,11 @@ test(
   'installation verifies artwork even when voice and model downloads are disabled',
   { skip: process.platform !== 'win32' },
   () => transactionFixture({ damageAvatar: true }),
+);
+test(
+  'Setup installs and activates only the confirmed character art',
+  { skip: process.platform !== 'win32' },
+  () => transactionFixture({ selectedCharacter: 'capri' }),
 );
 test(
   'installation transaction persists cancellation without losing private data',
@@ -1055,7 +1395,7 @@ test(
   { skip: process.platform !== 'win32' },
   () => transactionFixture({ llamaState: 'corrupt', failLlamaPromotion: true }),
 );
-test('a missing included reference is rejected before installing dependencies', async () => {
+test('a missing included reference is rejected before installing dependencies', { skip: process.platform !== 'win32' }, async () => {
   const target = folder();
   const context = {
     sourceRoot: root,
@@ -1274,23 +1614,27 @@ test(
   },
 );
 
-test('upgrade applies the newly selected model before downloading it and preserves ports and context', async () => {
+test('upgrade applies the newly selected model before downloading it and preserves ports and context', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ selectedProfile: 'quality' });
 });
 
-test('a native ONNX loader failure leaves an upgraded installation usable without the optional classifier', async () => {
+test('Setup reports missing Windows libraries before downloads and preserves the installed model', { skip: process.platform !== 'win32' }, async () => {
+  await transactionFixture({ selectedProfile: 'quality', missingLlamaWindowsLibraries: true });
+});
+
+test('a native ONNX loader failure leaves an upgraded installation usable without the optional classifier', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ routerNativeFailure: true });
 });
 
-test('interrupted upgrade model download restores the previously selected model', async () => {
+test('interrupted upgrade model download restores the previously selected model', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ selectedProfile: 'quality', cancelModels: true });
 });
 
-test('installer applies CPU before preparing models and retains the voice device', async () => {
+test('installer applies CPU before preparing models and retains the voice device', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ languageDeviceChoice: 'cpu' });
 });
 
-test('installer does not overwrite a device in API mode and restores it on cancellation', async () => {
+test('installer does not overwrite a device in API mode and restores it on cancellation', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ languageDeviceChoice: 'cpu', inferenceMode: 'api' });
   await transactionFixture({ languageDeviceChoice: 'cpu', cancelModels: true });
 });
@@ -1309,15 +1653,37 @@ const russianUpgrade = {
   expected: { ...englishSettings, interface: 'ru', conversation: 'ru', speech: 'follow' },
 };
 
-test('upgrade persists Russian conversation and interface selections while keeping automatic recognition', async () => {
+test('upgrade persists Russian conversation and interface selections while keeping automatic recognition', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ languageUpgrade: russianUpgrade });
 });
 
-test('interrupted upgrade leaves the previous conversation and interface languages intact', async () => {
+test(
+  'upgrading a non-Capri character retains the chosen spoken voice mode',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    if (!existsSync(path.join(root, 'assets/character-sources/johnny/Rig/character.meshbin'))) {
+      t.skip('Requires the private Johnny source fixture, excluded from public source archives.');
+      return;
+    }
+    for (const speech of ['follow', 'en', 'off']) {
+      const previous = { ...englishSettings, speech };
+      await transactionFixture({
+        selectedCharacter: 'johnny',
+        languageUpgrade: {
+          previous,
+          conversation: 'en',
+          expected: { ...previous, interface: 'ru' },
+        },
+      });
+    }
+  },
+);
+
+test('interrupted upgrade leaves the previous conversation and interface languages intact', { skip: process.platform !== 'win32' }, async () => {
   await transactionFixture({ languageUpgrade: russianUpgrade, cancelModels: true });
 });
 
-test('an upgrade can retain a custom conversation language from the app', async () => {
+test('an upgrade can retain a custom conversation language from the app', { skip: process.platform !== 'win32' }, async () => {
   const previous = {
     ...englishSettings,
     conversation: 'custom',
@@ -1334,7 +1700,14 @@ test('an upgrade can retain a custom conversation language from the app', async 
 });
 
 test('installer accepts BETA model choices with finite disk estimates and enforces system RAM', () => {
-  for (const id of ['gemma4-e2b', 'ministral-3-3b']) {
+  for (const id of [
+    'gemma4-e2b',
+    'ministral-3-3b',
+    'lfm3-1.7b-qad',
+    'lfm3-1.7b',
+    'lfm3-vl-2b',
+    'qwen4-35b-a3b',
+  ]) {
     const input = { ...request(folder()), profile: id, downloadModels: true };
     const context = { sourceRoot: root, version: '0.4.5', hardware, freeBytes: 100 * 2 ** 30 };
     const plan = validateRequest(input, context);
@@ -1343,10 +1716,15 @@ test('installer accepts BETA model choices with finite disk estimates and enforc
     assert.ok(model.recommendedVramGiB > 0);
     assert.equal(plan.profile, id);
     assert.equal(plan.requiredBytes, estimateInstallStorage(input).requiredBytes);
+    if (id === 'qwen4-35b-a3b') {
+      const deferred = estimateInstallStorage({ ...input, downloadModels: false });
+      assert.equal(estimateInstallStorage(input).downloadBytes - deferred.downloadBytes, 26612994336);
+      assert.equal(plan.requiredBytes - deferred.requiredBytes, 26612994336);
+    }
     assert.throws(() => validateRequest(input, { ...context, freeBytes: 1 }), /space/);
     assert.throws(
       () =>
-        validateRequest(input, { ...context, hardware: { ...hardware, ramBytes: 8 * 2 ** 30 } }),
+        validateRequest(input, { ...context, hardware: { ...hardware, ramBytes: 6 * 2 ** 30 } }),
       /RAM/,
     );
     assert.equal(
@@ -1354,6 +1732,74 @@ test('installer accepts BETA model choices with finite disk estimates and enforc
       id,
     );
   }
+});
+
+test('installer disk guard counts only the bytes remaining in a split model download', () => {
+  const target = folder();
+  const input = { ...request(target), profile: 'qwen4-35b-a3b', downloadModels: true };
+  const context = { sourceRoot: root, version: '1.4.0', hardware };
+  const clean = validateRequest(input, context).requiredBytes;
+  writeJsonAtomic(path.join(target, '.capri-install.json'), {
+    schemaVersion: 1,
+    productId: 'capri.desktop',
+    root: target,
+    installId: randomUUID(),
+    version: '1.4.0',
+  });
+  const { extraWeights } = json(path.join(root, 'config/llama-models.json'))['qwen4:35b-a3b'];
+  const blobs = path.join(target, 'data/models/blobs');
+  mkdirSync(blobs, { recursive: true });
+  writeFileSync(path.join(blobs, 'sha256-' + extraWeights[0].sha256 + '.partial'), Buffer.alloc(32));
+  assert.throws(() => validateRequest(input, { ...context, freeBytes: clean - 33 }), /space/);
+  assert.equal(validateRequest(input, { ...context, freeBytes: clean - 32 }).requiredBytes, clean - 32);
+});
+
+test('installer disk guard reuses installed speech models and pinned environments for API upgrades', () => {
+  const target = folder();
+  const home = folder();
+  const write = (base, relative, contents = 'fixture') => {
+    const file = path.join(base, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+    return file;
+  };
+  const sized = (relative, bytes) => truncateSync(write(target, relative), bytes);
+  const fixture = (name) => json(path.join(root, 'config', name + '.json'));
+  const environment = (directory, requirements, name, version) => {
+    write(home, requirements, `${name}==${version}\n`);
+    const base = `.runtime/${directory}`;
+    write(target, `${base}/pyvenv.cfg`, 'version_info = 3.11.17\n');
+    write(target, `${base}/Scripts/python.exe`);
+    write(target, `${base}/Lib/site-packages/${name}-${version}.dist-info/METADATA`);
+  };
+  write(target, '.capri-install.json', JSON.stringify({
+    schemaVersion: 1, productId: 'capri.desktop', root: target, installId: randomUUID(), version: '1.4.0',
+  }));
+  write(target, '.runtime/python/cpython-3.11.17-windows-x86_64-none/python.exe');
+  environment('asr-venv', 'config/asr-requirements.lock.txt', 'sherpa_onnx', '1.13.8');
+  environment('router-venv', 'config/router-requirements.lock.txt', 'onnxruntime', '1.26.0');
+  environment('voice-training-venv', 'config/requirements-voice-training.lock', 'torch', '2.6.0+cu124');
+  write(target, '.runtime/voice-runtime.json', JSON.stringify({
+    profile: 'legacy', backend: 'cu124', torch: '2.6.0+cu124',
+  }));
+  for (const [directory, name] of [
+    ['data/speech/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'asr-model-upstream'],
+    ['data/speech/silero-vad-v5', 'asr-vad-upstream'],
+    ['data/models/request-router/minilm-int8', 'request-router-upstream'],
+  ]) for (const { file, bytes } of Object.values(fixture(name).files)) sized(`${directory}/${file}`, bytes);
+  for (const [file, { bytes }] of Object.entries(fixture('voice-model-download').files))
+    sized(`data/speech/chatterbox-turbo/${file}`, bytes);
+  for (const { digest, size } of fixture('llama-models')['bge-m3:latest'].layers)
+    sized(`data/models/blobs/${digest.replace(':', '-')}`, size);
+
+  const input = { ...request(target), recognition: true, inferenceMode: 'api', voicePack: home, voiceMode: 'bundled' };
+  const context = { sourceRoot: home, version: '1.4.0', hardware, freeBytes: Math.floor(6.76 * 2 ** 30) };
+  const plan = validateRequest(input, context);
+  assert.deepEqual(plan.speechPackages, { asr: true, router: true, qwen: false, voiceProfile: 'legacy' });
+  assert.throws(() => validateRequest({ ...input, repair: true, reuseDependencies: false }, context), /free space/);
+  assert.throws(() => validateRequest({ ...input, target: folder() }, context), /free space/);
+  unlinkSync(path.join(target, '.runtime/voice-training-venv/Lib/site-packages/torch-2.6.0+cu124.dist-info/METADATA'));
+  assert.throws(() => validateRequest(input, context), /free space/);
 });
 
 test('API selection ignores a local model profile and its RAM and disk requirements', () => {

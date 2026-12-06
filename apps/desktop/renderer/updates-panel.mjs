@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { releaseNotesText } from './release-notes-text.mjs';
 const messages = {
   manual: 'Use the preview archive for your platform to update Capri.',
   idle: 'Check GitHub for a newer version of Capri.',
@@ -84,7 +85,8 @@ export class UpdatesPanel {
     const showVersion = () => {
       const selected = selectedVersion();
       this.get('changelog').hidden = !selected;
-      this.get('changelog').textContent = selected?.notes || this.ui.text('No release notes.');
+      this.get('changelog').textContent =
+        releaseNotesText(selected?.notes) || this.ui.text('No release notes.');
       this.get('select').hidden = !selected?.update || this.value?.mode === 'manual';
       this.get('release-page').hidden = !selected;
     };
@@ -294,8 +296,8 @@ export class UpdatesPanel {
   syncAccessControls() {
     const busy = Boolean(
       this.accessBusy ||
-        this.access?.checking ||
-        ['checking', 'downloading', 'verifying', 'installing'].includes(this.value?.phase),
+      this.access?.checking ||
+      ['checking', 'downloading', 'verifying', 'installing'].includes(this.value?.phase),
     );
     for (const id of [
       'check',

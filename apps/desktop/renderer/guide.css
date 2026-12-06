@@ -172,6 +172,12 @@
   image-rendering: auto;
 }
 
+#capri-guide .guide-avatar img[data-headshot] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 #capri-guide .guide-kicker,
 #capri-guide .guide-step {
   display: inline-block;

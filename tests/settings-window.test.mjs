@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { SettingsWindow } from '../apps/desktop/main/settings-window.mjs';
 
-function fixture(idleCloseMs) {
+function fixture(idleCloseMs, platform = 'win32') {
   class View extends EventEmitter {
     constructor(options = {}) {
       super();
@@ -94,6 +94,7 @@ function fixture(idleCloseMs) {
     onError: (error) => errors.push(error),
     onRendererLost: () => notices.push('settings.renderer-lost'),
     idleCloseMs,
+    platform,
   });
   return {
     host,
@@ -213,6 +214,31 @@ test('a painted loading shell opens on the first click while settings data is st
   await opening;
   assert.equal(host.snapshot().loading, false);
   assert.equal(view.visible, true);
+  host.destroy();
+});
+
+test('macOS presents the painted Settings view without capturing an invisible native window', async () => {
+  const { host, errors } = fixture(undefined, 'darwin');
+  const opening = host.open('characters');
+  const view = host.window;
+  assert.equal(view.options.opacity, 1);
+  let captures = 0;
+  view.webContents.capturePage = () => {
+    captures++;
+    return new Promise(() => {});
+  };
+  host.loading();
+  assert.equal(view.visible, false);
+  host.hide();
+  view.emit('ready-to-show');
+  view.resolve();
+  await opening;
+  assert.equal(view.visible, false);
+  await host.open('characters');
+  assert.equal(captures, 0);
+  assert.equal(host.snapshot().visible, true);
+  assert.equal(view.ignoreMouse, false);
+  assert.deepEqual(errors, []);
   host.destroy();
 });
 

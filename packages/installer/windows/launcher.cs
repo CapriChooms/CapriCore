@@ -75,6 +75,48 @@ internal static class CapriSetup {
         }
     }
     private static string Hex(byte[] bytes) {return BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant();}
+    private const string PayloadLeaseFile = ".payload-in-use";
+
+    internal static FileStream LeasePayload(string source) {
+        NoLinks(source);
+        Directory.CreateDirectory(source);
+        string marker = Path.Combine(source, PayloadLeaseFile);
+        NoLinks(marker);
+        return new FileStream(marker, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+    }
+
+    internal static void ReleasePayload(Mutex extractionLock, FileStream lease, string source, string activeSession) {
+        bool acquired = false;
+        try {
+            try { acquired = extractionLock.WaitOne(0); }
+            catch (AbandonedMutexException) { acquired = true; }
+            lease.Dispose();
+            if (!acquired) return;
+
+            // The recovering wizard and detached worker can still need this source.
+            NoLinks(activeSession);
+            if (File.Exists(activeSession)) return;
+            string marker = Path.Combine(source, PayloadLeaseFile);
+            NoLinks(marker);
+            using (new FileStream(marker, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {}
+
+            var directories = new System.Collections.Generic.Stack<string>();
+            directories.Push(source);
+            while (directories.Count != 0) {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(directories.Pop())) {
+                    FileAttributes attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) return;
+                    if ((attributes & FileAttributes.Directory) != 0) directories.Push(entry);
+                }
+            }
+            Directory.Delete(source, true);
+        } catch (Exception error) {
+            Log("payload-cleanup-skipped", error.Message);
+        } finally {
+            lease.Dispose();
+            if (acquired) extractionLock.ReleaseMutex();
+        }
+    }
     private static bool Matches(ZipArchiveEntry entry,string file) {
         NoLinks(file);
         if(!File.Exists(file)||new FileInfo(file).Length!=entry.Length)return false;
@@ -86,13 +128,11 @@ internal static class CapriSetup {
         target=Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar);NoLinks(target);
         if(explicitTarget && Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length>0)throw new InvalidOperationException(L("bootstrapEmptyFolder"));
         Directory.CreateDirectory(target);
-        using(Stream input=Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
-        using(MemoryStream payload=new MemoryStream()) {
-            if(input==null)throw new InvalidOperationException(L("bootstrapMissingPayload"));
-            input.CopyTo(payload);payload.Position=0;
-            using(SHA256 hash=SHA256.Create())if(Hex(hash.ComputeHash(payload))!=checksum)throw new InvalidOperationException(L("bootstrapChecksum"));
-            payload.Position=0;
-            using(ZipArchive zip=new ZipArchive(payload,ZipArchiveMode.Read)) {
+        using(Stream input=Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)) {
+            if(input==null||!input.CanSeek)throw new InvalidOperationException(L("bootstrapMissingPayload"));
+            using(SHA256 hash=SHA256.Create())if(Hex(hash.ComputeHash(input))!=checksum)throw new InvalidOperationException(L("bootstrapChecksum"));
+            input.Position=0;
+            using(ZipArchive zip=new ZipArchive(input,ZipArchiveMode.Read,true)) {
                 System.Collections.Generic.HashSet<string> seen=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 long size=0;
                 foreach(ZipArchiveEntry entry in zip.Entries) {
@@ -146,17 +186,43 @@ internal static class CapriSetup {
 
     // The elevated invocation can only create the fixed directory. It never
     // opens the user session or runs the PowerShell/Node installation worker.
-    private static int ProvisionDefaultTarget(string account) {
+    private static int ProvisionDefaultTarget(string account, string folderName) {
         try {
+            if(folderName!="Capri"&&folderName!="CapriCore")return 1;
             using(var identity=WindowsIdentity.GetCurrent())
                 if(!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))return 1;
-            string target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Capri");
+            string target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),folderName);
             CreateProvisionedDirectory(target,new SecurityIdentifier(account));
             return 0;
         } catch {return 1;}
     }
+    // Older desktop versions set the installer cwd but had no explicit update hint.
+    internal static string InferUpdateTarget(string workingDirectory,string executable) {
+        try {
+            if(String.IsNullOrEmpty(workingDirectory)||workingDirectory.Length<4||
+                workingDirectory[1]!=':'||workingDirectory[2]!=Path.DirectorySeparatorChar)
+                return "";
+            string root=Path.GetFullPath(workingDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            string path=Path.GetFullPath(executable);
+            string name=Path.GetFileName(path);
+            if(name.Length!=68||!name.EndsWith(".exe",StringComparison.Ordinal))return "";
+            for(int i=0;i<64;i++){
+                char ch=name[i];
+                if((ch<'0'||ch>'9')&&(ch<'a'||ch>'f'))return "";
+            }
+            string cache=Path.Combine(root,".runtime","updates","downloads");
+            string parent=Path.GetDirectoryName(path);
+            if(!String.Equals(parent,cache,StringComparison.OrdinalIgnoreCase)&&
+                !String.Equals(parent,Path.Combine(cache,"gitlab"),StringComparison.OrdinalIgnoreCase))
+                return "";
+            string identity=Path.Combine(root,".capri-install.json");
+            NoLinks(path);NoLinks(identity);
+            return File.Exists(path)&&File.Exists(identity)?root:"";
+        }catch{return "";} // An unavailable or ambiguous cache opens ordinary Setup.
+    }
     [STAThread] private static int Main(string[] args) {
-        if(args.Length==2 && args[0]=="--provision-default-target")return ProvisionDefaultTarget(args[1]);
+        if((args.Length==2||args.Length==3) && args[0]=="--provision-default-target")
+            return ProvisionDefaultTarget(args[1],args.Length==3?args[2]:"Capri");
         Application.EnableVisualStyles();
         bool extract=args.Length==2 && args[0]=="--extract-only";
         try {
@@ -170,30 +236,44 @@ internal static class CapriSetup {
             if(chooseLanguage && !CapriSetupLocale.Select(args[0].Substring("--language=".Length)))throw new ArgumentException(L("unsupportedArguments"));
             if(args.Length>0 && !extract && !chooseLanguage)throw new ArgumentException(L("unsupportedArguments"));
             string cacheKey=CapriPayloadInfo.Sha256;
-            string extras=CapriPayloadInfo.VoiceSha256+CapriPayloadInfo.CameraSha256+CapriPayloadInfo.UvSha256;
+            string extras=CapriPayloadInfo.VoiceSha256+CapriPayloadInfo.CameraSha256+CapriPayloadInfo.UvSha256+CapriPayloadInfo.CharactersSha256;
             if(!String.IsNullOrEmpty(extras))using(SHA256 keyHash=SHA256.Create())cacheKey=Hex(keyHash.ComputeHash(Encoding.UTF8.GetBytes(CapriPayloadInfo.Sha256+extras)));
             Log("payload",cacheKey);
-            string target=extract?args[1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Capri","Setup",cacheKey);
-            string source,voice="";
+            string appData=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Capri");
+            string target=extract?args[1]:Path.Combine(appData,"Setup",cacheKey);
             using(Mutex payloadLock=new Mutex(false,"Local\\Capri.Setup.Payload."+cacheKey)) {
-                bool acquired=false;
+                FileStream lease=null;
                 try {
-                    try{acquired=payloadLock.WaitOne(30000);}catch(AbandonedMutexException){acquired=true;}
-                    if(!acquired)throw new IOException(L("wizardFailed")+"\n"+L("technicalDetails")+": Payload extraction lock timed out.");
-                    source=Unpack(target,extract,"CapriPayload",CapriPayloadInfo.Sha256,100*1024*1024);
-                    if(!String.IsNullOrEmpty(CapriPayloadInfo.VoiceSha256))voice=Unpack(Path.Combine(source,".bundled-voice"),false,"CapriVoicePayload",CapriPayloadInfo.VoiceSha256,200*1024*1024);
-                    if(!String.IsNullOrEmpty(CapriPayloadInfo.CameraSha256))Unpack(Path.Combine(source,".bundled-camera"),false,"CapriCameraPayload",CapriPayloadInfo.CameraSha256,10*1024*1024);
-                    if(!String.IsNullOrEmpty(CapriPayloadInfo.UvSha256))Unpack(Path.Combine(source,".bundled-uv"),false,"CapriUvPayload",CapriPayloadInfo.UvSha256,64*1024*1024);
-                }finally{if(acquired)payloadLock.ReleaseMutex();}
+                    bool acquired=false;
+                    string source,voice="";
+                    try {
+                        try{acquired=payloadLock.WaitOne(30000);}catch(AbandonedMutexException){acquired=true;}
+                        if(!acquired)throw new IOException(L("wizardFailed")+"\n"+L("technicalDetails")+": Payload extraction lock timed out.");
+                        if(!extract) lease=LeasePayload(target);
+                        source=Unpack(target,extract,"CapriPayload",CapriPayloadInfo.Sha256,100*1024*1024);
+                        if(!String.IsNullOrEmpty(CapriPayloadInfo.VoiceSha256))voice=Unpack(Path.Combine(source,".bundled-voice"),false,"CapriVoicePayload",CapriPayloadInfo.VoiceSha256,200*1024*1024);
+                        if(!String.IsNullOrEmpty(CapriPayloadInfo.CameraSha256))Unpack(Path.Combine(source,".bundled-camera"),false,"CapriCameraPayload",CapriPayloadInfo.CameraSha256,10*1024*1024);
+                        if(!String.IsNullOrEmpty(CapriPayloadInfo.UvSha256))Unpack(Path.Combine(source,".bundled-uv"),false,"CapriUvPayload",CapriPayloadInfo.UvSha256,64*1024*1024);
+                        if(!String.IsNullOrEmpty(CapriPayloadInfo.CharactersSha256))Unpack(Path.Combine(source,".bundled-characters"),false,"CapriCharactersPayload",CapriPayloadInfo.CharactersSha256,128*1024*1024);
+                    } finally { if(acquired)payloadLock.ReleaseMutex(); }
+                    if(extract)return 0;
+                    string script=Path.Combine(source,"packages","installer","windows","wizard.ps1");
+                    ProcessStartInfo start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+script+"\" -Language "+CapriSetupLocale.Language+" -UiLogPath \""+uiLog+"\""+(voice.Length>0?" -BundledVoicePack \""+voice+"\"":""));
+                    start.UseShellExecute=false;start.CreateNoWindow=true;start.WorkingDirectory=source;start.RedirectStandardError=true;start.StandardErrorEncoding=Encoding.UTF8;
+                    start.RedirectStandardOutput=true;start.StandardOutputEncoding=Encoding.UTF8;
+                    string executable=Assembly.GetExecutingAssembly().Location;
+                    start.EnvironmentVariables["CAPRI_SETUP_LAUNCHER"]=executable;
+                    const string updateTargetEnv="CAPRI_SETUP_UPDATE_TARGET";
+                    if(args.Length==0&&String.IsNullOrEmpty(start.EnvironmentVariables[updateTargetEnv])){
+                        string inferred=InferUpdateTarget(Directory.GetCurrentDirectory(),executable);
+                        if(inferred.Length>0)start.EnvironmentVariables[updateTargetEnv]=inferred;
+                    }
+                    RunWizard(start,uiLog);
+                    return 0;
+                } finally {
+                    if(lease!=null)ReleasePayload(payloadLock,lease,target,Path.Combine(appData,"Installer","active.json"));
+                }
             }
-            if(extract)return 0;
-            string script=Path.Combine(source,"packages","installer","windows","wizard.ps1");
-            ProcessStartInfo start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+script+"\" -Language "+CapriSetupLocale.Language+" -UiLogPath \""+uiLog+"\""+(voice.Length>0?" -BundledVoicePack \""+voice+"\"":""));
-            start.UseShellExecute=false;start.CreateNoWindow=true;start.WorkingDirectory=source;start.RedirectStandardError=true;start.StandardErrorEncoding=Encoding.UTF8;
-            start.RedirectStandardOutput=true;start.StandardOutputEncoding=Encoding.UTF8;
-            start.EnvironmentVariables["CAPRI_SETUP_LAUNCHER"]=Assembly.GetExecutingAssembly().Location;
-            RunWizard(start,uiLog);
-            return 0;
         } catch(Exception error) {
             Log("launcher-error",error.ToString());
             if(extract)File.WriteAllText(Path.Combine(Path.GetTempPath(),"CapriSetup-last-error.txt"),error.ToString());

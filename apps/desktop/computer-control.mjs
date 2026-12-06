@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { randomUUID } from 'node:crypto';
+import {
+  calculate,
+  ownerCalculatorCalculation,
+} from '../../integrations/desktop-actions/calculator.mjs';
 import { canClickTarget } from './computer-click-target.mjs';
 import { computerTaskCommand } from './computer-mode-request.mjs';
 import { isCyberpunkLauncherWindow, isCyberpunkPlayLabel } from './steam-game-launch.mjs';
+import { normalizeSteamTitle } from './steam-library.mjs';
 import { steamTextPoint } from './steam-screen-text.mjs';
 import { isSteamClient, isSteamPlayLabel, steamGameGoal } from './steam-task-state.mjs';
 
@@ -111,6 +116,7 @@ export class ComputerControl {
     cleanupTimeoutMs = 2000,
     pointerDuration = () => 220,
     applicationAdapter,
+    calculateInWindowAllowed = () => false,
   }) {
     Object.assign(this, {
       allowed,
@@ -134,6 +140,7 @@ export class ComputerControl {
       cleanupTimeoutMs,
       pointerDuration,
       applicationAdapter,
+      calculateInWindowAllowed,
     });
     this.session = null;
   }
@@ -711,7 +718,7 @@ export class ComputerControl {
           viewport &&
           scene?.steamLibrary?.page === 'game' &&
           scene.steamLibrary.launchState === 'ready' &&
-          sameLabel(scene.steamLibrary.gameTitle, steamGame) &&
+          normalizeSteamTitle(scene.steamLibrary.gameTitle) === normalizeSteamTitle(steamGame) &&
           !detections.some((point) => point.steamRole === 'play' && isSteamPlayLabel(point.label))
         ) {
           const labels = new Set(
@@ -741,7 +748,9 @@ export class ComputerControl {
             const nativeMatches = native.filter(
               (target) =>
                 !target.surface &&
-                sameLabel(target.label, point.label) &&
+                (point.steamRole === 'game_row'
+                  ? normalizeSteamTitle(target.label) === normalizeSteamTitle(point.label)
+                  : sameLabel(target.label, point.label)) &&
                 (point.steamRole === 'library_search'
                   ? target.editable
                   : target.clickKind === 'control') &&
@@ -915,19 +924,64 @@ export class ComputerControl {
         inputPerformed: false,
       });
     if (
-      (['press_keys', 'scroll'].includes(args.action) || args.observationId !== undefined) &&
+      (['press_keys', 'scroll', 'calculate_in_window'].includes(args.action) ||
+        args.observationId !== undefined) &&
       args.observationId !== target.observationId
     )
       throw Object.assign(new Error('Use the observationId from the latest observe result.'), {
         code: 'COMPUTER_OBSERVATION_CHANGED',
         inputPerformed: false,
       });
+    let calculatorResult;
     const command = {
       windowId: target.windowId,
       processId: target.processId,
       startedAtTicks: target.startedAtTicks,
     };
-    if (args.action === 'press_keys') {
+    if (args.action === 'calculate_in_window') {
+      // The model cannot select an expression for this host-only action.
+      const request = ownerCalculatorCalculation(session.goal);
+      const unavailable = () =>
+        Object.assign(
+          new Error(
+            'A verified Calculator window and an explicit arithmetic request are required.',
+          ),
+          { code: 'COMPUTER_CALCULATOR_UNAVAILABLE', inputPerformed: false },
+        );
+      if (
+        !request ||
+        !this.calculateInWindowAllowed() ||
+        session.boundCalculationAttempted ||
+        target.modal ||
+        !target.untrustedControls?.some(({ automationId }) => automationId === 'CalculatorResults')
+      )
+        throw unavailable();
+      const calculation = await calculate(request, {
+        signal: combined,
+        withNativeInput: true,
+      }).catch((error) => {
+        combined.throwIfAborted();
+        throw Object.assign(unavailable(), { cause: error });
+      });
+      combined.throwIfAborted();
+      if (
+        !calculation.nativeInput ||
+        !Number.isFinite(Number(calculation.result)) ||
+        !this.calculateInWindowAllowed() ||
+        this.requireSession() !== session ||
+        session.target !== target ||
+        session.pending ||
+        session.boundCalculationAttempted
+      )
+        throw unavailable();
+      session.boundCalculationAttempted = true;
+      calculatorResult = calculation.result;
+      Object.assign(command, {
+        action: 'computer_calculate',
+        buttons: calculation.nativeInput,
+        expected: calculatorResult,
+      });
+    } else if (args.action === 'press_keys') {
       if (
         !Array.isArray(args.keys) ||
         args.keys.length < 1 ||
@@ -953,9 +1007,9 @@ export class ComputerControl {
         throw new Error('Use an actual targetId from the latest observation.');
       const exact = Boolean(
         exactClickLabel &&
-          point.label?.trim() === exactClickLabel &&
-          (args.button ?? 'left') === 'left' &&
-          (args.clickCount ?? 1) === 1,
+        point.label?.trim() === exactClickLabel &&
+        (args.button ?? 'left') === 'left' &&
+        (args.clickCount ?? 1) === 1,
       );
       if (
         args.action === 'click' &&
@@ -1137,6 +1191,7 @@ export class ComputerControl {
               this.session === session &&
               this.allowed() &&
               this.canStart() &&
+              (command.action !== 'computer_calculate' || this.calculateInWindowAllowed()) &&
               session.turn === this.currentTurn(),
           });
     });
@@ -1144,6 +1199,24 @@ export class ComputerControl {
     try {
       const result = await task;
       combined.throwIfAborted();
+      if (command.action === 'computer_calculate') {
+        if (
+          result?.ok !== true ||
+          result.verified !== true ||
+          result.windowId !== command.windowId ||
+          typeof result.untrustedExpressionLabel !== 'string' ||
+          typeof result.untrustedResultLabel !== 'string'
+        ) {
+          throw Object.assign(
+            new Error('Calculator input finished without a verified display result.'),
+            {
+              code: 'COMPUTER_CALCULATOR_UNVERIFIED',
+            },
+          );
+        }
+        this.emit({ type: 'computer.input', action: args.action });
+        return { ...result, result: calculatorResult };
+      }
       this.emit({ type: 'computer.input', action: args.action });
       return { ...result, instruction: 'Observe to verify this action before the next step.' };
     } finally {

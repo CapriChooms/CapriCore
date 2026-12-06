@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-export function nearestAvatarDock(point, bounds, radius, display = false) {
+export function nearestAvatarDock(point, bounds, radius, display = false, kinds) {
   if (!point || !bounds || !Number.isFinite(radius) || radius <= 0) return null;
   const { x, y, width, height } = bounds;
   const fx = (point.x - x) / width;
@@ -30,16 +30,23 @@ export function nearestAvatarDock(point, bounds, radius, display = false) {
       distance: Math.abs(point.x - x - width),
     });
   }
-  const inside = options.filter(({ distance }) => distance <= radius);
+  const inside = options.filter(
+    ({ distance, kind }) => distance <= radius && (!kinds || kinds.includes(kind)),
+  );
   return inside.sort((a, b) => a.distance - b.distance)[0] ?? null;
 }
 
-export function nearestWindowAvatarDock(point, windows, radius) {
+export function nearestWindowAvatarDock(point, windows, radius, { kinds, usable } = {}) {
   let nearest = null;
   for (const target of windows) {
-    const dock = nearestAvatarDock(point, target, radius);
+    const dock = nearestAvatarDock(point, target, radius, false, kinds);
     // The snapshot is ordered from front to back. Keep the frontmost tie.
-    if (dock && (!nearest || dock.distance < nearest.dock.distance)) nearest = { target, dock };
+    if (
+      dock &&
+      (!nearest || dock.distance < nearest.dock.distance) &&
+      (!usable || usable(target, dock))
+    )
+      nearest = { target, dock };
   }
   return nearest;
 }
@@ -71,10 +78,10 @@ export function visibleAvatarDock(dock, contact, workArea) {
   );
 }
 
-export function nearestDisplayAvatarDock(point, { bounds, workArea }, radius) {
+export function nearestDisplayAvatarDock(point, { bounds, workArea }, radius, kinds) {
   if (!point || !Number.isFinite(radius) || radius <= 0) return null;
   const reserved = pointInReservedDesktop(point, { bounds, workArea });
-  const edge = !reserved && nearestAvatarDock(point, bounds, radius, true);
+  const edge = !reserved && nearestAvatarDock(point, bounds, radius, true, kinds);
   const visibleEdge =
     edge && visibleAvatarDock(edge, avatarDockPoint(bounds, edge), workArea)
       ? { ...edge, bounds }
@@ -87,6 +94,7 @@ export function nearestDisplayAvatarDock(point, { bounds, workArea }, radius) {
       ? Math.min(point.y - bottom, Math.abs(point.y - bounds.y - bounds.height))
       : Math.abs(point.y - bottom);
   if (
+    (!kinds || kinds.includes('floor')) &&
     (!reserved || point.y >= bottom) &&
     fraction >= 0.04 &&
     fraction <= 0.96 &&
@@ -95,6 +103,39 @@ export function nearestDisplayAvatarDock(point, { bounds, workArea }, radius) {
   )
     return { kind: 'floor', edge: 'bottom', fraction, distance, bounds: workArea };
   return visibleEdge;
+}
+
+export function avatarFloorDropPoint(point, grab, frame, canvas, scale, area) {
+  if (!grab || !Number.isFinite(grab.y) || !frame?.visibleBounds) return point;
+  const feet = (frame.visibleBounds.y + frame.visibleBounds.height) / canvas.height;
+  const y = Math.min(area.y + area.height, point.y + Math.max(0, feet - grab.y) * scale);
+  return { x: point.x, y };
+}
+
+export function avatarDockHasRoom(frame, point, workArea, scale, canvas) {
+  if (!frame?.anchor || !frame.visibleBounds) return false;
+  const { x, y, width, height } = frame.visibleBounds;
+  const left = point.x + ((x - frame.anchor.x) / canvas.width) * scale;
+  const top = point.y + ((y - frame.anchor.y) / canvas.height) * scale;
+  return (
+    left >= workArea.x - 1 &&
+    left + (width / canvas.width) * scale <= workArea.x + workArea.width + 1 &&
+    top >= workArea.y - 1 &&
+    top + (height / canvas.height) * scale <= workArea.y + workArea.height + 1
+  );
+}
+
+export function avatarRestPoint(frame, point, bounds, workArea, scale, canvas) {
+  if (!frame?.anchor || !frame.visibleBounds) return null;
+  const { x, width } = frame.visibleBounds;
+  const scaleX = scale / canvas.width;
+  const start = Math.max(bounds.x, workArea.x);
+  const end = Math.min(bounds.x + bounds.width, workArea.x + workArea.width);
+  const min = Math.ceil(start + (frame.anchor.x - x) * scaleX);
+  const max = Math.floor(end + (frame.anchor.x - x - width) * scaleX);
+  if (min > max) return null;
+  const contact = { x: Math.max(min, Math.min(point.x, max)), y: point.y };
+  return avatarDockHasRoom(frame, contact, workArea, scale, canvas) ? contact : null;
 }
 
 export function avatarDockFrame(frames, dock) {

@@ -1,19 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { MeshOrbitCapture } from './mesh-orbit-capture.mjs';
+import { AVATAR_SIZE_PERCENT, avatarDisplayScale } from '../avatar-size.mjs';
 import { COMPANION_DEFAULTS } from '../companion-settings.mjs';
 import { pointInRect, spriteDragHit, spritePressKind } from '../geometry.mjs';
+import { meshClickPart } from '../avatar-body-regions.mjs';
 import { avatarArtKey } from '../renderer/avatar-colors.mjs';
-import { DRAG_LIGHTNING_COLOR, teleportLightningSettings } from '../renderer/teleport-effects.mjs';
+import { REALISTIC_TETHER_PADDING } from '../renderer/realistic-drag-lightning.mjs';
+import {
+  DRAG_LIGHTNING_COLOR,
+  dragLightningSettings,
+  resolveDragTetherStyle,
+  resolveTeleportStyle,
+  teleportEffectSettings,
+  teleportLightningSettings,
+} from '../renderer/teleport-effects.mjs';
+import { johnnyTeleportSprite, validTeleportFrame } from '../renderer/johnny-teleport-motion.mjs';
+import { johnnyFloorGuitarBounds } from '../renderer/johnny-desktop-seats.mjs';
 
 const overlayUrl = 'capri://desktop/avatar-detach.html';
 const cameraPreload = fileURLToPath(new URL('../avatar-camera-preload.cjs', import.meta.url));
 const tetherUrl = 'capri://desktop/avatar-tether.html';
 const keys = ['x', 'y', 'width', 'height'];
 const dragDistance = 5;
+const meshPickTimeout = 240;
 const tetherInterval = 20;
 const stackingInterval = 750;
+const coldRendererTimeoutMs = 12000;
+const settleRendererTimeoutMs = 1000;
 const isCursor = ({ x, y }) => Number.isFinite(x) && Number.isFinite(y);
+
+export function detachedAvatarScale(area, sizePercent = AVATAR_SIZE_PERCENT.default) {
+  return Math.min(
+    240 * avatarDisplayScale(area) * (sizePercent / 100),
+    area.width * 0.42,
+    area.height * 0.48,
+  );
+}
+
 /** Cursor displacement is in Windows logical pixels, independent of sprite size and grab anchor. */
 export function avatarDragCanTeleport(from, to, settings = {}) {
   if (!from || !to || !isCursor(from) || !isCursor(to)) return false;
@@ -54,12 +79,13 @@ function withinRadius(point, rect, radius) {
   return dx * dx + dy * dy <= radius * radius;
 }
 
-function portraitGeometry({ rect, clip } = {}, content) {
+function portraitGeometry({ rect, clip } = {}, content, workArea) {
+  const maxSize = Math.max(1, avatarDisplayScale(workArea) * (AVATAR_SIZE_PERCENT.max / 100));
   if (
     !isRect(rect) ||
     !isRect(clip) ||
     Math.abs(rect.width - rect.height) > 1 ||
-    rect.width > 3 * Math.max(content.width, content.height)
+    rect.width > 3 * Math.max(content.width, content.height) * maxSize
   ) {
     throw new Error('Invalid portrait geometry.');
   }
@@ -140,7 +166,7 @@ function rebasePoint(point, fromArea, toArea) {
 function tetherCrosses(from, to, area, padding) {
   let enter = 0;
   let exit = 1;
-  // Include the farthest bend plus red sparks when a neighboring display is close.
+  // Include the bends and branches when a neighboring display is close.
   for (const [axis, size] of [
     ['x', 'width'],
     ['y', 'height'],
@@ -162,16 +188,32 @@ function tetherCrosses(from, to, area, padding) {
   return true;
 }
 
-function tetherStyle(settings) {
+function tetherEnabled(settings) {
+  return (
+    settings.avatarDragTether &&
+    settings.detachedStyle !== 'dialogue' &&
+    settings.avatarDragTetherIntensity > 0
+  );
+}
+
+function tetherStyle(settings, johnny) {
   const {
-    avatarDragTether,
+    avatarDragTetherStyle,
     avatarDragTetherColor: teleportColor = DRAG_LIGHTNING_COLOR,
     avatarDragTetherIntensity: intensity,
     avatarDragTetherChaos: chaos = COMPANION_DEFAULTS.avatarDragTetherChaos,
   } = settings;
-  return avatarDragTether && intensity > 0
-    ? { intensity, chaos, effects: { ...teleportLightningSettings(settings), teleportColor } }
-    : null;
+  const style = resolveDragTetherStyle(avatarDragTetherStyle, johnny);
+  return {
+    ...(style === 'realistic' && { style }),
+    intensity,
+    chaos,
+    effects: {
+      ...teleportLightningSettings(settings),
+      ...dragLightningSettings(settings),
+      teleportColor,
+    },
+  };
 }
 
 function landing(area, content, origin, scale, anchor, seen) {
@@ -211,7 +253,12 @@ async function withTimeout(task, timeoutMs, cancelled) {
       task,
       ...(cancelled ? [cancelled] : []),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('The teleport renderer timed out.')), timeoutMs);
+        timer = setTimeout(
+          () => reject(Object.assign(new Error('The teleport renderer timed out.'), {
+            code: 'CAPRI_TELEPORT_TIMEOUT',
+          })),
+          timeoutMs,
+        );
       }),
     ]);
   } finally {
@@ -230,17 +277,24 @@ export class AvatarDetach {
     onRaised = () => {},
     onPointer = () => {},
     onClick = () => {},
+    onReplyReplay = () => {},
     onHeadpat = () => {},
     onDragSample = () => {},
     onDragDrop = () => {},
     watchRelease = () => {},
     verification = false,
     getEffects = () => undefined,
+    getCharacterId = () => undefined,
     getSleeping = () => false,
     getTheme = () => undefined,
     getColors = () => undefined,
+    getSizePercent = () => AVATAR_SIZE_PERCENT.default,
     getPresentation = () => 'character',
+    character3dEnabled = true,
+    character3dSoftware = false,
+    characterGeometry = () => null,
     getPortraitGeometry = () => undefined,
+    getPortraitSnapshot = () => undefined,
     onReturnPlacement = () => {},
     onCameraSourceChanged = () => {},
     timeoutMs = 5000,
@@ -254,22 +308,30 @@ export class AvatarDetach {
       onRaised,
       onPointer,
       onClick,
+      onReplyReplay,
       onHeadpat,
       onDragSample,
       onDragDrop,
       watchRelease,
       verification,
       getEffects,
+      getCharacterId,
       getSleeping,
       getTheme,
       getColors,
+      getSizePercent,
       getPresentation,
+      character3dEnabled,
+      character3dSoftware,
+      characterGeometry,
       getPortraitGeometry,
+      getPortraitSnapshot,
       onReturnPlacement,
       onCameraSourceChanged,
       timeoutMs,
     });
     this.phase = 'attached';
+    this.orbit = new MeshOrbitCapture();
     this.presentation = this.getPresentation();
     this.tetherViews = new Map();
     this.settlingOverlays = new Set();
@@ -376,8 +438,15 @@ export class AvatarDetach {
   }
 
   sendStatus(value) {
-    this.status = value;
-    if (this.available) this.updateParked('setStatus', value).catch(() => {});
+    const effects = this.meshOnDesktop() ? this.getEffects() : null;
+    this.status = effects ? {
+      ...value,
+      poseEffects: {
+        teleportTravelMs: effects.teleportTravelMs,
+        teleportReducedFlash: effects.teleportReducedFlash,
+      },
+    } : value;
+    if (this.available) this.updateParked('setStatus', this.status).catch(() => {});
   }
 
   refreshTheme(overlays = [this.overlay, this.nextOverlay]) {
@@ -396,6 +465,35 @@ export class AvatarDetach {
           .catch(() => {});
     }
     this.artKey = key;
+  }
+
+  refreshSize() {
+    const session = this.session;
+    if (!session) return false;
+    if (
+      !this.available ||
+      this.press ||
+      this.replyPress ||
+      this.frameUpdate ||
+      this.arrivalCompletion ||
+      !this.overlay?.isVisible()
+    ) {
+      this.sizeRefreshPending = true;
+      return false;
+    }
+    this.sizeRefreshPending = false;
+    const { area, anchor, point, mask } = session;
+    const scale = detachedAvatarScale(area, this.getSizePercent());
+    if (point.scale === scale) return false;
+    const canvas = mask?.imageSize ?? { width: 1, height: 1 };
+    const visible = mask?.poseId === 'pose-sit-floor' && johnnyTeleportSprite(session.spriteUrl)
+      ? johnnyFloorGuitarBounds
+      : mask?.visibleBounds ?? { x: 0, y: 0, ...canvas };
+    const seat = { x: area.x + point.x, y: area.y + point.y };
+    const resized = anchoredPoint(seat, area, scale, anchor, visible, canvas);
+    session.point = point.focus ? focusPose(resized, anchor, visible, canvas) : resized;
+    this.queuePlacement(session.point, point);
+    return true;
   }
 
   async refreshPresentation() {
@@ -424,12 +522,19 @@ export class AvatarDetach {
     if (this.available) this.updateParked('setFace', state).catch(() => {});
   }
 
+  sendTapReaction(level) {
+    if (![0, 2, 3].includes(level)) return;
+    this.tapReactionLocked = level === 3;
+    this.playReaction('setTapReaction', level);
+  }
+
   sendMusic(value) {
     if (
       !value ||
       typeof value !== 'object' ||
       Array.isArray(value) ||
       (value.autoBpm !== undefined && typeof value.autoBpm !== 'boolean') ||
+      (value.musicMood != null && !['calm', 'active'].includes(value.musicMood)) ||
       ['enabled', 'hearingMusic', 'notes', 'motion'].some(
         (key) => typeof value[key] !== 'boolean',
       ) ||
@@ -452,6 +557,7 @@ export class AvatarDetach {
       notes: value.notes,
       motion: value.motion,
       ...(value.autoBpm !== undefined ? { autoBpm: value.autoBpm } : {}),
+      ...(value.musicMood !== undefined ? { musicMood: value.musicMood } : {}),
       energy: value.energy,
       tempo: value.tempo,
       ...(value.tempoConfidence !== undefined ? { tempoConfidence: value.tempoConfidence } : {}),
@@ -498,11 +604,12 @@ export class AvatarDetach {
       this.replyControls =
         !(method === 'toggleReply' ? result.replyCollapsed === true : this.replyCollapsed) &&
         Array.isArray(controls) &&
-        controls.length <= 2 &&
+        controls.length <= 3 &&
         new Set(controls.map((control) => control?.action)).size === controls.length &&
         controls.every(
           (control) =>
-            ['previous', 'next'].includes(control?.action) &&
+            ['previous', 'next', 'replay'].includes(control?.action) &&
+            (control.action !== 'replay' || this.reply?.replayable?.includes(control.replyId)) &&
             isRect(control) &&
             area &&
             control.width <= 28 &&
@@ -512,7 +619,9 @@ export class AvatarDetach {
             control.x + control.width <= area.width &&
             control.y + control.height <= area.height,
         )
-          ? controls.map(({ action, x, y, width, height }) => ({ action, x, y, width, height }))
+          ? controls.map(({ action, replyId, x, y, width, height }) => ({
+              action, x, y, width, height, ...(action === 'replay' && { replyId }),
+            }))
           : [];
       if (method === 'toggleReply') {
         this.replyCollapsed = result.replyCollapsed === true;
@@ -741,7 +850,10 @@ export class AvatarDetach {
       this.watchPoseMotion(session, rendered);
       return true;
     } finally {
-      if (this.frameUpdate === request) this.frameUpdate = null;
+      if (this.frameUpdate === request) {
+        this.frameUpdate = null;
+        if (this.sizeRefreshPending) this.refreshSize();
+      }
     }
   }
 
@@ -766,18 +878,23 @@ export class AvatarDetach {
     this.replyGeometryEpoch++;
     const { workArea: area } = display;
     const anchor = { x: frame.anchor.x / canvas.width, y: frame.anchor.y / canvas.height };
-    const scale = Math.min(session.point.scale, area.width * 0.42, area.height * 0.48);
+    const scale = detachedAvatarScale(area, this.getSizePercent());
     let point = anchoredPoint(seat, area, scale, anchor, frame.visibleBounds, canvas);
     if (['reviewed_pose', 'reviewed_music'].includes(frame.kind))
       point = focusPose(point, anchor, frame.visibleBounds, canvas);
     const target = (this.nextOverlay = this.createOverlay(area));
     try {
-      await withTimeout(target.loadURL(overlayUrl), this.timeoutMs);
+      await withTimeout(target.loadURL(overlayUrl), Math.max(this.timeoutMs, coldRendererTimeoutMs));
       if (this.relocation !== token || target.webContents.getURL() !== overlayUrl) return false;
       const rendered = await withTimeout(
         target.webContents.executeJavaScript(
           'globalThis.capriAvatarDetach.park(' +
-            JSON.stringify({ point, anchor, url: frame.url, dock: frame.anchor.name }) +
+            JSON.stringify({
+              point, anchor, url: frame.url, dock: frame.anchor.name,
+              character3dEnabled: this.character3dEnabled,
+              character3dSoftware: this.character3dSoftware,
+              characterGeometry: this.characterGeometry(),
+            }) +
             ')',
         ),
         this.timeoutMs,
@@ -806,11 +923,13 @@ export class AvatarDetach {
       previous?.destroy();
       this.onCameraSourceChanged();
       this.startPointer();
+      if (this.sizeRefreshPending) this.refreshSize();
       if (this.reply) this.sendReply(this.reply);
       if (this.status) this.sendStatus(this.status);
       if (this.mouth) this.sendMouth(this.mouth);
       if (this.face) this.sendFace(this.face);
       if (this.music) this.sendMusic(this.music);
+      if (this.tapReactionLocked) this.sendTapReaction(3);
       return true;
     } finally {
       if (this.relocation === token) {
@@ -820,10 +939,10 @@ export class AvatarDetach {
     }
   }
 
-  setPhase(phase) {
+  setPhase(phase, timing) {
     if (this.phase === phase) return;
     this.phase = phase;
-    this.onPhase(phase);
+    this.onPhase(phase, timing);
   }
 
   hideParked() {
@@ -845,6 +964,7 @@ export class AvatarDetach {
     // The native show event and explicit recovery both use the same path.
     this.raiseOverlay();
     if (hidden && this.session) this.queuePlacement(this.session.point);
+    if (this.sizeRefreshPending) this.refreshSize();
     if (hidden && this.reply) this.sendReply(this.reply);
     return true;
   }
@@ -876,6 +996,8 @@ export class AvatarDetach {
     this.nextOverlay = null;
     this.operation?.resolve(false);
     this.operation = null;
+    this.arrivalCompletion = null;
+    this.sizeRefreshPending = false;
     this.frameUpdate = null;
     this.relocation = null;
     this.session = null;
@@ -908,16 +1030,44 @@ export class AvatarDetach {
     return spritePressKind(point, this.spriteRect(), this.session.mask, true, this.session);
   }
 
+  meshOnDesktop() {
+    return this.character3dEnabled &&
+      this.session?.spriteUrl?.startsWith('capri://desktop/characters/johnny/') &&
+      this.getPresentation() !== 'dialogue';
+  }
+
+  sampleMeshPointer(point) {
+    if (!this.meshOnDesktop() || !this.session.mask || this.press || this.replyPress ||
+        !pointInRect(point, this.spriteRect()) ||
+        spriteDragHit(point, this.spriteRect(), this.session.mask))
+      return;
+    const { overlay, session } = this;
+    const previous = this.meshHover;
+    if (previous?.overlay === overlay && previous.session === session && previous.pending) return;
+    if (previous?.overlay === overlay && previous.session === session &&
+        previous.point.x === point.x && previous.point.y === point.y && Date.now() - previous.at < 125)
+      return;
+    const sample = { point, overlay, session, at: Date.now(), pending: true, hit: false };
+    this.meshHover = sample;
+    void withTimeout(this.sendOverlay(overlay, 'pickPart', point), meshPickTimeout)
+      .then((value) => { sample.hit = Boolean(meshClickPart(value?.part)); })
+      .catch(() => {})
+      .finally(() => { sample.pending = false; });
+  }
+
   canGrab(point) {
     if (this.getPresentation() === 'dialogue')
       return Boolean(
         this.available && this.replyPlacement?.hud && pointInRect(point, this.replyPlacement.hud),
       );
-    return (
-      this.available &&
-      this.session.mask &&
-      spriteDragHit(point, this.spriteRect(), this.session.mask)
-    );
+    if (!this.available || !this.session.mask) return false;
+    const box = this.spriteRect();
+    if (spriteDragHit(point, box, this.session.mask)) return true;
+    const sample = this.meshHover;
+    return Boolean(this.meshOnDesktop() && sample?.hit &&
+      sample.overlay === this.overlay && sample.session === this.session &&
+      pointInRect(point, box) &&
+      Math.hypot(point.x - sample.point.x, point.y - sample.point.y) < 3);
   }
 
   replyHit(point) {
@@ -954,6 +1104,9 @@ export class AvatarDetach {
 
   mouse(mouse) {
     if (!this.available || !this.overlay?.isVisible()) return;
+    this.orbit.mouse(mouse, (point) => this.meshOnDesktop() &&
+      !this.replyTarget(point) && this.canGrab(point));
+    if (this.orbit.active) return;
     if (mouse.type === 'mouseMove') {
       this.trackPress(mouse);
       return;
@@ -962,11 +1115,18 @@ export class AvatarDetach {
     if (mouse.type === 'mouseDown') {
       this.press = null;
       const action = this.replyTarget(mouse);
-      this.replyPress = action ? { action, turnId: this.reply?.turnId } : null;
+      this.replyPress = action ? {
+        action,
+        turnId: this.reply?.turnId,
+        ...(action === 'replay' && {
+          replyId: this.replyControls.find((control) => control.action === 'replay')?.replyId,
+        }),
+      } : null;
       if (this.replyPress) return;
       if (this.canGrab(mouse)) {
         // Arrival is already interactive; a grab can dismiss its remaining FX.
         this.playReaction('finishArrival');
+        const mesh = this.meshOnDesktop();
         const kind = this.spriteTarget(mouse);
         const { x, y, scale } = this.session.point;
         this.press = {
@@ -974,6 +1134,12 @@ export class AvatarDetach {
           y: mouse.y,
           at: Date.now(),
           kind,
+          ...(mesh && {
+            meshPick: withTimeout(
+              this.sendOverlay(this.overlay, 'pickPart', { x: mouse.x, y: mouse.y }),
+              meshPickTimeout,
+            ).catch(() => null),
+          }),
           grabOffset: { x: (x - mouse.x) / scale, y: (y - mouse.y) / scale },
         };
         this.onDragSample(this.press);
@@ -981,11 +1147,17 @@ export class AvatarDetach {
     } else if (mouse.type === 'mouseUp' && this.replyPress) {
       const press = this.replyPress;
       this.replyPress = null;
-      if (press.turnId === this.reply?.turnId && this.replyTarget(mouse) === press.action)
-        void this.updateParked(
-          press.action === 'toggle' ? 'toggleReply' : 'stepReply',
-          press.action === 'toggle' ? undefined : press.action === 'previous' ? -1 : 1,
-        ).catch(() => {});
+      if (press.turnId !== this.reply?.turnId || this.replyTarget(mouse) !== press.action) return;
+      if (press.action === 'replay') {
+        if (press.replyId && this.replyControls.some(({ action, replyId }) =>
+          action === 'replay' && replyId === press.replyId))
+          this.onReplyReplay(press.replyId);
+        return;
+      }
+      void this.updateParked(
+        press.action === 'toggle' ? 'toggleReply' : 'stepReply',
+        press.action === 'toggle' ? undefined : press.action === 'previous' ? -1 : 1,
+      ).catch(() => {});
     } else if (mouse.type === 'mouseUp' && this.press) {
       const { area } = this.session;
       const point = { x: mouse.x, y: mouse.y };
@@ -1008,17 +1180,29 @@ export class AvatarDetach {
       // Returning inside it cancels the move instead of starting a short teleport.
       if (avatarDragCanTeleport(press, point, this.getEffects() ?? {}))
         this.onDragDrop(cursor, press.grabOffset, press);
-    } else if (
-      press.kind &&
-      Date.now() - press.at < 800 &&
-      this.spriteTarget(point) === press.kind
-    ) {
-      if (press.kind === 'head') {
-        if (this.onHeadpat() !== false && !this.getSleeping()) this.playReaction('headpat', point);
-      } else {
-        this.tapAt = point;
-        this.onClick(press.kind);
+    } else if (Date.now() - press.at < 800) {
+      if (press.meshPick) {
+        const { overlay, session } = this;
+        void press.meshPick.then((value) => {
+          if (this.overlay !== overlay || this.session !== session || !this.available || !this.meshOnDesktop())
+            return;
+          const part = value?.fallback
+            ? this.spriteTarget(point) === press.kind && press.kind
+            : meshClickPart(value?.part);
+          if (part) this.reactToSprite(part, point);
+        });
+      } else if (press.kind && this.spriteTarget(point) === press.kind) {
+        this.reactToSprite(press.kind, point);
       }
+    }
+  }
+
+  reactToSprite(kind, point) {
+    if (kind === 'head') {
+      if (this.onHeadpat() !== false && !this.getSleeping()) this.playReaction('headpat', point);
+    } else {
+      this.tapAt = point;
+      this.onClick(kind);
     }
   }
 
@@ -1029,8 +1213,7 @@ export class AvatarDetach {
     press.moved ||= distance >= dragDistance;
     if (press.moved) this.onDragSample(press);
     const settings = this.getEffects() ?? {};
-    const style = tetherStyle(settings);
-    if (!style || !press.moved || !avatarDragCanTeleport(press, { x, y }, settings)) {
+    if (!tetherEnabled(settings) || !press.moved || !avatarDragCanTeleport(press, { x, y }, settings)) {
       if (press.tetherAt) this.clearTether(true);
       press.tetherAt = press.lastX = press.lastY = undefined;
       return;
@@ -1044,24 +1227,24 @@ export class AvatarDetach {
     const command = {
       from: { x: press.x, y: press.y },
       to: { x, y },
-      ...style,
+      ...tetherStyle(settings, johnnyTeleportSprite(this.session?.spriteUrl)),
       seed: press.at >>> 0,
     };
     this.playReaction('setTether', command);
     this.drawDesktopTether(command, this.session.area, this.session.displayId);
   }
 
-  trackAttachedTether(press, cursor, area, now) {
-    if (!press || this.phase !== 'attached' || this.operation || pointInRect(cursor, area)) {
+  trackAttachedTether(press, cursor, area, now, visible = area) {
+    if (!press || this.phase !== 'attached' || this.operation || pointInRect(cursor, visible)) {
       if (press) press.tether = undefined;
       if (this.phase === 'attached' && !this.operation && this.tetherViews.size)
         this.clearTether(Boolean(press));
       return;
     }
-    const to = { x: cursor.x - area.x, y: cursor.y - area.y };
+    const from = rebasePoint(press.point, area, visible);
+    const to = { x: cursor.x - visible.x, y: cursor.y - visible.y };
     const settings = this.getEffects() ?? {};
-    const style = tetherStyle(settings);
-    if (!style || !avatarDragCanTeleport(press.point, to, settings)) {
+    if (!tetherEnabled(settings) || !avatarDragCanTeleport(from, to, settings)) {
       press.tether = undefined;
       if (this.tetherViews.size) this.clearTether(true);
       return;
@@ -1075,19 +1258,22 @@ export class AvatarDetach {
     press.tetherSeed ??= (press.at ?? now) >>> 0;
     this.drawDesktopTether(
       {
-        from: press.point,
+        from,
         to,
-        ...style,
+        ...tetherStyle(settings, this.getCharacterId() === 'johnny'),
         seed: press.tetherSeed,
       },
-      area,
+      visible,
     );
   }
 
-  drawDesktopTether({ from, to, ...style }, area, displayId) {
+  drawDesktopTether({ from, to, ...appearance }, area, displayId) {
     const desktopFrom = rebasePoint(from, area, { x: 0, y: 0 });
     const desktopTo = rebasePoint(to, area, { x: 0, y: 0 });
-    const padding = Math.max(55, 25 + (style.effects?.teleportSparkTravel ?? 0) * 0.63);
+    const padding =
+      appearance.style === 'realistic'
+        ? REALISTIC_TETHER_PADDING
+        : Math.max(55, 25 + (appearance.effects?.avatarDragTetherClassicSparkTravel ?? 0) * 0.63);
     const displays = this.screen.getAllDisplays();
     const visible = displays.filter(
       (display) =>
@@ -1106,7 +1292,7 @@ export class AvatarDetach {
       const command = {
         from: rebasePoint(from, area, workArea),
         to: rebasePoint(to, area, workArea),
-        ...style,
+        ...appearance,
       };
       if (displayId === undefined) {
         command.exclude = { ...area, x: area.x - workArea.x, y: area.y - workArea.y };
@@ -1247,6 +1433,7 @@ export class AvatarDetach {
 
   watchArrivalCompletion(session, overlay) {
     const generation = this.placementGeneration;
+    const arrival = (this.arrivalCompletion = {});
     void withTimeout(
       Promise.resolve().then(() => this.sendOverlay(overlay, 'whenSettled')),
       this.timeoutMs,
@@ -1261,10 +1448,16 @@ export class AvatarDetach {
         )
           this.sendReply(this.reply);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (this.arrivalCompletion !== arrival) return;
+        this.arrivalCompletion = null;
+        if (this.sizeRefreshPending) this.refreshSize();
+      });
   }
 
   stopPointer(clearReplyControls = true) {
+    this.orbit.until = 0;
     clearInterval(this.pointerTimer);
     this.pointerTimer = null;
     this.stopReleaseWatch?.();
@@ -1317,6 +1510,7 @@ export class AvatarDetach {
       if (this.press.tetherAt || this.tetherViews.size) this.clearTether();
       this.press = null;
     }
+    if (this.sizeRefreshPending && !this.press && !this.replyPress) this.refreshSize();
     this.trackPress(point);
     if (this.replyCollapsed && this.replyEdge) {
       if (this.replySuppressedEdge && !pointInRect(point, this.replySuppressedEdge))
@@ -1329,8 +1523,9 @@ export class AvatarDetach {
     }
     // Keep native capture through the release even after the cursor leaves the sprite.
     const interactive = Boolean(
-      this.press || this.replyPress || this.canGrab(point) || this.replyHit(point),
+      this.orbit.active || this.press || this.replyPress || this.canGrab(point) || this.replyHit(point),
     );
+    if (!interactive) this.sampleMeshPointer(point);
     if ((forceNative || this.acceptsPointer !== interactive) && !this.overlay.isDestroyed()) {
       this.acceptsPointer = interactive;
       this.overlay.setIgnoreMouseEvents(!interactive);
@@ -1358,6 +1553,7 @@ export class AvatarDetach {
       transparent: true,
       backgroundColor: '#00000000',
       focusable: false,
+      ...(process.platform === 'darwin' && !tetherOnly && { acceptFirstMouse: true }),
       skipTaskbar: true,
       alwaysOnTop: true,
       resizable: false,
@@ -1419,13 +1615,13 @@ export class AvatarDetach {
     if (this.session || this.operation || (cursor && !isCursor(cursor))) return false;
     if (!sprite?.anchor) throw new Error('Capri artwork is unavailable.');
     const content = this.owner.getContentBounds();
-    const { id: displayId, workArea: area } = this.screen.getDisplayMatching(content);
+    const { id: displayId, workArea: area } = this.getOwnerDisplay();
     if (area.width < 100 || area.height < 100) throw new Error('The display is too small.');
-    const source = portraitGeometry(value, content);
+    const source = portraitGeometry(value, content, area);
     const anchor = { x: sprite.anchor.x / canvas.width, y: sprite.anchor.y / canvas.height };
     const from = portraitPoint(source, content, area, anchor);
     if (!from) throw new Error('The portrait is outside the active display.');
-    const scale = Math.min(240, Math.max(108, from.scale), area.width * 0.42, area.height * 0.48);
+    const scale = detachedAvatarScale(area, this.getSizePercent());
     const session = {
       source,
       anchor,
@@ -1436,7 +1632,6 @@ export class AvatarDetach {
       displayId,
       homeArea: area,
       homeDisplayId: displayId,
-      scale,
       seen: new Set(),
     };
     const offset = grabPoint && { x: anchor.x - grabPoint.x, y: anchor.y - grabPoint.y };
@@ -1448,7 +1643,7 @@ export class AvatarDetach {
     return this.travel('leaving', from, to, destination);
   }
 
-  cursorDestination(cursor, { area, displayId, scale, anchor }, grabOffset, appearance) {
+  cursorDestination(cursor, { area, displayId, anchor }, grabOffset, appearance) {
     const target =
       appearance?.display ??
       this.screen.getDisplayNearestPoint({
@@ -1456,7 +1651,7 @@ export class AvatarDetach {
         y: Math.round(cursor.y),
       });
     const targetArea = target.id === displayId ? area : target.workArea;
-    const targetScale = Math.min(scale, targetArea.width * 0.42, targetArea.height * 0.48);
+    const targetScale = detachedAvatarScale(targetArea, this.getSizePercent());
     if (appearance) {
       const { frame, canvas, mask, free } = appearance;
       const { x, y, name: dock } = frame.anchor;
@@ -1504,6 +1699,7 @@ export class AvatarDetach {
       const destination = this.cursorDestination(cursor, this.session, grabOffset, appearance);
       return this.travel('teleporting', point, destination.to, destination);
     }
+    const scale = detachedAvatarScale(area, this.getSizePercent());
     if (appearance) {
       const { frame, canvas, mask } = appearance;
       const nextAnchor = { x: frame.anchor.x / canvas.width, y: frame.anchor.y / canvas.height };
@@ -1511,7 +1707,7 @@ export class AvatarDetach {
         area,
         this.owner.getContentBounds(),
         point,
-        point.scale,
+        scale,
         nextAnchor,
         seen,
       );
@@ -1527,7 +1723,7 @@ export class AvatarDetach {
         },
       );
     }
-    const to = landing(area, this.owner.getContentBounds(), point, point.scale, anchor, seen);
+    const to = landing(area, this.owner.getContentBounds(), point, scale, anchor, seen);
     return this.travel('teleporting', point, to);
   }
 
@@ -1544,7 +1740,7 @@ export class AvatarDetach {
         undefined,
       );
       if (geometry) {
-        source = portraitGeometry(geometry, this.owner.getContentBounds());
+        source = portraitGeometry(geometry, this.owner.getContentBounds(), area);
         layout = geometry.layout;
       }
     } catch {}
@@ -1562,6 +1758,7 @@ export class AvatarDetach {
     const crossing = destination.displayId !== session.displayId;
     const token = { ...Promise.withResolvers(), content: this.owner.getContentBounds() };
     this.operation = token;
+    this.arrivalCompletion = null;
     this.cancelPlacement();
     this.replyPlacement = null;
     this.stopPointer();
@@ -1573,19 +1770,35 @@ export class AvatarDetach {
       const target = crossing ? (this.nextOverlay = this.createOverlay(destination.area)) : overlay;
       const views = [{ overlay, area: session.area }];
       if (crossing) views.push({ overlay: target, area: destination.area });
+      const presentation = this.getPresentation();
+      const settings = this.getEffects();
+      const johnny = johnnyTeleportSprite(session.spriteUrl);
+      const teleportStyle = resolveTeleportStyle(settings?.teleportStyle, johnny);
+      const digital = presentation === 'character' && teleportStyle === 'digital';
+      const capture = digital && johnny
+        ? withTimeout(
+            Promise.resolve().then(() => phase === 'leaving' ? this.getPortraitSnapshot() :
+              this.sendOverlay(overlay, 'captureTeleportFrame')),
+            190,
+            token.promise,
+          ).catch(() => null)
+        : null;
+      const needsRenderer = views.some(({ overlay }) => overlay.webContents.getURL() !== overlayUrl);
       await withTimeout(
         Promise.all(
           views.map(({ overlay }) =>
             overlay.webContents.getURL() === overlayUrl ? undefined : overlay.loadURL(overlayUrl),
           ),
         ),
-        this.timeoutMs,
+        needsRenderer ? Math.max(this.timeoutMs, coldRendererTimeoutMs) : this.timeoutMs,
         token.promise,
       );
       if (this.operation !== token) return false;
+      const snapshot = await capture;
+      if (this.operation !== token) return false;
       const seed = randomInt(2 ** 32);
-      const effects = this.getEffects();
-      this.presentation = this.getPresentation();
+      const effects = { ...teleportEffectSettings(settings), teleportStyle };
+      this.presentation = presentation;
       const prepared = await withTimeout(
         Promise.all(
           views.map(({ overlay, area }) => {
@@ -1597,13 +1810,17 @@ export class AvatarDetach {
               seed,
               anchor: session.anchor,
               spriteUrl: session.spriteUrl,
+              ...(digital && validTeleportFrame(snapshot) && { snapshot }),
               ...(destination.arrival && { arrival: destination.arrival }),
               effects,
               crossing,
               park: overlay === target && phase !== 'returning',
               interactiveArrival: true,
-              presentation: this.getPresentation(),
-              reduceMotion: this.getPresentation() === 'dialogue',
+              presentation,
+              character3dEnabled: this.character3dEnabled,
+              character3dSoftware: this.character3dSoftware,
+              characterGeometry: this.characterGeometry(),
+              reduceMotion: presentation === 'dialogue',
             };
             return contents.executeJavaScript(
               'globalThis.capriAvatarDetach.prepare(' + JSON.stringify(command) + ')',
@@ -1628,15 +1845,31 @@ export class AvatarDetach {
         if (!overlay.isVisible() || !matchesDisplay(bounds, area))
           throw new Error('The teleport layer could not cover the display.');
       }
-      this.setPhase(phase);
-      const playback = crossing
-        ? `globalThis.capriAvatarDetach.play(${Date.now() + 48})`
+      const startAt = Date.now() + (crossing ? 48 : 0);
+      this.setPhase(phase, digital ? { startAt } : undefined);
+      const playback = crossing || digital
+        ? `globalThis.capriAvatarDetach.play(${startAt})`
         : 'globalThis.capriAvatarDetach.play()';
-      const played = await withTimeout(
-        Promise.all(views.map(({ overlay }) => overlay.webContents.executeJavaScript(playback))),
-        this.timeoutMs,
-        token.promise,
-      );
+      let played;
+      try {
+        played = await withTimeout(
+          Promise.all(views.map(({ overlay }) => overlay.webContents.executeJavaScript(playback))),
+          this.timeoutMs,
+          token.promise,
+        );
+      } catch (error) {
+        if (error.code !== 'CAPRI_TELEPORT_TIMEOUT' || this.operation !== token) throw error;
+        // A responsive renderer may stop producing animation frames under load.
+        // Complete the already prepared handoff without waiting for another frame.
+        played = await withTimeout(
+          Promise.all(views.map(({ overlay }) =>
+            this.sendOverlay(overlay, 'settleFlight', overlay === target && phase !== 'returning'),
+          )),
+          settleRendererTimeoutMs,
+          token.promise,
+        );
+        if (this.operation === token && !played.every(Boolean)) throw error;
+      }
       if (this.operation !== token) return false;
       if (!played.every(Boolean))
         throw new Error('The teleport renderer could not complete the animation.');
@@ -1659,14 +1892,15 @@ export class AvatarDetach {
         }
         session.seen.add(to.key);
         this.operation = null;
+        this.watchArrivalCompletion(session, target);
         this.setPhase('detached');
         this.startPointer();
-        this.watchArrivalCompletion(session, target);
         if (this.reply) this.sendReply(this.reply);
         if (this.status) this.sendStatus(this.status);
         if (this.mouth) this.sendMouth(this.mouth);
         if (this.face) this.sendFace(this.face);
         if (this.music) this.sendMusic(this.music);
+        if (this.tapReactionLocked) this.sendTapReaction(3);
       }
       return true;
     } catch (error) {

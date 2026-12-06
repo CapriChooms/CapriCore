@@ -25,7 +25,12 @@ const voiceTurn = (value) =>
   value.turnId.length > 0 &&
   value.turnId.length <= 160 &&
   (value.text === undefined || typeof value.text === 'string') &&
-  Object.keys(value).every((key) => ['type', 'turnId', 'text'].includes(key));
+  (value.replyId === undefined ||
+    (value.type === 'turn.completed' &&
+      typeof value.replyId === 'string' &&
+      value.replyId.length > 0 &&
+      value.replyId.length < 100)) &&
+  Object.keys(value).every((key) => ['type', 'turnId', 'text', 'replyId'].includes(key));
 
 function voiceSkill(id, commands, ui) {
   return {

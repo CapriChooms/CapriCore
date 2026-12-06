@@ -11,6 +11,7 @@ import { AvatarState } from '../apps/desktop/avatar-state.mjs';
 import { AvatarStreamParser, avatarInstructions } from '../apps/desktop/avatar-protocol.mjs';
 import { AnimationDirector } from '../apps/desktop/renderer/animation-director.mjs';
 import { AvatarVisemes } from '../apps/desktop/renderer/avatar-mouth.mjs';
+import { AvatarTapReaction } from '../apps/desktop/renderer/avatar-tap-reaction.mjs';
 import {
   faceAnimations,
   faceFrames,
@@ -33,6 +34,34 @@ const create = () =>
     settings: data.autonomy,
     random: () => 0,
   });
+
+test('avatar tap animation returns from a warning and holds a sulk until recovery', () => {
+  const reaction = new AvatarTapReaction();
+  assert.equal(reaction.set(1, 0), false);
+  assert.equal(reaction.set(2, 0), true);
+  assert.equal(reaction.face(230, false).clip.id, 'tapAnnoyed');
+  assert.ok(reaction.turn(230, false) < 0);
+  assert.equal(reaction.face(1100, false), null);
+  assert.equal(reaction.turn(1100, false), 0);
+  assert.equal(reaction.set(2, 1200), true);
+  assert.equal(reaction.set(3, 2500), true);
+  assert.equal(reaction.face(2550, false).clip.id, 'tapSulk');
+  assert.deepEqual(reaction.face(2550, true), { expression: 'sulking', clip: null });
+  assert.equal(reaction.turn(2550, true), 1);
+  assert.equal(reaction.turn(8000, false), 1);
+  assert.equal(reaction.set(2, 8000), false);
+  const held = reaction.face(8000, false);
+  assert.deepEqual(held, { expression: 'sulking', clip: null });
+  assert.ok(avatarFaceState('neutral', held.expression).gaze[0] < -4);
+  assert.equal(reaction.set(0, 8000), true);
+  assert.equal(reaction.face(8230, false).clip.id, 'tapRecover');
+  assert.ok(reaction.turn(8230, false) < 1);
+  assert.equal(reaction.turn(8230, true), 0);
+  assert.equal(reaction.face(9090, false), null);
+  reaction.restore(3);
+  assert.equal(reaction.turn(9100, false), 1);
+  assert.deepEqual(reaction.face(9100, false), held);
+});
 
 test('the gallery exposes every installed avatar drawing and registered animation', () => {
   const installed = requireCapriAvatar(root);

@@ -34,9 +34,9 @@ namespace Capri.Setup.Cyberpunk {
             GraphicsPath path = new GraphicsPath();
             cut = Math.Min(cut, Math.Min(r.Width, r.Height) / 3f);
             path.AddPolygon(new PointF[] {
-                new PointF(r.Left + cut, r.Top), new PointF(r.Right, r.Top),
+                new PointF(r.Left, r.Top), new PointF(r.Right, r.Top),
                 new PointF(r.Right, r.Bottom - cut), new PointF(r.Right - cut, r.Bottom),
-                new PointF(r.Left, r.Bottom), new PointF(r.Left, r.Top + cut)
+                new PointF(r.Left, r.Bottom)
             });
             path.CloseFigure(); return path;
         }
@@ -57,8 +57,109 @@ namespace Capri.Setup.Cyberpunk {
         }
     }
 
+    // WM_TIMER is clamped to 10ms and often ticks at 15.6ms. A one-shot high-resolution
+    // waitable timer posts at most one pending frame to the UI, only during an animation.
+    internal sealed class AnimationClock : IDisposable {
+        [StructLayout(LayoutKind.Explicit, Size=220, CharSet=CharSet.Unicode)]
+        private struct DisplayMode {
+            [FieldOffset(68)] public ushort Size;
+            [FieldOffset(184)] public uint Frequency;
+        }
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+        private static extern bool EnumDisplaySettings(string device, int index, ref DisplayMode mode);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+        private static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateWaitableTimerEx(
+            IntPtr attributes, string name, uint flags, uint access);
+        [DllImport("kernel32.dll")]
+        private static extern bool SetWaitableTimer(Microsoft.Win32.SafeHandles.SafeWaitHandle timer,
+            ref long due, int period, IntPtr callback, IntPtr argument, bool resume);
+        private sealed class Session {
+            internal readonly System.Threading.ManualResetEvent Stop = new System.Threading.ManualResetEvent(false);
+            internal volatile int Rate;
+            internal int Pending;
+        }
+        private readonly Control owner;
+        private Session session;
+        private Form form;
+        private string device;
+        private long nextCheck;
+        public event EventHandler Tick;
+        internal AnimationClock(Control owner) { this.owner = owner; }
+        internal static int RefreshRate(string name) {
+            DisplayMode mode = new DisplayMode { Size = (ushort)Marshal.SizeOf(typeof(DisplayMode)) };
+            return EnumDisplaySettings(name, -1, ref mode) && mode.Frequency >= 10 && mode.Frequency <= 1000
+                ? (int)mode.Frequency : 60;
+        }
+        private void UpdateDisplay(object sender, EventArgs ignored) {
+            if (session == null) return;
+            string name = Screen.FromControl((Control)form ?? owner).DeviceName;
+            long now = Stopwatch.GetTimestamp();
+            if (device == name && now < nextCheck) return;
+            device = name;
+            session.Rate = RefreshRate(name);
+            nextCheck = now + Stopwatch.Frequency;
+        }
+        public void Start() {
+            if (session != null || !owner.IsHandleCreated || owner.IsDisposed) return;
+            Session run = new Session();
+            session = run;
+            form = owner.FindForm();
+            if (form != null) form.LocationChanged += UpdateDisplay;
+            UpdateDisplay(this, EventArgs.Empty);
+            var thread = new System.Threading.Thread(delegate() { Run(run); });
+            thread.IsBackground = true;
+            thread.Name = "CapriCore Setup animation";
+            thread.Start();
+        }
+        private void Run(Session run) {
+            try {
+                using (var pulse = new System.Threading.AutoResetEvent(false)) {
+                    var handle = CreateWaitableTimerEx(IntPtr.Zero, null, 2, 0x00100002);
+                    bool precise = !handle.IsInvalid;
+                    if (precise) { pulse.SafeWaitHandle.Close(); pulse.SafeWaitHandle = handle; }
+                    else handle.Dispose();
+                    var waits = new System.Threading.WaitHandle[] { run.Stop, pulse };
+                    double next = Stopwatch.GetTimestamp();
+                    while (true) {
+                        double now = Stopwatch.GetTimestamp(), period = (double)Stopwatch.Frequency/run.Rate;
+                        next += period;
+                        if (next <= now) next = now + period;
+                        long delay = Math.Max(1L,(long)Math.Round((next-now)*10000000.0/Stopwatch.Frequency));
+                        long due = -delay;
+                        if (precise && SetWaitableTimer(pulse.SafeWaitHandle, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) {
+                            if (System.Threading.WaitHandle.WaitAny(waits)==0) return;
+                        } else if (run.Stop.WaitOne((int)Math.Ceiling(delay/10000.0))) return;
+                        if (System.Threading.Interlocked.Exchange(ref run.Pending,1)!=0) continue;
+                        try {
+                            owner.BeginInvoke((MethodInvoker)delegate {
+                                try {
+                                    if (session != run) return;
+                                    if (Stopwatch.GetTimestamp() >= nextCheck) UpdateDisplay(this, EventArgs.Empty);
+                                    if (Tick != null) Tick(this,EventArgs.Empty);
+                                    // Skip deadlines while a costly frame paints, keeping the message
+                                    // queue free for input, window moves and page transitions.
+                                    if (session == run) owner.Update();
+                                } finally { System.Threading.Interlocked.Exchange(ref run.Pending,0); }
+                            });
+                        } catch (InvalidOperationException) { return; }
+                    }
+                }
+            } finally { run.Stop.Dispose(); }
+        }
+        public void Stop() {
+            if (session == null) return;
+            if (form != null) form.LocationChanged -= UpdateDisplay;
+            form = null; device = null;
+            Session old = session;
+            session = null;
+            try { old.Stop.Set(); } catch (ObjectDisposedException) { }
+        }
+        public void Dispose() { Stop(); }
+    }
+
     public class Button : System.Windows.Forms.Button {
         public string PreviewRole { get; set; }
+        public bool WrapText { get; set; }
         private bool hover, pressed;
         public Button() {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
@@ -91,8 +192,11 @@ namespace Capri.Setup.Cyberpunk {
             if (info) {
                 float size = Math.Max(2, Math.Min(Width, Height) - 8 * s);
                 RectangleF ring = new RectangleF((Width - size) / 2f, (Height - size) / 2f, size, size);
-                using (Brush brush = new SolidBrush(hover || keyboardFocus ? Ink.Raised : BackColor)) g.FillEllipse(brush, ring);
-                using (Pen pen = new Pen(Enabled ? (hover || keyboardFocus ? Ink.Cyan : Ink.Muted) : Ink.Disabled, keyboardFocus ? 2 * s : s)) g.DrawEllipse(pen, ring);
+                using (GraphicsPath outline = Ink.Cut(ring, 4 * s))
+                using (Brush brush = new SolidBrush(hover || keyboardFocus ? Ink.Raised : BackColor))
+                using (Pen pen = new Pen(Enabled ? (hover || keyboardFocus ? Ink.Cyan : Ink.Muted) : Ink.Disabled, keyboardFocus ? 2 * s : s)) {
+                    g.FillPath(brush, outline); g.DrawPath(pen, outline);
+                }
                 TextRenderer.DrawText(g, "i", Font, Rectangle.Round(ring), Enabled ? (keyboardFocus ? Ink.Cyan : Ink.Muted) : Ink.Disabled,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 return;
@@ -111,10 +215,21 @@ namespace Capri.Setup.Cyberpunk {
                 using (Pen pen = new Pen(primary ? Ink.Canvas : accent, 1.5f * s)) g.DrawPath(pen, path);
             }
             Rectangle text = ClientRectangle; text.Inflate(-(int)(9 * s), -(int)(2 * s));
-            TextFormatFlags flags = Ink.Flags(this, false, ShowKeyboardCues) | TextFormatFlags.HorizontalCenter;
+            TextFormatFlags flags = Ink.Flags(this, WrapText, ShowKeyboardCues) | TextFormatFlags.HorizontalCenter;
             Color textColor = Enabled ? (primary ? Ink.Canvas : Ink.Text) : Ink.Disabled;
             if (primary) {
                 using (Font emphasis = new Font("Segoe UI Semibold", Font.Size, Font.Style, Font.Unit)) {
+                    bool rtl = RightToLeft == RightToLeft.Yes;
+                    if (!WrapText && TextRenderer.MeasureText(g, Text, emphasis, text.Size, flags).Width + 21 * s <= text.Width) {
+                        int inset = (int)(15 * s);
+                        if (rtl) text.X += inset;
+                        text.Width -= inset;
+                        float tip = rtl ? 12 * s : Width - 12 * s, direction = rtl ? -1 : 1, mid = Height / 2f;
+                        using (Pen arrow = new Pen(textColor, 1.5f * s)) {
+                            g.DrawLine(arrow, tip - direction * 8 * s, mid, tip, mid);
+                            g.DrawLines(arrow, new PointF[] { new PointF(tip - direction * 4 * s, mid - 4 * s), new PointF(tip, mid), new PointF(tip - direction * 4 * s, mid + 4 * s) });
+                        }
+                    }
                     Font selected = TextRenderer.MeasureText(g, Text, emphasis, text.Size, flags).Width <= text.Width ? emphasis : Font;
                     TextRenderer.DrawText(g, Text, selected, text, textColor, flags);
                 }
@@ -201,9 +316,308 @@ namespace Capri.Setup.Cyberpunk {
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
     }
 
+    // Native, single-surface picker. The same stills serve every frame and source files
+    // are closed when the page is left. Selection is committed before the slide ends.
+    public sealed class CharacterCarousel : Control {
+        private readonly List<string> names = new List<string>();
+        private readonly List<Image> portraits = new List<Image>();
+        private sealed class Arrow : System.Windows.Forms.Button {
+            private readonly int direction;
+            public Arrow(int direction) {
+                this.direction = direction;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                    ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                Cursor = Cursors.Hand;
+                FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
+                AccessibleRole = AccessibleRole.PushButton;
+            }
+            protected override void OnPaint(PaintEventArgs e) {
+                Graphics g = e.Graphics;
+                float s = Ink.LayoutScale;
+                g.Clear(Parent.BackColor);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                bool over = ClientRectangle.Contains(PointToClient(MousePosition));
+                bool focus = Focused && ShowFocusCues;
+                Color edge = SystemInformation.HighContrast ? SystemColors.WindowText :
+                    focus || over ? Ink.Yellow : Ink.Cyan;
+                RectangleF box = new RectangleF(s, s, Width - 2*s, Height - 2*s);
+                using (GraphicsPath path = Ink.Cut(box, 8*s))
+                using (Brush fill = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Window :
+                    over ? Ink.Raised : Ink.Surface))
+                using (Pen outline = new Pen(edge, focus ? 2*s : s))
+                using (Pen mark = new Pen(edge, Math.Max(2, 2.5f*s))) {
+                    g.FillPath(fill, path); g.DrawPath(outline, path);
+                    float x = Width*.5f, y = Height*.5f, r = Math.Min(Width, Height)*.17f;
+                    g.DrawLines(mark, new[] { new PointF(x - direction*r*.55f,y-r),
+                        new PointF(x + direction*r*.55f,y), new PointF(x - direction*r*.55f,y+r) });
+                }
+            }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+        }
+        private readonly Arrow previous = new Arrow(-1), next = new Arrow(1);
+        private readonly AnimationClock frames;
+        private readonly Stopwatch animation = new Stopwatch();
+        private double position, start, destination;
+        private int selected;
+        private bool initialized;
+        public event EventHandler SelectedIndexChanged;
+
+        public CharacterCarousel() {
+            frames = new AnimationClock(this);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            AccessibleRole = AccessibleRole.Grouping;
+            BackColor = Ink.Canvas;
+            previous.Click += delegate { MoveSelection(-1); };
+            next.Click += delegate { MoveSelection(1); };
+            Controls.Add(previous);
+            Controls.Add(next);
+            frames.Tick += delegate { Advance(); Invalidate(); };
+        }
+
+        public void Initialize(string[] labels, string[] paths, int initial) {
+            if (initialized || labels.Length < 1 || labels.Length != paths.Length)
+                throw new ArgumentException("Invalid character choices.");
+            for (int i = 0; i < labels.Length; i++) {
+                names.Add(labels[i]);
+                portraits.Add(String.IsNullOrEmpty(paths[i]) ? null : Image.FromFile(paths[i]));
+            }
+            selected = Math.Max(0, Math.Min(initial, names.Count - 1));
+            position = destination = selected;
+            initialized = true;
+            previous.Visible = next.Visible = previous.Enabled = next.Enabled = names.Count > 1;
+            LayoutArrows();
+            Describe();
+        }
+
+        public int SelectedIndex {
+            get { return selected; }
+            set {
+                if (value < 0 || value >= names.Count) throw new ArgumentOutOfRangeException("value");
+                int step = value - selected;
+                if (Math.Abs(step) > names.Count / 2) step -= Math.Sign(step) * names.Count;
+                MoveSelection(step);
+            }
+        }
+        public void MoveSelection(int step) {
+            if (!initialized || step == 0 || names.Count == 1) return;
+            Advance();
+            selected = Wrap(selected + step);
+            start = position;
+            destination = names.Count == 2 ? selected : destination + step;
+            if (Visible && IsHandleCreated && ProgressBar.MotionAllowed()) {
+                animation.Restart();
+                frames.Start();
+            } else { position = destination; frames.Stop(); animation.Reset(); }
+            Describe();
+            if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+            Invalidate();
+        }
+        private int Wrap(int index) { return (index % names.Count + names.Count) % names.Count; }
+        private void Describe() {
+            AccessibleDescription = names[selected];
+            previous.AccessibleName = names[Wrap(selected - 1)];
+            next.AccessibleName = names[Wrap(selected + 1)];
+            if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
+        }
+        private void Advance() {
+            if (!animation.IsRunning) return;
+            double remaining = Math.Max(0, 1 - animation.Elapsed.TotalMilliseconds / 320.0);
+            position = destination + (start - destination) * remaining * remaining * remaining;
+            if (remaining == 0) { animation.Reset(); frames.Stop(); }
+        }
+        private void LayoutArrows() {
+            if (previous == null || next == null) return;
+            int size = Math.Min(Math.Max(22, Width/11), (int)(42*Ink.LayoutScale));
+            int inset = Math.Max(4, (int)(9*Ink.LayoutScale)), y = (int)(Height*.47f - size/2);
+            previous.SetBounds(inset, y, size, size);
+            next.SetBounds(Math.Max(0, Width - inset - size), y, size, size);
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutArrows(); }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+            if (keyData == Keys.Left || keyData == Keys.Right) {
+                MoveSelection(keyData == Keys.Left ? -1 : 1); return true;
+            }
+            if (initialized && (keyData == Keys.Home || keyData == Keys.End)) {
+                SelectedIndex = keyData == Keys.Home ? 0 : names.Count - 1; return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        private float Spacing { get { return Width * .32f; } }
+        private float FloorY { get { return Math.Max(1, Height - Font.Height*2.8f - 12*Ink.LayoutScale); } }
+        protected override void OnMouseClick(MouseEventArgs e) {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left || !initialized || Spacing <= 0) return;
+            int slot = (int)Math.Round((e.X - Width * .5) / Spacing + position);
+            if (names.Count <= 2 && (slot < 0 || slot >= names.Count)) return;
+            if (Math.Abs(slot - position) <= 1.3) SelectedIndex = Wrap(slot);
+        }
+        protected override void OnPaint(PaintEventArgs e) {
+            base.OnPaint(e);
+            if (!initialized || Width < 12 || Height < Font.Height*4) return;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            DrawStage(g);
+            int center = (int)Math.Round(position);
+            for (int offset = -1; offset <= 1; offset++) {
+                if (offset == 0) continue;
+                if (names.Count <= 2 && (center + offset < 0 || center + offset >= names.Count)) continue;
+                DrawChoice(g, center + offset);
+            }
+            DrawChoice(g, center);
+        }
+        private void DrawStage(Graphics g) {
+            float s = Ink.LayoutScale, w = Width, h = Height, center = w/2, floor = FloorY;
+            if (SystemInformation.HighContrast) { g.Clear(SystemColors.Window); return; }
+            using (LinearGradientBrush backdrop = new LinearGradientBrush(ClientRectangle, Ink.Surface, Ink.Canvas, 90f)) {
+                g.FillRectangle(backdrop, ClientRectangle);
+            }
+            // A soft light behind the full silhouette and a shallow faceted plinth.
+            using (GraphicsPath light = new GraphicsPath()) {
+                light.AddEllipse(center-w*.37f, -floor*.17f, w*.74f, floor*1.34f);
+                using (PathGradientBrush glow = new PathGradientBrush(light)) {
+                    glow.CenterColor = Color.FromArgb(43, Ink.Cyan);
+                    glow.SurroundColors = new[] {Color.FromArgb(0, Ink.Cyan)};
+                    g.FillPath(glow, light);
+                }
+            }
+            float rx = w*.235f, ry = Math.Min(15*s, h*.043f);
+            PointF[] top = { new PointF(center-rx,floor), new PointF(center-rx*.65f,floor-ry),
+                new PointF(center+rx*.65f,floor-ry), new PointF(center+rx,floor),
+                new PointF(center+rx*.65f,floor+ry), new PointF(center-rx*.65f,floor+ry) };
+            using (Brush face = new SolidBrush(Ink.Raised))
+            using (Brush front = new SolidBrush(Ink.Surface))
+            using (Pen rim = new Pen(Color.FromArgb(110, Ink.Cyan), Math.Max(1, s)))
+            using (Pen rail = new Pen(Ink.Line, s))
+            using (Pen accent = new Pen(Ink.Yellow, Math.Max(1, 2*s)))
+            using (Pen corner = new Pen(Ink.Red, Math.Max(1, 2*s))) {
+                // Only a few perspective seams; they stay below the portraits.
+                g.DrawLine(rail, 0, floor, w, floor);
+                foreach (float x in new[] {.08f, .25f, .75f, .92f})
+                    g.DrawLine(rail, center+(w*x-center)*.54f, floor-ry, w*x, floor+ry*2);
+                float depth = Math.Min(7*s, h*.025f);
+                PointF[] band = { top[0],top[5],top[4],top[3],new PointF(top[3].X,top[3].Y+depth),
+                    new PointF(top[4].X,top[4].Y+depth),new PointF(top[5].X,top[5].Y+depth),
+                    new PointF(top[0].X,top[0].Y+depth) };
+                g.FillPolygon(front, band); g.FillPolygon(face, top); g.DrawPolygon(rim, top);
+                g.DrawLine(accent, center-10*s, floor+ry+depth, center+10*s, floor+ry+depth);
+                g.DrawLines(rail, new[] {new PointF(0,h-1),new PointF(w-12*s,h-1),new PointF(w-1,h-12*s)});
+                g.DrawLines(rail, new[] {new PointF(0,15*s),new PointF(15*s,1),new PointF(w-1,1)});
+                g.DrawLine(corner, 1, 15*s, 10*s, 6*s);
+                g.DrawLine(rail, w-14*s,h-1,w-1,h-14*s);
+            }
+        }
+        private void DrawChoice(Graphics g, int slot) {
+            int index = Wrap(slot);
+            float d = (float)(slot - position), distance = Math.Abs(d);
+            float focus = Math.Max(0, 1 - distance);
+            float intensity = Math.Min(1, Math.Max(0, (1.5f - distance) * 2));
+            if (intensity == 0) return;
+            float center = Width * .5f + d * Spacing;
+            float baseline = FloorY - (1-focus)*Height*.105f;
+            float height = (FloorY - 12*Ink.LayoutScale) * (.61f + .39f * focus);
+            if (height <= 0) return;
+            Image image = portraits[index];
+            if (image != null) {
+                float width = height * image.Width / image.Height;
+                float limit = Width * (.18f + .24f * focus);
+                if (width > limit) { height *= limit / width; width = limit; }
+                Rectangle target = Rectangle.Round(new RectangleF(center - width / 2, baseline - height, width, height));
+                float grey = 1 - focus;
+                ColorMatrix colors = new ColorMatrix();
+                // Transform into neutral luminance as each neighbour recedes.
+                colors.Matrix00 = focus + grey * .30f; colors.Matrix01 = colors.Matrix02 = grey * .30f;
+                colors.Matrix11 = focus + grey * .59f; colors.Matrix10 = colors.Matrix12 = grey * .59f;
+                colors.Matrix22 = focus + grey * .11f; colors.Matrix20 = colors.Matrix21 = grey * .11f;
+                colors.Matrix33 = (.36f + .64f * focus) * intensity;
+                using (ImageAttributes attrs = new ImageAttributes()) {
+                    attrs.SetColorMatrix(colors);
+                    attrs.SetWrapMode(WrapMode.TileFlipXY);
+                    g.DrawImage(image, target, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attrs);
+                }
+            }
+            float labelWidth = Width * (.23f + .17f*focus);
+            float labelTop = FloorY + Math.Min(26*Ink.LayoutScale, Height*.078f);
+            Rectangle label = Rectangle.Round(new RectangleF(center - labelWidth/2, labelTop,
+                labelWidth, Math.Max(Font.Height, Height-labelTop-4*Ink.LayoutScale)));
+            Color color = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(
+                (int)(Ink.Muted.R + focus*(Ink.Text.R-Ink.Muted.R)),
+                (int)(Ink.Muted.G + focus*(Ink.Text.G-Ink.Muted.G)),
+                (int)(Ink.Muted.B + focus*(Ink.Text.B-Ink.Muted.B)));
+            TextRenderer.DrawText(g, names[index], Font, label, color,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing) {
+                frames.Dispose();
+                foreach (Image image in portraits) if (image != null) image.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     public class ComboBox : System.Windows.Forms.ComboBox {
         private const int MouseWheelMessage = 0x020A;
+        private const int ScanDuration = 200;
+        private const uint RedrawImmediately = 0x0121; // RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowRect { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ComboInfo {
+            public int Size;
+            public WindowRect Item, Button;
+            public uint ButtonState;
+            public IntPtr Combo, Edit, List;
+        }
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr window, ref ComboInfo info);
+        [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out WindowRect rect);
+        [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
+
+        private sealed class DropDownPlacement : NativeWindow {
+            private const int WindowPositionChanging = 0x0046;
+            private const uint NoMove = 0x0002, NoActivate = 0x0010, ShowWindow = 0x0040, HideWindow = 0x0080;
+            [StructLayout(LayoutKind.Sequential)]
+            private struct WindowPosition {
+                public IntPtr Window, InsertAfter;
+                public int X, Y, Width, Height;
+                public uint Flags;
+            }
+            [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
+            internal bool Positioned { get; private set; }
+            internal void Prepare(IntPtr window) { Positioned = false; AssignHandle(window); }
+
+            protected override void WndProc(ref Message message) {
+                bool placed = false;
+                if (message.Msg == WindowPositionChanging && !IsWindowVisible(Handle)) {
+                    var position = (WindowPosition)Marshal.PtrToStructure(message.LParam, typeof(WindowPosition));
+                    placed = (position.Flags & (NoMove | NoActivate | ShowWindow | HideWindow)) == NoActivate;
+                    if (placed) {
+                        // Show at the coordinates Windows chose, before its slide takes a
+                        // static snapshot and blocks the UI thread. Keep the owner focused.
+                        position.Flags |= ShowWindow;
+                        Marshal.StructureToPtr(position, message.LParam, false);
+                        Positioned = true;
+                    }
+                }
+                base.WndProc(ref message);
+                if (placed && Handle != IntPtr.Zero) ReleaseHandle();
+            }
+        }
+
+        private readonly Stopwatch scanClock = new Stopwatch();
+        private AnimationClock scanFrames;
+        private DropDownPlacement placement;
+        private IntPtr popup;
+        private int popupHeight;
+        private double scanTime;
+
         public ComboBox() {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             SetStyle(ControlStyles.UserPaint, DropDownStyle == ComboBoxStyle.DropDownList);
@@ -213,6 +627,7 @@ namespace Capri.Setup.Cyberpunk {
         }
         private void UpdateItemHeight() { ItemHeight = Math.Max(18, Font.Height + 5); }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); UpdateItemHeight(); }
+        protected override void OnHandleDestroyed(EventArgs e) { StopDropDownScan(); base.OnHandleDestroyed(e); }
         protected override void OnDropDownStyleChanged(EventArgs e) { SetStyle(ControlStyles.UserPaint, DropDownStyle == ComboBoxStyle.DropDownList); Invalidate(); base.OnDropDownStyleChanged(e); }
         protected override void OnSelectedIndexChanged(EventArgs e) { Invalidate(); base.OnSelectedIndexChanged(e); }
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
@@ -224,6 +639,77 @@ namespace Capri.Setup.Cyberpunk {
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnChangeUICues(UICuesEventArgs e) { Invalidate(); base.OnChangeUICues(e); }
+        protected override void OnDropDown(EventArgs e) {
+            StopDropDownScan();
+            var info = new ComboInfo { Size = Marshal.SizeOf(typeof(ComboInfo)) };
+            if (DropDownStyle == ComboBoxStyle.DropDownList && Items.Count > 0 && ProgressBar.MotionAllowed() &&
+                GetComboBoxInfo(Handle, ref info) && info.List != IntPtr.Zero) {
+                // Animate the owner-drawn rows inside the native list. Its input, scroll bar,
+                // placement at screen edges and accessibility tree are available immediately.
+                popup = info.List;
+                if (placement == null) placement = new DropDownPlacement();
+                placement.Prepare(popup);
+                scanTime = 0;
+                scanClock.Restart();
+                if (scanFrames == null) {
+                    scanFrames = new AnimationClock(this);
+                    scanFrames.Tick += AdvanceDropDownScan;
+                }
+                scanFrames.Start();
+            }
+            Invalidate();
+            base.OnDropDown(e);
+        }
+        protected override void OnDropDownClosed(EventArgs e) {
+            StopDropDownScan();
+            Invalidate();
+            base.OnDropDownClosed(e);
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing) StopDropDownScan();
+            base.Dispose(disposing);
+        }
+        private void StopDropDownScan() {
+            scanClock.Reset();
+            if (scanFrames != null) scanFrames.Stop();
+            if (placement != null && placement.Handle != IntPtr.Zero) placement.ReleaseHandle();
+            popup = IntPtr.Zero;
+            popupHeight = 0;
+        }
+        private void AdvanceDropDownScan(object sender, EventArgs e) {
+            WindowRect rect;
+            if (!DroppedDown || !placement.Positioned || !GetClientRect(popup, out rect)) { StopDropDownScan(); return; }
+            popupHeight = rect.Bottom - rect.Top;
+            scanTime = scanClock.Elapsed.TotalMilliseconds;
+            IntPtr list = popup;
+            if (scanTime >= ScanDuration) StopDropDownScan();
+            RedrawWindow(list, IntPtr.Zero, IntPtr.Zero, RedrawImmediately);
+        }
+        private static double EaseScan(double progress) {
+            double remaining = 1 - Math.Max(0, Math.Min(1, progress));
+            return 1 - remaining * remaining * remaining;
+        }
+        private static Color FadeRowText(Color text, Color fill, double amount) {
+            return Color.FromArgb(
+                (int)Math.Round(fill.R + (text.R - fill.R) * amount),
+                (int)Math.Round(fill.G + (text.G - fill.G) * amount),
+                (int)Math.Round(fill.B + (text.B - fill.B) * amount));
+        }
+        private void PaintScanEdge(Graphics graphics, Rectangle row, int height, bool rtl) {
+            float tip = (float)(height * EaseScan(scanTime / 157));
+            if (tip < 1) return;
+            float tail = Math.Max(0, tip - Math.Max(2 * row.Height, height * .28f));
+            float opacity = (float)(Math.Min(1, scanTime / 36) * Math.Min(1, (ScanDuration - scanTime) / 55));
+            int width = Math.Max(1, (int)Math.Round(2 * Ink.Scale(graphics)));
+            float x = rtl ? row.Right - width : row.Left;
+            RectangleF beam = new RectangleF(x, tail, width, tip - tail);
+            RectangleF visible = RectangleF.Intersect(beam, row);
+            if (visible.IsEmpty) return;
+            using (var brush = new LinearGradientBrush(beam, Color.FromArgb(0, Ink.Cyan),
+                Color.FromArgb((int)(220 * opacity), Ink.Cyan), LinearGradientMode.Vertical)) {
+                graphics.FillRectangle(brush, visible);
+            }
+        }
         protected override void OnPaint(PaintEventArgs e) { if (DropDownStyle == ComboBoxStyle.DropDownList) PaintSelection(e.Graphics); base.OnPaint(e); }
         protected override void WndProc(ref Message message) {
             if (message.Msg == MouseWheelMessage && DropDownStyle == ComboBoxStyle.DropDownList) {
@@ -270,10 +756,21 @@ namespace Capri.Setup.Cyberpunk {
             string text = e.Index >= 0 && e.Index < Items.Count ? GetItemText(Items[e.Index]) : Text;
             Rectangle bounds = e.Bounds; int inset = Math.Max(4, (int)(6 * Ink.Scale(e.Graphics)));
             bounds.Inflate(-inset, 0);
-            TextRenderer.DrawText(e.Graphics, text, Font, bounds, Enabled ? (selected ? Ink.Cyan : Ink.Text) : Ink.Disabled, Ink.Flags(this, false, ShowKeyboardCues));
+            Color foreground = Enabled ? (selected ? Ink.Cyan : Ink.Text) : Ink.Disabled;
+            bool rtl = RightToLeft == RightToLeft.Yes;
+            if (scanClock.IsRunning && placement.Positioned && e.Index >= 0 && (e.State & DrawItemState.ComboBoxEdit) == 0) {
+                int height = Math.Max(popupHeight, e.Bounds.Bottom);
+                double row = Math.Max(0, e.Bounds.Top) / (double)Math.Max(1, height - e.Bounds.Height);
+                double reveal = EaseScan((scanTime - 6 - 50 * row) / 136);
+                int offset = (int)Math.Round((1 - reveal) * inset);
+                bounds.Offset(rtl ? offset : -offset, 0);
+                foreground = FadeRowText(foreground, fill, reveal);
+                PaintScanEdge(e.Graphics, e.Bounds, height, rtl);
+            }
+            TextRenderer.DrawText(e.Graphics, text, Font, bounds, foreground, Ink.Flags(this, false, ShowKeyboardCues));
             if (Enabled && ShowFocusCues && (e.State & (DrawItemState.Focus | DrawItemState.ComboBoxEdit)) == DrawItemState.Focus) {
                 int edge = Math.Max(2, (int)(2 * Ink.Scale(e.Graphics)));
-                int x = RightToLeft == RightToLeft.Yes ? e.Bounds.Right - edge : e.Bounds.Left;
+                int x = rtl ? e.Bounds.Right - edge : e.Bounds.Left;
                 using (Brush brush = new SolidBrush(Ink.Cyan)) e.Graphics.FillRectangle(brush, x, e.Bounds.Top, edge, e.Bounds.Height);
             }
             base.OnDrawItem(e);
@@ -289,7 +786,7 @@ namespace Capri.Setup.Cyberpunk {
         private static readonly Color FillEnd = Color.FromArgb(88, 222, 222);
         private readonly Stopwatch sweepClock = new Stopwatch();
         private Bitmap marker;
-        private Timer sweepTimer;
+        private AnimationClock sweepTimer;
         private Form ownerForm;
         private bool animateProgress;
         private bool motionAllowed;
@@ -298,7 +795,7 @@ namespace Capri.Setup.Cyberpunk {
         [DllImport("user32.dll")]
         private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
 
-        private static bool MotionAllowed() {
+        internal static bool MotionAllowed() {
             int animations;
             return !SystemInformation.HighContrast &&
                 SystemParametersInfo(SpiGetClientAreaAnimation, 0, out animations, 0) && animations != 0;
@@ -313,8 +810,10 @@ namespace Capri.Setup.Cyberpunk {
         }
 
         public ProgressBar() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); BackColor = Ink.Surface; ForeColor = Ink.Cyan; }
+        public bool HasMarker { get { return marker != null; } }
         public void SetMarker(string file, Rectangle source) {
             using (Bitmap image = new Bitmap(file)) {
+                if (source.IsEmpty) source = new Rectangle(Point.Empty, image.Size);
                 Bitmap cropped = image.Clone(source, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 if (marker != null) marker.Dispose();
                 marker = cropped;
@@ -378,7 +877,7 @@ namespace Capri.Setup.Cyberpunk {
             if (!motionAllowed) { StopSweep(); return; }
             if (sweepClock.IsRunning) return;
             if (sweepTimer == null) {
-                sweepTimer = new Timer { Interval = 33 };
+                sweepTimer = new AnimationClock(this);
                 sweepTimer.Tick += delegate {
                     UpdateSweep();
                     if (sweepClock.IsRunning) Invalidate(SweepBounds());
@@ -491,10 +990,11 @@ namespace Capri.Setup.Cyberpunk {
     public class Panel : System.Windows.Forms.Panel {
         public string PreviewRole { get; set; }
         public int SidebarDividerY { get; set; }
-        public bool PreviewWelcome { get; set; }
-        private Bitmap welcomeArt;
+        public int StageNumber { get; set; }
+        public int StageCount { get; set; }
+        public Label PageHeading { get; set; }
         private Label question;
-        private Timer revealTimer;
+        private AnimationClock revealTimer;
         private readonly Stopwatch revealClock = new Stopwatch();
         private readonly List<Control> revealAnswers = new List<Control>();
         private Bitmap answerFrame;
@@ -503,7 +1003,7 @@ namespace Capri.Setup.Cyberpunk {
         private IntPtr pageRedrawHandle;
         private Point questionHome;
         private Point questionCenter;
-        private SizeF questionHaloSize;
+        private RectangleF questionInk;
         private float questionReveal = 1f;
         private const int TextFadeDuration = 160;
         private const int ReadingPauseDuration = 150;
@@ -527,11 +1027,6 @@ namespace Capri.Setup.Cyberpunk {
             BackColor = Ink.Canvas;
             QuestionTextOpacity = AnswerRevealOpacity = 1f;
         }
-        public void LoadWelcomeArt(string path) {
-            if (welcomeArt != null || !System.IO.File.Exists(path)) return;
-            try { using (Image source = Image.FromFile(path)) welcomeArt = new Bitmap(source); }
-            catch (ArgumentException) { } catch (System.IO.IOException) { }
-        }
         public void BeginPageUpdate() {
             if (pageUpdateDepth++ == 0 && IsHandleCreated && Visible) {
                 // Native edit controls can repaint immediately while WinForms
@@ -549,7 +1044,7 @@ namespace Capri.Setup.Cyberpunk {
             pageRedrawHandle = IntPtr.Zero;
         }
         public void SetQuestion(Label heading) {
-            StopQuestionReveal(heading != null);
+            FinishQuestionReveal();
             if (question != null && !question.IsDisposed) question.QuestionTitle = false;
             question = heading;
             if (question != null) question.QuestionTitle = true;
@@ -562,18 +1057,19 @@ namespace Capri.Setup.Cyberpunk {
                 ClientSize.Width <= 0 || ClientSize.Height <= 0 ||
                 !SystemParametersInfo(0x1042, 0, out animations, 0) || animations == 0) return;
             CloseDropDowns();
+            // A composite control can contain native windows. Its DrawToBitmap
+            // frame may be incomplete while WinForms is creating or showing them.
+            foreach (Control child in Controls)
+                if (child != question && child.Visible && child.HasChildren) return;
             try { answerFrame = CaptureAnswers(); }
             catch (ArgumentException) { revealAnswers.Clear(); return; }
             catch (ExternalException) { revealAnswers.Clear(); return; }
             questionHome = question.Location;
             questionCenter = new Point(Math.Max(0, (ClientSize.Width - question.Width) / 2),
                 Math.Max(0, (ClientSize.Height - question.Height) / 2));
-            float scale = Ink.LayoutScale;
-            Size title = TextRenderer.MeasureText(question.Text, question.Font,
-                new Size(question.Width, Int32.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            questionHaloSize = new SizeF(Math.Min(ClientSize.Width, title.Width + 100 * scale), title.Height + 80 * scale);
+            questionInk = question.MeasureQuestionInk();
             if (revealTimer == null) {
-                revealTimer = new Timer { Interval = 16 };
+                revealTimer = new AnimationClock(this);
                 revealTimer.Tick += RevealQuestionFrame;
             }
             // WinForms child windows paint opaquely. Fade a snapshot while the
@@ -630,8 +1126,7 @@ namespace Capri.Setup.Cyberpunk {
             question.RevealText = QuestionTextOpacity;
             Invalidate();
         }
-        public void FinishQuestionReveal() { StopQuestionReveal(true); }
-        private void StopQuestionReveal(bool restoreAnswers) {
+        public void FinishQuestionReveal() {
             if (!revealClock.IsRunning) return;
             revealTimer.Stop();
             revealClock.Reset();
@@ -640,15 +1135,14 @@ namespace Capri.Setup.Cyberpunk {
             QuestionBloom = 0f;
             AnswerRevealOffset = 0;
             if (answerFrame != null) { answerFrame.Dispose(); answerFrame = null; }
+            questionInk = RectangleF.Empty;
             SuspendLayout();
             if (question != null && !question.IsDisposed) {
                 question.Location = questionHome;
                 question.RevealText = 1f;
             }
-            if (restoreAnswers) {
-                foreach (Control child in revealAnswers) {
-                    if (!child.IsDisposed && child.Parent == this) child.Show();
-                }
+            foreach (Control child in revealAnswers) {
+                if (!child.IsDisposed && child.Parent == this) child.Show();
             }
             revealAnswers.Clear();
             ResumeLayout(false);
@@ -659,40 +1153,20 @@ namespace Capri.Setup.Cyberpunk {
                 if (wheelTimer != null) { wheelTimer.Dispose(); wheelTimer = null; }
                 if (revealTimer != null) { revealTimer.Dispose(); revealTimer = null; }
                 if (answerFrame != null) { answerFrame.Dispose(); answerFrame = null; }
-                if (welcomeArt != null) { welcomeArt.Dispose(); welcomeArt = null; }
+                questionInk = RectangleF.Empty;
             }
             base.Dispose(disposing);
         }
-        private void PaintWelcomeArt(Graphics graphics, float scale, float opacity) {
-            float top = 180 * scale;
-            foreach (Control child in Controls)
-                if (child is ComboBox) top = Math.Max(top, child.Bottom + 16 * scale);
-            float size = Math.Min(342 * scale, Math.Min(Width - 56 * scale, Height - top - 20 * scale));
-            if (size < 100 * scale) return;
-            float x = (Width - size) / 2f, y = top + (Height - top - size) * .38f;
-            RectangleF art = new RectangleF(x, y, size, size);
-            using (GraphicsPath halo = new GraphicsPath()) {
-                halo.AddEllipse(art);
-                using (PathGradientBrush glow = new PathGradientBrush(halo)) {
-                    glow.CenterColor = Color.FromArgb((int)(58 * opacity), Ink.Cyan);
-                    glow.SurroundColors = new Color[] { Color.Transparent };
-                    graphics.FillPath(glow, halo);
-                }
-            }
-            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            using (ImageAttributes fade = new ImageAttributes()) {
-                fade.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
-                graphics.DrawImage(welcomeArt, Rectangle.Round(art), 0, 0, welcomeArt.Width, welcomeArt.Height, GraphicsUnit.Pixel, fade);
-            }
-        }
         private void PaintQuestionHalo(Graphics graphics) {
             float strength = QuestionBloom * QuestionTextOpacity;
-            if (strength <= 0f) return;
-            float x = question.Left + (question.Width - questionHaloSize.Width) / 2f;
-            float y = question.Top + (question.Height - questionHaloSize.Height) / 2f;
+            if (strength <= 0f || questionInk.IsEmpty) return;
+            RectangleF bounds = questionInk;
+            bounds.Offset(question.Left, question.Top);
+            bounds.Inflate(50f * Ink.LayoutScale, 40f * Ink.LayoutScale);
             using (GraphicsPath shape = new GraphicsPath()) {
-                shape.AddEllipse(x, y, questionHaloSize.Width, questionHaloSize.Height);
+                shape.AddEllipse(bounds);
                 using (PathGradientBrush halo = new PathGradientBrush(shape)) {
+                    halo.CenterPoint = new PointF(bounds.X + bounds.Width/2f, bounds.Y + bounds.Height/2f);
                     halo.InterpolationColors = new ColorBlend {
                         Colors = new Color[] { Color.FromArgb(0, Ink.Cyan), Color.FromArgb((int)(7 * strength), Ink.Cyan),
                             Color.FromArgb((int)(29 * strength), Ink.Cyan), Color.FromArgb((int)(67 * strength), Ink.Cyan) },
@@ -702,14 +1176,21 @@ namespace Capri.Setup.Cyberpunk {
                 }
             }
         }
-        public void CloseDropDowns() {
-            foreach (Control child in Controls) {
+        public void CloseDropDowns() { CloseDropDowns(this); }
+        private static void CloseDropDowns(Control parent) {
+            foreach (Control child in parent.Controls) {
                 ComboBox combo = child as ComboBox;
-                if (combo != null && combo.DroppedDown) combo.DroppedDown = false;
+                if (combo != null && combo.IsHandleCreated && combo.DroppedDown) combo.DroppedDown = false;
+                if (child.HasChildren) CloseDropDowns(child);
             }
         }
+        public void PrepareNativeControls() { PrepareNativeControls(this); }
+        private static void PrepareNativeControls(Control parent) {
+            IntPtr handle = parent.Handle;
+            foreach (Control child in parent.Controls) PrepareNativeControls(child);
+        }
         private readonly Stopwatch wheelClock = new Stopwatch();
-        private Timer wheelTimer;
+        private AnimationClock wheelTimer;
         private double wheelTarget;
         private int wheelOrigin, wheelPosition, wheelDirection;
 
@@ -747,7 +1228,7 @@ namespace Capri.Setup.Cyberpunk {
                 return;
             }
             if (wheelTimer == null) {
-                wheelTimer = new Timer { Interval = 15 };
+                wheelTimer = new AnimationClock(this);
                 wheelTimer.Tick += SmoothWheelFrame;
             }
             wheelClock.Restart();
@@ -786,16 +1267,16 @@ namespace Capri.Setup.Cyberpunk {
             base.OnPaint(e);
             if (capturingAnswerFrame) return;
             Graphics g = e.Graphics; float s = Ink.Scale(g);
-            if (question != null && !question.IsDisposed) {
-                PaintQuestionHalo(g);
+            if (PageHeading != null && !PageHeading.IsDisposed) {
+                if (question != null) PaintQuestionHalo(g);
                 float left = 28 * s, right = Math.Max(left, Width - 28 * s);
-                float y = question.Bottom + 4 * s;
+                float y = PageHeading.Bottom + 4 * s;
                 bool rtl = RightToLeft == RightToLeft.Yes;
                 float edge = rtl ? right : left, direction = rtl ? -1 : 1;
-                float line = (right - left) * questionReveal;
+                float line = (right - left) * (question == null ? 1 : questionReveal);
                 using (Pen subtle = new Pen(Ink.Line, s)) g.DrawLine(subtle, edge, y, edge + direction * line, y);
                 using (Pen accent = new Pen(Ink.Cyan, 2 * s))
-                    g.DrawLine(accent, edge, y, edge + direction * Math.Min(line, 58 * s), y);
+                    g.DrawLine(accent, edge, y, edge + direction * Math.Min(line, 42 * s), y);
             }
             if (PreviewRole == "sidebar") {
                 float dividerY = SidebarDividerY > 0 ? SidebarDividerY : 111 * s;
@@ -804,11 +1285,12 @@ namespace Capri.Setup.Cyberpunk {
                     g.DrawLine(line, 24 * s, dividerY, Width - 24 * s, dividerY);
                 }
                 using (Brush accent = new SolidBrush(Ink.Cyan)) g.FillRectangle(accent, 24 * s, dividerY - s, 30 * s, 2 * s);
-                using (Pen red = new Pen(Ink.Red, 2 * s)) g.DrawLines(red, new PointF[] { new PointF(Width - 29 * s, 13 * s), new PointF(Width - 13 * s, 13 * s), new PointF(Width - 13 * s, 29 * s) });
+                using (Pen bracket = new Pen(Ink.Red, 2 * s)) g.DrawLines(bracket, new PointF[] {
+                    new PointF(Width - 30 * s, 12 * s), new PointF(Width - 12 * s, 12 * s), new PointF(Width - 12 * s, 28 * s) });
                 int lastStepBottom = 0;
                 foreach (Control child in Controls) {
                     Label step = child as Label;
-                    if (step != null && step.PreviewStep) lastStepBottom = Math.Max(lastStepBottom, step.Bottom);
+                    if (step != null && step.PreviewStep && step.Visible) lastStepBottom = Math.Max(lastStepBottom, step.Bottom);
                 }
                 if (Height - 61 * s > lastStepBottom + 12 * s) {
                     using (Pen line = new Pen(Ink.Line, s)) g.DrawLine(line, 24 * s, Height - 61 * s, Width - 24 * s, Height - 61 * s);
@@ -819,28 +1301,20 @@ namespace Capri.Setup.Cyberpunk {
                 }
             } else if (PreviewRole == "footer" || PreviewRole == "budget") {
                 using (Pen line = new Pen(Ink.Line, s)) g.DrawLine(line, 0, 0, Width, 0);
-                using (Pen accent = new Pen(PreviewRole == "footer" ? Ink.Red : Ink.Cyan, s)) g.DrawLine(accent, 28 * s, 0, 75 * s, 0);
-            } else if (PreviewRole == "body" && PreviewWelcome && AnswerRevealOpacity > 0f && welcomeArt != null) {
-                PaintWelcomeArt(g, s, AnswerRevealOpacity);
-            } else if (PreviewRole == "body" && PreviewWelcome && questionReveal >= .75f && Height > 400 * s) {
-                float x = Math.Max(28 * s, Width - 318 * s), y = Math.Max(260 * s, Height - 188 * s);
-                RectangleF frame = new RectangleF(x, y, 270 * s, 126 * s);
-                using (Pen grid = new Pen(Color.FromArgb(23, Ink.Cyan), s)) {
-                    for (int i = 1; i < 9; i++) g.DrawLine(grid, x + i * 30 * s, y, x + i * 30 * s, frame.Bottom);
-                    for (int i = 1; i < 5; i++) g.DrawLine(grid, x, y + i * 25 * s, frame.Right, y + i * 25 * s);
+                if (PreviewRole == "footer" && StageCount > 0) {
+                    float width = (Width - (StageCount - 1) * 2 * s) / StageCount;
+                    using (Brush done = new SolidBrush(Ink.Cyan))
+                    using (Brush current = new SolidBrush(Ink.Red)) {
+                        for (int i = 0; i < StageNumber; i++) {
+                            float x = i * (width + 2 * s);
+                            if (RightToLeft == RightToLeft.Yes) x = Width - width - x;
+                            g.FillRectangle(i == StageNumber - 1 ? current : done, x, 0, width, 2 * s);
+                        }
+                    }
                 }
-                using (GraphicsPath path = Ink.Cut(frame, 22 * s))
-                using (Pen outline = new Pen(Color.FromArgb(80, Ink.Cyan), s)) g.DrawPath(outline, path);
-                using (Pen red = new Pen(Ink.Red, 3 * s)) g.DrawLines(red, new PointF[] {
-                    new PointF(x + 113 * s, y + 31 * s), new PointF(x + 84 * s, y + 31 * s),
-                    new PointF(x + 61 * s, y + 54 * s), new PointF(x + 61 * s, y + 85 * s),
-                    new PointF(x + 113 * s, y + 85 * s)
-                });
-                using (Pen cyan = new Pen(Color.FromArgb(150, Ink.Cyan), s)) {
-                    g.DrawLines(cyan, new PointF[] { new PointF(x + 123 * s, y + 58 * s), new PointF(x + 159 * s, y + 58 * s), new PointF(x + 175 * s, y + 42 * s), new PointF(frame.Right - 17 * s, y + 42 * s) });
-                    g.DrawLines(cyan, new PointF[] { new PointF(x + 136 * s, y + 81 * s), new PointF(x + 186 * s, y + 81 * s), new PointF(x + 197 * s, y + 92 * s), new PointF(frame.Right - 17 * s, y + 92 * s) });
+                if (PreviewRole == "budget") {
+                    using (Pen accent = new Pen(Ink.Cyan, s)) g.DrawLine(accent, 28 * s, 0, 75 * s, 0);
                 }
-                using (Brush red = new SolidBrush(Ink.Red)) g.FillRectangle(red, frame.Right - 33 * s, frame.Top - s, 18 * s, 2 * s);
             }
             if (answerFrame != null && AnswerRevealOpacity > 0f) {
                 using (ImageAttributes opacity = new ImageAttributes()) {
@@ -854,29 +1328,71 @@ namespace Capri.Setup.Cyberpunk {
     }
     public class Label : System.Windows.Forms.Label {
         public bool PreviewStep { get; set; }
+        public bool ActiveStep { get; set; }
+        public bool PreviousStep { get; set; }
         internal bool QuestionTitle { get; set; }
         private float revealText = 1f;
         internal float RevealText { set { if (revealText != value) { revealText = value; Invalidate(); } } }
         public Label() { DoubleBuffered = true; ForeColor = Ink.Text; BackColor = Color.Transparent; }
-        private void PaintQuestion(Graphics graphics) {
+        private void PaintQuestion(Graphics graphics, Color ink) {
             graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            using (StringFormat format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) {
+            using (StringFormat format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center }) {
                 if (RightToLeft == RightToLeft.Yes) format.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
                 RectangleF bounds = ClientRectangle;
-                using (Brush text = new SolidBrush(Color.FromArgb((int)(255 * revealText), ForeColor)))
+                using (Brush text = new SolidBrush(ink))
                     graphics.DrawString(Text, Font, text, bounds, format);
             }
         }
+        // The occupied pixels account for shaping, side bearings, wrapping, RTL and clipping.
+        // Measure once per reveal with the exact foreground painter and device DPI.
+        internal RectangleF MeasureQuestionInk() {
+            int width = ClientSize.Width, height = ClientSize.Height;
+            if (width <= 0 || height <= 0 || String.IsNullOrWhiteSpace(Text)) return RectangleF.Empty;
+            using (Bitmap mask = new Bitmap(width, height, PixelFormat.Format32bppArgb)) {
+                using (Graphics display = CreateGraphics()) mask.SetResolution(display.DpiX, display.DpiY);
+                using (Graphics glyphs = Graphics.FromImage(mask)) PaintQuestion(glyphs, Color.White);
+                BitmapData data = mask.LockBits(ClientRectangle, ImageLockMode.ReadOnly, mask.PixelFormat);
+                try {
+                    byte[] pixels = new byte[data.Stride * height];
+                    Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                    int left = width, right = -1, top = height, bottom = -1;
+                    for (int y = 0; y < height; y++) {
+                        for (int x = 0; x < width; x++) {
+                            if (pixels[y * data.Stride + x * 4 + 3] < 24) continue;
+                            left = Math.Min(left, x); right = Math.Max(right, x);
+                            top = Math.Min(top, y); bottom = y;
+                        }
+                    }
+                    return right >= left ? RectangleF.FromLTRB(left, top, right+1, bottom+1) : RectangleF.Empty;
+                } finally { mask.UnlockBits(data); }
+            }
+        }
         protected override void OnPaint(PaintEventArgs e) {
-            if (QuestionTitle && !SystemInformation.HighContrast) { PaintQuestion(e.Graphics); return; }
+            if (QuestionTitle && !SystemInformation.HighContrast) {
+                PaintQuestion(e.Graphics, Color.FromArgb((int)(255 * revealText), ForeColor)); return;
+            }
             if (PreviewStep) {
                 float s = Ink.Scale(e.Graphics);
-                if (ForeColor.ToArgb() == Ink.Cyan.ToArgb()) {
-                    using (Brush brush = new SolidBrush(Ink.Raised)) e.Graphics.FillRectangle(brush, ClientRectangle);
-                    using (Pen pen = new Pen(Ink.Cyan, 2 * s)) e.Graphics.DrawLine(pen, s, 4 * s, s, Height - 4 * s);
+                bool rtl = RightToLeft == RightToLeft.Yes;
+                int split = Text.IndexOf("  ", StringComparison.Ordinal);
+                if (split < 0) { base.OnPaint(e); return; }
+                int gutter = (int)(34 * s);
+                int gap = (int)(6 * s);
+                Rectangle number = new Rectangle(rtl ? Width - gutter : 0, 0, gutter, Height);
+                Rectangle title = new Rectangle(rtl ? gap : gutter, 0, Math.Max(1, Width - gutter - gap), Height);
+                if (ActiveStep) {
+                    using (GraphicsPath path = Ink.Cut(new RectangleF(0, 0, Width - s, Height - s), 7 * s))
+                    using (Brush fill = new SolidBrush(Ink.Raised))
+                    using (Pen edge = new Pen(Ink.Line, s)) {
+                        e.Graphics.FillPath(fill, path); e.Graphics.DrawPath(edge, path);
+                    }
+                    using (Brush bar = new SolidBrush(Ink.Cyan)) e.Graphics.FillRectangle(bar, rtl ? Width - 3 * s : 0, 0, 3 * s, Height);
                 }
-                Rectangle text = new Rectangle(Padding.Left, Padding.Top, Math.Max(0, Width - Padding.Horizontal), Math.Max(0, Height - Padding.Vertical));
-                TextRenderer.DrawText(e.Graphics, Text, Font, text, ForeColor, Ink.Flags(this, true));
+                using (Font digits = new Font("Consolas", Font.Size, FontStyle.Regular, Font.Unit))
+                    TextRenderer.DrawText(e.Graphics, Text.Substring(0, split), digits, number,
+                        ActiveStep || PreviousStep ? Ink.Cyan : Ink.Muted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(e.Graphics, Text.Substring(split + 2), Font, title, ForeColor, Ink.Flags(this, true));
                 return;
             }
             base.OnPaint(e);

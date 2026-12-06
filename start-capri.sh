@@ -3,12 +3,15 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-  printf 'This preview uses Linux x86-64.\n' >&2
-  exit 1
-fi
+case "$(uname -s):$(uname -m)" in
+  Linux:x86_64 | Linux:aarch64) ;;
+  *)
+    printf 'This preview uses Linux on x86-64 or arm64.\n' >&2
+    exit 1
+    ;;
+esac
 if [[ -z "${DISPLAY:-}" ]]; then
-  printf 'Start Capri from a desktop session with X11 or XWayland.\n' >&2
+  printf 'Start CapriCore from a desktop session with X11 or XWayland.\n' >&2
   exit 1
 fi
 

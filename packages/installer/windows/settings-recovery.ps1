@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
+. (Join-Path $PSScriptRoot 'install-lease.ps1')
 # Only desktop preferences whose readers supply defaults when the file is absent.
 # Never enumerate the profile: it also contains conversations, keys and databases.
 function Reset-CapriDesktopPreferences([string]$Target,[string]$Source,[string]$Version) {
@@ -7,14 +8,8 @@ function Reset-CapriDesktopPreferences([string]$Target,[string]$Source,[string]$
     Assert-CapriNoLinks $identity
     if(-not [IO.File]::Exists($identity)){throw 'Choose an existing Capri installation.'}
     $cache=Join-Path $root '.runtime/installer'
-    $lockFile=Join-Path $cache 'install.lock.json'
-    Assert-CapriNoLinks $lockFile
-    [IO.Directory]::CreateDirectory($cache)|Out-Null
-    # Same lock name and PID format as the updater. Windows releases it even if Setup exits.
-    $lock=[IO.FileStream]::new($lockFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read,4096,[IO.FileOptions]::DeleteOnClose)
+    $lease=Enter-CapriInstallLease $cache
     try {
-        $record=[Text.Encoding]::UTF8.GetBytes((@{pid=$PID;id=[Guid]::NewGuid().ToString()}|ConvertTo-Json -Compress))
-        $lock.Write($record,0,$record.Length);$lock.Flush($true)
         foreach($service in @('desktop','capri')){
             $marker=Join-Path $root ('data/run/'+$service+'.json')
             Assert-CapriNoLinks $marker
@@ -47,5 +42,5 @@ function Reset-CapriDesktopPreferences([string]$Target,[string]$Source,[string]$
             throw
         }
         return $backup
-    }finally{$lock.Dispose()}
+    }finally{Remove-CapriInstallLease $lease.directory $lease.owner}
 }

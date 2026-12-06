@@ -8,11 +8,14 @@ import sys
 import tempfile
 import threading
 import time
+from functools import partial
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
+
+from integrations.voice_runtime.catalog import selected_voice
 
 
 class VoiceCancelled(RuntimeError):
@@ -41,6 +44,7 @@ class VoiceShutdownTests(unittest.TestCase):
         self.force_finish = threading.Event()
         self.block_warmup = False
         self.created = 0
+        self.voice_config = None
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
@@ -52,6 +56,9 @@ class VoiceShutdownTests(unittest.TestCase):
 
             def __init__(self, config):
                 fixture.created += 1
+                fixture.voice_config = config.copy()
+                if config.get('characterId') == 'johnny':
+                    self.profile = {'id': 'johnny-ru-v1'}
 
             def prepare(self, _language, cancelled):
                 check_cancelled(cancelled)
@@ -77,7 +84,7 @@ class VoiceShutdownTests(unittest.TestCase):
             'integrations.multilingual': module(LANGUAGES={'en': {'speech': True}}, MissingSpeechModel=type('MissingSpeechModel', (Exception,), {})),
             'integrations.voice_runtime.inference': module(VoiceCancelled=VoiceCancelled, check_cancelled=check_cancelled),
             'integrations.voice_runtime.failure': module(inference_failure=lambda _: {}),
-            'integrations.voice_runtime.catalog': module(selected_voice=lambda _: {'backend': 'qwen3-tts'}),
+            'integrations.voice_runtime.catalog': module(selected_voice=lambda _, **kwargs: {'backend': 'qwen3-tts'}),
         }
         source = Path(os.environ.get('CAPRI_VOICE_SERVER_TEST_SOURCE', Path(__file__).resolve().parents[1] / 'integrations/voice_runtime/server.py'))
         spec = importlib.util.spec_from_file_location('integrations.voice_runtime.lifecycle_fixture', source)
@@ -87,10 +94,10 @@ class VoiceShutdownTests(unittest.TestCase):
         self.errors = []
         self.thread = None
 
-    def start(self):
+    def start(self, language='en'):
         def run():
             try:
-                self.server.serve()
+                self.server.serve(language)
             except Exception as error:
                 self.errors.append(error)
         self.thread = threading.Thread(target=run, daemon=True)
@@ -130,19 +137,53 @@ class VoiceShutdownTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
         self.assertFalse((self.root / 'data/run/voice-startup-error.json').exists())
 
-    def test_shutdown_cancels_anonymous_authenticated_generation(self):
-        self.start()
+    def wait_for_health(self):
         deadline = time.monotonic() + 3
         while True:
             try:
-                status, _ = self.request('/health')
+                status, response = self.request('/health')
                 if status == 200:
-                    break
+                    return json.loads(response)
             except (OSError, TimeoutError):
                 pass
+            if self.errors:
+                raise self.errors[0]
             if time.monotonic() >= deadline:
                 self.fail('Owned voice fixture did not become ready')
             time.sleep(.02)
+
+    def test_johnny_russian_automatic_starts_on_cpu_qwen_independently_of_capri_selection(self):
+        (self.root / 'config').mkdir()
+        (self.root / 'config/tts-catalog.json').write_text(json.dumps({'models': [
+            {'id': 'chatterbox-multilingual-v3', 'backend': 'chatterbox-multilingual-v3', 'languages': ['ru']},
+            {'id': 'qwen3-tts-1.7b-capri-ru', 'backend': 'qwen3-tts', 'languages': ['ru']},
+        ]}), encoding='utf-8')
+        selections = self.root / 'data/speech'
+        selections.mkdir()
+        (selections / 'voice-selections.json').write_text(json.dumps({
+            'schemaVersion': 1, 'languages': {'ru': 'chatterbox-multilingual-v3'},
+        }), encoding='utf-8')
+        self.server.selected_voice = partial(selected_voice, root=self.root)
+        self.server.LANGUAGES = {'ru': {'speech': True}}
+        self.server.settings = lambda: {
+            'port': self.port, 'engine': 'fixture', 'characterId': 'johnny', 'computeDevice': 'cuda:0',
+        }
+        with patch.dict(os.environ, {'CAPRI_VOICE_COMPUTE_DEVICE': 'auto',
+                                    'CAPRI_CHARACTER_VOICE_BINDING': 'johnny-ru-fixture'}), \
+             patch('integrations.voice_runtime.compatibility.require_cuda',
+                   side_effect=RuntimeError('GPU compute is unavailable in the CPU Qwen runtime')) as cuda:
+            self.start('ru')
+            health = self.wait_for_health()
+            self.assertEqual(health['profile'], 'johnny-ru-v1')
+            self.assertEqual(health['voiceBinding'], 'johnny-ru-fixture')
+            self.assertNotIn('adapterSha256', health)
+            cuda.assert_not_called()
+        self.assertEqual(self.voice_config['computeDevice'], 'cpu')
+        self.assertTrue(self.voice_config['qwenGpuAutomatic'])
+
+    def test_shutdown_cancels_anonymous_authenticated_generation(self):
+        self.start()
+        self.wait_for_health()
         replies = []
         generation = threading.Thread(target=lambda: replies.append(self.request('/synthesize', {'text': 'block'})), daemon=True)
         generation.start()

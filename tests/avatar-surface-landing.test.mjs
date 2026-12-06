@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   ambientSurfaceClip,
   nextSurfaceActions,
@@ -9,10 +9,11 @@ import {
 import { desktopAvatarCommand } from '../apps/desktop/desktop-avatar-commands.mjs';
 import { createScreenInteractionClip } from '../apps/desktop/renderer/screen-interaction-motion.mjs';
 import celBounds from '../assets/default/hanging-cels/geometry.json' with { type: 'json' };
+import { needsArtwork } from './artwork.mjs';
 
-const art = JSON.parse(
-  readFileSync(new URL('../assets/capri/sprites/poses-v2/runtime-poses.json', import.meta.url)),
-);
+const poses = new URL('../assets/capri/sprites/poses-v2/runtime-poses.json', import.meta.url);
+const skip = needsArtwork('assets/capri/sprites/poses-v2/runtime-poses.json');
+const art = existsSync(poses) ? JSON.parse(readFileSync(poses)) : { sprites: [] };
 const frames = new Map(art.sprites.map((frame) => [frame.id, frame]));
 const options = {
   area: { x: -1600, y: 0, width: 1600, height: 900 },
@@ -30,34 +31,42 @@ function field(y) {
   };
 }
 
-test('a search bar supports a seated search or a lower-rim grip at the actual global contact', () => {
-  for (const [y, id, contactY] of [
-    [320, 'bar-search', 320],
-    [40, 'bar-search-below', 72],
-  ]) {
-    const p = surfaceLanding(field(y), 'search', options);
-    assert.equal(p.clipId, id);
-    assert.deepEqual(p.point, { x: -935, y: contactY });
-    assert.ok(createScreenInteractionClip(id, { frameId: p.frame.id }).durationMs > 0);
-  }
-  assert.equal(surfaceLanding(field(40), 'window-perch', options), null);
-  const windowTop = { ...field(340), kind: 'window-top' };
-  assert.equal(surfaceLanding(windowTop, 'lean', options).clipId, 'ledge-lean');
-  assert.equal(surfaceLanding(field(320), 'field-lean', options).clipId, 'ledge-lean');
-});
+test(
+  'a search bar supports a seated search or a lower-rim grip at the actual global contact',
+  { skip },
+  () => {
+    for (const [y, id, contactY] of [
+      [320, 'bar-search', 320],
+      [40, 'bar-search-below', 72],
+    ]) {
+      const p = surfaceLanding(field(y), 'search', options);
+      assert.equal(p.clipId, id);
+      assert.deepEqual(p.point, { x: -935, y: contactY });
+      assert.ok(createScreenInteractionClip(id, { frameId: p.frame.id }).durationMs > 0);
+    }
+    assert.equal(surfaceLanding(field(40), 'window-perch', options), null);
+    const windowTop = { ...field(340), kind: 'window-top' };
+    assert.equal(surfaceLanding(windowTop, 'lean', options).clipId, 'ledge-lean');
+    assert.equal(surfaceLanding(field(320), 'field-lean', options).clipId, 'ledge-lean');
+  },
+);
 
-test('fitting a sprite does not move the grip to an unverified part of a search field', () => {
-  const target = {
-    ...field(350),
-    bounds: { x: -350, y: 350, width: 350, height: 32 },
-    point: { x: -4, y: 366 },
-  };
-  assert.equal(surfaceLanding(target, 'search', options), null);
-  target.point.x = -160;
-  assert.equal(surfaceLanding(target, 'search', options).point.x, -160);
-});
+test(
+  'fitting a sprite does not move the grip to an unverified part of a search field',
+  { skip },
+  () => {
+    const target = {
+      ...field(350),
+      bounds: { x: -350, y: 350, width: 350, height: 32 },
+      point: { x: -4, y: 366 },
+    };
+    assert.equal(surfaceLanding(target, 'search', options), null);
+    target.point.x = -160;
+    assert.equal(surfaceLanding(target, 'search', options).point.x, -160);
+  },
+);
 
-test('redrawn gestures retain the grip and reserve room for the entire drawing', () => {
+test('redrawn gestures retain the grip and reserve room for the entire drawing', { skip }, () => {
   const area = options.area;
   const top = {
     kind: 'desktop-edge',
@@ -91,44 +100,52 @@ test('redrawn gestures retain the grip and reserve room for the entire drawing',
   );
 });
 
-test('reading, tapping and peeking use a valid clip on either side of the surface', () => {
-  for (const [action, kind, seated, hanging] of [
-    ['read', 'search-field', 'bar-read', 'bar-read-below'],
-    ['tap', 'search-field', 'bar-tap', 'bar-tap-below'],
-    ['peek', 'window-top', 'ledge-peek', 'ledge-peek-below'],
-  ]) {
-    for (const [y, clip] of [
-      [350, seated],
-      [12, hanging],
+test(
+  'reading, tapping and peeking use a valid clip on either side of the surface',
+  { skip },
+  () => {
+    for (const [action, kind, seated, hanging] of [
+      ['read', 'search-field', 'bar-read', 'bar-read-below'],
+      ['tap', 'search-field', 'bar-tap', 'bar-tap-below'],
+      ['peek', 'window-top', 'ledge-peek', 'ledge-peek-below'],
     ]) {
-      const target = { ...field(y), kind };
-      const plan = surfaceLanding(target, action, options);
-      assert.equal(plan.clipId, clip);
-      assert.ok(createScreenInteractionClip(clip, { frameId: plan.frame.id, side: plan.side }));
-      assert.equal(
-        surfaceLanding(
-          { ...target, kind: kind === 'window-top' ? 'search-field' : 'window-top' },
-          action,
-          options,
-        ),
-        null,
-      );
+      for (const [y, clip] of [
+        [350, seated],
+        [12, hanging],
+      ]) {
+        const target = { ...field(y), kind };
+        const plan = surfaceLanding(target, action, options);
+        assert.equal(plan.clipId, clip);
+        assert.ok(createScreenInteractionClip(clip, { frameId: plan.frame.id, side: plan.side }));
+        assert.equal(
+          surfaceLanding(
+            { ...target, kind: kind === 'window-top' ? 'search-field' : 'window-top' },
+            action,
+            options,
+          ),
+          null,
+        );
+      }
     }
-  }
-});
+  },
+);
 
-test('roaming varies its preferred action and finds a valid clip for the available surface', () => {
-  for (const kind of ['search-field', 'window-top']) {
-    const target = { ...field(350), kind };
-    const first = nextSurfaceActions(undefined, () => 0).find((candidate) =>
-      surfaceLanding(target, candidate, options),
-    );
-    const second = nextSurfaceActions(first, () => 0.8).find((candidate) =>
-      surfaceLanding(target, candidate, options),
-    );
-    assert.ok(first && second && second !== first);
-  }
-});
+test(
+  'roaming varies its preferred action and finds a valid clip for the available surface',
+  { skip },
+  () => {
+    for (const kind of ['search-field', 'window-top']) {
+      const target = { ...field(350), kind };
+      const first = nextSurfaceActions(undefined, () => 0).find((candidate) =>
+        surfaceLanding(target, candidate, options),
+      );
+      const second = nextSurfaceActions(first, () => 0.8).find((candidate) =>
+        surfaceLanding(target, candidate, options),
+      );
+      assert.ok(first && second && second !== first);
+    }
+  },
+);
 
 test('ambient performances match the actual pose and skip the immediately previous clip', () => {
   for (const frameId of ['pose-ceiling', 'pose-sit-edge', 'pose-dock-left', 'pose-dock-right']) {

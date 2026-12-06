@@ -53,6 +53,11 @@ test('voice skills preserve the existing output and speech settings entry points
   voice.output.turn({ type: 'turn.preface', turnId, text });
   voice.output.turn({ type: 'turn.delta', turnId, text });
   voice.output.turn({ type: 'turn.completed', turnId, assistant: { text } });
+  voice.output.turn({
+    type: 'turn.completed',
+    turnId,
+    assistant: { id: 'stored-reply', status: 'complete', text },
+  });
   voice.output.turn({ type: 'turn.cancelled', turnId });
   voice.output.turn({ type: 'turn.failed', turnId });
   assert.deepEqual(turns, [
@@ -60,6 +65,7 @@ test('voice skills preserve the existing output and speech settings entry points
     { type: 'turn.preface', turnId, text },
     { type: 'turn.delta', turnId, text },
     { type: 'turn.completed', turnId },
+    { type: 'turn.completed', turnId, replyId: 'stored-reply' },
     { type: 'turn.cancelled', turnId },
     { type: 'turn.failed', turnId },
   ]);

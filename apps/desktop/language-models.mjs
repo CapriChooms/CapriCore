@@ -9,38 +9,73 @@ import detector from '../../config/asr-vad-upstream.json' with { type: 'json' };
 import candidates from '../../config/multilingual-candidates.json' with { type: 'json' };
 import multilingual from '../../config/multilingual-runtime.json' with { type: 'json' };
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
+import {
+  characterVoiceRemoved,
+  installedCharacterVoice,
+  johnnyVoiceModel,
+} from '../../packages/characters/src/voice-binding.mjs';
 import { asrPython, asrSitePackages } from './asr-worker.mjs';
 import {
   selectedVoiceModel,
+  selectedJohnnyVoiceModel,
   voicePython,
   qwenVoiceFilesInstalled,
+  companionProfileDirectory,
+  voiceModelSupportedOnPlatform,
 } from './voice-catalog-service.mjs';
-import {
-  readVoiceSettings,
-  readTrainingSettings,
-} from '../../packages/runtime/src/voice-settings.mjs';
+import { readTrainingSettings } from '../../packages/runtime/src/voice-settings.mjs';
 
 export const ENGLISH_VOICE_SETUP_MESSAGE =
   'English voice is not installed. Open Languages and choose Install and enable. Capri downloads and installs everything automatically.';
 
 /** Cheap installation preflight; the Python backend still verifies file hashes before use. */
-export function speechModelsInstalled(root, language) {
+export function speechModelsInstalled(
+  root,
+  language,
+  characterId = 'capri',
+  platform = process.platform,
+  modelId,
+) {
   if (language === 'off' || !LANGUAGE_PACKS.some((p) => p.id === language && p.speechReady))
     return false;
   try {
-    const model = selectedVoiceModel(root, language);
+    const johnny = characterId === 'johnny';
+    if (!johnny && characterId !== 'capri') return false;
+    const model = johnny
+      ? modelId === undefined
+        ? selectedJohnnyVoiceModel(root, language)
+        : johnnyVoiceModel(language, modelId)
+      : selectedVoiceModel(root, language, root, platform);
+    if (!model || !voiceModelSupportedOnPlatform(model, platform)) return false;
     if (model.backend === 'breeze-tts')
       return Boolean(installedBreezeTts(root) && loadBreezeProfile(root));
-    if (model.backend === LINUX_SYSTEM_VOICE.backend) return Boolean(linuxSystemVoiceExecutable());
-    const voice = readVoiceSettings(root);
-    const folder = path.resolve(root, voice.profileDir);
+    if (model.backend === LINUX_SYSTEM_VOICE.backend)
+      return Boolean(linuxSystemVoiceExecutable(platform));
+    if (model.voiceIdentity === 'standard')
+      return existsSync(voicePython(root, model, platform)) &&
+        [multilingual.tts, multilingual['tts-stock'], multilingual.chinese].every(({ directory, files }) =>
+          files.every(({ file, bytes }) => {
+            const info = statSync(path.join(root, directory, file));
+            return info.isFile() && info.size === bytes;
+          }),
+        );
+    const folder = johnny
+      ? installedCharacterVoice(root, `johnny-${language}-v1`, { verifyBytes: false })?.root
+      : companionProfileDirectory(root);
+    if (!folder) return false;
+    if (
+      !johnny &&
+      characterVoiceRemoved(root, model.id) &&
+      (model.id !== 'chatterbox-turbo' || !path.basename(folder).startsWith('capri-trained-'))
+    )
+      return false;
     if (
       !folder.startsWith(path.resolve(root) + path.sep) ||
       !existsSync(path.join(folder, 'voice-profile.json')) ||
-      !existsSync(voicePython(root, model))
+      !existsSync(voicePython(root, model, platform))
     )
       return false;
-    if (model.backend === 'qwen3-tts') return qwenVoiceFilesInstalled(root, root, model);
+    if (model.backend === 'qwen3-tts') return qwenVoiceFilesInstalled(root, root, model, characterId);
     if (model.backend === 'chatterbox-turbo') {
       const profile = JSON.parse(readFileSync(path.join(folder, 'voice-profile.json'), 'utf8'));
       const reference = profile.references?.neutral?.file;

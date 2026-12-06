@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -482,23 +482,25 @@ try {
       ).id,
   );
   const wait = async (condition, message) => {
-    for (let i = 0; i < 100; i++) {
+    const deadline = performance.now() + 10000;
+    do {
       if (await condition()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error(message);
+    } while (performance.now() < deadline);
+    if (!(await condition())) throw new Error(message);
   };
   const crash = (id) =>
     application.evaluate(({ BrowserWindow }, id) => {
-      BrowserWindow.fromId(id).webContents.forcefullyCrashRenderer();
+      BrowserWindow.getAllWindows().find((view) => view.id === id).webContents.forcefullyCrashRenderer();
     }, id);
   const ready = () =>
     application.evaluate(async ({ BrowserWindow }, id) => {
-      const owner = BrowserWindow.fromId(id);
+      const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
       if (!owner?.isVisible() || owner.webContents.isCrashed()) return false;
-      return owner.webContents
-        .executeJavaScript("document.body.dataset.phase === 'ready'")
-        .catch(() => false);
+      const phase = await owner.webContents
+        .executeJavaScript('document.body.dataset.phase')
+        .catch(() => null);
+      return phase === 'ready';
     }, ownerId);
   const settingsId = () =>
     application.evaluate(
@@ -511,7 +513,10 @@ try {
   await crash(firstSettingsId);
   await wait(
     () =>
-      application.evaluate(({ BrowserWindow }, id) => !BrowserWindow.fromId(id), firstSettingsId),
+      application.evaluate(
+        ({ BrowserWindow }, id) => !BrowserWindow.getAllWindows().some((view) => view.id === id),
+        firstSettingsId,
+      ),
     'Crashed Settings window was not removed',
   );
   await wait(ready, 'Settings failure interrupted the companion');
@@ -526,10 +531,10 @@ try {
     document.getElementById('notice-message').textContent.includes('Settings closed unexpectedly'),
   );
   await application.evaluate(
-    ({ BrowserWindow }, id) =>
-      BrowserWindow.fromId(id).webContents.executeJavaScript(
-        "window.capri.openSettings('general')",
-      ),
+    ({ BrowserWindow }, id) => {
+      const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
+      return owner.webContents.executeJavaScript("window.capri.openSettings('general')");
+    },
     ownerId,
   );
   await wait(
@@ -547,7 +552,7 @@ try {
   await wait(
     () =>
       application.evaluate(({ BrowserWindow }, id) => {
-        const owner = BrowserWindow.fromId(id);
+        const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
         return owner && owner.webContents.isCrashed() && !owner.isVisible();
       }, ownerId),
     'A repeated crash should wait for an explicit tray request',
@@ -556,8 +561,10 @@ try {
   await wait(ready, 'Explicit restore did not recover the companion');
   const evaluateRecovered = (code) =>
     application.evaluate(
-      ({ BrowserWindow }, { id, code }) =>
-        BrowserWindow.fromId(id).webContents.executeJavaScript(code),
+      ({ BrowserWindow }, { id, code }) => {
+        const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
+        return owner.webContents.executeJavaScript(code);
+      },
       { id: ownerId, code },
     );
   await evaluateRecovered('void (window.pendingQuit = window.capri.quit())');

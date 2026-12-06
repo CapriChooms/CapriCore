@@ -93,8 +93,8 @@ test('the Steam store resolver checks app ID and matches the exact title without
     return new Response(
       query === 'portal 2'
         ? reply('Portal 2', '999', '9999') +
-          reply('Portal 2 Soundtrack', '101') +
-          reply('Portal 2', '620')
+            reply('Portal 2 Soundtrack', '101') +
+            reply('Portal 2', '620')
         : '',
     );
   });

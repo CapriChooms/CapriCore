@@ -45,9 +45,9 @@ function drawCharacter(context, image, x, y, width, height, motion) {
   context.restore();
 }
 
-export function cameraPoseMotion(id, now = Date.now()) {
-  const segments = avatarPoseSegments(id);
-  return segments.length ? { segments, now, key: `${id}:${Math.floor(now / (1000 / 12))}` } : null;
+export function cameraPoseMotion(id, now = Date.now(), characterRig = 'capri') {
+  const segments = avatarPoseSegments(id, characterRig);
+  return segments.length ? { segments, now, key: `${characterRig}:${id}:${Math.floor(now / (1000 / 12))}` } : null;
 }
 
 export function cameraI420(rgba, pixels, width, height) {

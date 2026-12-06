@@ -77,8 +77,8 @@ function processName(name) {
 export function initiativeAppExcluded(settings, foregroundName) {
   return Boolean(
     settings.appExclusionsEnabled &&
-      foregroundName &&
-      settings.excludedApps.includes(processName(foregroundName)),
+    foregroundName &&
+    settings.excludedApps.includes(processName(foregroundName)),
   );
 }
 

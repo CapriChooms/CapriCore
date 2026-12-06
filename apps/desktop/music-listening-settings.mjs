@@ -23,9 +23,19 @@ export function musicTempoReady(value) {
 export function musicAnimationReady(value) {
   return Boolean(
     value?.enabled === true &&
-      value.hearingMusic === true &&
-      value.settings?.enabled !== false &&
-      musicTempoReady(value),
+    value.hearingMusic === true &&
+    value.settings?.enabled !== false &&
+    musicTempoReady(value),
+  );
+}
+
+/** Johnny can play a calm, beatless track at the clip's natural pace. */
+export function guitarMusicActive(value) {
+  const preferences = value?.settings ?? value;
+  return Boolean(
+    value?.enabled === true && value.hearingMusic === true &&
+    preferences.enabled !== false && preferences.motion !== false &&
+    (value.musicMood === 'calm' || value.musicMood === 'active' || musicTempoReady(value)),
   );
 }
 

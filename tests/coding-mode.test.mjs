@@ -322,9 +322,13 @@ test('monitor reports saved paths, skips ignores and stops on revoking the proje
   const { workspace, service } = fixture(t, { onProjectChange: (state) => updates.push(state) });
   mkdirSync(path.join(workspace, 'dist'));
   writeFileSync(path.join(workspace, '.gitignore'), '*.tmp\n');
+  const source = path.join(workspace, 'source.js');
+  writeFileSync(source, 'before monitoring');
   assert.equal(service.setMonitoring(true).watching, true);
-  const waitFor = async (kind) => {
-    for (let attempt = 0; attempt < 60; attempt++) {
+  const waitFor = async (kind, save) => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      // FSEvents can still be registering the recursive watch after fs.watch returns.
+      if (attempt % 6 === 0) save?.(attempt);
       const state = await service.execute({ action: 'changes' });
       if (state.changes.some((entry) => entry.path === 'source.js' && entry.kind === kind))
         return state;
@@ -335,14 +339,13 @@ test('monitor reports saved paths, skips ignores and stops on revoking the proje
   writeFileSync(path.join(workspace, '.env'), 'private source');
   writeFileSync(path.join(workspace, 'dist/bundle.js'), 'large bundle');
   writeFileSync(path.join(workspace, 'scratch.tmp'), 'ignored');
-  writeFileSync(path.join(workspace, 'source.js'), 'local edit');
-  const changed = await waitFor('changed');
+  const changed = await waitFor('changed', (attempt) => writeFileSync(source, 'local edit ' + attempt));
   assert.deepEqual(
     changed.changes.map(({ path }) => path),
     ['source.js'],
   );
   assert.equal(Object.hasOwn(changed.changes[0], 'text'), false);
-  unlinkSync(path.join(workspace, 'source.js'));
+  unlinkSync(source);
   const removed = await waitFor('removed');
   assert.ok(removed.revision > changed.revision);
   service.save({ workspace: '', editor: null, tasks: [] });

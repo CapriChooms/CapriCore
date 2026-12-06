@@ -10,6 +10,7 @@ import {
   MIN_COMPANION_CONTEXT,
   validateContextChoice,
   contextChoicesFor,
+  isQwen4Model,
 } from '../config/context-policy.mjs';
 import { validateImportedProfile } from './imported-model.mjs';
 import { cpuExecutionProfile } from './cpu-execution.mjs';
@@ -32,7 +33,11 @@ export function profileOverrides(profile) {
 }
 
 export function modelProfileContext(current, profile) {
-  const choices = contextChoicesFor({ model: profile.alias, modelContextLimit: profile.contextLimit });
+  if (isQwen4Model(profile.alias) && current.model !== profile.alias) return profile.contextTokens;
+  const choices = contextChoicesFor({
+    model: profile.alias,
+    modelContextLimit: profile.contextLimit,
+  });
   const available =
     !current.experimentalContext &&
     choices[0] === EXPERIMENTAL_COMPANION_CONTEXT &&

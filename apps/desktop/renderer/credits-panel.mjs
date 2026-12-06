@@ -90,7 +90,7 @@ function registryData(value) {
 }
 
 export class CreditsPanel {
-  constructor({ ui, openProfile }) {
+  constructor({ ui, openProfile, panel }) {
     this.ui = ui;
     this.openProfile = openProfile;
     this.loaded = false;
@@ -108,71 +108,7 @@ export class CreditsPanel {
     this.rayMotion.addEventListener('change', () => this.paintTeamRays());
     this.rayColors.addEventListener('change', () => this.paintTeamRays());
     this.rayResize = new ResizeObserver(() => this.paintTeamRays());
-    this.panel = document.createElement('section');
-    this.panel.id = 'credits-panel';
-    this.panel.className = 'preferences-panel';
-    this.panel.hidden = true;
-    this.panel.dataset.panelCut = '12';
-    this.panel.dataset.hitRegion = '';
-    this.panel.setAttribute('aria-labelledby', 'credits-title');
-    this.panel.innerHTML = `
-      <h2 id="credits-title">Credits</h2>
-      <div class="preferences-content credits-content">
-        <header class="settings-card credits-hero">
-          <div class="credits-emblem" aria-hidden="true" data-untranslated>
-            <svg viewBox="0 0 52 52" fill="none"><path d="M36 12H20l-9 9v18h25l6-6H21V23l5-5h10" /><path d="M32 25h10v10" /></svg>
-          </div>
-          <div class="credits-heading-copy">
-          <h3>Hall of Fame</h3>
-          <p class="credits-hero-description" data-inline-help>The people who bring Capri to life.</p>
-          </div>
-        </header>
-
-        <section class="settings-card credits-team-section" aria-labelledby="credits-team-title">
-          <h3 id="credits-team-title">The team</h3>
-          <ul id="credits-team" class="credits-team"></ul>
-        </section>
-
-        <div class="credits-future-grid">
-            <section class="settings-card credits-future-card" aria-labelledby="credits-major-title">
-              <div class="credits-reserved-icon" aria-hidden="true" data-untranslated>◇</div>
-              <h3 id="credits-major-title">Major supporters</h3>
-              <ul id="credits-major-supporters" class="credits-reserved-list">
-                <li><span>Reserved</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>01</span></li>
-                <li><span>Reserved</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>02</span></li>
-                <li><span>Reserved</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>03</span></li>
-              </ul>
-            </section>
-            <section class="settings-card credits-future-card" aria-labelledby="credits-helpers-title">
-              <div class="credits-reserved-icon" aria-hidden="true" data-untranslated>+</div>
-              <h3 id="credits-helpers-title">Community helpers</h3>
-              <ul id="credits-community-helpers" class="credits-reserved-list">
-                <li><span>Pending</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>01</span></li>
-                <li><span>Pending</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>02</span></li>
-                <li><span>Pending</span><span class="credits-reserved-index" aria-hidden="true" data-untranslated>03</span></li>
-              </ul>
-            </section>
-        </div>
-
-        <section class="settings-card credits-supporters-section" aria-labelledby="credits-supporters-title">
-          <h3 id="credits-supporters-title">Early access supporters</h3>
-          <div class="credits-roster-toolbar">
-            <div class="credits-count"><strong id="credits-count" data-untranslated>—</strong><span>Supporters</span></div>
-            <div id="credits-search-field" class="credits-search-field" hidden>
-              <label for="credits-search">Find a nickname</label>
-              <input id="credits-search" type="search" maxlength="39" autocomplete="off" spellcheck="false" aria-controls="credits-supporters">
-            </div>
-          </div>
-          <div id="credits-list-state" class="credits-list-state" role="status" aria-live="polite" aria-atomic="true">
-            <span class="credits-state-light" aria-hidden="true" data-untranslated></span>
-            <p id="credits-status" data-inline-help>Loading supporter list…</p>
-          </div>
-          <button id="credits-retry" class="credits-retry" type="button" hidden>Try again</button>
-          <p id="credits-no-matches" class="credits-no-matches" role="status" aria-live="polite" hidden data-inline-help>No matching nicknames.</p>
-          <ul id="credits-supporters" class="credits-supporters" hidden></ul>
-        </section>
-      </div>`;
-    document.getElementById('settings-forms').append(this.panel);
+    this.panel = panel;
     this.get = (id) => this.panel.querySelector('#credits-' + id);
     const root = document.getElementById('companion');
     this.motionObserver =
@@ -191,7 +127,7 @@ export class CreditsPanel {
     this.renderTeam();
     this.get('retry').addEventListener('click', () => this.open({ retry: true }));
     this.get('search').addEventListener('input', () => this.filterSupporters());
-    this.ui.apply(this.ui.language);
+    this.ui.apply(this.ui.language, this.panel);
   }
 
   setVisible(visible) {
@@ -273,8 +209,11 @@ export class CreditsPanel {
         label.href = member.github;
         label.target = '_blank';
         label.rel = 'noopener noreferrer';
+        label.draggable = false;
         label.addEventListener('click', (event) => {
           event.preventDefault();
+          const selection = document.getSelection();
+          if (selection && !selection.isCollapsed && selection.containsNode(label, true)) return;
           this.openProfile('credits:' + member.name);
         });
       }

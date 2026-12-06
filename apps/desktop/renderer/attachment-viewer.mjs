@@ -72,7 +72,7 @@ function show(value) {
     } else if (key === 'fit') fit.textContent = label;
     else if (key === 'actual') actual.textContent = label;
     else if (key === 'unavailable') unavailable.textContent = label;
-    else document.title = `Capri · ${label}`;
+    else document.title = `CapriCore · ${label}`;
   }
   title.textContent = text(value?.name, '');
   image.alt = title.textContent;

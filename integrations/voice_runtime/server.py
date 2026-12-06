@@ -40,10 +40,10 @@ def load_and_warm(config, language, cancelled=None, startup=None):
     check_cancelled(cancelled)
     if startup:
         startup.record('voice-device')
-    selected = selected_voice(language)
-    if config.get('computeDevice') != 'cpu' and (
-        config.get('validateTurbo') or selected['backend'] != 'qwen3-tts'
-    ):
+    selected = selected_voice(language, character_id=config.get('characterId', 'capri'),
+                              validate_turbo=config.get('validateTurbo', False),
+                              stock_voice=config.get('stockVoice', False))
+    if config.get('computeDevice') != 'cpu' and selected['backend'] != 'qwen3-tts':
         from .compatibility import require_cuda
         require_cuda(torch)
     if startup:
@@ -80,16 +80,14 @@ def serve(language='en', validate_turbo=False, startup=None):
     if not LANGUAGES.get(language, {}).get('speech'):
         raise ValueError('Unsupported spoken language')
     config = settings()
-    if not validate_turbo:
-        selected = selected_voice(language)
-        if selected['backend'] == 'qwen3-tts':
-            config['qwenGpuAutomatic'] = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto') == 'auto'
-            if not (getattr(torch.version, 'hip', None) or torch.version.cuda):
-                config['computeDevice'] = 'cpu'
     if validate_turbo:
-        if language != 'en':
-            raise ValueError('Turbo validation requires English')
         config['validateTurbo'] = True
+    selected = selected_voice(language, character_id=config.get('characterId', 'capri'),
+                              validate_turbo=validate_turbo, stock_voice=config.get('stockVoice', False))
+    if selected['backend'] == 'qwen3-tts':
+        config['qwenGpuAutomatic'] = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto') == 'auto'
+        if not (getattr(torch.version, 'hip', None) or torch.version.cuda):
+            config['computeDevice'] = 'cpu'
     token_file = ROOT / "data/speech/companion-voice-token"
     token_file.parent.mkdir(parents=True, exist_ok=True)
     if not token_file.exists():
@@ -123,6 +121,11 @@ def serve(language='en', validate_turbo=False, startup=None):
     active = {}
     cancelled_ids = {}
     last_failure = {}
+    # Qwen packs are identified by their verified voice binding and do not
+    # necessarily contain the separate Turbo adapter.
+    profile = {'profile': voice.profile['id']}
+    if 'adapterSha256' in voice.profile:
+        profile['adapterSha256'] = voice.profile['adapterSha256']
 
     def record_failure(error):
         failure = inference_failure(error)
@@ -148,6 +151,12 @@ def serve(language='en', validate_turbo=False, startup=None):
                 if metrics:
                     for name, key in [('X-T3-Ms','tokenMs'),('X-Decoder-Ms','decoderMs'),('X-Synthesis-Ms','totalMs')]:
                         self.send_header(name, str(metrics[key]))
+                    for name, key in [('X-Voice-Device', 'voiceDevice'),
+                                      ('X-Voice-Gpu-Allocated-Mib', 'voiceGpuAllocatedMiB'),
+                                      ('X-Voice-Gpu-Reserved-Mib', 'voiceGpuReservedMiB'),
+                                      ('X-Voice-Gpu-Peak-Reserved-Mib', 'voiceGpuPeakReservedMiB')]:
+                        if key in metrics:
+                            self.send_header(name, str(metrics[key]))
                 self.end_headers()
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -171,9 +180,10 @@ def serve(language='en', validate_turbo=False, startup=None):
             with state_lock:
                 failure = dict(last_failure) or None
             self.reply(200, json.dumps(dict(
-                ready=True, protocolVersion=2, multilingual=True, engine=config["engine"], profile=voice.profile["id"],
+                ready=True, protocolVersion=2, multilingual=True, engine=config["engine"], **profile,
                 tokenStreaming=False,
-                sampleRate=24000, adapterSha256=voice.profile["adapterSha256"],
+                sampleRate=24000,
+                voiceBinding=os.environ.get('CAPRI_CHARACTER_VOICE_BINDING', ''),
                 gpuAllocatedMiB=round(torch.cuda.memory_allocated() / 1024**2, 1),
                 gpuReservedMiB=round(torch.cuda.memory_reserved() / 1024**2, 1),
                 warm=True, cancellation=True, **voice.startup_timings,

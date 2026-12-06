@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boundedScreenSources } from '../apps/desktop/screen-sources.mjs';
+import {
+  SCREEN_PERMISSION_MESSAGE,
+  SCREEN_PORTAL_MESSAGE,
+  screenSourcesError,
+} from '../apps/desktop/renderer/screen-source-errors.mjs';
+
+test('screen sources are listed when the desktop answers', async () => {
+  const calls = [];
+  const sources = boundedScreenSources(
+    async (options) => {
+      calls.push(options);
+      return [{ id: 'screen:1:0' }];
+    },
+    { platform: 'linux' },
+  );
+  assert.deepEqual(await sources({ types: ['screen'] }), [{ id: 'screen:1:0' }]);
+  assert.deepEqual(calls, [{ types: ['screen'] }]);
+});
+
+test('a screen sharing portal that never answers fails with guidance instead of hanging', async () => {
+  let calls = 0;
+  const sources = boundedScreenSources(
+    () => {
+      calls++;
+      return new Promise(() => {});
+    },
+    { platform: 'linux', timeoutMs: 20 },
+  );
+  const first = sources({ types: ['screen'] });
+  const second = sources({ types: ['screen'] });
+  await assert.rejects(first, {
+    message: SCREEN_PORTAL_MESSAGE,
+    code: 'CAPRI_SCREEN_SOURCES_TIMEOUT',
+  });
+  await assert.rejects(second, { message: SCREEN_PORTAL_MESSAGE });
+  assert.equal(calls, 1, 'the open portal request is reused, not opened twice');
+});
+
+test('other Linux failures are passed through unchanged', async () => {
+  const sources = boundedScreenSources(
+    async () => {
+      throw new Error('boom');
+    },
+    { platform: 'linux' },
+  );
+  await assert.rejects(sources({}), { message: 'boom' });
+});
+
+test('Windows retries a native listing error once without changing the source options', async () => {
+  const options = { types: ['screen'], thumbnailSize: { width: 0, height: 0 } };
+  const calls = [];
+  const sources = boundedScreenSources(
+    async (value) => {
+      calls.push(value);
+      if (calls.length === 1) throw new Error('Transient native failure');
+      return [{ id: 'screen:1:0' }];
+    },
+    { platform: 'win32' },
+  );
+  assert.deepEqual(await sources(options), [{ id: 'screen:1:0' }]);
+  assert.deepEqual(calls, [options, options]);
+
+  let failures = 0;
+  const unavailable = boundedScreenSources(
+    () => {
+      failures++;
+      throw new Error('Native source unavailable');
+    },
+    { platform: 'win32' },
+  );
+  await assert.rejects(unavailable(options), { message: 'Native source unavailable' });
+  assert.equal(failures, 2);
+});
+
+test('Windows source timeouts never display Linux portal instructions or schedule a late retry', async () => {
+  let rejectLookup;
+  let calls = 0;
+  const sources = boundedScreenSources(
+    () => {
+      calls++;
+      return new Promise((_, reject) => { rejectLookup = reject; });
+    },
+    { platform: 'win32', timeoutMs: 1 },
+  );
+  const keepAlive = setTimeout(() => {}, 250);
+  try {
+    await assert.rejects(sources({ types: ['screen'] }), {
+      message: 'Screen sources could not be listed.',
+      code: 'CAPRI_SCREEN_SOURCES_TIMEOUT',
+    });
+    rejectLookup(new Error('Late native error'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 1);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});
+
+test('a stuck portal cannot substitute a thumbnail request or block a manual retry', async () => {
+  let calls = 0;
+  const sources = boundedScreenSources(
+    (options) => (++calls === 1 ? new Promise(() => {}) : Promise.resolve(options)),
+    { platform: 'linux', timeoutMs: 20 },
+  );
+  const enumeration = sources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+  const preview = { types: ['screen'], thumbnailSize: { width: 8, height: 8 } };
+  await assert.rejects(sources(preview), { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' });
+  await assert.rejects(enumeration, { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' });
+  assert.deepEqual(await sources(preview), preview);
+  assert.equal(calls, 2);
+});
+
+test('macOS without screen recording permission explains where to allow it', async () => {
+  let called = false;
+  for (const status of ['denied', 'restricted']) {
+    const sources = boundedScreenSources(
+      async () => {
+        called = true;
+        return [];
+      },
+      { platform: 'darwin', permission: () => status },
+    );
+    await assert.rejects(sources({}), {
+      message: SCREEN_PERMISSION_MESSAGE,
+      code: 'CAPRI_SCREEN_PERMISSION',
+    });
+  }
+  assert.equal(called, false);
+});
+
+test('a macOS listing failure is reported as the permission problem it usually is', async () => {
+  const cause = new Error('Failed to get sources.');
+  const sources = boundedScreenSources(
+    async () => {
+      throw cause;
+    },
+    { platform: 'darwin', permission: () => 'not-determined' },
+  );
+  await assert.rejects(sources({}), (error) => {
+    assert.equal(error.message, SCREEN_PERMISSION_MESSAGE);
+    assert.equal(error.cause, cause);
+    return true;
+  });
+  const slow = boundedScreenSources(() => new Promise(() => {}), {
+    platform: 'darwin',
+    timeoutMs: 10,
+  });
+  await assert.rejects(slow({}), { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' });
+});
+
+test('the screen panel shows the specific reason carried by an IPC error', () => {
+  const ipc = (text) => new Error("Error invoking remote method 'capri:screen': Error: " + text);
+  assert.equal(screenSourcesError(ipc(SCREEN_PERMISSION_MESSAGE)), SCREEN_PERMISSION_MESSAGE);
+  assert.equal(screenSourcesError(ipc(SCREEN_PORTAL_MESSAGE)), SCREEN_PORTAL_MESSAGE);
+  assert.equal(screenSourcesError(ipc('other')), 'Screen sources could not be listed.');
+  assert.equal(screenSourcesError(undefined), 'Screen sources could not be listed.');
+});

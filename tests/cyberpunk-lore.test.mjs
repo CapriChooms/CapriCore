@@ -22,6 +22,28 @@ test('fictional lore is retrieved on demand, in any chat, without owner memory',
   assert.match(cyberpunkLoreContext('ルーシーは誰？'), /Lucy.*Moon/);
 });
 
+test('self questions follow the active character and explicit names still identify the subject', () => {
+  for (const question of ['Капри, кто ты?', 'Расскажи про твоё прошлое.', 'Who are you?']) {
+    const johnny = cyberpunkLoreContext(question, 'johnny');
+    assert.match(johnny, /Johnny Silverhand.*Relic/);
+    assert.doesNotMatch(johnny, /Capricorn|Soulkiller/);
+    assert.match(cyberpunkLoreContext(question, 'capri'), /Capricorn.*Soulkiller/);
+  }
+  for (const question of ['Who is Capri?', 'Расскажи про Капри']) {
+    const thirdPerson = cyberpunkLoreContext(question, 'johnny');
+    assert.match(thirdPerson, /Capricorn.*Soulkiller/);
+    assert.doesNotMatch(thirdPerson, /Johnny Silverhand/);
+  }
+  assert.match(
+    cyberpunkLoreContext('Who is Johnny Silverhand?', 'capri'),
+    /Johnny Silverhand.*Relic/,
+  );
+  for (const id of [null, 'future-companion']) {
+    assert.equal(cyberpunkLoreContext('Who are you?', id), '');
+    assert.match(cyberpunkLoreContext('Who is Capri?', id), /Capricorn.*Soulkiller/);
+  }
+});
+
 test('portrait evidence uses known names and counts only actual images', () => {
   assert.equal(
     portraitEvidence([1], () => 'FAKE EVIDENCE'),

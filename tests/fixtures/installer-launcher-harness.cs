@@ -8,7 +8,7 @@ using System.Security.Principal;
 using System.Threading;
 
 internal static class CapriPayloadInfo {
-    internal static readonly string Sha256="",VoiceSha256="",CameraSha256="",UvSha256="";
+    internal static readonly string Sha256="",VoiceSha256="",CameraSha256="",UvSha256="",CharactersSha256="";
 }
 
 internal static class InstallerLauncherHarness {
@@ -20,6 +20,29 @@ internal static class InstallerLauncherHarness {
 
     private static void Check(bool condition,string message) {
         if(!condition)throw new InvalidOperationException(message);
+    }
+
+    private static int CheckPayloadCleanup(string fixture) {
+        string source=Path.Combine(fixture,"payload");
+        string active=Path.Combine(fixture,"active.json");
+        using(var gate=new Mutex(false)) {
+            var first=CapriSetup.LeasePayload(source);
+            var second=CapriSetup.LeasePayload(source);
+            string bundled=Path.Combine(source,"test.txt");
+            File.WriteAllText(bundled,"verified payload");
+
+            CapriSetup.ReleasePayload(gate,first,source,active);
+            Check(File.Exists(bundled),"Another launcher still uses this payload.");
+
+            File.WriteAllText(active,"paused transaction");
+            CapriSetup.ReleasePayload(gate,second,source,active);
+            Check(File.Exists(bundled),"Recovery still needs this payload.");
+
+            File.Delete(active);
+            CapriSetup.ReleasePayload(gate,CapriSetup.LeasePayload(source),source,active);
+            Check(!Directory.Exists(source),"Inactive payload should be removed.");
+        }
+        return 0;
     }
 
     private static int CheckProvisioning(string fixture) {
@@ -67,9 +90,43 @@ internal static class InstallerLauncherHarness {
         return 0;
     }
 
+    private static int CheckUpdateOrigin(string fixture) {
+        string installation=Path.Combine(fixture,"Capri core test");
+        string cache=Path.Combine(installation,".runtime","updates","downloads");
+        string mirror=Path.Combine(cache,"gitlab");
+        string hash=new string('a',64);
+        string identity=Path.Combine(installation,".capri-install.json");
+        Directory.CreateDirectory(mirror);
+        File.WriteAllText(identity,"{}");
+        string[] paths={
+            Path.Combine(cache,hash+".exe"),
+            Path.Combine(mirror,hash+".exe"),
+            Path.Combine(cache,"manual-setup.exe"),
+            Path.Combine(installation,hash+".exe"),
+            Path.Combine(cache,hash.ToUpperInvariant()+".exe")
+        };
+        foreach(string file in paths)File.WriteAllText(file,"fixture, never executed");
+        Check(CapriSetup.InferUpdateTarget(installation,paths[0])==installation,"Expected a managed GitHub update.");
+        Check(CapriSetup.InferUpdateTarget(installation,paths[1])==installation,"Expected a managed GitLab update.");
+        Check(CapriSetup.InferUpdateTarget(fixture,paths[0])=="","A different cwd must not select an installation.");
+        for(int i=2;i<paths.Length;i++)
+            Check(CapriSetup.InferUpdateTarget(installation,paths[i])=="","Manual Setup must not select the update flow.");
+        File.Delete(identity);
+        Check(CapriSetup.InferUpdateTarget(installation,paths[0])=="","An unmarked folder must not select the update flow.");
+        return 0;
+    }
+
     private static int Main(string[] args) {
+        if(args[0]=="payload-cleanup") {
+            try {return CheckPayloadCleanup(args[1]);}
+            catch(Exception error){Console.Error.WriteLine(error);return 1;}
+        }
         if(args[0]=="provision-fixture") {
             try {return CheckProvisioning(args[1]);}
+            catch(Exception error){Console.Error.WriteLine(error);return 1;}
+        }
+        if(args[0]=="update-origin") {
+            try {return CheckUpdateOrigin(args[1]);}
             catch(Exception error){Console.Error.WriteLine(error);return 1;}
         }
         if(args[0]=="hold") {Thread.Sleep(12000);return 0;}

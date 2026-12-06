@@ -114,6 +114,22 @@ function redact(value, secrets, depth = 0) {
     );
   return value;
 }
+
+export function toolNetworkBlockError({ code, networkOperation }) {
+  const operation = ['FwpmEngineOpen0', 'FwpmSubLayerAdd0', 'FwpmFilterAdd0'].includes(
+    networkOperation,
+  )
+    ? `${networkOperation}, `
+    : '';
+  const trustedCode = Number.isInteger(code) && code >= 0 && code <= 0xffffffff ? code : 0;
+  return new Error(
+    `Windows could not enforce this tool’s network block. The tool was not started. (${operation}Windows ${trustedCode})` +
+      (trustedCode === 5
+        ? ' Ask your Windows administrator to check permissions for Windows Filtering Platform.'
+        : ''),
+  );
+}
+
 /** Explicit approval, immutable reviewed code, OS isolation and no inherited credentials. */
 export class UserTools {
   constructor({ root, data, state, node, storage, changed = () => {}, onRun = () => {}, runner }) {
@@ -587,13 +603,7 @@ export class UserTools {
             ? ' (' + result.stage + code + ')'
             : code;
           if (result?.stage === 'network') {
-            reject(
-              new Error(
-                'Windows could not enforce this tool’s network block. The tool was not started. (Windows ' +
-                  (Number.isInteger(result.code) ? result.code : 0) +
-                  ')',
-              ),
-            );
+            reject(toolNetworkBlockError(result));
             return;
           }
           const reason = [

@@ -16,7 +16,7 @@ const descriptions = {
   minimal: 'Lowest memory use; simpler replies. A practical choice for a basic PC.',
   balanced: 'A balance between memory use, speed and conversation quality.',
   desktop: 'More capable replies; uses more memory than the smaller models.',
-  quality: 'Largest Qwen option. Uses more memory; voice needs additional resources.',
+  quality: 'More capable replies; uses more memory than the smaller models.',
 };
 const contextLabel = (tokens) => `${tokens / 1024}K${tokens === 16384 ? ' · BETA' : ''}`;
 export class ModelsPanel {
@@ -49,7 +49,7 @@ export class ModelsPanel {
           <label for="models-context">Context window</label>
           <p id="models-context-current" class="settings-help"></p>
           <select id="models-context" aria-describedby="models-context-help"></select>
-          <p id="models-context-help" class="settings-help">32K is recommended. Larger context uses more RAM and VRAM and may slow replies.</p>
+          <p id="models-context-help" class="settings-help" data-untranslated></p>
           <div class="settings-actions"><button type="button" id="models-context-apply">Apply and restart</button></div>
         </div>
       </div>`;
@@ -219,6 +219,7 @@ export class ModelsPanel {
     if (!this.value) return;
     this.renderChoices();
     this.details();
+    this.contextDetails();
   }
   renderChoices() {
     this.choicesLocale = this.ui.language;
@@ -270,6 +271,13 @@ export class ModelsPanel {
     const busy =
       Boolean(this.localSwitchOperation) ||
       ['checking', 'downloading', 'preparing', 'applying'].includes(this.value?.phase);
+    const active = this.value?.profiles?.find(
+      (profile) => profile.id === 'qwen4-35b-a3b' && profile.alias === this.value.current,
+    );
+    this.get('context-help').textContent = this.ui.text(
+      '{size} is recommended. Larger context uses more RAM and VRAM and may slow replies.',
+      { size: contextLabel(active?.contextTokens ?? 32768) },
+    );
     this.get('context').disabled = busy;
     this.get('context-apply').disabled =
       busy ||
@@ -291,9 +299,12 @@ export class ModelsPanel {
           { size: this.size(profile) },
         )
       : '';
-    this.get('description').textContent = profile
+    const description = profile
       ? this.ui.text(descriptions[profile.id] ?? profile.description)
       : '';
+    this.get('description').textContent = profile?.quantization
+      ? `${profile.quantization} · ${description}`
+      : description;
     this.get('requirement').textContent = profile
       ? profile.source === 'huggingface'
         ? this.ui.text(

@@ -82,7 +82,8 @@ try {
   assert.equal(delivery.snapshot()[0]?.state, 'spoken', JSON.stringify(delivery.snapshot()));
   assert(report.frames > 0 && report.samples > 1000);
   assert.equal(sleep.phase, 'voice-awake');
-  assert.equal(visuallySleeping(sleep.phase, 'offline'), false);
+  assert.equal(visuallySleeping(sleep.phase, 'asleep'), false);
+  assert.equal(visuallySleeping(sleep.phase, 'offline'), true);
   assert.equal(report.coreReloads, 0);
   report.passed = true;
   report.speechSeconds = report.samples / report.sampleRate;

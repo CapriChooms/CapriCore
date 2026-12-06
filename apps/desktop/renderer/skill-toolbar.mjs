@@ -13,7 +13,7 @@ export function skillToolbar({ ui, openSettings, onLayout, inputMic }) {
   const group = document.createElement('div');
   group.className = 'toolbar-group skills-toolbar';
   group.setAttribute('role', 'group');
-  toolbar.prepend(group);
+  toolbar.querySelector('.toolbar-readouts').after(group);
   group.addEventListener('scroll', onLayout, { passive: true });
   group.addEventListener(
     'wheel',
@@ -93,7 +93,7 @@ export function skillToolbar({ ui, openSettings, onLayout, inputMic }) {
     group.setAttribute('aria-label', ui.text('Skills'));
     for (const { button, composer, existing, skill, syncComposer } of buttons) {
       const entry = settings[skill.id];
-      button.hidden = !(entry?.showButton ?? skill.showButton);
+      button.hidden = entry?.supported === false || !(entry?.showButton ?? skill.showButton);
       button.dataset.skillEnabled = String(entry?.enabled === true);
       if (!existing || !entry?.enabled) {
         button.title = ui.text(skill.name);

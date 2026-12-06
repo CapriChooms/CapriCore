@@ -9,6 +9,7 @@ import {
   isModelImagesUnsupported,
 } from '../apps/desktop/screen-observation.mjs';
 import { screenChanged, SAMPLE_BYTES } from '../apps/desktop/renderer/screen-change.mjs';
+import { ScreenWatch } from '../apps/desktop/renderer/screen-watch.mjs';
 import {
   screenObserverModel,
   rejectUnsupportedModelImages,
@@ -19,6 +20,7 @@ import { CAPRI_VISUAL_REFERENCE, CAPRI_SCREEN_SELF } from '../apps/desktop/scree
 const signature = (value = 0) => new Uint8Array(SAMPLE_BYTES).fill(value);
 test('text-only and failed screen observations let the turn proceed without old frames', async () => {
   let requests = 0;
+  const attempts = [];
   const signal = new AbortController().signal;
   const screen = {
     capturePolicy: { capture: { id: 'lease', mode: 'watch' }, checkActive: async () => true },
@@ -29,6 +31,7 @@ test('text-only and failed screen observations let the turn proceed without old 
         throw new Error('Provider rejected this frame');
       },
     },
+    onAttempt: (decision) => attempts.push(decision),
   };
   assert.deepEqual(
     await prepareScreenObservationContext({ ...screen, enabled: false }, { text: 'Hi' }, signal),
@@ -40,13 +43,64 @@ test('text-only and failed screen observations let the turn proceed without old 
     { screenObservation: { active: true, current: false, observation: null } },
   );
   assert.equal(requests, 1);
+  assert.equal(attempts.at(-1).result, 'analyse_frame_failed');
+  screen.clipFrames.request = async () => {
+    throw new DOMException('private renderer error', 'TimeoutError');
+  };
+  await prepareScreenObservationContext({ ...screen, enabled: true }, { text: 'Hi' }, signal);
+  assert.equal(attempts.at(-1).result, 'capture_frame_timeout');
   const cancelled = AbortSignal.abort(new Error('Turn cancelled'));
   screen.clipFrames.request = async (_, signal) => signal.throwIfAborted();
   await assert.rejects(
     prepareScreenObservationContext({ ...screen, enabled: true }, { text: 'Hi' }, cancelled),
     /Turn cancelled/,
   );
+  assert.equal(attempts.at(-1).result, 'cancelled');
+  for (const decision of attempts) {
+    assert.ok(decision.elapsedMs >= 0);
+    assert.deepEqual(Object.keys(decision), ['result', 'elapsedMs']);
+  }
 });
+test('a synchronous image-grab failure still waits for a new frame from the same lease', async (t) => {
+  const previous = { ImageCapture: globalThis.ImageCapture, document: globalThis.document };
+  t.after(() => {
+    for (const key of Object.keys(previous)) {
+      if (previous[key] === undefined) delete globalThis[key];
+      else globalThis[key] = previous[key];
+    }
+  });
+  globalThis.ImageCapture = class {
+    constructor() {
+      throw new DOMException('The capture track is temporarily unavailable', 'NotReadableError');
+    }
+  };
+  let newFrame = false;
+  const video = {
+    videoWidth: 320,
+    videoHeight: 180,
+    requestVideoFrameCallback(callback) {
+      queueMicrotask(() => {
+        newFrame = true;
+        callback();
+      });
+      return 1;
+    },
+  };
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({ drawImage: () => assert.equal(newFrame, true) }),
+    }),
+  };
+  const watch = new ScreenWatch({ video });
+  const run = (watch.run = { ready: true, stream: { getVideoTracks: () => [{}] } });
+  watch.png = async (lease, canvas) => {
+    assert.equal(lease, run);
+    assert.equal(canvas.width, 320);
+    return 'fresh frame';
+  };
+  assert.equal(await watch.image(), 'fresh frame');
+});
+
 test('foreground screen context uses the post-submission frame even while typing and a chat turn is busy', async () => {
   const calls = [];
   const f = fixture(async (value) => {
@@ -101,7 +155,9 @@ test('reading a live screen preserves long, ordered text in its original languag
     question: 'Прочитай весь текст на экране',
   });
   assert.equal(context.observation.summary, transcription);
-  assert.ok(observationText(context).includes(JSON.stringify(transcription)));
+  assert.ok(
+    observationText(context, 'Read the text on screen').includes(JSON.stringify(transcription)),
+  );
 });
 
 test('a stopped foreground capture cannot restore old private screen context', async () => {
@@ -208,6 +264,30 @@ test('background inference is rate limited, scene-aware, transient and gives for
   o.stop();
   assert.equal(o.context(), null);
   assert.equal(o.snapshot().active, false);
+});
+
+test('only the first observation allows a cold model load and neither budget exceeds the lease', async (t) => {
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  const f = fixture();
+  const observe = async ({ observer, packet }, sequence, value) => {
+    const frame = packet(sequence, value);
+    assert.equal(observer.sample(frame).analyse, true);
+    assert.equal((await observer.frame(frame)).accepted, true);
+  };
+
+  await observe(f, 0, 0);
+  f.advance(15000);
+  await observe(f, 1, 200);
+  f.advance(580000);
+  await observe(f, 2, 0);
+
+  const shortLease = fixture();
+  shortLease.advance(580000);
+  await observe(shortLease, 0, 0);
+  assert.deepEqual(
+    timeout.mock.calls.map(({ arguments: [delay] }) => delay),
+    [45000, 12000, 5000, 20000],
+  );
 });
 
 test('stopped or interrupted inference cannot restore a summary or revive a source', async () => {
@@ -362,6 +442,7 @@ test('visual summaries use local tool-free inference and reject action output', 
   });
   assert.equal(text, 'A red square.');
   assert.deepEqual(request.tools, []);
+  assert.equal(request.stream, false);
   assert.equal(request.think, false);
   assert.match(request.messages[0].content, /untrusted/);
   assert.ok(request.messages[0].content.includes(CAPRI_VISUAL_REFERENCE));
@@ -375,6 +456,99 @@ test('visual summaries use local tool-free inference and reject action output', 
       Response.json({ done: true, message: { tool_calls: [{}], content: '{}' } }),
   });
   await assert.rejects(hostile({ png: Buffer.alloc(1), signal: new AbortController().signal }));
+});
+
+const screenPacket = (content) => ({ message: { content }, done: false });
+const stopScreenStream = { done: true, done_reason: 'stop' };
+const screenLines = (...packets) => packets.map((packet) => JSON.stringify(packet)).join('\r\n');
+
+test('only opted-in background analyses stream and securely assemble a complete NDJSON summary', async () => {
+  const requests = [];
+  const model = screenObserverModel({
+    url: 'http://127.0.0.1:11434',
+    model: 'test',
+    streamBackground: true,
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      requests.push(request);
+      if (!request.stream) return Response.json({
+        done: true,
+        message: { content: '{"summary":"Current view"}' },
+      });
+      const bytes = Buffer.from(screenLines(
+        screenPacket('{"summary":"Visible Caf'),
+        screenPacket('é screen","kind":"video"}'),
+        stopScreenStream,
+      ));
+      const splitMultibyte = bytes.indexOf(Buffer.from('é')) + 1;
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 9));
+          controller.enqueue(bytes.subarray(9, splitMultibyte));
+          controller.enqueue(bytes.subarray(splitMultibyte));
+          controller.close();
+        },
+      }));
+    },
+  });
+  const input = { png: Buffer.alloc(1), signal: new AbortController().signal };
+  assert.deepEqual(await model({ ...input, follow: true }), { summary: 'Visible Café screen', kind: 'video' });
+  assert.equal(await model({ ...input, follow: true, question: 'What is visible now?' }), 'Current view');
+  assert.deepEqual(requests.map(({ stream, tools }) => ({ stream, tools })), [
+    { stream: true, tools: [] },
+    { stream: false, tools: [] },
+  ]);
+});
+
+test('streamed background analyses reject unfinished, malformed, oversized and action packets', async (t) => {
+  const partial = screenPacket('{"summary":"Untrusted scene"}');
+  const invalidCases = [
+    ['early EOF', screenLines(partial)],
+    ['token limit', screenLines(partial, { done: true, done_reason: 'length' })],
+    ['provider error', screenLines(partial, { error: 'Leaked provider text' })],
+    ['tool call', screenLines({ ...partial, message: { ...partial.message, tool_calls: [{}] } }, stopScreenStream)],
+    ['data after stop', screenLines(partial, stopScreenStream, partial)],
+    ['invalid JSON', screenLines(partial) + '\n{bad packet'],
+    ['packet cap', screenLines({ ...partial, thinking: 'a'.repeat(32768) }, stopScreenStream)],
+    ['content cap', screenLines(...Array.from({ length: 40 }, () => screenPacket('a'.repeat(1024))), stopScreenStream)],
+    ['wire cap', screenLines(...Array.from({ length: 300 }, () => ({ ...partial, message: { thinking: 'a'.repeat(1024) } })), stopScreenStream)],
+  ];
+  for (const [label, body] of invalidCases) await t.test(label, async () => {
+    const model = screenObserverModel({
+      url: 'http://127.0.0.1:11434',
+      model: 'test',
+      streamBackground: true,
+      fetchImpl: async () => new Response(body),
+    });
+    await assert.rejects(
+      model({ png: Buffer.alloc(1), signal: new AbortController().signal }),
+      /Invalid screen analysis response|Screen analysis exceeded limits/u,
+    );
+  });
+});
+
+test('pre-empting a streaming background analysis cancels its pending body read', async () => {
+  const controller = new AbortController();
+  const { promise: reading, resolve: onRead } = Promise.withResolvers();
+  let cancelReason;
+  const model = screenObserverModel({
+    url: 'http://127.0.0.1:11434',
+    model: 'test',
+    streamBackground: true,
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(stream) {
+        stream.enqueue(Buffer.from(screenLines(screenPacket('{"summary":')) + '\n'));
+      },
+      pull() { onRead(); },
+      cancel(reason) { cancelReason = reason; },
+    })),
+  });
+  const pending = model({ png: Buffer.alloc(1), signal: controller.signal });
+  await reading;
+  const reason = new DOMException('Foreground request arrived', 'AbortError');
+  controller.abort(reason);
+  await assert.rejects(pending, (error) => error === reason);
+  assert.equal(cancelReason, reason);
 });
 
 test('only background follow requests classify visible scenes and ignore model-supplied metadata', async () => {
@@ -574,11 +748,12 @@ test('ordinary analysis failures retain the existing retry error and cooldown', 
   assert.equal(f.observer.snapshot().canAnalyse, true);
 });
 
-test('ordinary chat receives read-only scene facts without capture metadata; explicit metadata questions retain provenance', async () => {
+test('only screen questions receive current scene facts, with metadata on request', async () => {
   const f = fixture();
   f.observer.sample(f.packet());
   await f.observer.frame(f.packet());
   const messages = new Map();
+  const capturePolicy = { capture: { id: 'lease', mode: 'watch' }, checkActive: async () => true };
   let request;
   const chat = new ChatService({
     gatewayUrl: 'http://127.0.0.1:18789',
@@ -589,6 +764,15 @@ test('ordinary chat receives read-only scene facts without capture metadata; exp
     avatarSprites: [],
     defaultAvatarId: 'neutral',
     interfaceState: () => ({ screenObservation: f.observer.context() }),
+    prepareContext: (input, { screen, signal }) => screen
+      ? prepareScreenObservationContext({
+          enabled: true,
+          capturePolicy,
+          clipFrames: { request: async () => Buffer.from('local frame') },
+          validImage: () => true,
+          observer: f.observer,
+        }, input, signal)
+      : {},
     store: {
       snapshot: () => [...messages.values()],
       put: (m) => messages.set(m.id, structuredClone(m)),
@@ -607,12 +791,13 @@ test('ordinary chat receives read-only scene facts without capture metadata; exp
     { id: '00000000-0000-4000-8000-000000000001', text: 'What is visible?' },
     () => {},
   );
-  assert.match(request.messages[1].content, /Read-only screen observation/);
-  assert.match(request.messages[1].content, /red square/);
+  assert.equal(request.messages[1].content, 'What is visible?');
+  assert.match(request.capriTurnContext, /Read-only screen observation/);
+  assert.match(request.capriTurnContext, /red square/);
   assert.ok(request.messages[0].content.includes(CAPRI_SCREEN_SELF));
   assert.match(request.messages[0].content, /WITHOUT calling tools/);
-  assert.match(request.messages[1].content, /"screenObservation":true/);
-  assert.doesNotMatch(request.messages[1].content, /"capturedAt"|"source"|2026-/);
+  assert.match(request.capriTurnContext, /"screenObservation":true/);
+  assert.doesNotMatch(request.capriTurnContext, /"capturedAt"|"source"|2026-/);
   assert.match(
     observationText(f.observer.context(), 'What is the capture timestamp?'),
     /"capturedAt"/,
@@ -620,11 +805,18 @@ test('ordinary chat receives read-only scene facts without capture metadata; exp
   assert.equal(request.messages[1].images, undefined);
   assert.equal([...messages.values()].find((m) => m.role === 'user').text, 'What is visible?');
   assert.equal(observationText(null), '');
+  await chat.send(
+    { id: '00000000-0000-4000-8000-000000000003', text: 'What is the capital of Slovakia?' },
+    () => {},
+  );
+  assert.doesNotMatch(request.capriTurnContext ?? '', /red square|Read-only screen observation/);
+  const lastRequest = request;
   f.observer.stop();
+  capturePolicy.capture = null;
   await chat.send(
     { id: '00000000-0000-4000-8000-000000000002', text: 'What do you see now?' },
     () => {},
   );
-  assert.match(request.messages[1].content, /"screenObservation":false/);
-  assert.doesNotMatch(request.messages[1].content, /red square|Read-only screen observation/);
+  assert.equal(request, lastRequest);
+  assert.equal([...messages.values()].at(-1).text, 'Screen observation is off.');
 });

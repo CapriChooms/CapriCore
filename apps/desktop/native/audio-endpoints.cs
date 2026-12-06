@@ -96,8 +96,10 @@ namespace Capri.Audio {
         const int Render = 0, Capture = 1;
         const uint SharedEvent = 0x00040000, Loopback = 0x00020000;
         const uint ConvertPcm = 0x80000000, QualityResampler = 0x08000000;
-        const uint Silent = 2;
+        const uint Silent = 2, TimestampError = 4;
         const int SampleRate = 16000, SampleBytes = 4, PacketBytes = SampleRate * SampleBytes / 10;
+        const long UnixEpochTicks = 621355968000000000L;
+        const double MillisecondsPerFrame = 1000.0 / SampleRate;
 
         [DllImport("ole32.dll")]
         static extern int PropVariantClear(ref PropertyValue value);
@@ -165,20 +167,42 @@ namespace Capri.Audio {
             return endpoints;
         }
 
-        static void CopyPackets(Stream output, byte[] data, int length, byte[] packet, ref int used) {
+        static double ClockMilliseconds() {
+            return Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
+        }
+
+        static double FirstFrameTime(ulong timestamp, uint flags, uint frames, double now) {
+            // WASAPI supplies the QPC position of the first frame in 100 ns units.
+            double reported = timestamp / (double)TimeSpan.TicksPerMillisecond;
+            if (Stopwatch.IsHighResolution && timestamp != 0 && (flags & TimestampError) == 0 &&
+                reported >= now - 30000 && reported <= now + 100)
+                return reported;
+            // A driver may have no usable timestamp. Estimate from the native read
+            // and the frame count, without adding the host's pipe/IPC delay.
+            return now - frames * MillisecondsPerFrame;
+        }
+
+        static void WritePacket(BinaryWriter output, byte[] packet, bool timed, double endTime) {
+            if (timed) output.Write(endTime);
+            output.Write(packet);
+        }
+
+        static void CopyPackets(BinaryWriter output, byte[] data, int length, byte[] packet, ref int used,
+                                bool timed, double firstFrameAt) {
             for (int offset = 0; offset < length;) {
                 int copy = Math.Min(length - offset, packet.Length - used);
                 Buffer.BlockCopy(data, offset, packet, used, copy);
                 offset += copy;
                 used += copy;
                 if (used == packet.Length) {
-                    output.Write(packet, 0, packet.Length);
+                    WritePacket(output, packet, timed, firstFrameAt + (offset / SampleBytes) * MillisecondsPerFrame);
                     used = 0;
                 }
             }
         }
 
-        static void ReadPackets(IDevice device, IAudioClient audio, IAudioCaptureClient capture, EventWaitHandle incoming) {
+        static void ReadPackets(IDevice device, IAudioClient audio, IAudioCaptureClient capture,
+                                EventWaitHandle incoming, bool timed) {
             uint maximumFrames;
             Check(audio.GetBufferSize(out maximumFrames));
             if (maximumFrames == 0 || maximumFrames > SampleRate * 2) throw new InvalidDataException();
@@ -196,10 +220,12 @@ namespace Capri.Audio {
                 stopThread.Start();
                 var handles = new WaitHandle[] { stop, incoming };
                 var clock = Stopwatch.StartNew();
+                double unixClockOffset = timed
+                    ? (DateTime.UtcNow.Ticks - UnixEpochTicks) / (double)TimeSpan.TicksPerMillisecond - ClockMilliseconds()
+                    : 0;
                 long activityAt = 0, checkAt = 0;
-                using (Stream output = Console.OpenStandardOutput()) {
-                    var marker = Encoding.ASCII.GetBytes("CAPRI-AUDIO-1\n");
-                    output.Write(marker, 0, marker.Length);
+                using (var output = new BinaryWriter(Console.OpenStandardOutput())) {
+                    output.Write(Encoding.ASCII.GetBytes(timed ? "CAPRI-AUDIO-2\n" : "CAPRI-AUDIO-1\n"));
                     while (WaitHandle.WaitAny(handles, 100) != 0) {
                         uint pending;
                         Check(capture.GetNextPacketSize(out pending));
@@ -209,6 +235,9 @@ namespace Capri.Audio {
                             ulong position, timestamp;
                             Check(capture.GetBuffer(out address, out frames, out flags, out position, out timestamp));
                             if (frames == 0) break;
+                            double firstFrameAt = timed
+                                ? unixClockOffset + FirstFrameTime(timestamp, flags, frames, ClockMilliseconds())
+                                : 0;
                             int length = checked((int)frames * SampleBytes);
                             try {
                                 if (length > data.Length) throw new InvalidDataException();
@@ -217,7 +246,7 @@ namespace Capri.Audio {
                             } finally {
                                 Check(capture.ReleaseBuffer(frames));
                             }
-                            CopyPackets(output, data, length, packet, ref used);
+                            CopyPackets(output, data, length, packet, ref used, timed, firstFrameAt);
                             activityAt = clock.ElapsedMilliseconds;
                             Check(capture.GetNextPacketSize(out pending));
                         }
@@ -226,7 +255,7 @@ namespace Capri.Audio {
                         // the detector's clock with silence so a stopped track goes idle.
                         if (now - activityAt >= 100) {
                             Array.Clear(packet, used, packet.Length - used);
-                            output.Write(packet, 0, packet.Length);
+                            WritePacket(output, packet, timed, timed ? unixClockOffset + ClockMilliseconds() : 0);
                             used = 0;
                             activityAt = now;
                         }
@@ -241,7 +270,7 @@ namespace Capri.Audio {
             }
         }
 
-        static void StreamEndpoint(IDevices devices, string id) {
+        static void StreamEndpoint(IDevices devices, string id, bool timed) {
             IDevice device;
             Check(devices.GetDevice(id, out device));
             object rawAudio = null, rawCapture = null;
@@ -272,7 +301,7 @@ namespace Capri.Audio {
                     Check(audio.GetService(ref captureId, out rawCapture));
                     Check(audio.Start());
                     try {
-                        ReadPackets(device, audio, (IAudioCaptureClient)rawCapture, incoming);
+                        ReadPackets(device, audio, (IAudioCaptureClient)rawCapture, incoming, timed);
                     } finally {
                         audio.Stop();
                     }
@@ -292,8 +321,8 @@ namespace Capri.Audio {
                 if (args.Length == 1 && args[0] == "list") {
                     Console.OutputEncoding = new UTF8Encoding(false);
                     Console.WriteLine(new JavaScriptSerializer().Serialize(List(devices)));
-                } else if (args.Length == 2 && args[0] == "capture") {
-                    StreamEndpoint(devices, args[1]);
+                } else if (args.Length == 2 && (args[0] == "capture" || args[0] == "capture-timed")) {
+                    StreamEndpoint(devices, args[1], args[0] == "capture-timed");
                 } else {
                     return 2;
                 }

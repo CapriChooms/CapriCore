@@ -1,6 +1,8 @@
 param([string]$VerificationDirectory,[string]$BundledVoicePack,[string]$Language,[string]$VerificationLanguages,[string]$VerificationSessionRoot,[int]$VerificationDpi,[string]$VerificationFault,[string]$UiLogPath,[ValidatePattern('^[a-f0-9]{32}$')][string]$ReconnectSession)
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
+$setupUpdateTarget=$env:CAPRI_SETUP_UPDATE_TARGET
+Remove-Item Env:CAPRI_SETUP_UPDATE_TARGET -ErrorAction SilentlyContinue
 $sourceRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $script:uiDiagnostics=$null;$script:uiLease=$null;$script:session=$null;$script:worker=$null
 $script:lastDiagnosticSession=$null;$script:lastDiagnosticReport=$null
@@ -33,7 +35,7 @@ try {
     if(-not $VerificationDirectory){
         Add-Type -AssemblyName System.Windows.Forms
         $capriFatalMessage=$_.Exception.Message
-        $fatalTitle='Capri Setup'
+        $fatalTitle='CapriCore Setup'
         $fatalHeading='The setup wizard could not finish.'
         $fatalDetails='Technical details'
         $reportQuestion='Save a diagnostic ZIP to Downloads? No files will be uploaded.'

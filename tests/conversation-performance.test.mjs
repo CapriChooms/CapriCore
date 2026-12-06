@@ -85,6 +85,84 @@ test('factual questions stay out of action scopes even when an unrelated skill i
   assert.equal(settings.headers['x-capri-tools-once'], undefined);
 });
 
+test('a scoped skill receives its own prompt and skips unrelated expensive context', async () => {
+  const activeSkills = new Set([
+    'capri.applications',
+    'capri.brain',
+    'capri.calculator',
+    'capri.computer',
+    'capri.files',
+    'capri.owner-memory',
+    'capri.screen',
+    'capri.spotify',
+    'capri.timers',
+    'capri.user-tools',
+  ]);
+  for (const [query, scope, expected, unrelated] of [
+    [
+      'Search for Samurai albums on Spotify.',
+      'spotify',
+      /spotify_control/,
+      /application_control calculate/,
+    ],
+    [
+      'Use the calculator to evaluate a base-2 logarithm.',
+      'calculator',
+      /application_control/,
+      /spotify_control/,
+    ],
+  ]) {
+    let sources;
+    const request = await capture(query, {
+      interfaceState: () => ({
+        activeSkills,
+        applications: { calculator: true },
+        screenObservation: {
+          active: true,
+          current: true,
+          observation: { summary: 'Screen fixture' },
+        },
+        spotify: { enabled: true, prepared: true },
+        temporalContext: 'Clock fixture',
+      }),
+      prepareContext: (_input, options) => {
+        sources = options;
+        return {};
+      },
+    });
+    assert.equal(request.headers['x-capri-tools-once'], scope);
+    assert.equal(request.body.messages[1].content, query);
+    assert.match(request.body.messages[0].content, expected);
+    assert.doesNotMatch(request.body.messages[0].content, unrelated);
+    assert.doesNotMatch(
+      request.body.messages[0].content,
+      /filesystem_control|Screen setup|time_control/,
+    );
+    assert.doesNotMatch(request.body.capriTurnContext ?? '', /Screen fixture|Clock fixture/);
+    assert.equal(sources.screen, false);
+    assert.equal(sources.knowledge, false);
+    assert.equal(sources.ownerNotes, false);
+    assert.equal(sources.userTools, false);
+  }
+});
+
+test('active character greetings and identity questions do not activate unrelated tools', async () => {
+  for (const text of ['Hey Johnny!', 'What is your name?', 'Как тебя зовут?', 'Привет, Джонни!']) {
+    const request = await capture(text, {
+      interfaceState: () => ({
+        characterId: 'johnny',
+        fullComputerAccess: true,
+        activeSkills: new Set(['capri.computer', 'capri.owner-memory', 'capri.spotify']),
+      }),
+    });
+    assert.equal(request.headers['x-capri-tools-once'], 'dialogue');
+    assert.equal(request.body.messages[1].content, text);
+    assert.equal(request.body.capriTurnContext, undefined);
+  }
+  const mixed = await capture('Hey Johnny, find the missing file.');
+  assert.notEqual(mixed.headers['x-capri-tools-once'], 'dialogue');
+});
+
 test('cached context can budget a turn immediately while a shared metadata read is still pending', async () => {
   let finish,
     calls = 0;

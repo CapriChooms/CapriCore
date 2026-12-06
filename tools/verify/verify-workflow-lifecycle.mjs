@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 const sourceRoot = path.resolve(process.argv[2] ?? root);
@@ -19,8 +19,19 @@ const folder = mkdtempSync(path.join(parent, 'run-')),
   stop = path.join(folder, 'stop');
 mkdirSync(path.join(folder, 'desktop'));
 writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    settings: {
+      'capri.workflows': { enabled: true },
+      'capri.applications': { enabled: true },
+      'capri.computer': { enabled: true },
+    },
+  }),
+);
+writeFileSync(
   path.join(folder, 'desktop/full-computer-access.json'),
-  JSON.stringify({ schemaVersion: 1, settings: { enabled: true, drives: ['E:\\'] } }),
+  JSON.stringify({ schemaVersion: 1, settings: { enabled: true, drives: [] } }),
 );
 const cs = path.join(folder, 'OwnedWorkflow.cs');
 const literal = (value) => '@"' + value.replaceAll('"', '""') + '"';

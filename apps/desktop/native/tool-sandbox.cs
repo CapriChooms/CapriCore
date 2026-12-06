@@ -52,22 +52,28 @@ class ToolSandbox {
  [DllImport("fwpuclnt.dll")]static extern uint FwpmSubLayerAdd0(IntPtr engine,ref SubLayer sublayer,IntPtr security);
  [DllImport("fwpuclnt.dll")]static extern uint FwpmFilterAdd0(IntPtr engine,ref Filter filter,IntPtr security,out ulong id);
  static uint networkError;
- static void NetworkCheck(uint code){if(code!=0){networkError=code;throw new InvalidOperationException("Network isolation unavailable.");}}
+ static string networkOperation;
+ static void NetworkCheck(string operation,uint code){
+  if(code==0)return;
+  networkError=code;
+  networkOperation=operation;
+  throw new InvalidOperationException("Network isolation unavailable.");
+ }
  static IntPtr BlockNetwork(IntPtr sid){
   // Explicit per-AppContainer IPv4/IPv6 block, including on hosts whose VPN or
   // firewall configuration bypasses default AppContainer network isolation.
   IntPtr engine=IntPtr.Zero,condition=IntPtr.Zero,weight=IntPtr.Zero;
   try{
    var session=new WfpSession{key=Guid.NewGuid(),display=new Display{name="Capri temporary tool isolation"},flags=1};
-   NetworkCheck(FwpmEngineOpen0(null,10,IntPtr.Zero,ref session,out engine));
+   NetworkCheck("FwpmEngineOpen0",FwpmEngineOpen0(null,10,IntPtr.Zero,ref session,out engine));
    var sublayer=new SubLayer{key=Guid.NewGuid(),display=new Display{name="Capri isolated tool network block"},weight=65535};
-   NetworkCheck(FwpmSubLayerAdd0(engine,ref sublayer,IntPtr.Zero));
+   NetworkCheck("FwpmSubLayerAdd0",FwpmSubLayerAdd0(engine,ref sublayer,IntPtr.Zero));
    var value=new WfpCondition{key=new Guid("71bc78fa-f17c-4997-a602-6abb261f351c"),match=0,value=new WfpValue{type=13,data=sid}};
    condition=Marshal.AllocHGlobal(Marshal.SizeOf(value));Marshal.StructureToPtr(value,condition,false);
    weight=Marshal.AllocHGlobal(8);Marshal.WriteInt64(weight,-1);
    foreach(string layer in new[]{"c38d57d1-05a7-4c33-904f-7fbceee60e82","4a72393b-319f-44bc-84c3-ba54dcb3b6b4","e1cd9fe7-f4b5-4273-96c0-592e487b8650","a3b42c97-9f04-4672-b87e-cee9c483257f"}){
     var filter=new Filter{key=Guid.NewGuid(),display=new Display{name="Capri offline user tool"},flags=8,layer=new Guid(layer),sublayer=sublayer.key,weight=new WfpValue{type=4,data=weight},count=1,condition=condition,action=new WfpAction{type=0x1001}};
-    ulong id;NetworkCheck(FwpmFilterAdd0(engine,ref filter,IntPtr.Zero,out id));
+    ulong id;NetworkCheck("FwpmFilterAdd0",FwpmFilterAdd0(engine,ref filter,IntPtr.Zero,out id));
    }
    return engine;
   }catch{if(engine!=IntPtr.Zero)FwpmEngineClose0(engine);throw;}
@@ -143,7 +149,7 @@ class ToolSandbox {
     string reason=diagnostic.Contains("EACCES")?"access_denied":diagnostic.Contains("EPERM")?"operation_denied":diagnostic.Contains("Cannot find module")||diagnostic.Contains("ERR_MODULE_NOT_FOUND")?"module_unavailable":diagnostic.Contains("ENOMEM")?"memory_limit":"tool_exit";
     Console.WriteLine(json.Serialize(new{ok=exit==0,appContainer=true,exitCode=exit,reason,output=read.Result}));return exit==0?0:1;
    }
-  }catch{Console.WriteLine(json.Serialize(new{ok=false,stage,code=networkError!=0?networkError:(uint)Marshal.GetLastWin32Error(),error="The isolated tool failed, timed out or was blocked by Windows."}));return 1;}
+  }catch{Console.WriteLine(json.Serialize(new{ok=false,stage,code=networkError!=0?networkError:(uint)Marshal.GetLastWin32Error(),networkOperation,error="The isolated tool failed, timed out or was blocked by Windows."}));return 1;}
   finally{
    if(process.process!=IntPtr.Zero){TerminateProcess(process.process,1);CloseHandle(process.process);}if(process.thread!=IntPtr.Zero)CloseHandle(process.thread);if(job!=IntPtr.Zero)CloseHandle(job);
    if(networkEngine!=IntPtr.Zero)FwpmEngineClose0(networkEngine);

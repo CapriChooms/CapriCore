@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn, execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, lstatSync } from 'node:fs';
+import { existsSync, readFileSync, lstatSync, realpathSync } from 'node:fs';
 import { access, mkdir, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { processStartedAt } from '../../packages/runtime/src/host/processes.mjs';
 import {
   assertPrivatePath,
   writePrivateBytesAtomic,
@@ -15,6 +16,27 @@ import {
   LocalLoadPolicy,
 } from './local-model-load-policy.mjs';
 const run = promisify(execFile);
+const LOAD_PLATFORMS = new Set(['win32', 'linux']);
+
+/** Parses a Linux CPU list such as `0-3,8,10-11`. */
+export function parseCpuList(text) {
+  const cpus = [];
+  for (const part of String(text).trim().split(',')) {
+    const match = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(part);
+    if (!match) throw new Error('Invalid CPU list.');
+    const first = Number(match[1]),
+      last = Number(match[2] ?? match[1]);
+    if (last < first) throw new Error('Invalid CPU list.');
+    for (let cpu = first; cpu <= last; cpu++) cpus.push(cpu);
+  }
+  return cpus;
+}
+
+/** The CPUs a Linux runner may use for a target load: a share of the CPUs Capri may use. */
+export function limitedCpus(allowed, percent) {
+  const count = Math.max(1, Math.min(allowed.length, Math.round((allowed.length * percent) / 100)));
+  return allowed.slice(0, count);
+}
 
 /** A private helper acts only on verified descendants of this installation's
  * managed language worker. The UI, memory worker and other applications stay outside its job.
@@ -28,13 +50,17 @@ export class LocalModelLoad {
     spawnImpl = spawn,
     runImpl = run,
     now = Date.now,
+    startedAt = processStartedAt,
+    readText = (file) => readFileSync(file, 'utf8'),
+    realpath = realpathSync,
   } = {}) {
     Object.assign(this, { root, ownerPid, platform, spawnImpl, runImpl, now });
+    Object.assign(this, { startedAt, readText, realpath });
     this.file = path.join(dataRoot, 'data/desktop/local-model-load.json');
     this.settings = { ...LOCAL_LOAD_DEFAULTS };
     this.policy = new LocalLoadPolicy();
     this.jobs = new Map();
-    this.state = platform === 'win32' ? 'idle' : 'unsupported';
+    this.state = LOAD_PLATFORMS.has(platform) ? 'idle' : 'unsupported';
     this.active = false;
     try {
       assertPrivatePath(this.file);
@@ -56,7 +82,7 @@ export class LocalModelLoad {
   snapshot() {
     return {
       ...this.settings,
-      supported: this.platform === 'win32',
+      supported: LOAD_PLATFORMS.has(this.platform),
       state: this.state,
       gpuAvailable: Number.isFinite(this.sample?.gpuPercent),
       warning: this.warning ?? null,
@@ -97,14 +123,15 @@ export class LocalModelLoad {
     const bytes = readFileSync(file);
     if (bytes.length > 65536) return null;
     const value = JSON.parse(bytes);
-    const normalize = (name) => path.resolve(name).toLowerCase();
+    const normalize = (name) =>
+      this.platform === 'win32' ? path.resolve(name).toLowerCase() : path.resolve(name);
     if (
       !Number.isInteger(value.pid) ||
       value.pid < 1 ||
       !/^\d{1,20}$/.test(value.startedAt) ||
       typeof value.executable !== 'string' ||
       !path.isAbsolute(value.executable) ||
-      !/^(?:llama-server|ollama)\.exe$/i.test(path.basename(value.executable)) ||
+      !/^(?:llama-server|ollama)(?:\.exe)?$/i.test(path.basename(value.executable)) ||
       typeof value.projectRoot !== 'string' ||
       normalize(value.projectRoot) !== normalize(this.root)
     )
@@ -256,6 +283,7 @@ export class LocalModelLoad {
   /** Called by the existing desktop tick. No polling or helper while idle/API-only. */
   synchronize(active) {
     this.active = active;
+    if (this.platform === 'linux') return this.synchronizeAffinity();
     if (this.closed || this.platform !== 'win32' || !active || !this.settings.enabled) {
       if (this.worker) void this.stop();
       return;
@@ -306,7 +334,7 @@ export class LocalModelLoad {
       if (this.worker === worker) this.worker = null;
       this.workerKey = null;
       this.sample = null;
-      this.state = this.platform === 'win32' ? 'idle' : 'unsupported';
+      this.state = 'idle';
       this.stopping = null;
     });
     return this.stopping;
@@ -331,8 +359,69 @@ export class LocalModelLoad {
     ).catch(() => {});
     return lease.resetting;
   }
+  /** Linux has no unprivileged CPU quota for an existing process. Capri limits the
+   * runner it started to a share of the CPUs instead, which caps its load at that share
+   * and applies live without restarting the model.
+   */
+  synchronizeAffinity() {
+    if (this.closed || this.syncing || this.now() < (this.nextSync ?? 0)) return;
+    this.nextSync = this.now() + 1500;
+    this.syncing = this.applyAffinity()
+      .catch(() => {
+        this.state = 'unavailable';
+        this.warning = 'Local model load control is unavailable.';
+      })
+      .finally(() => {
+        this.syncing = null;
+      });
+  }
+  isAffinityProcess(marker) {
+    if (!marker || this.startedAt(marker.pid) !== marker.startedAt) return false;
+    try {
+      return this.realpath(`/proc/${marker.pid}/exe`) === this.realpath(marker.executable);
+    } catch {
+      return false;
+    }
+  }
+  async applyAffinity() {
+    const marker = this.settings.enabled && !this.closed ? this.marker() : null;
+    const current = this.isAffinityProcess(marker) ? marker : null;
+    let previous = this.affinity;
+    if (previous && (previous.pid !== current?.pid || previous.startedAt !== current?.startedAt)) {
+      if (this.isAffinityProcess(previous)) await this.pin(previous.pid, previous.originalCpus);
+      this.affinity = previous = null;
+    }
+    if (!current) {
+      if (this.state !== 'unavailable') this.state = 'idle';
+      return;
+    }
+    const originalCpus =
+      previous?.originalCpus ??
+      parseCpuList(
+        /^Cpus_allowed_list:\s*(.+)$/m.exec(this.readText(`/proc/${current.pid}/status`))?.[1],
+      );
+    const cpus = limitedCpus(originalCpus, this.settings.percent);
+    if (!previous || previous.cpus.join() !== cpus.join()) {
+      await this.pin(current.pid, cpus);
+      this.affinity = { ...current, originalCpus, cpus };
+    }
+    this.state = 'active';
+    if (this.warning === 'Local model load control is unavailable.') this.warning = null;
+  }
+  pin(pid, cpus) {
+    return this.runImpl('taskset', ['-a', '-p', '-c', cpus.join(','), String(pid)], {
+      timeout: 4000,
+      maxBuffer: 4096,
+    });
+  }
   async close() {
     this.closed = true;
+    if (this.platform === 'linux') {
+      await this.syncing;
+      this.nextSync = 0;
+      await this.applyAffinity().catch(() => {});
+      return;
+    }
     await this.stop();
     await Promise.all([...this.jobs.values()].map((job) => this.reset(job, true)));
     this.jobs.clear();

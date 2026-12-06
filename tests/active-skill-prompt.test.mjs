@@ -13,7 +13,7 @@ test('disabled skills contribute neither instructions nor stale state', () => {
   };
   const instructions = interfaceInstruction(state);
   const context = desktopTurnContext(state);
-  assert.match(instructions, /use its calculate action/);
+  assert.match(instructions, /application_control is listed, use calculate for arithmetic/);
   assert.match(context, /"calculator":true/);
   assert.doesNotMatch(instructions, /spotify_control|time_control|filesystem_control|wakePhrase/);
   assert.doesNotMatch(context, /spotify|screenObservation|microphone|notepad/);

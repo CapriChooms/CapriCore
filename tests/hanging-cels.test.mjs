@@ -127,9 +127,8 @@ test('catch and scanner resume from their prop holds', () => {
 });
 
 test('all catalogued surface clips sample at their start, midpoint and end', async () => {
-  const { screenInteractionClips } = await import(
-    '../apps/desktop/renderer/screen-interaction-motion.mjs'
-  );
+  const { screenInteractionClips } =
+    await import('../apps/desktop/renderer/screen-interaction-motion.mjs');
   for (const id of Object.keys(screenInteractionClips)) {
     const interaction = getScreenInteraction(id);
     assert.ok(interaction, id);

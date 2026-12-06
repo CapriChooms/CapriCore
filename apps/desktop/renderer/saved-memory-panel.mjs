@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { OWNER_NOTE_LIMIT } from './owner-memory-request.mjs';
+
 /** Never render memory as HTML or treat it as interface text. */
 export class SavedMemoryPanel {
   constructor({ element, toggle, api, ui }) {
@@ -8,7 +10,7 @@ export class SavedMemoryPanel {
     this.state = 'idle';
     element.innerHTML = `
       <p class="saved-memory-help">Facts Capri can recall in future conversations.</p>
-      <label for="saved-memory-new">Add a memory</label><textarea id="saved-memory-new" rows="3" maxlength="280" placeholder="A fact you want Capri to remember…"></textarea><button id="saved-memory-add" type="button">Save memory</button><button id="saved-memory-cancel" type="button" hidden>Cancel</button><p id="saved-memory-receipt" role="status"></p>
+      <label for="saved-memory-new">Add a memory</label><textarea id="saved-memory-new" rows="3" maxlength="${OWNER_NOTE_LIMIT}" placeholder="A fact you want Capri to remember…"></textarea><button id="saved-memory-add" type="button">Save memory</button><button id="saved-memory-cancel" type="button" hidden>Cancel</button><p id="saved-memory-receipt" role="status"></p>
       <input id="saved-memory-search" type="search" maxlength="200" placeholder="Search saved memories…" aria-label="Search saved memories…" autocomplete="off" spellcheck="false">
       <button type="button" id="saved-memory-refresh">Refresh</button>
       <p id="saved-memory-status" role="status" aria-live="polite"></p>

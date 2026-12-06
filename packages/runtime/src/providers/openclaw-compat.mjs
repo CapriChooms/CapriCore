@@ -1,11 +1,15 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { assertPrivatePath, writePrivateBytesAtomic } from '../safe-file.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 /** Explicit, version/hash-pinned fixes; never overwrite an unknown dependency. */
-export function applyOpenClawCompatibility(workspace, { verifyOnly = false } = {}) {
+export function applyOpenClawCompatibility(
+  workspace,
+  { verifyOnly = false, replace = writePrivateBytesAtomic } = {},
+) {
   const manifest = JSON.parse(
     readFileSync(path.join(workspace, 'integrations/openclaw-compat/patches.json'), 'utf8'),
   );
@@ -17,6 +21,7 @@ export function applyOpenClawCompatibility(workspace, { verifyOnly = false } = {
   for (const patch of manifest.patches) {
     const file = path.resolve(packageRoot, patch.file);
     if (!file.startsWith(packageRoot + path.sep)) throw new Error('Invalid OpenClaw patch path');
+    assertPrivatePath(file);
     const source = readFileSync(file, 'utf8'),
       hash = digest(source);
     if (hash === patch.afterSha256) continue;
@@ -36,7 +41,12 @@ export function applyOpenClawCompatibility(workspace, { verifyOnly = false } = {
   }
   // Verify every file before mutating any, including on a partially applied install.
   if (verifyOnly && pending.length)
-    throw new Error('Packaged OpenClaw is missing reviewed compatibility patches. Rebuild Capri.');
-  for (const { file, updated } of pending) writeFileSync(file, updated);
+    throw Object.assign(
+      new Error('Packaged OpenClaw is missing reviewed compatibility patches. Rebuild Capri.'),
+      {
+        code: 'CAPRI_OPENCLAW_PATCH_REQUIRED',
+      },
+    );
+  for (const { file, updated } of pending) replace(file, Buffer.from(updated));
   return pending.length > 0;
 }

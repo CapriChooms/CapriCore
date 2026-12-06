@@ -20,6 +20,7 @@ import {
   recolorInk,
   artKeyColors,
 } from '../apps/desktop/renderer/avatar-colors.mjs';
+import { needsArtwork } from './artwork.mjs';
 
 const RED = [251, 0, 50, 255],
   DEEP = [213, 0, 40, 255],
@@ -363,41 +364,49 @@ test('an iris ring in the eye art follows the green body, not the hair', () => {
 // green-body color, and the painted ring matches the drawn one.
 const readArt = (name) =>
   PNG.sync.read(readFileSync(new URL('../assets/default/' + name, import.meta.url)));
-test('the real eye art keeps every green ring pixel in the green-body color', () => {
-  const ring = recolorInk(RING, PART.green, handTest);
-  for (const name of ['capri-blink-eyes.png', 'capri-face-gestures.png']) {
-    const image = readArt(name),
-      original = new Uint8Array(image.data),
-      pixels = new Uint8Array(image.data);
-    let entries = null;
-    if (name.includes('gestures')) {
-      entries = JSON.parse(
-        readFileSync(
-          new URL('../assets/default/capri-face-gestures.json', import.meta.url),
-          'utf8',
-        ),
-      );
-      recolorAtlas(pixels, image.width, image.height, entries, handTest);
-    } else recolorSprite(pixels, image.width, image.height, handTest);
-    const crops = new Uint8Array(image.width * image.height).fill(entries ? 0 : 1);
-    for (const [u, v, , , w, h] of Object.values(entries ?? {}))
-      for (let y = v; y < v + h; y++) crops.fill(1, y * image.width + u, y * image.width + u + w);
-    let green = 0,
-      sameAsPainted = 0;
-    for (let i = 0, p = 0; p < original.length; i++, p += 4) {
-      if (inkOf(original[p], original[p + 1], original[p + 2], original[p + 3]) !== 'green')
-        continue;
-      if (!crops[i]) continue;
-      green++;
-      assert.equal(rgbToHsv(pixels[p], pixels[p + 1], pixels[p + 2]).h, 240, name + ' pixel ' + i);
-      const hex =
-        '#' + [...pixels.subarray(p, p + 3)].map((c) => c.toString(16).padStart(2, '0')).join('');
-      if (original[p] === 0 && original[p + 1] === 245 && original[p + 2] === 76) {
-        sameAsPainted++;
-        assert.equal(hex, ring);
+test(
+  'the real eye art keeps every green ring pixel in the green-body color',
+  { skip: needsArtwork('assets/default/capri-blink-eyes.png') },
+  () => {
+    const ring = recolorInk(RING, PART.green, handTest);
+    for (const name of ['capri-blink-eyes.png', 'capri-face-gestures.png']) {
+      const image = readArt(name),
+        original = new Uint8Array(image.data),
+        pixels = new Uint8Array(image.data);
+      let entries = null;
+      if (name.includes('gestures')) {
+        entries = JSON.parse(
+          readFileSync(
+            new URL('../assets/default/capri-face-gestures.json', import.meta.url),
+            'utf8',
+          ),
+        );
+        recolorAtlas(pixels, image.width, image.height, entries, handTest);
+      } else recolorSprite(pixels, image.width, image.height, handTest);
+      const crops = new Uint8Array(image.width * image.height).fill(entries ? 0 : 1);
+      for (const [u, v, , , w, h] of Object.values(entries ?? {}))
+        for (let y = v; y < v + h; y++) crops.fill(1, y * image.width + u, y * image.width + u + w);
+      let green = 0,
+        sameAsPainted = 0;
+      for (let i = 0, p = 0; p < original.length; i++, p += 4) {
+        if (inkOf(original[p], original[p + 1], original[p + 2], original[p + 3]) !== 'green')
+          continue;
+        if (!crops[i]) continue;
+        green++;
+        assert.equal(
+          rgbToHsv(pixels[p], pixels[p + 1], pixels[p + 2]).h,
+          240,
+          name + ' pixel ' + i,
+        );
+        const hex =
+          '#' + [...pixels.subarray(p, p + 3)].map((c) => c.toString(16).padStart(2, '0')).join('');
+        if (original[p] === 0 && original[p + 1] === 245 && original[p + 2] === 76) {
+          sameAsPainted++;
+          assert.equal(hex, ring);
+        }
       }
+      assert.ok(green > 5000, name + ' has green ink');
+      if (name === 'capri-blink-eyes.png') assert.ok(sameAsPainted > 1000);
     }
-    assert.ok(green > 5000, name + ' has green ink');
-    if (name === 'capri-blink-eyes.png') assert.ok(sameAsPainted > 1000);
-  }
-});
+  },
+);

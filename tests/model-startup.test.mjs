@@ -103,6 +103,17 @@ test('8/16 GiB PCs get bounded cold-start budgets while larger automatic setups 
   );
 });
 
+test('Qwen4 gets time to prefill the companion prompt even on higher-memory GPU systems', () => {
+  const hardware = { ramBytes: 48 * 1024 ** 3, availableRamBytes: 20 * 1024 ** 3 };
+  const qwen4 = responsiveness({ ...hardware, model: 'qwen4:35b-a3b', acceleration: 'auto' });
+  assert.equal(qwen4.firstTextTimeoutMs, 120000);
+  assert.equal(qwen4.sequentialModels, true);
+  assert.equal(
+    responsiveness({ ...hardware, model: 'capri-qwen3.5:9b' }).firstTextTimeoutMs,
+    30000,
+  );
+});
+
 test('low-memory startup finishes core and recognition before importing the voice model', async () => {
   const events = [];
   let finishCore;

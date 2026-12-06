@@ -103,7 +103,7 @@ export class SpeechInstallService {
     this.emit({ type: 'speech-install.status', ...this.snapshot() });
     return this.snapshot();
   }
-  start(value) {
+  start(value, options) {
     const selection = speechComponentSelection(value);
     if (this.busy()) throw new Error('A speech installation is already running.');
     if (this.task) throw new Error('Wait for the speech installer to finish stopping.');
@@ -125,6 +125,7 @@ export class SpeechInstallService {
         await this.before(controller.signal, selection);
         controller.signal.throwIfAborted();
         await this.install(selection, {
+          ...options,
           root: this.root,
           node: this.node,
           signal: controller.signal,

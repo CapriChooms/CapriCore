@@ -307,6 +307,22 @@ test('process samples share one probe, ignore reused PIDs and expose unavailable
   assert.equal(calls, 4);
 });
 
+test('stopping a queued process sample prevents the helper from starting', async () => {
+  let calls = 0;
+  const sampler = new ProcessLoadSampler({
+    read: () => {
+      calls++;
+      return { processes: [{ pid: 1, started: '100', cpuMs: 100 }], ramBytes: 1024 };
+    },
+  });
+  const stopped = sampler.sample();
+  sampler.stop();
+  assert.deepEqual(await stopped, { cpuPercent: null, ramBytes: null, vramBytes: null });
+  assert.equal(calls, 0);
+  assert.equal((await sampler.sample()).ramBytes, 1024);
+  assert.equal(calls, 1);
+});
+
 test('graph gaps keep unknown measurements distinct from zero', () => {
   const plot = (values) =>
     sparkline(

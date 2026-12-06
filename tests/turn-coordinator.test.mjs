@@ -84,3 +84,44 @@ test('skipped and synchronous routes cannot postpone a native confirmation', () 
   assert.equal(requested, true);
   assert.equal(result, 'confirm');
 });
+
+test('a completing stage cannot publish a handled turn after cancellation', async () => {
+  const asynchronous = new AbortController();
+  await assert.rejects(
+    coordinateTurn(
+      {
+        direct: [
+          [
+            'memory',
+            async () => {
+              asynchronous.abort();
+              return TURN_HANDLED;
+            },
+          ],
+        ],
+      },
+      asynchronous.signal,
+    ),
+    { name: 'AbortError' },
+  );
+
+  const synchronous = new AbortController();
+  assert.throws(
+    () =>
+      coordinateTurn(
+        {
+          direct: [
+            [
+              'local',
+              () => {
+                synchronous.abort();
+                return TURN_HANDLED;
+              },
+            ],
+          ],
+        },
+        synchronous.signal,
+      ),
+    { name: 'AbortError' },
+  );
+});

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { diagnosticModelId, privateLogRecord } from '../../../packages/runtime/src/privacy-log.mjs';
 import { isCallSetupFailure } from '../call-audio-setup.mjs';
+import { coreStartupSteps } from '../startup-progress.mjs';
 import {
   voiceStartupStages,
   voiceStartupErrorClasses,
@@ -163,11 +164,15 @@ const screenStartupFailure =
 // Host-defined control vocabulary only. Never admit arbitrary target labels,
 // destinations, message text or model-provided prose under these field names.
 const CONTROL_VALUES = {
+  captureType: new Set(['window', 'monitor', 'monitors', 'unknown']),
+  captureStep: new Set(['prepare', 'lookup', 'capture', 'first-frame', 'sample', 'stream']),
   id: new Set(['core', 'models', 'recognition', 'voice']),
+  coreStartupStep: coreStartupSteps,
   source: new Set(['api']),
-  activeEngine: new Set(['turbo', 'multilingual-v3', 'tts-pt-br']),
-  computeDevice: new Set(['cuda:0']),
-  decoderDevice: new Set(['cuda:0']),
+  activeEngine: new Set([
+    'turbo', 'multilingual-v3', 'tts-pt-br', 'qwen3-tts', 'qwen3-tts-ru-lora',
+    'breeze-tts', 'espeak-ng', 'external-api', 'off',
+  ]),
   decoderReason: new Set([
     'configured-cpu',
     'configured-cuda',
@@ -195,6 +200,7 @@ const CONTROL_VALUES = {
   ]),
   startupStage: voiceStartupStages,
   workerErrorClass: voiceStartupErrorClasses,
+  graphicsMode: new Set(['hardware', 'compatible', 'software']),
   processReason: new Set([
     'abnormal-exit',
     'killed',
@@ -205,9 +211,28 @@ const CONTROL_VALUES = {
     'memory-eviction',
   ]),
   state: new Set(['running']),
+  tool: new Set(['application_control', 'desktop_control']),
+  code: new Set(['application_not_found', 'application_ambiguous']),
+  errorCode: new Set([
+    'DESKTOP_PERMISSION_REQUIRED',
+    'APPLICATION_ACCESS_PAUSED',
+    'missing_app_id',
+    'unknown_app_id',
+    'window_changed',
+    'inspection_expired',
+    'missing_control_id',
+    'action_failed',
+  ]),
   action: new Set([
     'observe',
+    'apps',
+    'find_app',
     'launch',
+    'launch_executable',
+    'run_task',
+    'calculate',
+    'inspect',
+    'browser_input',
     'open_url',
     'browser_search',
     'focus_window',
@@ -231,13 +256,19 @@ const CONTROL_VALUES = {
   ]),
   outcome: new Set([
     'applied',
+    'rejected',
     'not_applied',
     'review_recovery',
     'invalid_arguments',
     'preflight_rejected',
+    'application_lookup_failed',
     'discord_dispatched',
     'discord_structured_step_required',
     'pending_navigation_not_replayed',
+    'navigation_verified',
+    'navigation_unverified',
+    'youtube_feed_empty',
+    'youtube_video_recommendation_verified',
     'verified',
     'unverified',
   ]),
@@ -260,6 +291,8 @@ const CONTROL_VALUES = {
     'needs_user',
     'invalid_arguments',
     'not_applied',
+    'application_not_found',
+    'application_ambiguous',
     'target_covered',
     'target_stale',
     'window_changed',
@@ -283,6 +316,9 @@ const CONTROL_VALUES = {
     'discord_structured_step_required',
     'discord_completion_unverified',
     'steam_game_unverified',
+    'youtube_recommendation_page_unverified',
+    'youtube_recommendation_results_unverified',
+    'youtube_recommendation_no_verified_videos',
     'plan_blocked',
     'owner_cancelled',
     'session_revoked',
@@ -293,6 +329,8 @@ const CONTROL_VALUES = {
 
 export function isDiagnosticControlValue(key, value) {
   if (key === 'lastFailure') return isCallSetupFailure(value);
+  if (key === 'computeDevice' || key === 'decoderDevice')
+    return typeof value === 'string' && /^(?:cpu|cuda:\d{1,2})$/u.test(value);
   return (
     typeof value === 'string' &&
     Object.hasOwn(CONTROL_VALUES, key) &&

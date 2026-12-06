@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -128,6 +128,29 @@ try {
   assert.equal(await focus.evaluate((node) => node === document.activeElement), true);
   assert.equal(await page.locator('#models-panel').isVisible(), false);
   assert.equal(await page.locator('[data-section="general"]').getAttribute('aria-current'), 'page');
+
+  const teleport = await click('teleport');
+  assert.equal(teleport.active, 'teleport');
+  assert.deepEqual(teleport.panels, ['companion-settings']);
+  assert.equal(teleport.busy, 'false');
+  const visibleGroups = () =>
+    page.locator('#companion-settings [data-companion-group]:visible').evaluateAll((groups) =>
+      groups.map((group) => group.dataset.companionGroup),
+    );
+  assert.deepEqual(await visibleGroups(), [
+    'Teleport effects',
+    'Drag lightning',
+    'Avatar attachment zones',
+  ]);
+  assert.equal((await click('avatar-skill')).active, 'avatar-skill');
+  assert.deepEqual(await visibleGroups(), ['Avatar click reactions']);
+  const search = page.locator('#settings-search');
+  await search.fill('Teleport travel time');
+  const result = page.locator('[data-result-section="teleport"][data-setting-result="teleport-travel-time"]');
+  await result.click();
+  assert.equal(await page.locator('[data-section="teleport"]').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('#teleport-travel-time').isVisible(), true);
+
   assert.deepEqual(report.errors, []);
   report.passed = true;
 } finally {

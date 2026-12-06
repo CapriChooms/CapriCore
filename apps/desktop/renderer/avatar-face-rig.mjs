@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { faceAnimations, faceFrames, speechMouths } from './avatar-face-expressions.mjs';
+import { faceAnimations, faceFrames, speechMouths, tapAnimations, tapExpressions } from './avatar-face-expressions.mjs';
 import { artKeyColors, artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import {
   faceEyeCenters,
@@ -185,7 +185,7 @@ export function avatarFacePose(id) {
 }
 
 export function avatarFaceState(frameId, expression, clip, age, shape = 'closed') {
-  const current = faceFrames[expression] ?? faceFrames[frameId] ?? neutral;
+  const current = faceFrames[expression] ?? tapExpressions[expression] ?? faceFrames[frameId] ?? neutral;
   let state = current;
   if (clip === 'blink') {
     const { closure, smile } = faceAnimations.blink.sample(age);
@@ -194,6 +194,7 @@ export function avatarFaceState(frameId, expression, clip, age, shape = 'closed'
         ? { eyelids: [closure, closure], smile }
         : { ...current, eyelids: current.eyelids.map((open) => open + (1 - open) * closure) };
   } else if (Object.hasOwn(faceAnimations, clip)) state = faceAnimations[clip].sample(age);
+  else if (Object.hasOwn(tapAnimations, clip)) state = tapAnimations[clip].sample(age);
   if (Object.hasOwn(speechMouths, shape)) state = { ...state, mouth: speechMouths[shape] };
   return state;
 }
@@ -207,6 +208,10 @@ const loadImage = async (url) => {
 
 const faceRigs = new Map();
 const gestureRigs = new Map();
+export function clearAvatarFaceRigs() {
+  faceRigs.clear();
+  gestureRigs.clear();
+}
 function paletteArtwork(cache, key, load) {
   const previous = cache.get(key);
   cache.delete(key);

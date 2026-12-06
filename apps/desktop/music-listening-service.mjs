@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { prepareMusicDetector, musicPython } from './music-detector-provision.mjs';
 import { MUSIC_TEMPO_MIN_CONFIDENCE } from './music-listening-settings.mjs';
 
+// Match the longest rhythm history in the streaming tracker. After that, a
+// track with no new evidence should not inherit the previous track's tempo.
+const tempoHoldMs = 12000;
+
 export class MusicDecision {
   constructor() {
     this.reset();
@@ -15,12 +19,16 @@ export class MusicDecision {
     this.energy = 0;
     this.music = 0;
     this.speech = 0;
+    this.musicMood = null;
+    this.moodCandidate = null;
+    this.moodWindows = 0;
     this.resetTempo();
   }
   resetTempo() {
     this.tempo = 0;
     this.tempoConfidence = 0;
     this.beatAt = 0;
+    this.tempoMeasuredAt = null;
     this.pendingTempo = null;
   }
   update(value, capturedAt = Date.now()) {
@@ -30,7 +38,10 @@ export class MusicDecision {
       throw Error('Invalid music classification.');
     const tempo = value.tempo ?? 0,
       confidence = value.tempoConfidence ?? 0,
-      phase = value.beatPhase ?? 0;
+      phase = value.beatPhase ?? 0,
+      activity = value.activityScore ?? 0;
+    if (!Number.isFinite(activity) || activity < -1 || activity > 1)
+      throw Error('Invalid music activity confidence.');
     if (
       !Number.isFinite(tempo) ||
       (tempo !== 0 && (tempo < 40 || tempo > 240)) ||
@@ -56,6 +67,7 @@ export class MusicDecision {
             tempo,
             tempoConfidence: confidence,
             beatAt: Math.max(0, capturedAt - (phase * 60000) / tempo),
+            tempoMeasuredAt: capturedAt,
           }
         : null;
     // Keep a reliable prewarmed beat during the three-window music decision.
@@ -67,9 +79,35 @@ export class MusicDecision {
     } else {
       const available = beat ?? this.pendingTempo;
       this.pendingTempo = null;
-      if (available) Object.assign(this, available);
+      if (available && capturedAt - available.tempoMeasuredAt <= tempoHoldMs)
+        Object.assign(this, available);
+      else if (this.tempoMeasuredAt !== null && capturedAt - this.tempoMeasuredAt > tempoHoldMs)
+        this.resetTempo();
     }
+    this.updateMood(activity, beat?.tempo);
     return this.hearingMusic;
+  }
+
+  updateMood(activity, tempo) {
+    if (!this.hearingMusic) {
+      this.musicMood = null;
+      this.moodCandidate = null;
+      this.moodWindows = 0;
+      return;
+    }
+    const vote = activity >= 0.12 ? 'active' : activity <= -0.12 ? 'calm'
+      : tempo >= 132 ? 'active' : tempo > 0 && tempo <= 105 ? 'calm' : null;
+    // The classifier already averages three windows. Require repeated
+    // evidence before switching styles during an established track.
+    this.musicMood ??= vote ?? 'calm';
+    const next = this.exit === 0 && vote !== this.musicMood ? vote : null;
+    this.moodWindows = next ? (next === this.moodCandidate ? this.moodWindows + 1 : 1) : 0;
+    this.moodCandidate = next;
+    if (this.moodWindows >= 3) {
+      this.musicMood = next;
+      this.moodCandidate = null;
+      this.moodWindows = 0;
+    }
   }
 }
 
@@ -97,6 +135,7 @@ export class MusicListeningService {
       enabled: Boolean(this.session),
       supported: process.platform === 'win32' && Boolean(musicPython(this.root)),
       hearingMusic: this.decision.hearingMusic,
+      musicMood: this.decision.musicMood,
       energy: this.decision.energy,
       musicScore: this.decision.music,
       speechScore: this.decision.speech,

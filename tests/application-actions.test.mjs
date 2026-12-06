@@ -11,13 +11,13 @@ import {
 import { validateApplications } from '../integrations/desktop-actions/settings.mjs';
 import { writeJsonAtomic } from '../apps/desktop/storage.mjs';
 
-async function fixture(t, bridge, showCalculatorWindow) {
+async function fixture(t, bridge, showCalculatorWindow, platform = 'win32') {
   const parent = path.join(root, '.runtime/test-data');
   await fs.mkdir(parent, { recursive: true });
   const folder = await fs.mkdtemp(path.join(parent, 'apps-')),
     file = path.join(folder, 'permissions.json'),
     database = path.join(folder, 'operations.sqlite');
-  const options = { root, permissionsFile: file, database, bridge, showCalculatorWindow };
+  const options = { root, permissionsFile: file, database, bridge, showCalculatorWindow, platform };
   let service = new ApplicationService(options);
   t.after(() => service.close());
   return {
@@ -63,6 +63,31 @@ test('application permissions fail closed; only fixed apps and bounded calculati
     '-17.5 * 4',
   );
 });
+test('portable calculator accepts explicit display preference without invoking Windows', async (t) => {
+  for (const platform of ['darwin', 'linux']) {
+    const f = await fixture(
+      t,
+      () => assert.fail('Unexpected Windows bridge'),
+      () => true,
+      platform,
+    );
+    f.grant();
+    const status = await f.service.execute('status', { action: 'status' });
+    assert.deepEqual(status.supported, { calculator: ['calculate'] });
+    const result = await f.service.execute('calculate', {
+      action: 'calculate',
+      expression: '7 + 5',
+      showWindow: true,
+    });
+    assert.equal(result.result, '12');
+    assert.equal(result.display, undefined);
+    await assert.rejects(
+      f.service.execute('launch', { action: 'launch', app: 'calculator' }),
+      /require Windows/,
+    );
+  }
+});
+
 test('application mutations are serial, durable and reject changed or uncertain retries', async (t) => {
   let calls = 0;
   const f = await fixture(t, async () => ({ ok: true, sequence: ++calls }));
@@ -173,6 +198,27 @@ test('implicit Calculator does not infer ambiguous app actions or accept explici
   );
 });
 
+test('a Calculator launch with calculation arguments directs the model to calculate before native input', async (t) => {
+  let bridgeCalls = 0;
+  const f = await fixture(t, async () => {
+    bridgeCalls++;
+    return { ok: true };
+  });
+  await f.grant();
+  assert.throws(
+    () =>
+      f.service.execute('mixed-calculator-action', {
+        action: 'launch',
+        app: 'calculator',
+        expression: '17.5*4',
+        showWindow: false,
+      }),
+    /launch accepts only action and app.*No application action was dispatched.*calculate.*showWindow=true/u,
+  );
+  assert.equal(bridgeCalls, 0);
+  assert.equal(f.service.db.prepare('SELECT count(*) AS count FROM operations').get().count, 0);
+});
+
 test('the calculator setting sends the validated expression to Windows Calculator', async (t) => {
   const calls = [];
   const f = await fixture(
@@ -237,7 +283,7 @@ test('the calculator window receives the nested trigonometric expression and its
   };
   const degrees = await f.service.execute('nested-degrees', command);
   assert.equal(degrees.display.ok, true);
-  assert.equal(degrees.displayResult, '3.224179321679205e+8');
+  assert.equal(degrees.displayResult, '322417932.1679205');
   assert.equal(calls[0].angleUnit, 'deg');
   assert.match(calls[0].buttons, /\b2 4 cos ln\b/);
   assert.equal(calls[0].expected, degrees.result);
@@ -248,4 +294,25 @@ test('the calculator window receives the nested trigonometric expression and its
   assert.equal(calls[1].angleUnit, 'rad');
   assert.equal(calls[1].buttons, calls[0].buttons);
   assert.notEqual(radians.result, degrees.result);
+});
+
+test('calculator results show ordinary numbers in full and only extreme ones in exponent form', async (t) => {
+  const f = await fixture(
+    t,
+    async () => ({ ok: true }),
+    () => true,
+  );
+  f.grant();
+  const shown = async (expression) =>
+    (
+      await f.service.execute('format-' + expression, {
+        action: 'calculate',
+        expression,
+        showWindow: false,
+      })
+    ).displayResult;
+  assert.equal(await shown('2647*2647+43'), '7006652');
+  assert.equal(await shown('-0.000125'), '-0.000125');
+  assert.equal(await shown('10^25'), '1e+25');
+  assert.equal(await shown('1/80000000'), '1.25e-8');
 });

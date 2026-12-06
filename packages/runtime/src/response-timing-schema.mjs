@@ -9,13 +9,21 @@ const stages = new Set([
   'routing_ready',
   'intent_start',
   'intent_ready',
+  'web_search_selection_start',
+  'web_search_selection_ready',
+  'web_search_retrieval_start',
+  'web_search_retrieval_ready',
   'computer_outcome',
+  'computer_intent_start',
+  'computer_intent_ready',
+  'model_computer_selected',
   'youtube_music_planning',
   'youtube_music_start',
   'youtube_music_result',
   'context_start',
   'context_ready',
   'gateway_dispatch',
+  'gateway_compaction',
   'gateway_received',
   'gateway_first_delta',
   'gateway_finished',
@@ -27,6 +35,7 @@ const stages = new Set([
   'provider_failed',
   'gateway_headers',
   'gateway_first_token',
+  'empty_reply_retry',
   'first_delta',
   'first_paint',
   'voice_text',
@@ -58,6 +67,7 @@ const computerReasons = new Set([
   'limit',
   'out_of_scope',
   'website_entry_required',
+  'site_search_unverified',
   'invalid_arguments',
   'network',
   'loading',
@@ -71,6 +81,9 @@ const computerReasons = new Set([
   'application_ambiguous',
   'application_not_found',
   'navigation_unverified',
+  'youtube_recommendation_page_unverified',
+  'youtube_recommendation_results_unverified',
+  'youtube_recommendation_no_verified_videos',
   'steam_game_unverified',
   'started',
   'running',
@@ -120,6 +133,26 @@ const submissionReasons = new Set([
   'skill_disabled',
   'internal',
 ]);
+const responseFailureCodes = new Set([
+  'CONTEXT_COMPACTION_FAILED',
+  'CAPRI_CONTEXT_WINDOW_EXCEEDED',
+  'CAPRI_MODEL_NOT_READY',
+  'CAPRI_TOOL_LOOP',
+  'CAPRI_TOOL_ENCODING',
+  'CAPRI_REPLY_REPETITION',
+  'CAPRI_NPU_REQUEST_FAILED',
+  'CAPRI_NPU_CONNECTION_FAILED',
+  'CAPRI_GATEWAY_HTTP_ERROR',
+  'CAPRI_GATEWAY_STREAM_INVALID',
+  'CAPRI_GATEWAY_EVENT_INVALID',
+  'CAPRI_GATEWAY_REPORTED_ERROR',
+  'CAPRI_GATEWAY_STREAM_INCOMPLETE',
+  'CAPRI_GATEWAY_RESPONSE_EMPTY',
+  'CAPRI_SPOTIFY_PLAN_HTTP_ERROR',
+  'CAPRI_SPOTIFY_PLAN_INVALID',
+]);
+export const isResponseFailureCode = (code) => responseFailureCodes.has(code);
+const replyDeadlineKinds = new Set(['first-text', 'tool', 'phase', 'turn']);
 const youtubeMusicActions = new Set([
   'open',
   'search',
@@ -177,6 +210,10 @@ const counters = new Set([
   'durationMs',
   'inputCharacters',
   'systemCharacters',
+  'userCharacters',
+  'assistantCharacters',
+  'toolResultCharacters',
+  'imageCount',
   'contextCharacters',
   'historyMessages',
   'messageCount',
@@ -184,6 +221,12 @@ const counters = new Set([
   'outputCharacters',
   'contextTokens',
   'promptTokens',
+  'processedPromptTokens',
+  'cachedPromptTokens',
+  'activeTranscriptBytes',
+  'maxActiveTranscriptBytes',
+  'projectedPromptTokens',
+  'thresholdTokens',
   'outputTokens',
   'loadMs',
   'promptEvalMs',
@@ -234,8 +277,40 @@ export function responseTimingRecord(value) {
   for (const key of counters)
     if (Number.isFinite(value[key]) && value[key] >= 0 && value[key] <= 1e12)
       result[key] = Math.round(value[key] * 1000) / 1000;
-  if (value.stage === 'failed' && value.source === 'desktop' && submissionReasons.has(value.reason))
-    result.reason = value.reason;
+  if (
+    value.stage === 'voice_audio' &&
+    value.source === 'desktop' &&
+    typeof value.voiceDevice === 'string' &&
+    /^(?:cpu|cuda:\d{1,2})$/u.test(value.voiceDevice)
+  ) {
+    result.voiceDevice = value.voiceDevice;
+    if (value.voiceDevice !== 'cpu') {
+      for (const key of ['voiceGpuAllocatedMiB', 'voiceGpuReservedMiB', 'voiceGpuPeakReservedMiB'])
+        if (Number.isFinite(value[key]) && value[key] >= 0 && value[key] < 1e7)
+          result[key] = Math.round(value[key] * 10) / 10;
+    }
+  }
+  if (
+    value.stage === 'gateway_compaction' &&
+    value.source === 'gateway' &&
+    ['tokens', 'transcript_bytes'].includes(value.compactionTrigger)
+  )
+    result.compactionTrigger = value.compactionTrigger;
+  if (value.stage === 'failed' && value.source === 'desktop') {
+    if (submissionReasons.has(value.reason)) result.reason = value.reason;
+    if (isResponseFailureCode(value.failureCode)) result.failureCode = value.failureCode;
+    if (Number.isInteger(value.httpStatus) && value.httpStatus >= 400 && value.httpStatus <= 599)
+      result.httpStatus = value.httpStatus;
+    if (replyDeadlineKinds.has(value.replyDeadlineKind)) {
+      result.replyDeadlineKind = value.replyDeadlineKind;
+      if (
+        Number.isInteger(value.replyDeadlineMs) &&
+        value.replyDeadlineMs > 0 &&
+        value.replyDeadlineMs <= 600000
+      )
+        result.replyDeadlineMs = value.replyDeadlineMs;
+    }
+  }
   if (value.stage === 'youtube_music_start' && youtubeMusicActions.has(value.action))
     result.action = value.action;
   if (value.stage === 'youtube_music_result') {

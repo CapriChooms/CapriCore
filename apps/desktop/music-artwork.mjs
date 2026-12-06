@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 
 export const MUSIC_ARTWORK_MANIFEST = 'assets/default/capri-music-v1/runtime-music.json';
 const folderName = 'assets/default/capri-music-v1';
-const frameFiles = new Map([
-  ['music-window', ['capri-music-window.png', 'seat']],
-  ['music-floor', ['capri-music-floor.png', 'ground']],
+const frameAnchors = new Map([
+  ['music-window', 'seat'],
+  ['music-floor', 'ground'],
 ]);
 const noteFiles = [
   '01-eighth-cyan.png',
@@ -47,12 +47,17 @@ function png(folder, item, width, height) {
 }
 
 /** This pack contains only reviewed runtime PNGs; previews and generation prompts never ship. */
-export function loadMusicArtwork(root, { optional = true } = {}) {
-  const file = path.join(root, MUSIC_ARTWORK_MANIFEST);
+export function loadMusicArtwork(
+  root,
+  { optional = true, characterId = 'capri', spriteUrl = (id) => `capri://desktop/sprites/${id}.png` } = {},
+) {
+  if (!/^[a-z][a-z0-9-]{0,39}$/.test(characterId)) throw Error('Invalid music artwork identity');
+  const artistFolder = characterId === 'capri' ? folderName : `assets/${characterId}/music`;
+  const file = path.join(root, artistFolder, 'runtime-music.json');
   if (!existsSync(file) && optional)
     return { canvas: { width: 1254, height: 1254 }, frames: [], notes: [] };
   if (regular(file).size > 16384) throw Error('Music artwork manifest exceeds its limit');
-  const folder = path.join(realpathSync(root), folderName);
+  const folder = path.join(realpathSync(root), artistFolder);
   if (realpathSync(path.dirname(file)) !== folder)
     throw Error('Linked music artwork directory is not allowed');
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
@@ -70,7 +75,7 @@ export function loadMusicArtwork(root, { optional = true } = {}) {
     throw Error('Invalid reviewed music artwork manifest');
   const ids = new Set();
   const frames = manifest.frames.map((item) => {
-    const expected = frameFiles.get(item?.id);
+    const expected = frameAnchors.get(item?.id);
     const bounds = item?.visibleBounds;
     if (
       !exactKeys(item, [
@@ -88,8 +93,8 @@ export function loadMusicArtwork(root, { optional = true } = {}) {
       ]) ||
       !expected ||
       ids.has(item.id) ||
-      item.file !== expected[0] ||
-      item.anchor?.name !== expected[1] ||
+      item.file !== `${characterId}-${item.id}.png` ||
+      item.anchor?.name !== expected ||
       !exactKeys(item.anchor, ['name', 'x', 'y']) ||
       !range(item.anchor.x) ||
       !range(item.anchor.y) ||
@@ -128,7 +133,7 @@ export function loadMusicArtwork(root, { optional = true } = {}) {
       kind: 'reviewed_music',
       canPersist: false,
       expression: 'happy',
-      url: `capri://desktop/sprites/${item.id}.png`,
+      url: spriteUrl(item.id),
     });
   });
   const noteIds = new Set();

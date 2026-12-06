@@ -12,6 +12,7 @@ const json = (file, value) => writeFileSync(file, JSON.stringify(value));
 
 test('a profile and Python alone cannot advertise an English voice without adapter and TTS models', () => {
   const folder = mkdtempSync(path.join(parent, 'case-'));
+  const installed = () => speechModelsInstalled(folder, 'en', 'capri', 'win32');
   const profileDir = 'data/voices/capri/en/exports/capri-en-v1';
   const modelDir = 'data/speech/chatterbox-turbo';
   const put = (name, value = 'fixture') => {
@@ -22,14 +23,14 @@ test('a profile and Python alone cannot advertise an English voice without adapt
     return file;
   };
   put('config/companion-voice.json', { profileDir });
-  assert.equal(speechModelsInstalled(folder, 'en'), false);
+  assert.equal(installed(), false);
   const python = put('.runtime/voice-training-venv/Scripts/python.exe');
   put(profileDir + '/voice-profile.json', {
     language: 'en',
     engine: 'chatterbox-turbo',
     references: { neutral: { file: 'references/neutral.wav' } },
   });
-  assert.equal(speechModelsInstalled(folder, 'en'), false, 'old code returned true here');
+  assert.equal(installed(), false, 'old code returned true here');
   put(profileDir + '/adapter.json', {});
   put(profileDir + '/adapter.safetensors');
   put(profileDir + '/references/neutral.wav');
@@ -45,20 +46,20 @@ test('a profile and Python alone cannot advertise an English voice without adapt
   put('config/voice-upstream.json', upstream);
   const model = put(modelDir + '/model.safetensors');
   put(modelDir + '/tokenizer.json');
-  assert.equal(speechModelsInstalled(folder, 'en'), false, 'download receipt is required');
+  assert.equal(installed(), false, 'download receipt is required');
   const receipt = {
     upstream: { ...upstream, bundledPack: { url: 'https://example.com/old-pack.zip' } },
     files: { 'model.safetensors': 'a'.repeat(64), 'tokenizer.json': 'b'.repeat(64) },
   };
   put(modelDir + '/model-receipt.json', receipt);
-  assert.equal(speechModelsInstalled(folder, 'en'), true);
+  assert.equal(installed(), true);
   writeFileSync(model, '');
-  assert.equal(speechModelsInstalled(folder, 'en'), false, 'an empty download is not a model');
+  assert.equal(installed(), false, 'an empty download is not a model');
   writeFileSync(model, 'fixture');
   put(modelDir + '/model-receipt.json', { ...receipt, upstream: { model: { revision: 'wrong' } } });
-  assert.equal(speechModelsInstalled(folder, 'en'), false);
+  assert.equal(installed(), false);
   put(modelDir + '/model-receipt.json', receipt);
-  assert.equal(speechModelsInstalled(folder, 'en'), true);
+  assert.equal(installed(), true);
   unlinkSync(python);
-  assert.equal(speechModelsInstalled(folder, 'en'), false);
+  assert.equal(installed(), false);
 });

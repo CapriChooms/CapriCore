@@ -793,13 +793,13 @@ export class ChessSession {
   shouldAutoMove(watch, view) {
     return Boolean(
       this.playScreenMove &&
-        this.autoMove() &&
-        chessBotPage(view) &&
-        watch.verifiedPosition &&
-        watch.result?.bestMove &&
-        watch.attempted !== watch.position &&
-        performance.now() >= (watch.retryMoveAt ?? 0) &&
-        watch.position.fen.split(' ')[1] === watch.orientation[0],
+      this.autoMove() &&
+      chessBotPage(view) &&
+      watch.verifiedPosition &&
+      watch.result?.bestMove &&
+      watch.attempted !== watch.position &&
+      performance.now() >= (watch.retryMoveAt ?? 0) &&
+      watch.position.fen.split(' ')[1] === watch.orientation[0],
     );
   }
 

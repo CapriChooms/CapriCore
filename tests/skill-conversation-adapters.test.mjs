@@ -74,6 +74,7 @@ test('conversation skills keep existing results and separate owner and chat capa
         save: (value) => calls.push(['save', value]),
       },
       snapshot: () => scopes,
+      revokeComputerAccess: async () => calls.push('revoke-computer'),
     },
     attachments: { open: async (id) => id === 'image' },
   });
@@ -124,7 +125,7 @@ test('conversation skills keep existing results and separate owner and chat capa
   assert.equal(files.write({ id: 'scope', write: true }, 'settings'), scopes);
   assert.throws(() => files.write({ id: 'unknown', write: true }, 'settings'), badPermission);
   assert.equal(files.revoke('scope', 'companion'), scopes);
-  assert.equal(files.clear('settings'), scopes);
+  assert.equal(await files.clear('settings'), scopes);
   assert.equal(await attachments.open('image'), true);
   assert.equal(await attachments.open('unknown'), false);
   assert.equal(await attachments.open({ id: 'image' }), false);
@@ -136,6 +137,7 @@ test('conversation skills keep existing results and separate owner and chat capa
     ['grant', 'C:/fixture'],
     ['update', 'scope', true],
     ['revoke', 'scope'],
+    'revoke-computer',
     ['save', []],
   ]);
   for (const [skillId, command, source] of [
@@ -174,7 +176,12 @@ test('file access grants use the native folder selection and retain the original
       getWindow: () => null,
       getSettingsWindow: () => settingsWindow,
       settingsUrl: frame.url,
-      settingsChannels: ['capri:file-folder-add', 'capri:file-folder-write'],
+      settingsChannels: [
+        'capri:file-folder-add',
+        'capri:file-folder-write',
+        'capri:file-folder-revoke',
+        'capri:file-folders-clear',
+      ],
     },
   );
   const events = [];
@@ -186,11 +193,14 @@ test('file access grants use the native folder selection and retain the original
     getInterfaceLanguage: () => 'en',
     dialog: { showOpenDialog: async () => picked },
     files: {
-      grant(folder, role) {
+      async grant(folder, role) {
         grants.push([folder, role]);
         return fileAccess;
       },
-      snapshot: () => fileAccess,
+      snapshot: async () => fileAccess,
+      write: async () => fileAccess,
+      revoke: async () => fileAccess,
+      clear: async () => fileAccess,
     },
     emit: (event) => events.push(event),
   });
@@ -201,9 +211,15 @@ test('file access grants use the native folder selection and retain the original
   picked = { canceled: true, filePaths: [] };
   assert.equal(await add(sender), fileAccess);
   const write = handlers.get('capri:file-folder-write');
-  assert.throws(() => write(sender, { id: 'scope' }), /Invalid folder permission/);
+  await assert.rejects(async () => write(sender, { id: 'scope' }), /Invalid folder permission/);
+  assert.equal(await write(sender, { id: 'scope', write: false }), fileAccess);
+  assert.equal(await handlers.get('capri:file-folder-revoke')(sender, 'scope'), fileAccess);
+  assert.equal(await handlers.get('capri:file-folders-clear')(sender), fileAccess);
   assert.deepEqual(grants, [['D:/chosen', 'settings']]);
   assert.deepEqual(events, [
+    { type: 'file-access', settings: fileAccess },
+    { type: 'file-access', settings: fileAccess },
+    { type: 'file-access', settings: fileAccess },
     { type: 'file-access', settings: fileAccess },
     { type: 'file-access', settings: fileAccess },
   ]);

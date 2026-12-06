@@ -166,7 +166,7 @@ export class GuideOverlay {
     this.next.onclick = () => this.advance();
     this.skip.onclick = () => this.go(this.index + 1);
     this.back.onclick = () => this.go(this.index - 1);
-    this.closeButton.onclick = () => this.close();
+    this.closeButton.onclick = () => this.dismiss();
     this.action.onclick = () => void this.openSection();
     this.faqButton.onclick = () => this.showFaq(true);
     this.faqBack.onclick = () => this.showFaq(false);
@@ -268,6 +268,13 @@ export class GuideOverlay {
     this.close();
   }
 
+  // X ends the tour the same way Finish does, so it is not shown again on the next launch.
+  // The patch-notes view is not the tour, so closing it leaves the flag alone.
+  dismiss() {
+    if (this.active && !this.notesShowing) setGuideFlag('localStorage');
+    this.close();
+  }
+
   go(index) {
     if (!this.active || index < 0 || index >= this.content.steps.length) return;
     this.actionRevision++;
@@ -283,8 +290,13 @@ export class GuideOverlay {
 
   refresh() {
     const locale = this.language();
-    this.content = guideContent(locale);
-    this.tourLanguage = /^ru(?:-|$)/i.test(locale) ? 'ru' : 'en';
+    const { characterName, wakeName } = this.wakeIdentity ?? {};
+    const russian = locale === 'ru';
+    const name = russian && characterName === 'Capri' ? 'Капри' : characterName;
+    const wake = russian ? ({ Capri: 'Капри', Johnny: 'Джонни' }[wakeName] ?? wakeName) : wakeName;
+    this.content = guideContent((source, values) => this.ui.text(source, values), name, wake, {
+      voiceInput: this.voiceInput !== false,
+    });
     this.faqText = this.faq();
     this.opener.title = this.faqText.menuTitle;
     this.opener.setAttribute('aria-label', this.faqText.menuTitle);
@@ -302,13 +314,13 @@ export class GuideOverlay {
         : this.notesShowing
           ? 'patch-notes'
           : 'menu';
-    this.root.lang = step ? this.tourLanguage : faq.lang;
-    this.root.dir = step ? 'ltr' : faq.direction;
+    this.root.lang = faq.lang;
+    this.root.dir = faq.direction;
     if (step) this.root.dataset.step = step.id;
     const notesTitle = this.ui.text('Patch notes');
     this.title.textContent =
       step?.title ?? (this.faqShowing ? faq.title : this.notesShowing ? notesTitle : faq.menuTitle);
-    byId('guide-kicker').textContent = step ? text.kicker : 'CAPRI';
+    byId('guide-kicker').textContent = step ? text.kicker : 'CapriCore';
     byId('guide-step').textContent = step
       ? text.stepLabel(this.index + 1, text.steps.length)
       : this.notesShowing
@@ -320,7 +332,7 @@ export class GuideOverlay {
     this.notesPanel.hidden = !this.notesShowing;
     byId('guide-patch-notes-menu').hidden = !this.releaseTag;
     byId('guide-patch-notes-title').textContent = notesTitle;
-    this.start.lang = this.tourLanguage;
+    this.start.lang = faq.lang;
     byId('guide-start-title').textContent = text.beginnerTitle;
     byId('guide-start-description').textContent = text.beginnerDescription;
     byId('guide-faq-title').textContent = faq.title;
@@ -522,9 +534,11 @@ export class GuideOverlay {
 
   key(event) {
     if (!this.active || this.blocked() || event.isComposing) return;
+    const forward = this.root.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const backward = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
     if (event.key === 'Escape') this.close();
-    else if (this.step && event.key === 'ArrowRight') this.advance();
-    else if (this.step && event.key === 'ArrowLeft') this.go(this.index - 1);
+    else if (this.step && event.key === forward) this.advance();
+    else if (this.step && event.key === backward) this.go(this.index - 1);
     else if (event.key === 'Tab') {
       const controls = [
         ...this.dialog.querySelectorAll('button:enabled, input:enabled, summary, [tabindex="0"]'),

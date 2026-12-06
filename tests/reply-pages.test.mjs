@@ -61,12 +61,15 @@ test('default view follows the live cue while navigation crosses full historical
   ]);
   const value = pager.update({ text: 'Another sentence.', turnId: 'current', history }, fits);
   assert.equal(value.text, 'Another sentence.');
+  assert.equal(value.replyId, 'current');
   assert.equal(value.index, 3);
   assert.equal(value.total, 4);
   assert.equal(value.previous, true);
   assert.equal(value.next, false);
   assert.equal(pager.step(-1).text, 'A current full answer.');
-  assert.equal(pager.step(-1).text, 'A second completed answer.');
+  const previous = pager.step(-1);
+  assert.equal(previous.text, 'A second completed answer.');
+  assert.equal(previous.replyId, 'second');
   assert.equal(pager.step(-1).text, 'The first completed answer.');
   assert.equal(pager.step(-1).index, 0);
   assert.equal(pager.step(1).text, 'A second completed answer.');

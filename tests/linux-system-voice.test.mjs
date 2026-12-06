@@ -9,7 +9,11 @@ import {
   systemVoiceDialect,
   systemVoicePcm,
 } from '../apps/desktop/linux-system-voice.mjs';
-import { selectedVoiceModel, VoiceCatalogService } from '../apps/desktop/voice-catalog-service.mjs';
+import {
+  linuxSystemVoiceChosen,
+  selectedVoiceModel,
+  VoiceCatalogService,
+} from '../apps/desktop/voice-catalog-service.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
 
 const inventory = Buffer.from(
@@ -102,7 +106,10 @@ test('the Linux catalog persists explicit selection and never offers it on Windo
   const system = library.snapshot().models.find(({ id }) => id === 'linux-system-voice');
   assert.equal(system.installed, true);
   assert.equal(library.snapshot().platform, 'linux');
-  assert.equal(selectedVoiceModel(root, 'fr', root, 'linux').backend, 'chatterbox-multilingual-v3');
+  assert.equal(selectedVoiceModel(root, 'fr', root, 'linux').backend, 'espeak-ng');
+  // eSpeak NG is the only Linux engine, so the panel offers it before anything is chosen.
+  assert.equal(library.snapshot().defaults.fr, system.id);
+  assert.equal(library.snapshot().defaults.multilingual, system.id);
   const snapshot = await library.select({ language: 'fr', modelId: system.id });
   assert.equal(snapshot.selections.fr, system.id);
   assert.equal(selectedVoiceModel(root, 'fr', root, 'linux').backend, 'espeak-ng');
@@ -113,4 +120,29 @@ test('the Linux catalog persists explicit selection and never offers it on Windo
   );
   assert.equal(windows.selections.fr, undefined);
   assert.equal(selectedVoiceModel(root, 'fr', root, 'win32').backend, 'chatterbox-multilingual-v3');
+});
+
+test('portable voice catalogs ignore copied Windows character voice runtime receipts', () => {
+  using temporary = mkdtempDisposableSync(path.join(tmpdir(), 'capri-portable-voice-'));
+  const models = (platform) =>
+    new VoiceCatalogService({
+      root: temporary.path,
+      platform,
+      capriProfile: false,
+      characterId: 'johnny',
+      characterVoiceReady: (_id, _language, modelId) => modelId !== 'chatterbox-multilingual-v3',
+    }).snapshot().models;
+  assert.equal(models('win32').filter(({ installed }) => installed).length, 2);
+  assert.equal(models('win32').find(({ voiceIdentity }) => voiceIdentity === 'standard').installed, false);
+  assert.deepEqual(models('darwin'), []);
+  assert.deepEqual(models('linux').map(({ backend }) => backend), ['espeak-ng']);
+});
+
+test('the Linux system voice is chosen until another voice is saved, and only on Linux', () => {
+  assert.equal(linuxSystemVoiceChosen(undefined, 'en', 'linux'), true);
+  assert.equal(linuxSystemVoiceChosen('linux-system-voice', 'en', 'linux'), true);
+  assert.equal(linuxSystemVoiceChosen('chatterbox-turbo', 'en', 'linux'), false);
+  assert.equal(linuxSystemVoiceChosen(undefined, 'not-a-language', 'linux'), false);
+  assert.equal(linuxSystemVoiceChosen(undefined, 'en', 'win32'), false);
+  assert.equal(linuxSystemVoiceChosen('linux-system-voice', 'en', 'darwin'), false);
 });

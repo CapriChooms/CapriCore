@@ -40,7 +40,7 @@ test('startup and the settings panel are wired to the setting', () => {
     /const resumeMicrophone = mainLaunch && consumeMicrophoneRestart\(state\);/,
   );
   assert.match(main, /mainLaunch && microphoneLaunch\.take\(companionPreferences\.value\.microphoneOnStart === true\)/);
-  assert.match(main, /\(resumeMicrophone \|\| launchMicrophone\) &&/);
+  assert.match(main, /\(resumeMicrophone \|\| resumeForCharacter \|\| launchMicrophone\) &&/);
   const panel = source('renderer/companion-panel.mjs');
   assert.match(panel, /<input type="checkbox" id="companion-microphone-on-start">/);
   assert.match(panel, /microphoneOnStart: this\.get\('companion-microphone-on-start'\)\.checked/);

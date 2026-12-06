@@ -7,6 +7,8 @@
 . (Join-Path $PSScriptRoot 'localization.ps1')
 . (Join-Path $PSScriptRoot 'memory-budget.ps1')
 . (Join-Path $PSScriptRoot 'model-language-recommendations.ps1')
+. (Join-Path $PSScriptRoot 'model-comparison-ui.ps1')
+. (Join-Path $PSScriptRoot 'character-options.ps1')
 . (Join-Path $PSScriptRoot 'storage-estimate.ps1')
 . (Join-Path $PSScriptRoot 'install-progress.ps1')
 . (Join-Path $PSScriptRoot 'install-progress-ui.ps1')
@@ -21,6 +23,7 @@ $script:currentModelProfile=$null
 $script:installedModelNames=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $storageCatalog=Read-CapriStorageCatalog $sourceRoot
 $memoryEstimates=Read-CapriJson (Join-Path $sourceRoot 'config/memory-estimates.json')
+$modelComparison=Read-CapriJson (Join-Path $sourceRoot 'config/installer-model-comparison.json')
 $modelBenchmark=$null
 $modelBenchmarkPath=Join-Path $sourceRoot 'packages/runtime/src/hardware/model-language-benchmark.json'
 try{
@@ -33,6 +36,7 @@ $locales=Read-CapriJson (Join-Path $sourceRoot 'config/installer-languages.json'
 $interfaceLocales=Read-CapriJson (Join-Path $sourceRoot 'config/interface-locales.json')
 $translations=Read-CapriJson (Join-Path $sourceRoot 'config/installer-text.json')
 $surveyTranslations=Read-CapriJson (Join-Path $sourceRoot 'config/installer-survey-text.json')
+$characterTranslations=Read-CapriJson (Join-Path $sourceRoot 'config/installer-character-text.json')
 $progressTranslations=Read-CapriJson (Join-Path $sourceRoot 'config/installer-progress-text.json')
 $script:uiDiagnostics.Record('ui-build',((Read-CapriJson (Join-Path $sourceRoot 'config/release.json')).tag))
 $installerLanguage=Get-CapriInstallerCulture $(if($Language){$Language}else{[Globalization.CultureInfo]::CurrentUICulture.Name}) $locales
@@ -78,10 +82,14 @@ foreach($candidate in @($manifest.profiles|Where-Object{$_.id -in @('balanced','
 }
 $version=(Read-CapriJson (Join-Path $sourceRoot 'package.json')).version
 $releaseTag=(Read-CapriJson (Join-Path $sourceRoot 'config/release.json')).tag
+$setupCharacterCatalog=@(Get-CapriSetupCharacterCatalog $sourceRoot $releaseTag)
 $displayVersion=$version
 if($releaseTag -cmatch '^v(\d+\.\d+\.\d+)-experimental\.(\d+)$' -and $Matches[1] -eq $version){$displayVersion=$version+'E'+$Matches[2]}
 $script:installations=@(if(-not $VerificationDirectory){Get-CapriInstallations|Sort-Object @{Expression={[version]$_.version};Descending=$true},path})
-$options=@{schemaVersion=1;
+$options=@{schemaVersion=2;
+    characterId='capri';
+    characterRevision='';
+    characterSha256='';
     target=(Get-CapriDefaultTarget);
     profile=$recommendation;
     languageDevice='';
@@ -104,12 +112,15 @@ $options=@{schemaVersion=1;
     acceptDownloads=$false}
 $initialInstallation=Select-CapriInitialInstallation $script:installations ([version]$version)
 if($initialInstallation){$options.target=$initialInstallation.path}
-$script:questionPages=@('interface','license','location','device','conversation','model','voice','components','review')
+$script:questionPages=@('interface','license','character','location','conversation','device','model','voice','components','review')
 $script:surveyPages=$script:questionPages+@('progress','finish')
 $script:page='interface'
-$script:budgetPages=@('device','model','voice','components','review')
+$script:budgetPages=@('model','voice')
 $script:interfaceLanguageChosen=$false
+$script:characterChosen=$false
+$script:characterVoiceChoices=@{}
 $script:modelSelectionExplicit=$false
+$script:modelComparisonVariants=@{}
 $script:currentLanguageDevice='auto'
 $script:settingsTarget=$null
 $script:customConversation=''
@@ -125,6 +136,7 @@ $script:failure='';
 $script:networkAdviceShown=$false
 $script:cancelRequested=$false
 $script:recovered=$false;$script:superseded=$false;$script:progressView=$null;$script:lastPollError=''
+$script:shownProgress=$null
 $options['updating']=$false
 $script:installProgress=New-CapriInstallProgress
 $script:lastHeartbeat=[DateTime]::MinValue
@@ -133,14 +145,14 @@ if($script:displayDpi -lt 96 -or $script:displayDpi -gt 384){throw 'Unsupported 
 $script:displayScale=$script:displayDpi/96.0
 $script:questionView=''
 function D([double]$Value){return [int][Math]::Round($Value*$script:displayScale)}
-function New-CapriFont([double]$Points,[Drawing.FontStyle]$Style='Regular'){
-    return New-Object Drawing.Font('Segoe UI',[single]($Points*96.0/72*$script:displayScale),$Style,[Drawing.GraphicsUnit]::Pixel)
+function New-CapriFont([double]$Points,[Drawing.FontStyle]$Style='Regular',[string]$Family='Segoe UI'){
+    return New-Object Drawing.Font($Family,[single]($Points*96.0/72*$script:displayScale),$Style,[Drawing.GraphicsUnit]::Pixel)
 }
 function Set-CapriBounds($Control,[double]$X,[double]$Y,[double]$Width,[double]$Height){$Control.SetBounds((D $X),(D $Y),(D $Width),(D $Height))}
 $form=New-Object Capri.Setup.WizardForm;
 $form.Icon=New-Object Drawing.Icon -ArgumentList (Join-Path $sourceRoot 'assets/default/app.ico');
 $form.ClientSize=New-Object Drawing.Size((D 920),(D 680));
-$form.MinimumSize=New-Object Drawing.Size((D 936),(D 719));
+$form.MinimumSize=New-Object Drawing.Size((D 700),(D 520));
 $form.StartPosition='CenterScreen';
 $form.Font=New-CapriFont 10;
 $form.BackColor=[Drawing.Color]::FromArgb(247,249,252);
@@ -151,8 +163,12 @@ $sidebar.Width=205;
 $sidebar.BackColor=[Drawing.Color]::FromArgb(14,24,39);
 $form.Controls.Add($sidebar)
 $brand=New-Object Capri.Setup.Cyberpunk.Label;
-$brand.Text='CAPRI';
-$brand.Font=New-CapriFont 19 'Bold';
+$brand.AccessibleName='CapriCore'
+$brand.AccessibleRole='Graphic'
+$brand.BackgroundImage=[Drawing.Image]::FromFile((Join-Path $sourceRoot 'assets/default/brand/capricore-wordmark.png'))
+$brand.BackgroundImageLayout='Zoom'
+$brand.Add_Disposed({$this.BackgroundImage.Dispose()})
+$brand.Font=New-CapriFont 17 'Bold';
 $brand.ForeColor=[Drawing.Color]::FromArgb(67,225,225);
 $sidebar.Controls.Add($brand)
 $releaseLabel=New-Object Capri.Setup.Cyberpunk.Label
@@ -221,16 +237,30 @@ $pause.Add_Click({
     $script:fields.progressText.Text=Format-CapriInstallProgress
     Fit-CapriPage
 })
-$body=New-Object Capri.Setup.Cyberpunk.Panel;
-$body.Dock='None';
-$body.Padding=New-Object Windows.Forms.Padding((D 28));
-$body.AutoScroll=$true
+function New-CapriPageBody {
+    $panel=New-Object Capri.Setup.Cyberpunk.Panel
+    $panel.PreviewRole='body'
+    $panel.Padding=New-Object Windows.Forms.Padding((D 28))
+    $panel.AutoScroll=$true
+    return $panel
+}
+$body=New-CapriPageBody
 $form.Controls.Add($body);
 $body.BringToFront();
 $sidebar.BringToFront()
+$script:activePageView=@{key='';body=$body;fields=$script:fields}
+$script:pageCache=@{}
+$script:pageCacheKey=''
+$script:pageWarmQueue=[Collections.Generic.Queue[string]]::new()
+$script:pageWarmClock=$null
+$script:firstInteractiveAt=$null
+$script:pageWarmTimer=[Windows.Forms.Timer]::new()
+$script:pageWarmTimer.Interval=16
+$form.Add_Disposed({$script:pageWarmTimer.Dispose()})
+$script:syncingPage=$false
 function Text-Capri([string]$Key){
     $text=Get-CapriInstallerText $translations $installerLanguage $Key
-    if($text -eq $Key){$text=Get-CapriInstallerText $progressTranslations $installerLanguage $Key}
+    if($text -ceq $Key){$text=Get-CapriInstallerText $progressTranslations $installerLanguage $Key}
     return $text
 }
 function Survey-Capri([string]$Key,[string]$Fallback=''){
@@ -239,12 +269,48 @@ function Survey-Capri([string]$Key,[string]$Fallback=''){
     if($Fallback){return (Text-Capri $Fallback)}
     return $surveyTranslations.en.$Key
 }
+function Character-Capri([string]$Key){
+    return Get-CapriInstallerText $characterTranslations $installerLanguage $Key
+}
+function Find-CapriSetupCharacter([string]$Id){
+    $setupCharacterCatalog | Where-Object {$_.id -eq $Id} | Select-Object -First 1
+}
+function Set-CapriSetupCharacter([string]$Id){
+    $character=Find-CapriSetupCharacter $Id
+    if(-not $character -or $character.hidden){$character=Find-CapriSetupCharacter 'capri'}
+    if(-not $character){throw 'The setup catalog has no default character.'}
+    $nextCharacter=$character.id
+    if($options.characterId -ne $nextCharacter){
+        $script:characterVoiceChoices[$options.characterId]=@{mode=$options.voiceMode;pack=$options.voicePack}
+        $saved=$script:characterVoiceChoices[$nextCharacter]
+        $options.voiceMode=if($saved){$saved.mode}else{'off'}
+        $options.voicePack=if($saved){$saved.pack}else{''}
+    }
+    $options.characterId=$nextCharacter
+    $options.characterRevision=$character.revision
+    $options.characterSha256=$character.artifact.sha256
+    if($character.voiceModes -contains $options.voiceMode){return}
+    $options.voiceMode='off'
+    $options.voicePack=''
+}
+function Get-CapriSetupCharacterLabel([string]$Id){
+    $character=Find-CapriSetupCharacter $Id
+    if(-not $character){$character=Find-CapriSetupCharacter 'capri'}
+    if($character.demo){return $character.name+' · '+(Character-Capri 'mannequin')}
+    return $character.name
+}
+$initialCharacterRegistry=Get-CapriSetupRegistry $options.target
+$initialCharacter=if($initialCharacterRegistry -and $initialCharacterRegistry.initialized -and $initialCharacterRegistry.active){
+    $initialCharacterRegistry.active.characterId
+}else{'capri'}
+Set-CapriSetupCharacter $initialCharacter
 function Get-CapriQuestionTitle([string]$Page){
     switch($Page){
         'interface'{Survey-Capri 'interface' 'uiLanguage'}
+        'character'{Character-Capri 'choose'}
         'device'{Survey-Capri 'device' 'survey.hardware'}
         'conversation'{Survey-Capri 'conversation' 'conversationLanguage'}
-        'model'{Text-Capri 'survey.profile'}
+        'model'{Survey-Capri 'modelLabel' 'modelCompare.modelStage'}
         'voice'{Survey-Capri 'voice' 'voiceChoice'}
         default{Text-Capri ('survey.'+$Page)}
     }
@@ -263,7 +329,6 @@ function Get-CapriEffectiveLanguageDevice {
 $script:infoTips=New-Object Windows.Forms.ToolTip
 $script:infoTips.AutoPopDelay=16000
 $script:memoryBudget=$null
-$script:updatingModelRecommendations=$false
 function New-CapriInfoButton([string]$Topic,[string]$Description) {
     $button=New-Object Capri.Setup.Cyberpunk.Button
     $button.Name='info-'+$Topic
@@ -282,7 +347,10 @@ function New-CapriInfoButton([string]$Topic,[string]$Description) {
 }
 . (Join-Path $PSScriptRoot 'memory-budget-ui.ps1')
 function Layout-CapriWizard {
-    $buttonWidths=@($back,$next,$cancel)|ForEach-Object{[Math]::Max((D 95),([Windows.Forms.TextRenderer]::MeasureText($_.Text,$_.Font).Width+(D 24)))}
+    $buttonWidths=@($back,$next,$cancel)|ForEach-Object{
+        $minimum=if($_ -eq $next){D 124}else{D 92}
+        [Math]::Max($minimum,([Windows.Forms.TextRenderer]::MeasureText($_.Text,$_.Font).Width+(D 26)))
+    }
     # Reserve both labels: pause/resume must never change the footer row or viewport.
     $pauseWidth=D 145
     foreach($key in @('pause','resume')){
@@ -290,21 +358,32 @@ function Layout-CapriWizard {
         $pauseWidth=[Math]::Max($pauseWidth,([Windows.Forms.TextRenderer]::MeasureText($label,$pause.Font).Width+(D 24)))
     }
     $buttonTotal=($buttonWidths|Measure-Object -Sum).Sum+(D 24)
-    $footerHeight=if($pause.Visible -and ($buttonTotal+$pauseWidth+(D 60)) -gt ($form.ClientSize.Width-(D 205))){D 110}else{D 70}
-    $sidebar.SetBounds(0,0,(D 205),$form.ClientSize.Height)
-    $footer.SetBounds((D 205),($form.ClientSize.Height-$footerHeight),($form.ClientSize.Width-(D 205)),$footerHeight)
-    $budgetPanel.Visible=$script:page -in $script:budgetPages
-    $budgetLayout=Get-CapriMemoryBudgetLayout ($form.ClientSize.Width-(D 205))
-    $budgetHeight=if($budgetPanel.Visible){$budgetLayout.height}else{0}
-    $budgetPanel.SetBounds((D 205),($form.ClientSize.Height-$footerHeight-$budgetHeight),($form.ClientSize.Width-(D 205)),$budgetHeight)
-    Layout-CapriMemoryBudget $budgetLayout
-    $body.SetBounds((D 205),0,($form.ClientSize.Width-(D 205)),($form.ClientSize.Height-$footerHeight-$budgetHeight))
+    # At small logical sizes give the form fields the entire width. The stage
+    # indicator remains visible in the footer, including when the page scrolls.
+    $showSteps=$form.ClientSize.Width -ge (D 850) -and $form.ClientSize.Height -ge (D 610)
+    $sidebar.Visible=$showSteps
+    $sideWidth=if($showSteps){D 215}else{0}
+    $pageWidth=$form.ClientSize.Width-$sideWidth
+    $footerHeight=if($pause.Visible -and ($buttonTotal+$pauseWidth+(D 60)) -gt $pageWidth){D 110}else{D 70}
+    $sidebar.SetBounds(0,0,$sideWidth,$form.ClientSize.Height)
+    $footer.SetBounds($sideWidth,($form.ClientSize.Height-$footerHeight),$pageWidth,$footerHeight)
+    $showBudget=$script:page -in $script:budgetPages
+    $budgetHeight=0
+    if($showBudget){
+        $budgetLayout=Get-CapriMemoryBudgetLayout $pageWidth
+        $budgetHeight=$budgetLayout.height
+        $budgetPanel.SetBounds($sideWidth,($form.ClientSize.Height-$footerHeight-$budgetHeight),$pageWidth,$budgetHeight)
+        Layout-CapriMemoryBudget $budgetLayout
+    }
+    $budgetPanel.Visible=$showBudget
+    $body.SetBounds($sideWidth,0,$pageWidth,($form.ClientSize.Height-$footerHeight-$budgetHeight))
     $right=$footer.Width-(D 28)
     for($index=2;$index -ge 0;$index--){$button=@($back,$next,$cancel)[$index];$width=$buttonWidths[$index];$right-=$width;$button.SetBounds($right,(D 19),$width,(D 33));$right-=(D 12)}
     $pause.SetBounds((D 20),$(if($footerHeight -gt (D 70)){D 64}else{D 19}),$pauseWidth,(D 33))
 }
 
 $form.Add_SizeChanged({
+    if($script:syncingPage){return}
     if($script:fields.ContainsKey('heading')){Fit-CapriPage}else{Layout-CapriWizard}
 })
 Layout-CapriWizard
@@ -341,7 +420,7 @@ function Fit-CapriPageRows {
     $offset=0
     $pageBottom=0
     $diskWarning=$script:fields['diskWarning']
-    $rows=@($body.Controls|Where-Object{$_ -ne $diskWarning -or $script:diskReviewBlocked}|Sort-Object {$_.Tag.top})
+    $rows=@($body.Controls|Where-Object{-not $_.Tag['skipLayout'] -and ($_ -ne $diskWarning -or $script:diskReviewBlocked)}|Sort-Object {$_.Tag.top})
     for($index=0;$index -lt $rows.Count;){
         $top=$rows[$index].Tag.top;$group=@();$originalBottom=$top;$bottom=$top
         while($index -lt $rows.Count -and [Math]::Abs($rows[$index].Tag.top-$top) -le (D 4)){$group+=$rows[$index];$index++}
@@ -359,6 +438,10 @@ function Fit-CapriPageRows {
                 $width=[Math]::Max(1,[Math]::Min($base.width,($helpLeft-$helpGap-$left)))
             }
             if($control -eq $diskWarning){$width=[Math]::Max(1,($helpRight-$left))}
+            if($control -is [Capri.Setup.Cyberpunk.ModelComparisonTable]){
+                $width=[Math]::Max(1,($body.ClientSize.Width-(D 28)-$left))
+                $height=$control.MeasureHeight($width)
+            }
             if($control -is [Windows.Forms.Label] -or $control -is [Windows.Forms.CheckBox] -or $control -is [Windows.Forms.RadioButton]){
                 if($script:page -eq 'review' -and $control -is [Windows.Forms.Label]){
                     # Use the Label's own wrapping and padding rules on the compact review page.
@@ -414,14 +497,13 @@ function Add-CapriCombo([string]$Key,[int]$Y,$Items,[string]$Selected){$c=New-Ob
     Set-CapriBounds $c (28) ($Y) (588) (29);
     foreach($item in $Items){$null=$c.Items.Add($item)};
     $body.Controls.Add($c)
-    $index=0
-    for($itemIndex=0;$itemIndex -lt $c.Items.Count;$itemIndex++){
-        if((([string]$c.Items[$itemIndex] -split '\|')[0]).Trim() -eq $Selected){$index=$itemIndex;break}
-    }
-    $c.SelectedIndex=$index
+    Set-CapriPageCombo $c $Selected
     $script:fields[$Key]=$c;
     return $c}
-function Selected-Capri([string]$Key){return ($script:fields[$Key].SelectedItem -split '\|')[0].Trim()}
+function Selected-Capri([string]$Key){
+    if($Key -eq 'profile'){return $options.profile}
+    return ($script:fields[$Key].SelectedItem -split '\|')[0].Trim()
+}
 function Get-CapriConversationChoices {
     $catalog|ForEach-Object{$_.id+' | '+$_.label}
     if($script:customConversation){'custom | '+$script:customConversation}
@@ -432,10 +514,7 @@ function Format-CapriModelChoice($Profile,[bool]$Recommended) {
     $vram=if((Get-CapriEffectiveLanguageDevice) -eq 'cpu'){'0'}elseif($estimate){$estimate.Value.vram -join '-'}else{'?'}
     $ram=if($estimate){[string](Get-CapriRequiredRam $Profile $hardware $memoryEstimates (Get-CapriEffectiveLanguageDevice))+'+'}else{'?'}
     $badge=if($Recommended){' | '+[char]0x2605+' '+(Text-Capri 'modelRecommended')}else{''}
-    $alias=if($Profile.model -like 'qwen3.5:*'){'capri-'+$Profile.model}else{$Profile.model}
-    $status=''
-    if($Profile.id -eq $script:currentModelProfile){$status+=(Text-Capri 'modelCurrent')+' | '}
-    if($script:installedModelNames.Contains($Profile.model) -or $script:installedModelNames.Contains($alias)){$status+=(Text-Capri 'modelInstalled')+' | '}
+    $status=@(Get-CapriComparisonModelState $Profile | ForEach-Object {$_+' | '}) -join ''
     return $Profile.id+' | '+$status+$Profile.model+$beta+' | VRAM ~'+$vram+' GiB | RAM '+$ram+' GiB'+$badge
 }
 function Update-CapriHardwareLabel {
@@ -444,54 +523,13 @@ function Update-CapriHardwareLabel {
     $vram=if($hardware.vramGiB){[Math]::Round($hardware.vramGiB,1).ToString()+' GiB'}else{Text-Capri 'unknown'}
     $script:fields.modelHardware.Text=(Text-Capri 'ramLabel')+': '+$hardware.ramGiB+' GiB'+"`nGPU: "+$gpuName+"`n"+(Text-Capri 'vramLabel')+': '+$vram
 }
-function Update-CapriModelRecommendations {
-    if($script:page -ne 'model' -or -not $script:fields.ContainsKey('profile')){return}
-    $body.FinishQuestionReveal()
-    $profile=$script:fields.profile
-    $recommended=@(Get-CapriRecommendedLanguageProfiles $options.conversationLanguage $modelBenchmark $manifest.profiles $hardware $memoryEstimates $catalog (Get-CapriEffectiveLanguageDevice))
-    $label=$script:fields.modelRecommendations
-    $label.Text=if($recommended.Count){(Text-Capri 'modelRecommended')+': '+$recommended[0].model+"`n"+(Text-Capri 'survey.recommendation')}else{''}
-    $label.Visible=$recommended.Count -gt 0
-    $profileInfo=$body.Controls['info-profile']
-    $profileTop=if($recommended.Count){145}else{84}
-    $storageTop=$profileTop+64
-    $rows=@(
-        @($script:fields.profileLabel,$profileTop),@($profile,($profileTop+26)),@($profileInfo,($profileTop+26)),
-        @($script:fields.storageEstimate,$storageTop),@($body.Controls['info-storage'],$storageTop),
-        @($script:fields.modelHardware,($storageTop+59))
-    )
-    foreach($row in $rows){
-        $control=$row[0]
-        $top=D $row[1]
-        if($control.Tag){$control.Tag.top=$top}else{$control.Top=$top}
-    }
-    $index=$profile.SelectedIndex
-    $recommendedIds=@($recommended|ForEach-Object{$_.id})
-    $items=@($manifest.profiles|ForEach-Object{Format-CapriModelChoice $_ ($_.id -in $recommendedIds)})
-    $script:updatingModelRecommendations=$true
-    $profile.BeginUpdate()
-    try{
-        for($i=0;$i -lt $items.Count;$i++){
-            if($profile.Items[$i] -cne $items[$i]){$profile.Items[$i]=$items[$i]}
-        }
-        if($recommended.Count -and -not $script:modelSelectionExplicit -and -not $script:currentModelProfile){
-            $index=$profile.FindString($recommended[0].id+' |')
-        }
-        $profile.SelectedIndex=$index
-        $width=($items|ForEach-Object{[Windows.Forms.TextRenderer]::MeasureText($_,$profile.Font).Width+(D 40)}|Measure-Object -Maximum).Maximum
-        $profile.DropDownWidth=[Math]::Max($profile.Width,$width)
-    }finally{
-        $profile.EndUpdate()
-        $script:updatingModelRecommendations=$false
-    }
-}
 function Format-CapriGiB([long]$Bytes){return ($Bytes/1GB).ToString('0.00')+' GiB'}
 $script:navigationStorageEstimate=$null
 function Get-CapriNavigationStorageEstimate($Selection){
     $profile=if($Selection.inferenceMode -eq 'api' -or $Selection.modelSource -eq 'huggingface'){'deferred'}else{$Selection.profile}
     $downloadModel=$profile -ne 'deferred' -and $Selection.downloadModels
     $key=@($Selection.target,$Selection.inferenceMode,$Selection.modelSource,$profile,$downloadModel,
-        $Selection.conversationLanguage,$Selection.recognition,$Selection.voiceMode,[bool]$Selection.voicePack) -join '|'
+        $Selection.conversationLanguage,$Selection.recognition,$Selection.voiceMode,[bool]$Selection.voicePack,$Selection.characterId,$Selection.repair,$Selection.reuseDependencies) -join '|'
     if(-not $script:navigationStorageEstimate -or $script:navigationStorageEstimate.key -cne $key){
         $estimate=Get-CapriStorageEstimate $Selection $manifest $storageCatalog $rocmVoice $hardware
         $script:navigationStorageEstimate=@{key=$key;value=$estimate}
@@ -544,6 +582,7 @@ function Save-CapriPage{
         'interface'{
             $options.interfaceLanguage=Selected-Capri 'interfaceLanguage'
         }
+        'character'{Set-CapriSetupCharacter $script:characterChoiceIds[$script:fields.characterId.SelectedIndex]}
         'license'{$options.acceptLicense=$script:fields.accept.Checked}
         'location'{$options.target=$script:fields.target.Text.Trim()}
         'device'{
@@ -561,13 +600,13 @@ function Save-CapriPage{
                 $options.voicePack=''
             }
         }
-        'model'{
-            $options.profile=Selected-Capri 'profile'
-            $script:modelSelectionExplicit=$true
-        }
         'voice'{
             $options.voiceMode=Selected-Capri 'voiceMode'
-            $options.voicePack=switch($options.voiceMode){'bundled'{$options.bundledVoicePack};'custom'{$script:fields.voicePack.Text.Trim()};default{''}}
+            $options.voicePack=switch($options.voiceMode){
+                'bundled'{if($options.characterId -eq 'capri'){$options.bundledVoicePack}else{''}}
+                'custom'{$script:fields.voicePack.Text.Trim()}
+                default{''}
+            }
         }
         'components'{
             $options.recognition=$script:fields.recognition.Checked
@@ -596,9 +635,16 @@ function Find-CapriInstalledVoicePack([string]$Target) {
     }
     return ''
 }
-function Load-CapriRepairSettings {
+function Load-CapriRepairSettings([switch]$ExactModel) {
     if($script:settingsTarget -ieq $options.target){return}
     $script:settingsTarget=$options.target
+    $installed=Test-Path -LiteralPath (Join-Path $options.target '.capri-install.json')
+    $registry=if($installed -and -not $script:characterChosen){Get-CapriSetupRegistry $options.target}
+    $characterId=if($registry -and $registry.initialized){
+        if($registry.active){$registry.active.characterId}else{'capri'}
+    }else{$options.characterId}
+    Set-CapriSetupCharacter $characterId
+    $script:characterVoiceChoices=@{}
     $options['repair']=$false
     $options.reuseDependencies=$false
     $options.recognition=$true
@@ -612,17 +658,18 @@ function Load-CapriRepairSettings {
     $options.languageDevice=''
     $script:currentLanguageDevice='auto'
     $script:modelSelectionExplicit=$false
+    $script:modelComparisonVariants=@{}
     if(-not $script:interfaceLanguageChosen){$options.interfaceLanguage=$installerLanguage}
     $script:currentModelProfile=$null
-    $manifest.profiles=@(Get-CapriSetupModels $options.target $script:catalogProfiles)
+    $manifest.profiles=@(Get-CapriSetupModels $options.target $script:catalogProfiles $storageCatalog.registry)
     $options.conversationLanguage='en'
     $script:customConversation=''
     $options.bundledVoicePack=[string]$BundledVoicePack
-    $options.voiceMode=if($BundledVoicePack -and $voiceGpu){'bundled'}else{'off'}
+    $options.voiceMode=if($options.characterId -eq 'capri' -and $BundledVoicePack -and $voiceGpu){'bundled'}else{'off'}
     $options.voicePack=if($options.voiceMode -eq 'bundled'){$BundledVoicePack}else{''}
     $script:russianVoiceAvailable=($BundledVoicePack -and $script:bundledRussianVoiceAvailable) -or
         (Test-CapriRussianVoicePack (Join-Path $options.target $russianPack.directory))
-    if(-not(Test-Path -LiteralPath (Join-Path $options.target '.capri-install.json'))){return}
+    if(-not $installed){return}
     $script:currentLanguageDevice=Get-CapriSavedLanguageDevice $options.target
     if(-not $options.bundledVoicePack){$options.bundledVoicePack=Find-CapriInstalledVoicePack $options.target}
     $local=Join-Path $options.target 'config/core.local.json'
@@ -639,7 +686,7 @@ function Load-CapriRepairSettings {
     }
     if(Test-Path -LiteralPath $local){Assert-CapriNoLinks $local;
         $config=Read-CapriJson $local;
-        $selected=Get-CapriSetupProfileForConfig $config $manifest.profiles
+        $selected=Get-CapriSetupProfileForConfig $config $manifest.profiles -Exact:$ExactModel
         if($selected){$options.profile=$selected;$script:currentModelProfile=$selected}
         if($config.PSObject.Properties['modelSetupRequired'] -and $config.modelSetupRequired){$options.modelSource='huggingface'}}
     $inference=Join-Path $options.target 'data/desktop/inference-api.json'
@@ -663,12 +710,12 @@ function Load-CapriRepairSettings {
         if($speech -eq 'off'){
             $options.voiceMode='off'
             $options.voicePack=''
-        }elseif($speech -and $options.bundledVoicePack -and $voiceGpu){
+        }elseif($options.characterId -eq 'capri' -and $speech -and $options.bundledVoicePack -and $voiceGpu){
             $options.voiceMode='bundled'
             $options.voicePack=$options.bundledVoicePack
         }}
     $voiceSelections=Join-Path $options.target 'data/speech/voice-selections.json'
-    if(Test-Path -LiteralPath $voiceSelections){
+    if($options.characterId -eq 'capri' -and (Test-Path -LiteralPath $voiceSelections)){
         Assert-CapriNoLinks $voiceSelections
         try{
             $voices=Read-CapriJson $voiceSelections
@@ -676,7 +723,8 @@ function Load-CapriRepairSettings {
             if($savedVoice -and $savedVoice.Value -eq $qwenVoice.id){
                 $options.voiceMode='qwen'
                 $options.voicePack=''
-            }elseif($savedVoice -and $savedVoice.Value -eq $russianVoice.id -and $script:russianVoiceAvailable){
+            }elseif($savedVoice -and $savedVoice.Value -eq $russianVoice.id -and
+                ($script:russianVoiceAvailable -or (Get-CapriSetupStockVoice (Find-CapriSetupCharacter 'capri') 'qwen-ru'))){
                 $options.voiceMode='qwen-ru'
                 $options.voicePack=''
             }
@@ -691,22 +739,74 @@ function Load-CapriRepairSettings {
         $options.downloadModels=$selected -and ($script:installedModelNames.Contains($selected.model) -or $script:installedModelNames.Contains('capri-'+$selected.model))
         $installId=(Read-CapriJson (Join-Path $options.target '.capri-install.json')).installId
         if($installId){
-            $shortcut='Capri - '+$installId.Substring(0,8)+'.lnk'
-            $options.desktopShortcut=Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $shortcut) -PathType Leaf
-            $options.startMenuShortcut=Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) ('Capri/'+$shortcut)) -PathType Leaf
+            $shortId=$installId.Substring(0,8)
+            $options.desktopShortcut=@(@(foreach($name in @('CapriCore','Capri')){
+                Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ($name+' - '+$shortId+'.lnk')
+            }) | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}).Count -gt 0
+            $options.startMenuShortcut=@(@(foreach($name in @('CapriCore','Capri')){
+                Join-Path ([Environment]::GetFolderPath('Programs')) ($name+'/'+$name+' - '+$shortId+'.lnk')
+            }) | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}).Count -gt 0
         }
+    }
+}
+function Initialize-CapriUpdateOptions([string]$Target) {
+    $previousOptions=$options.Clone()
+    $previousProfiles=$manifest.profiles
+    $savedState=@{}
+    foreach($name in @('settingsTarget','characterVoiceChoices','installedModelNames','currentLanguageDevice',
+                       'modelSelectionExplicit','modelComparisonVariants','currentModelProfile','customConversation',
+                       'russianVoiceAvailable')){
+        $savedState[$name]=Get-Variable -Name $name -Scope Script -ValueOnly
+    }
+    try {
+        $folder=Get-CapriCompletedUpdateTarget $Target $sourceRoot $version
+        if(-not $folder){
+            $script:uiDiagnostics.Record('update-options','installation-incomplete')
+            return
+        }
+        $options.target=$folder
+        Load-CapriRepairSettings -ExactModel
+        if(-not $options.repair -or
+            ($options.inferenceMode -eq 'local' -and $options.modelSource -eq 'catalog' -and -not $script:currentModelProfile)){
+            throw 'The installed choices could not be restored.'
+        }
+        # Keeping an installed voice in repair mode does not stage a new voice.
+        $options.voiceMode='off'
+        $options.voicePack=''
+        $script:uiDiagnostics.Record('update-options','prefilled')
+    }catch{
+        $options.Clear()
+        foreach($key in $previousOptions.Keys){$options[$key]=$previousOptions[$key]}
+        $manifest.profiles=$previousProfiles
+        foreach($name in $savedState.Keys){Set-Variable -Name $name -Scope Script -Value $savedState[$name]}
+        $script:uiDiagnostics.Record('update-options','settings-unavailable')
     }
 }
 function Get-CapriVoiceChoices {
     $language=$options.conversationLanguage
     $offLabel=if($options.repair){Survey-Capri 'voiceOffRepair' 'voiceOff'}else{Text-Capri 'voiceOff'}
     'off | '+$offLabel
-    if($voiceGpu -and @($catalog|Where-Object{$_.id -eq $language -and $_.speech}).Count){
-        if($options.bundledVoicePack){'bundled | Chatterbox / Capri / '+(Text-Capri 'conversationLanguage')}
-        'custom | '+(Text-Capri 'voiceCustom')
+    $character=Find-CapriSetupCharacter $options.characterId
+    if(-not $character){return}
+    if($character.id -eq 'johnny'){
+        $mode=if($language -eq 'en' -and $voiceGpu){'bundled'}elseif($language -eq 'ru'){'qwen-ru'}
+        if($mode -and $character.voiceModes -contains $mode){
+            $voice=Get-CapriSetupStockVoice $character $mode
+            if($voice -and (Get-CapriSetupCharacterEstimate $voice $options.target).downloadBytes -eq 0){
+                $compute=if($mode -eq 'qwen-ru'){' / CPU / NVIDIA CUDA'}else{''}
+                "$mode | $($voice.name)$compute"
+            }
+        }
+        return
     }
-    if($language -in $qwenVoice.languages){'qwen | '+(Text-Capri 'voiceHuggingFace')}
-    if($script:russianVoiceAvailable -and $language -in $russianVoice.languages){'qwen-ru | '+$russianVoiceLabel}
+    if($voiceGpu -and @($catalog|Where-Object{$_.id -eq $language -and $_.speech}).Count){
+        if($character.voiceModes -contains 'bundled' -and ($options.bundledVoicePack -or (Get-CapriSetupStockVoice $character 'bundled'))){'bundled | Chatterbox / Capri / '+(Text-Capri 'conversationLanguage')}
+        if($character.voiceModes -contains 'custom'){'custom | '+(Text-Capri 'voiceCustom')}
+    }
+    if($character.voiceModes -contains 'qwen' -and $language -in $qwenVoice.languages){'qwen | '+(Text-Capri 'voiceHuggingFace')}
+    if($character.voiceModes -contains 'qwen-ru' -and
+        ($script:russianVoiceAvailable -or (Get-CapriSetupStockVoice $character 'qwen-ru')) -and
+        $language -in $russianVoice.languages){'qwen-ru | '+$russianVoiceLabel}
 }
 function Get-CapriAdjacentPage([int]$Direction){
     $order=@($script:surveyPages|Where-Object{$_ -ne 'model' -or ($options.inferenceMode -eq 'local' -and $options.modelSource -eq 'catalog')})
@@ -723,26 +823,121 @@ function Start-CapriQuestionReveal {
     $script:questionView=$view
     if($view){$body.RevealQuestion()}
 }
-function Render-CapriPage{
-    $body.BeginPageUpdate()
-    try{Update-CapriPageControls}
-    finally{$body.EndPageUpdate()}
-}
-function Update-CapriPageControls{
-    if($script:fields.ContainsKey('stage')){
-        $script:progressView=@{stage=$script:fields.stage.Text;style=$script:fields.progress.Style;value=$script:fields.progress.Value;text=$script:fields.progressText.Text;log=$script:fields.log.Text}
-    }
-    $body.CancelSmoothScroll()
-    $body.SetQuestion($null)
-    $body.AutoScrollPosition=New-Object Drawing.Point(0,0)
-    $body.AutoScrollMinSize=New-Object Drawing.Size(0,0)
-    foreach($control in @($body.Controls)){$body.Controls.Remove($control);
-        $script:infoTips.SetToolTip($control,$null)
-        $control.Dispose()};
-    $script:fields=@{}
+function Set-CapriPageDirection {
     $rtl=@($interfaceLocales.locales|Where-Object{$_.id -eq $installerLanguage})[0].direction -eq 'rtl'
     $form.RightToLeft=if($rtl){'Yes'}else{'No'}
     $form.RightToLeftLayout=$rtl
+}
+function Add-CapriCachedPage([string]$PageKey) {
+    if($script:pageCache.ContainsKey($PageKey)){return}
+    $savedBody=$body
+    $savedFields=$script:fields
+    $savedPage=$script:page
+    $savedSync=$script:syncingPage
+    $candidate=$null
+    try {
+        $script:syncingPage=$true
+        $script:page=($PageKey -split '-')[0]
+        $candidate=New-CapriPageBody
+        $script:body=$candidate
+        $body.Name='wizard-page-'+$PageKey
+        $body.Visible=$false
+        $body.Bounds=$savedBody.Bounds
+        $script:fields=@{}
+        Build-CapriPageControls $PageKey
+        foreach($control in $body.Controls){
+            if(-not $control.Tag){$control.Tag=@{top=$control.Top;height=$control.Height;width=$control.Width}}
+        }
+        $form.Controls.Add($body)
+        $body.PrepareNativeControls()
+        Update-CapriCyberpunkTheme $body
+        $script:pageCache[$PageKey]=@{key=$PageKey;body=$body;fields=$script:fields}
+    }catch{
+        if($candidate){$candidate.Dispose()}
+        throw
+    }finally{
+        $script:body=$savedBody
+        $script:fields=$savedFields
+        $script:page=$savedPage
+        $script:syncingPage=$savedSync
+    }
+}
+function Initialize-CapriPageCache {
+    $key=$installerLanguage+'/'+$script:displayDpi
+    if($script:pageCacheKey -eq $key){return}
+    $script:pageWarmTimer.Stop()
+    $script:retiredPageViews=@($script:pageCache.Values)+@($script:activePageView)
+    $script:pageCache=@{}
+    $script:pageCacheKey=$key
+    Set-CapriPageDirection
+    $script:pageWarmClock=[Diagnostics.Stopwatch]::StartNew()
+    $script:pageWarmQueue.Clear()
+    foreach($pageKey in @($script:surveyPages)+@('progress-johnny','finish-success')){
+        $script:pageWarmQueue.Enqueue($pageKey)
+    }
+}
+$script:pageWarmTimer.Add_Tick({
+    if($script:syncingPage -or -not $form.Visible){return}
+    if(-not $script:pageWarmQueue.Count){$script:pageWarmTimer.Stop();return}
+    Add-CapriCachedPage ($script:pageWarmQueue.Dequeue())
+    if(-not $script:pageWarmQueue.Count){
+        $script:pageWarmTimer.Stop()
+        $script:uiDiagnostics.Record('page-cache-ready',('{0} views / {1} ms' -f $script:pageCache.Count,$script:pageWarmClock.ElapsedMilliseconds))
+    }
+})
+function Render-CapriPage{
+    if($script:activePageView.key -like 'progress*' -and $script:page -eq 'progress' -and
+        $script:shownProgress -eq $script:installProgress){
+        $script:progressView=@{stage=$script:fields.stage.Text;style=$script:fields.progress.Style;value=$script:fields.progress.Value;text=$script:fields.progressText.Text;log=$script:fields.log.Text}
+    }
+    $form.SuspendLayout()
+    $script:syncingPage=$true
+    try {
+        Initialize-CapriPageCache
+        $previous=$script:activePageView
+        $pageKey=if($script:page -eq 'finish' -and $script:result){'finish-success'}
+            elseif($script:page -eq 'progress' -and $options.characterId -eq 'johnny'){'progress-johnny'}
+            else{$script:page}
+        Add-CapriCachedPage $pageKey
+        $view=$script:pageCache[$pageKey]
+        $script:body=$view.body
+        $script:fields=$view.fields
+        $body.BeginPageUpdate()
+        try {
+            $body.FinishQuestionReveal()
+            $body.CancelSmoothScroll()
+            $body.CloseDropDowns()
+            $body.AutoScrollPosition=[Drawing.Point]::Empty
+            Update-CapriWizardChrome
+            Sync-CapriPageControls
+            Update-CapriMemoryBudgetView -DeferLayout
+            Fit-CapriPage
+            if($previous.body -ne $body){
+                $previous.body.CloseDropDowns()
+                $previous.body.Visible=$false
+                $previous.body.FinishQuestionReveal()
+                $previous.body.CancelSmoothScroll()
+                $body.BringToFront()
+                $body.Visible=$true
+            }
+            $script:activePageView=$view
+        }finally{$body.EndPageUpdate()}
+        foreach($old in $script:retiredPageViews){
+            if($old.body.IsDisposed){continue}
+            foreach($control in $old.body.Controls){$script:infoTips.SetToolTip($control,$null)}
+            $old.body.Dispose()
+        }
+        $script:retiredPageViews=@()
+    }finally{
+        $script:syncingPage=$false
+        $form.ResumeLayout($true)
+    }
+    if($form.Visible -and $script:pageWarmQueue.Count){$script:pageWarmTimer.Start()}
+    $body.Invalidate($true)
+    Start-CapriQuestionReveal
+    if($script:uiLease -and $script:uiLease.IsOwner()){$script:uiLease.Window($form.Handle.ToInt64())}
+}
+function Update-CapriWizardChrome {
     $form.Text=Text-Capri 'title';
     $back.Text=Text-Capri 'back';
     $cancel.Text=Text-Capri 'cancel';
@@ -754,11 +949,12 @@ function Update-CapriPageControls{
     $pause.Text=Text-Capri $(if($script:session -and (Test-Path -LiteralPath (Join-Path $script:session 'pause'))){'resume'}else{'pause'})
     $installationTitle=if($options.updating -eq $true){(Text-Capri 'updatingTo') -f ('v'+$version)}else{$translations.$installerLanguage.pages[6]}
     $labels=$translations.$installerLanguage.pages
-    $stepLabels=@{interface=(Text-Capri 'uiLanguage');license=$labels[1];location=$labels[2];device=(Survey-Capri 'deviceLabel' 'hardware');
-        conversation=(Text-Capri 'conversationLanguage');model=(Survey-Capri 'modelLabel' 'hardware');voice=(Text-Capri 'voiceChoice');components=$labels[4];review=$labels[5];progress=$installationTitle;finish=$labels[7]}
+    $stepLabels=@{interface=(Text-Capri 'uiLanguage');character=(Character-Capri 'choose');license=$labels[1];location=$labels[2];device=(Survey-Capri 'deviceLabel' 'modelCompare.deviceStage');
+        conversation=(Text-Capri 'conversationLanguage');model=(Survey-Capri 'modelLabel' 'modelCompare.modelStage');voice=(Text-Capri 'voiceChoice');components=$labels[4];review=$labels[5];progress=$installationTitle;finish=$labels[7]}
     Layout-CapriSidebarHeader
     $firstStep=$sidebar.SidebarDividerY+(D 14)
     $number=0
+    $footer.StageNumber=0
     for($i=0;$i -lt $steps.Count;$i++){
         $step=$script:surveyPages[$i]
         $skip=$step -eq 'model' -and ($options.inferenceMode -eq 'api' -or $options.modelSource -eq 'huggingface')
@@ -766,24 +962,129 @@ function Update-CapriPageControls{
         if($skip){continue}
         $number++
         $steps[$i].Text=$number.ToString('00')+'  '+$stepLabels[$step]
-        $steps[$i].SetBounds((D 24),($firstStep+(D (($number-1)*39))),(D 175),(D 36))
+        $steps[$i].ActiveStep=$step -eq $script:page
+        if($steps[$i].ActiveStep){$footer.StageNumber=$number}
+        $steps[$i].PreviousStep=$footer.StageNumber -eq 0
+        $steps[$i].SetBounds((D 12),($firstStep+(D (($number-1)*39))),(D 191),(D 36))
         $steps[$i].ForeColor=if($step -eq $script:page){[Drawing.Color]::FromArgb(67,225,225)}else{[Drawing.Color]::FromArgb(155,171,190)}
     }
+    $footer.StageCount=$number
+    $footer.Invalidate()
+}
+function Set-CapriPageCombo($Control,[string]$Selected,[string[]]$Items){
+    if($PSBoundParameters.ContainsKey('Items') -and ($Items -join "`n") -cne (@($Control.Items) -join "`n")){
+        $Control.BeginUpdate()
+        try{$Control.Items.Clear();$Control.Items.AddRange($Items)}finally{$Control.EndUpdate()}
+    }
+    $index=if($Control.Items.Count){0}else{-1}
+    for($i=0;$i -lt $Control.Items.Count;$i++){
+        if((([string]$Control.Items[$i] -split '\|',2)[0]).Trim() -eq $Selected){$index=$i;break}
+    }
+    $Control.SelectedIndex=$index
+}
+function Set-CapriPageRowVisible($Control,[bool]$Visible){
+    $Control.Tag['skipLayout']=-not $Visible
+    $Control.Visible=$Visible
+}
+function Sync-CapriCharacterCarousel {
+    $choice=$script:fields.characterId
+    if($script:fields['characterTarget'] -ine $options.target){
+        $registry=Get-CapriSetupRegistry $options.target
+        $ids=@(foreach($entry in $setupCharacterCatalog){
+            if($entry.hidden){continue}
+            if(-not $entry.artifact.PSObject.Properties['localOnly'] -or -not $entry.artifact.localOnly -or
+                (Get-CapriSetupCharacterArchive $entry.artifact.file $options.target) -or
+                ($registry -and @($registry.installed | Where-Object {$_.characterId -eq $entry.id -and $_.revision -eq $entry.revision}).Count)){
+                $entry.id
+            }
+        })
+        $ids=@($ids | Select-Object -Unique)
+        if(($script:fields['characterIds'] -join '|') -cne ($ids -join '|')){
+            $items=[string[]]@($ids | ForEach-Object {Get-CapriSetupCharacterLabel $_})
+            $paths=[string[]]@(foreach($id in $ids){
+                $file=Join-Path $sourceRoot ('packages/characters/previews/'+$id+'.png')
+                if(Test-Path -LiteralPath $file -PathType Leaf){$file}else{''}
+            })
+            $choice.Initialize($items,$paths,[Array]::IndexOf($ids,$options.characterId))
+            $script:fields.characterIds=$ids
+        }
+        $script:fields.characterTarget=$options.target
+    }
+}
+function Sync-CapriLocationSelection($Control){
+    $folder=$Control.Text.Trim()
+    $index=-1
+    for($i=0;$i -lt $script:installations.Count;$i++){
+        if($script:installations[$i].path -ieq $folder.TrimEnd('\')){$index=$i;break}
+    }
+    $script:fields.existing.SelectedIndex=$index
+    $script:fields.resetDesktop.Enabled=$folder -and [IO.Directory]::Exists($folder) -and [IO.File]::Exists([IO.Path]::Combine($folder,'.capri-install.json'))
+}
+function Get-CapriDeviceChoices {
+    if($options.repair){'keep | '+(Get-CapriDeviceChoiceLabel 'keep')}
+    'auto | '+(Get-CapriDeviceChoiceLabel 'auto')
+    'cpu | '+(Get-CapriDeviceChoiceLabel 'cpu')
+}
+function Sync-CapriPageControls {
+    switch($script:page){
+        'interface'{
+            Set-CapriPageCombo $script:fields.installerLanguage $installerLanguage
+            Set-CapriPageCombo $script:fields.interfaceLanguage $options.interfaceLanguage
+            $next.Text=Text-Capri 'survey.start'
+        }
+        'character'{
+            Sync-CapriCharacterCarousel
+            $script:characterChoiceIds=$script:fields.characterIds
+            if($script:characterChoiceIds -notcontains $options.characterId){Set-CapriSetupCharacter 'capri'}
+            $script:fields.characterId.SelectedIndex=[Array]::IndexOf($script:characterChoiceIds,$options.characterId)
+            $estimate=Get-CapriSetupCharacterEstimate (Find-CapriSetupCharacter $options.characterId) $options.target
+            $script:fields.characterEstimate.Text=Format-CapriStorageEstimate $estimate
+        }
+        'license'{
+            $script:fields.accept.Checked=$options.acceptLicense
+            $next.Enabled=$options.acceptLicense
+        }
+        'location'{
+            $entries=[string[]]@($script:installations | ForEach-Object {'v'+$_.version+' | '+$_.path})
+            Set-CapriPageCombo $script:fields.existing '' $entries
+            $hasEntries=$entries.Count -gt 0
+            foreach($control in @($script:fields.existingLabel,$script:fields.existingInfo,$script:fields.existing)){
+                Set-CapriPageRowVisible $control $hasEntries
+            }
+            $script:fields.target.Text=$options.target
+            Sync-CapriLocationSelection $script:fields.target
+        }
+        'device'{
+            $mode=if($options.inferenceMode -eq 'api'){'api'}elseif($options.modelSource -eq 'huggingface'){'huggingface'}else{'local'}
+            $script:fields[$mode].Checked=$true
+            $initialDevice=if($options.languageDevice){$options.languageDevice}elseif($options.repair){'keep'}else{'auto'}
+            Set-CapriPageCombo $script:fields.languageDevice $initialDevice @(Get-CapriDeviceChoices)
+            $script:fields.languageDevice.Enabled=$mode -ne 'api'
+            Update-CapriHardwareLabel
+        }
+        'conversation'{Set-CapriPageCombo $script:fields.conversationLanguage $options.conversationLanguage @(Get-CapriConversationChoices)}
+        'model'{Sync-CapriModelComparison}
+        default{Sync-CapriLatePageControls}
+    }
+}
+function Build-CapriPageControls([string]$PageKey) {
+    $rtl=@($interfaceLocales.locales|Where-Object{$_.id -eq $installerLanguage})[0].direction -eq 'rtl'
     $question=$script:page -in $script:questionPages
-    $title=if($question){Get-CapriQuestionTitle $script:page}else{$stepLabels[$script:page]}
+    $title=if($question){Get-CapriQuestionTitle $script:page}else{''}
     $heading=Add-CapriLabel $title 22 44;
     $heading.Width=D 588
-    $heading.Font=New-CapriFont $(if($question){22}else{19}) 'Bold'
+    $heading.Font=New-CapriFont 23 'Bold' 'Bahnschrift'
     $heading.UseMnemonic=$false
-    if($question -or ($script:page -eq 'finish' -and $script:result)){$heading.TextAlign='MiddleCenter'}
+    $heading.TextAlign='MiddleLeft'
+    $body.PageHeading=$heading
+    if($question -or $PageKey -eq 'finish-success'){$body.SetQuestion($heading)}
     $script:fields.heading=$heading
     $helpTopics=@{interface='interfaceLanguage';device='hardware';conversation='conversationLanguage';model='profile';voice='voiceMode'}
     $topic=if($helpTopics.ContainsKey($script:page)){$helpTopics[$script:page]}else{$script:page}
-    $null=Add-CapriInfo ('page-'+$script:page) 25 622 (Text-Capri ('info.'+$topic))
+    $help=if($script:page -eq 'character'){Character-Capri 'help'}else{Text-Capri ('info.'+$topic)}
+    $null=Add-CapriInfo ('page-'+$script:page) 25 622 $help
     switch($script:page){
         'interface'{
-            $next.Text=Text-Capri 'survey.start'
-            $body.LoadWelcomeArt((Join-Path $sourceRoot 'assets/capri/intro-v1/PNG/05-greeting.png'))
             $languageItems=@($locales|ForEach-Object{$_.id+' | '+$_.nativeName})
             $null=Add-CapriLabel (Text-Capri 'installerLanguage') 84 28
             $combo=Add-CapriCombo 'installerLanguage' 115 $languageItems $installerLanguage
@@ -799,6 +1100,26 @@ function Update-CapriPageControls{
                 if(-not $script:interfaceLanguageChosen -and $options.interfaceLanguage -eq $previous){$options.interfaceLanguage=$script:installerLanguage}
                 Render-CapriPage})
         }
+        'character'{
+            $choice=New-Object Capri.Setup.Cyberpunk.CharacterCarousel
+            $choice.AccessibleName=Character-Capri 'choose'
+            # Arrows follow the spatial order of the painted portraits, also in an RTL wizard.
+            $choice.RightToLeft='No'
+            $choice.Font=New-CapriFont 12 'Bold'
+            Set-CapriBounds $choice 28 82 620 350
+            $choice.Anchor='Top,Left,Right'
+            $body.Controls.Add($choice)
+            $script:fields.characterId=$choice
+            Sync-CapriCharacterCarousel
+            $script:fields.characterEstimate=Add-CapriLabel '' 447 51
+            $choice.Add_SelectedIndexChanged({
+                if($script:syncingPage){return}
+                $script:characterChosen=$true
+                Save-CapriPage
+                $estimate=Get-CapriSetupCharacterEstimate (Find-CapriSetupCharacter $options.characterId) $options.target
+                $script:fields.characterEstimate.Text=Format-CapriStorageEstimate $estimate
+            })
+        }
         'license'{
             $null=Add-CapriLabel (Text-Capri 'license') 82 28;
             $license=New-Object Capri.Setup.Cyberpunk.TextBox;
@@ -810,8 +1131,7 @@ function Update-CapriPageControls{
             $license.Anchor='Top,Left,Right';
             $body.Controls.Add($license)
             $accept=Add-CapriCheck 'accept' 447 $options.acceptLicense;
-            $next.Enabled=$options.acceptLicense;
-            $accept.Add_CheckedChanged({$next.Enabled=$script:fields.accept.Checked});
+            $accept.Add_CheckedChanged({if(-not $script:syncingPage){$next.Enabled=$this.Checked}});
             $null=Add-CapriInfo 'accept' 447
         }
         'location'{
@@ -832,35 +1152,19 @@ function Update-CapriPageControls{
                 catch{[Windows.Forms.MessageBox]::Show((Capri-SetupError $_.Exception.Message),(Text-Capri 'error'),'OK','Warning')|Out-Null}
                 finally{$dialog.Dispose()}});
             $body.Controls.Add($browse)
-            if($script:installations.Count){
-                $null=Add-CapriLabel (Text-Capri 'existingInstallations') 164 28
-                $null=Add-CapriInfo 'existing' 164
-                $installed=New-Object Capri.Setup.Cyberpunk.ComboBox;$installed.DropDownStyle='DropDownList'
-                Set-CapriBounds $installed 28 197 620 32
-                foreach($entry in $script:installations){$null=$installed.Items.Add(('v'+$entry.version+' | '+$entry.path))}
-                $script:fields.existing=$installed
-                for($index=0;$index -lt $script:installations.Count;$index++){
-                    if($script:installations[$index].path -ieq $box.Text){$installed.SelectedIndex=$index;break}
-                }
-                $installed.Add_SelectionChangeCommitted({if($this.SelectedIndex -ge 0){$script:fields.target.Text=$script:installations[$this.SelectedIndex].path}})
-                $box.Add_TextChanged({
-                    $index=-1
-                    for($i=0;$i -lt $script:installations.Count;$i++){
-                        if($script:installations[$i].path -ieq $this.Text.Trim().TrimEnd('\')){$index=$i;break}
-                    }
-                    $script:fields.existing.SelectedIndex=$index
-                })
-                $body.Controls.Add($installed)
-            }
+            $script:fields.existingLabel=Add-CapriLabel (Text-Capri 'existingInstallations') 164 28
+            $script:fields.existingInfo=Add-CapriInfo 'existing' 164
+            $installed=New-Object Capri.Setup.Cyberpunk.ComboBox
+            $installed.DropDownStyle='DropDownList'
+            Set-CapriBounds $installed 28 197 620 32
+            $script:fields.existing=$installed
+            $installed.Add_SelectionChangeCommitted({if($this.SelectedIndex -ge 0){$script:fields.target.Text=$script:installations[$this.SelectedIndex].path}})
+            $box.Add_TextChanged({if(-not $script:syncingPage){Sync-CapriLocationSelection $this}})
+            $body.Controls.Add($installed)
             $reset=New-Object Capri.Setup.Cyberpunk.Button
             $reset.Text=Survey-Capri 'resetDesktop'
             Set-CapriBounds $reset 28 250 620 38
             $script:fields.resetDesktop=$reset
-            $reset.Enabled=Test-Path -LiteralPath (Join-Path $options.target '.capri-install.json') -PathType Leaf
-            $box.Add_TextChanged({
-                $folder=$this.Text.Trim()
-                $script:fields.resetDesktop.Enabled=$folder -and [IO.Directory]::Exists($folder) -and [IO.File]::Exists([IO.Path]::Combine($folder,'.capri-install.json'))
-            })
             $reset.Add_Click({
                 try{
                     $target=Assert-CapriTarget $script:fields.target.Text.Trim() $sourceRoot $version
@@ -880,30 +1184,22 @@ function Update-CapriPageControls{
             $null=Add-CapriInfo 'local' 83
             $null=Add-CapriInfo 'api' 126
             $null=Add-CapriInfo 'huggingface' 169
-            $null=Add-CapriLabel (Survey-Capri 'deviceLabel' 'hardware') 226 25
-            $deviceItems=@(
-                if($options.repair){'keep | '+(Get-CapriDeviceChoiceLabel 'keep')}
-                'auto | '+(Get-CapriDeviceChoiceLabel 'auto')
-                'cpu | '+(Get-CapriDeviceChoiceLabel 'cpu')
-            )
-            $initialDevice=if($options.languageDevice){$options.languageDevice}elseif($options.repair){'keep'}else{'auto'}
-            $device=Add-CapriCombo 'languageDevice' 258 $deviceItems $initialDevice
-            $device.AccessibleName=Survey-Capri 'deviceLabel' 'hardware'
+            $null=Add-CapriLabel (Survey-Capri 'deviceLabel' 'modelCompare.deviceStage') 226 25
+            $device=Add-CapriCombo 'languageDevice' 258 @(Get-CapriDeviceChoices) $options.languageDevice
+            $device.AccessibleName=Survey-Capri 'deviceLabel' 'modelCompare.deviceStage'
             $null=Add-CapriInfo 'languageDevice' 258 622 (Survey-Capri 'deviceHelp' 'info.hardware')
             $script:fields.modelHardware=Add-CapriLabel '' 311 65
             $script:fields.storageEstimate=Add-CapriLabel '' 391 50
             $null=Add-CapriInfo 'storage' 391
-            Update-CapriHardwareLabel
             $updateInferenceChoice={
                 param($sender)
-                if($sender -and -not $sender.Checked){return}
+                if($script:syncingPage -or ($sender -and -not $sender.Checked)){return}
                 $script:fields.languageDevice.Enabled=-not $script:fields.api.Checked
                 Update-CapriMemoryBudgetView -DeferLayout
                 Fit-CapriPage
             }
             foreach($mode in @('local','api','huggingface')){$script:fields[$mode].Add_CheckedChanged($updateInferenceChoice)}
-            $device.Add_SelectedIndexChanged({Update-CapriMemoryBudgetView})
-            $device.Enabled=-not $script:fields.api.Checked
+            $device.Add_SelectedIndexChanged({if(-not $script:syncingPage){Update-CapriMemoryBudgetView}})
         }
         'conversation'{
             $choice=Add-CapriCombo 'conversationLanguage' 93 @(Get-CapriConversationChoices) $options.conversationLanguage
@@ -911,35 +1207,13 @@ function Update-CapriPageControls{
             $null=Add-CapriInfo 'conversationLanguage' 93
             $null=Add-CapriLabel (Text-Capri 'info.conversationLanguage') 146 42
         }
-        'model'{
-            $script:fields.modelRecommendations=Add-CapriLabel '' 84 46
-            $script:fields.profileLabel=Add-CapriLabel (Text-Capri 'hardware') 145 24
-            $items=@($manifest.profiles|ForEach-Object{Format-CapriModelChoice $_ $false})
-            $profile=Add-CapriCombo 'profile' 171 $items $options.profile
-            $profile.AccessibleName=$script:fields.profileLabel.Text
-            $null=Add-CapriInfo 'profile' 171
-            $script:fields.storageEstimate=Add-CapriLabel '' 209 48
-            $null=Add-CapriInfo 'storage' 209
-            $script:fields.modelHardware=Add-CapriLabel '' 268 65
-            Update-CapriHardwareLabel
-            $profile.Add_SelectionChangeCommitted({$script:modelSelectionExplicit=$true})
-            $profile.Add_SelectedIndexChanged({
-                if(-not $script:updatingModelRecommendations){Update-CapriMemoryBudgetView}
-            })
-            Update-CapriModelRecommendations
-        }
+        'model'{Add-CapriModelComparison $rtl}
         'voice'{
-            $voiceItems=@(Get-CapriVoiceChoices)
-            $choice=Add-CapriCombo 'voiceMode' 94 $voiceItems $options.voiceMode
+            $choice=Add-CapriCombo 'voiceMode' 94 @('off | '+(Text-Capri 'voiceOff')) 'off'
             $choice.AccessibleName=Text-Capri 'voiceChoice'
-            $choice.Enabled=$voiceItems.Count -gt 1
             $null=Add-CapriInfo 'voiceMode' 94
-            $voiceHelp=if(-not $voiceGpu -and $options.conversationLanguage -in $qwenVoice.languages){
-                Survey-Capri 'voiceCpuHelp' 'voiceHuggingFace'
-            }else{Survey-Capri 'voiceHelp' 'info.voiceMode'}
-            $null=Add-CapriLabel $voiceHelp 141 51
+            $script:fields.voiceHelp=Add-CapriLabel '' 141 51
             $box=New-Object Capri.Setup.Cyberpunk.TextBox
-            $box.Text=if($options.voiceMode -eq 'custom'){$options.voicePack}else{''}
             $box.ReadOnly=$true
             Set-CapriBounds $box 28 208 510 29
             $box.AccessibleName=Text-Capri 'voiceCustom'
@@ -968,65 +1242,38 @@ function Update-CapriPageControls{
             $body.Controls.Add($browse)
             $script:fields.storageEstimate=Add-CapriLabel '' 261 55
             $null=Add-CapriInfo 'storage' 261
-            $refreshVoiceChoice={
-                param($sender)
+            $choice.Add_SelectedIndexChanged({
+                if($script:syncingPage -or $script:page -ne 'voice'){return}
                 $body.FinishQuestionReveal()
-                $custom=(Selected-Capri 'voiceMode') -eq 'custom'
-                $script:fields.voicePack.Enabled=$script:fields.voicePack.Visible=$custom
-                $script:fields.voiceBrowse.Enabled=$script:fields.voiceBrowse.Visible=$custom
-                if($sender){
-                    Update-CapriMemoryBudgetView -DeferLayout
-                    Fit-CapriPage
-                }
-            }
-            $choice.Add_SelectedIndexChanged($refreshVoiceChoice)
-            & $refreshVoiceChoice
+                Sync-CapriVoicePackFields
+                Update-CapriMemoryBudgetView -DeferLayout
+                Fit-CapriPage
+            })
         }
         'components'{
-            $null=Add-CapriCheck 'recognition' 84 $options.recognition
+            $null=Add-CapriCheck 'recognition' 84 $false
             $null=Add-CapriInfo 'recognition' 84
-            $catalogMode=$options.inferenceMode -eq 'local' -and $options.modelSource -eq 'catalog'
-            $downloadChoice=Add-CapriCheck 'models' 128 ($catalogMode -and $options.downloadModels)
-            $downloadChoice.Enabled=$catalogMode
+            $null=Add-CapriCheck 'models' 128 $false
             $null=Add-CapriInfo 'models' 128
-            $null=Add-CapriCheck 'desktop' 172 $options.desktopShortcut
+            $null=Add-CapriCheck 'desktop' 172 $false
             $null=Add-CapriInfo 'desktop' 172
-            $null=Add-CapriCheck 'startMenu' 216 $options.startMenuShortcut
+            $null=Add-CapriCheck 'startMenu' 216 $false
             $null=Add-CapriInfo 'startMenu' 216
-            $camera=Add-CapriCheck 'camera' 260 $options.camera
+            $camera=Add-CapriCheck 'camera' 260 $false
             $camera.Text=Survey-Capri 'cameraComponent'
-            $storageY=304
-            if($options.repair){
-                $rebuild=Add-CapriCheck 'rebuildDependencies' 304 (-not $options.reuseDependencies)
-                $rebuild.Text=Survey-Capri 'rebuildDependencies'
-                $storageY=348
+            $rebuild=Add-CapriCheck 'rebuildDependencies' 304 $false
+            $rebuild.Text=Survey-Capri 'rebuildDependencies'
+            $script:fields.storageEstimate=Add-CapriLabel '' 348 56
+            $script:fields.storageInfo=Add-CapriInfo 'storage' 348
+            foreach($key in @('recognition','models')){
+                $script:fields[$key].Add_CheckedChanged({
+                    if(-not $script:syncingPage -and $script:page -eq 'components'){Update-CapriMemoryBudgetView}
+                })
             }
-            $script:fields.storageEstimate=Add-CapriLabel '' $storageY 56
-            $null=Add-CapriInfo 'storage' $storageY
-            foreach($key in @('recognition','models')){$script:fields[$key].Add_CheckedChanged({Update-CapriMemoryBudgetView})}
         }
         'review'{
-            $selected=@($manifest.profiles|Where-Object{$_.id -eq $options.profile})[0];
-            $modelSummary=if($options.inferenceMode -eq 'api'){Text-Capri 'inferenceApi'}elseif($options.modelSource -eq 'huggingface'){Text-Capri 'inferenceHuggingFace'}else{$selected.model}
-            if($options.inferenceMode -eq 'local' -and $options.modelSource -ne 'huggingface' -and -not $options.downloadModels){
-                $modelSummary+="`n"+(Text-Capri 'models')+': '+(Text-Capri 'off')
-            }
-            if($options.inferenceMode -eq 'local'){
-                $modelSummary+="`n"+(Survey-Capri 'deviceLabel' 'hardware')+': '+(Get-CapriDeviceChoiceLabel $options.languageDevice)
-            }
-            $script:reviewStorage=Get-CapriNavigationStorageEstimate $options
-            $voiceSummary=if($options.voiceMode -eq 'qwen-ru'){$russianVoiceLabel}elseif($options.voiceMode -eq 'qwen'){Text-Capri 'voiceHuggingFace'}elseif($options.voicePack){'Chatterbox / Capri / '+$options.conversationLanguage+' / '+(Text-Capri 'on')}elseif($options.repair){Survey-Capri 'voiceOffRepair' 'voiceOff'}else{Text-Capri 'voiceOff'}
-            $summary=$options.target+"`n"+$modelSummary+"`n"+(Text-Capri 'uiLanguage')+': '+$options.interfaceLanguage+'  |  '+(Text-Capri 'conversationLanguage')+': '+$options.conversationLanguage+"`n"+(Text-Capri 'recognition')+': '+$(if($options.recognition){Text-Capri 'on'}else{Text-Capri 'off'})+'  |  '+(Text-Capri 'classifierIncluded')+"`n"+(Text-Capri 'voiceChoice')+': '+$voiceSummary
-            $shortcuts=@(
-                if($options.desktopShortcut){Text-Capri 'desktop'}
-                if($options.startMenuShortcut){Text-Capri 'startMenu'}
-            )
-            if($shortcuts.Count){$summary+="`n"+($shortcuts -join '  |  ')}
-            if($options.camera){$summary+="`n"+(Survey-Capri 'cameraComponent')}
-            if($options.repair -and -not $options.reuseDependencies){$summary+="`n"+(Survey-Capri 'rebuildDependencies')}
             # Compact minimum rows. Fit-CapriPageRows grows each block to its
             # wrapped height and preserves the gap before the next one.
-            $script:reviewSummary=$summary
             $warning=New-Object Capri.Setup.Cyberpunk.BlockingWarning
             $warning.Name='disk-space-warning'
             $warning.Font=New-CapriFont 11 'Bold'
@@ -1035,34 +1282,38 @@ function Update-CapriPageControls{
             Set-CapriBounds $warning 28 68 620 0
             $body.Controls.Add($warning)
             $script:fields.diskWarning=$warning
-            $script:fields.reviewSummary=Add-CapriLabel $summary 76 24
-            $consent=Add-CapriCheck 'consent' 108 $options.acceptDownloads
+            $script:fields.reviewSummary=Add-CapriLabel '' 76 24
+            $consent=Add-CapriCheck 'consent' 108 $false
             $null=Add-CapriInfo 'consent' 108
             $consent.Anchor='Top,Left,Right'
-            $consent.Add_CheckedChanged({Update-CapriDiskReview;Fit-CapriPage});
-            Update-CapriDiskReview
-            $next.Text=Text-Capri 'install'
+            $consent.Add_CheckedChanged({
+                if($script:syncingPage -or $script:page -ne 'review'){return}
+                Update-CapriDiskReview
+                Fit-CapriPage
+            })
         }
         'progress'{
-            $script:fields.stage=Add-CapriLabel (Text-Capri 'working') 90 55;
-            $bar=New-Object Capri.Setup.Cyberpunk.ProgressBar;
-            $sleepSprite=Join-Path $sourceRoot 'assets/default/capri-installer-sleep.png'
+            $script:fields.stage=Add-CapriLabel '' 90 55
+            $bar=New-Object Capri.Setup.Cyberpunk.ProgressBar
+            $johnny=$PageKey -eq 'progress-johnny'
+            $sleepSprite=if($johnny){Join-Path $sourceRoot 'packages/characters/previews/johnny-sleep.png'}
+                else{Join-Path $sourceRoot 'assets/default/capri-installer-sleep.png'}
             $progressOffset=0
             $logHeight=198
-            if(Test-Path -LiteralPath $sleepSprite -PathType Leaf){
-                # Visible bounds of the reviewed sleep-v2 export, with two pixels of padding.
-                $bar.SetMarker($sleepSprite,[Drawing.Rectangle]::new(74,707,1106,461))
+            if($sleepSprite -and (Test-Path -LiteralPath $sleepSprite -PathType Leaf)){
+                $bounds=if($johnny){[Drawing.Rectangle]::Empty}else{[Drawing.Rectangle]::new(74,707,1106,461)}
+                $bar.SetMarker($sleepSprite,$bounds)
                 Set-CapriBounds $bar 28 148 620 112
                 $progressOffset=84
                 $logHeight=148
             }else{
                 Set-CapriBounds $bar 28 158 620 18
             }
-            $bar.Style='Continuous';
-            $bar.AnimateProgress=(-not $script:installProgress.pauseStarted -and -not $script:installProgress.complete -and -not $script:failure);
+            $bar.Style='Continuous'
+            $bar.AnimateProgress=$false
             $body.Controls.Add($bar);
             $script:fields.progress=$bar
-            $script:fields.progressText=Add-CapriLabel (Format-CapriInstallProgress) (188+$progressOffset) 42;
+            $script:fields.progressText=Add-CapriLabel '' (188+$progressOffset) 42;
             $script:fields.warning=Add-CapriLabel (Text-Capri 'installationWarning') (242+$progressOffset) 28;
             $box=New-Object Capri.Setup.Cyberpunk.LogTextBox;
             $box.Multiline=$true;
@@ -1072,59 +1323,158 @@ function Update-CapriPageControls{
             $box.Anchor='Top,Left,Right';
             $body.Controls.Add($box);
             $script:fields.log=$box;
-            $script:fields.recovery=Add-CapriLabel $(if($script:recovered){Text-Capri 'recovered'}else{''}) (338+$progressOffset+$logHeight) 76
+            $script:fields.recovery=Add-CapriLabel '' (338+$progressOffset+$logHeight) 76
             Add-CapriReportButtons (278+$progressOffset)
-            if($script:progressView){
-                $script:fields.stage.Text=$script:progressView.stage;$script:fields.progress.Style=$script:progressView.style
-                $script:fields.progress.Value=$script:progressView.value;$script:fields.progressText.Text=$script:progressView.text;$script:fields.log.Text=$script:progressView.log
-            }
-            $back.Enabled=$false;
-            $next.Enabled=$false
         }
         'finish'{
-            if($script:result){$heading.Text=Text-Capri 'complete';
-                $null=Add-CapriLabel $(if($options.inferenceMode -eq 'api'){Text-Capri 'inferenceSetup'}elseif($options.modelSource -eq 'huggingface'){Text-Capri 'inferenceHuggingFaceSetup'}elseif($script:result.modelsReady){Text-Capri 'ready'}else{Text-Capri 'deferred'}) 95 90;
-                $routerUnavailable=$script:result.PSObject.Properties['routerNativeLibraryUnavailable'] -and $script:result.routerNativeLibraryUnavailable
-                if($routerUnavailable){
-                    $routerWarning=if($language -eq 'ru'){'Классификатор запросов недоступен. Для его включения установите Microsoft Visual C++ Redistributable (x64) и повторите установку Capri. Чат доступен.'}else{'The request classifier is unavailable. Install Microsoft Visual C++ Redistributable (x64) and rerun Capri Setup to enable it. Chat is available.'}
-                    $null=Add-CapriLabel $routerWarning 187 62
-                }
-                $pathsTop=if($routerUnavailable){254}else{215}
-                $null=Add-CapriLabel ($options.target+"`n`n"+(Text-Capri 'dataLabel')+': '+(Join-Path $options.target 'data')+"`n"+(Text-Capri 'logsLabel')+': '+(Join-Path $options.target 'logs')) $pathsTop (360-$pathsTop);
-                $launch=Add-CapriCheck 'launch' 389 $script:launchOnFinish
+            if($PageKey -eq 'finish-success'){
+                $heading.Text=Text-Capri 'complete'
+                $script:fields.finishMessage=Add-CapriLabel '' 95 90
+                $routerWarning=if($installerLanguage -eq 'ru'){'Классификатор запросов недоступен. Для его включения установите Microsoft Visual C++ Redistributable (x64) и повторите установку CapriCore. Чат доступен.'}else{'The request classifier is unavailable. Install Microsoft Visual C++ Redistributable (x64) and rerun CapriCore Setup to enable it. Chat is available.'}
+                $script:fields.routerWarning=Add-CapriLabel $routerWarning 187 62
+                $script:fields.finishPaths=Add-CapriLabel '' 215 145
+                $launch=Add-CapriCheck 'launch' 389 $false
                 $launch.Text=Text-Capri 'survey.launch'
                 $null=Add-CapriInfo 'launch' 389
                 $launch.Anchor='Top,Left,Right'
-                if($options.inferenceMode -eq 'local' -and $options.modelSource -ne 'huggingface'){
-                    $preload=Add-CapriCheck 'preloadOnFirstLaunch' 424 $script:preloadOnFirstLaunch
-                    $preload.Text=Text-Capri 'survey.preload'
-                    $null=Add-CapriInfo 'preloadOnFirstLaunch' 424
-                    $preload.Anchor='Top,Left,Right'
-                }
-                $next.Text=Text-Capri 'finish'}
-            else{$heading.Text=Text-Capri 'failed';
+                $preload=Add-CapriCheck 'preloadOnFirstLaunch' 424 $false
+                $preload.Text=Text-Capri 'survey.preload'
+                $script:fields.preloadInfo=Add-CapriInfo 'preloadOnFirstLaunch' 424
+                $preload.Anchor='Top,Left,Right'
+            }else{
+                $heading.Text=Text-Capri 'failed'
                 $null=Add-CapriLabel (Text-Capri 'failedHelp') 95 100;
                 $box=New-Object Capri.Setup.Cyberpunk.TextBox;
                 $box.Multiline=$true;
                 $box.ReadOnly=$true;
                 $box.ScrollBars='Vertical';
-                $box.Text=$script:failure;
                 Set-CapriBounds $box (28) (218) (620) (260);
                 $body.Controls.Add($box);
-                $back.Enabled=$true;
-                $next.Text=Text-Capri 'retry'}
-            Add-CapriReportButtons $(if($script:result -and ($options.inferenceMode -eq 'api' -or $options.modelSource -eq 'huggingface')){463}else{498})
+                $script:fields.failure=$box
+            }
+            Add-CapriReportButtons 498
         }
     }
-    Update-CapriMemoryBudgetView -DeferLayout
-    Fit-CapriPage
-    $body.PreviewWelcome=$script:page -eq 'interface'
-    Update-CapriCyberpunkTheme $form
-    if($question -or ($script:page -eq 'finish' -and $script:result)){$body.SetQuestion($heading)}
-    Start-CapriQuestionReveal
-    if($script:uiLease -and $script:uiLease.IsOwner()){$script:uiLease.Window($form.Handle.ToInt64())}
+}
+
+function Sync-CapriVoicePackFields {
+    $custom=(Selected-Capri 'voiceMode') -eq 'custom'
+    foreach($key in @('voicePack','voiceBrowse')){
+        $control=$script:fields[$key]
+        $control.Enabled=$custom
+        Set-CapriPageRowVisible $control $custom
+    }
+}
+
+function Sync-CapriLatePageControls {
+    switch($script:page){
+        'voice'{
+            $voiceItems=@(Get-CapriVoiceChoices)
+            $choice=$script:fields.voiceMode
+            Set-CapriPageCombo $choice $options.voiceMode $voiceItems
+            $choice.Enabled=$voiceItems.Count -gt 1
+            $script:fields.voiceHelp.Text=if(-not $voiceGpu -and ($voiceItems -match '^qwen(?:-ru)? \| ')){
+                Survey-Capri 'voiceCpuHelp' 'voiceHuggingFace'
+            }else{Survey-Capri 'voiceHelp' 'info.voiceMode'}
+            $script:fields.voicePack.Text=if($options.voiceMode -eq 'custom'){$options.voicePack}else{''}
+            Sync-CapriVoicePackFields
+        }
+        'components'{
+            $catalogMode=$options.inferenceMode -eq 'local' -and $options.modelSource -eq 'catalog'
+            $script:fields.recognition.Checked=$options.recognition
+            $script:fields.models.Checked=$catalogMode -and $options.downloadModels
+            $script:fields.models.Enabled=$catalogMode
+            $script:fields.desktop.Checked=$options.desktopShortcut
+            $script:fields.startMenu.Checked=$options.startMenuShortcut
+            $script:fields.camera.Checked=$options.camera
+            $script:fields.rebuildDependencies.Checked=$options.repair -and -not $options.reuseDependencies
+            $script:fields.rebuildDependencies.Enabled=$options.repair
+            Set-CapriPageRowVisible $script:fields.rebuildDependencies $options.repair
+            $storageTop=if($options.repair){D 348}else{D 304}
+            $script:fields.storageEstimate.Tag.top=$storageTop
+            $script:fields.storageInfo.Tag.top=$storageTop
+        }
+        'review'{
+            $selected=$manifest.profiles | Where-Object {$_.id -eq $options.profile} | Select-Object -First 1
+            $modelSummary=if($options.inferenceMode -eq 'api'){Text-Capri 'inferenceApi'}elseif($options.modelSource -eq 'huggingface'){Text-Capri 'inferenceHuggingFace'}else{$selected.model}
+            if($options.inferenceMode -eq 'local' -and $options.modelSource -ne 'huggingface' -and -not $options.downloadModels){
+                $modelSummary+="`n"+(Text-Capri 'models')+': '+(Text-Capri 'off')
+            }
+            if($options.inferenceMode -eq 'local'){
+                $modelSummary+="`n"+(Survey-Capri 'deviceLabel' 'modelCompare.deviceStage')+': '+(Get-CapriDeviceChoiceLabel $options.languageDevice)
+            }
+            $script:reviewStorage=Get-CapriStorageEstimate $options $manifest $storageCatalog $rocmVoice $hardware
+            $voiceSummary=if($options.voiceMode -eq 'qwen-ru'){$russianVoiceLabel}elseif($options.voiceMode -eq 'qwen'){Text-Capri 'voiceHuggingFace'}elseif($options.voiceMode -in @('bundled','custom')){'Chatterbox / Capri / '+$options.conversationLanguage+' / '+(Text-Capri 'on')}elseif($options.repair){Survey-Capri 'voiceOffRepair' 'voiceOff'}else{Text-Capri 'voiceOff'}
+            if($options.characterId -eq 'johnny' -and $options.voiceMode -ne 'off'){
+                $choice=Get-CapriVoiceChoices | Where-Object {$_.StartsWith($options.voiceMode+' | ')} | Select-Object -First 1
+                if($choice){$voiceSummary=($choice -split ' \| ',2)[1]}
+            }
+            $summary=$options.target+"`n"+(Get-CapriSetupCharacterLabel $options.characterId)+"`n"+$modelSummary+"`n"+(Text-Capri 'uiLanguage')+': '+$options.interfaceLanguage+'  |  '+(Text-Capri 'conversationLanguage')+': '+$options.conversationLanguage+"`n"+(Text-Capri 'recognition')+': '+$(if($options.recognition){Text-Capri 'on'}else{Text-Capri 'off'})+'  |  '+(Text-Capri 'classifierIncluded')+"`n"+(Text-Capri 'voiceChoice')+': '+$voiceSummary
+            $shortcuts=@(
+                if($options.desktopShortcut){Text-Capri 'desktop'}
+                if($options.startMenuShortcut){Text-Capri 'startMenu'}
+            )
+            if($shortcuts.Count){$summary+="`n"+($shortcuts -join '  |  ')}
+            if($options.camera){$summary+="`n"+(Survey-Capri 'cameraComponent')}
+            if($options.repair -and -not $options.reuseDependencies){$summary+="`n"+(Survey-Capri 'rebuildDependencies')}
+            $script:reviewSummary=$summary
+            $script:fields.consent.Checked=$options.acceptDownloads
+            Update-CapriDiskReview
+            $next.Text=Text-Capri 'install'
+        }
+        'progress'{
+            $bar=$script:fields.progress
+            $script:fields.heading.Text=if($options.updating){(Text-Capri 'updatingTo') -f ('v'+$version)}else{$translations.$installerLanguage.pages[6]}
+            $script:shownProgress=$script:installProgress
+            $bar.AnimateProgress=-not $script:installProgress.pauseStarted -and -not $script:installProgress.complete -and -not $script:failure
+            if($script:progressView){
+                $script:fields.stage.Text=$script:progressView.stage
+                $bar.Style=$script:progressView.style
+                $bar.Value=$script:progressView.value
+                $script:fields.progressText.Text=$script:progressView.text
+                $script:fields.log.Text=$script:progressView.log
+            }else{
+                $script:fields.stage.Text=Text-Capri 'working'
+                $bar.Style='Continuous'
+                $bar.Value=0
+                $script:fields.progressText.Text=Format-CapriInstallProgress
+                $script:fields.log.Clear()
+            }
+            $script:fields.recovery.Text=if($script:recovered){Text-Capri 'recovered'}else{''}
+            $script:fields.reportStatus.Text=''
+            $next.Enabled=$false
+        }
+        'finish'{
+            if($script:result){
+                $localCatalog=$options.inferenceMode -eq 'local' -and $options.modelSource -ne 'huggingface'
+                $script:fields.finishMessage.Text=if($options.inferenceMode -eq 'api'){Text-Capri 'inferenceSetup'}elseif($options.modelSource -eq 'huggingface'){Text-Capri 'inferenceHuggingFaceSetup'}elseif($script:result.modelsReady){Text-Capri 'ready'}else{Text-Capri 'deferred'}
+                $routerUnavailable=$script:result.PSObject.Properties['routerNativeLibraryUnavailable'] -and $script:result.routerNativeLibraryUnavailable
+                Set-CapriPageRowVisible $script:fields.routerWarning $routerUnavailable
+                $pathsTop=if($routerUnavailable){254}else{215}
+                $script:fields.finishPaths.Tag.top=D $pathsTop
+                $script:fields.finishPaths.Tag.height=D (360-$pathsTop)
+                $script:fields.finishPaths.Text=$options.target+"`n`n"+(Text-Capri 'dataLabel')+': '+(Join-Path $options.target 'data')+"`n"+(Text-Capri 'logsLabel')+': '+(Join-Path $options.target 'logs')
+                $script:fields.launch.Checked=$script:launchOnFinish
+                $script:fields.preloadOnFirstLaunch.Checked=$localCatalog -and $script:preloadOnFirstLaunch
+                $script:fields.preloadOnFirstLaunch.Enabled=$localCatalog
+                Set-CapriPageRowVisible $script:fields.preloadOnFirstLaunch $localCatalog
+                Set-CapriPageRowVisible $script:fields.preloadInfo $localCatalog
+                $reportsY=if($localCatalog){498}else{463}
+                $script:fields.reportButton.Tag.top=D $reportsY
+                $script:fields.logsButton.Tag.top=D $reportsY
+                $script:fields.reportStatus.Tag.top=D ($reportsY+42)
+                $next.Text=Text-Capri 'finish'
+            }else{
+                $script:fields.failure.Text=$script:failure
+                $back.Enabled=$true
+                $next.Text=Text-Capri 'retry'
+            }
+            $script:fields.reportStatus.Text=''
+        }
+    }
 }
 function Start-CapriInstall{
+    $workerPath=Get-CapriSetupWorkerPath $PSScriptRoot
     if($options.voicePack){$options.voicePack=Assert-CapriVoicePack $options.voicePack}
     if($options.bundledVoicePack){$options.bundledVoicePack=Assert-CapriVoicePack $options.bundledVoicePack}
     $options.target=Assert-CapriTarget $options.target $sourceRoot (Read-CapriJson (Join-Path $sourceRoot 'package.json')).version
@@ -1149,7 +1499,7 @@ function Start-CapriInstall{
     $script:installProgress=New-CapriInstallProgress
     $request=Join-Path $script:session 'request.json';
     $events=Join-Path $script:session 'events.jsonl';
-    $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'worker.ps1'),'-RequestFile',$request,'-EventsFile',$events,'-CancelFile',(Join-Path $script:session 'cancel'),'-SessionDirectory',$script:session)|ForEach-Object{Quote-CapriArgument $_}
+    $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$workerPath,'-RequestFile',$request,'-EventsFile',$events,'-CancelFile',(Join-Path $script:session 'cancel'),'-SessionDirectory',$script:session)|ForEach-Object{Quote-CapriArgument $_}
     $script:worker=Start-Process -FilePath 'powershell.exe' -ArgumentList ($arguments -join ' ') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $script:session 'worker.log') -RedirectStandardError (Join-Path $script:session 'worker.error.log')
     $script:uiDiagnostics.AttachWorker()
     $script:result=$null;
@@ -1198,7 +1548,15 @@ function Poll-CapriInstall{
                 if(Test-Path -LiteralPath $done -PathType Leaf){Assert-CapriNoLinks $done;$exitCode=(Read-CapriJson $done).exitCode}
             }
             if($null -ne $exitCode -and $exitCode -ne 0){$script:result=$null}
-            if(-not $script:result -and -not $script:failure){$script:failure=Text-Capri 'workerStopped'};
+            if(-not $script:result -and -not $script:failure){
+                try{
+                    $null=Get-CapriSetupWorkerPath $PSScriptRoot
+                    $script:failure=Text-Capri 'workerStopped'
+                }catch{
+                    $script:failure=Capri-SetupError $_.Exception.Message
+                    $script:uiDiagnostics.Record('worker-launch-error',$_.Exception.Message)
+                }
+            }
             if($script:worker){$script:worker.Dispose()}
             $script:worker=$null;
             $script:page='finish';
@@ -1273,7 +1631,7 @@ $next.Add_Click({try{
             Load-CapriRepairSettings}
         if($script:page -eq 'model'){$selected=@($manifest.profiles|Where-Object{$_.id -eq $options.profile})[0];
             if($memoryEstimates.models.PSObject.Properties[$selected.id] -and -not(Test-CapriProfileRam $hardware.ramGiB (Get-CapriRequiredRam $selected $hardware $memoryEstimates (Get-CapriEffectiveLanguageDevice)))){throw 'This profile requires more RAM.'}}
-        if($script:page -eq 'voice' -and $options.voiceMode -in @('bundled','custom')){$options.voicePack=Assert-CapriVoicePack $options.voicePack}
+        if($script:page -eq 'voice' -and $options.voiceMode -eq 'custom'){$options.voicePack=Assert-CapriVoicePack $options.voicePack}
         if($script:page -eq 'review' -or ($script:page -eq 'finish' -and -not $script:result)){Start-CapriInstall;
             return}
         if($script:page -eq 'finish'){
@@ -1318,20 +1676,25 @@ function Update-CapriDisplay {
     if($nextDpi -eq $script:displayDpi){return}
     Save-CapriPage
     $script:displayDpi=$nextDpi;$script:displayScale=$nextDpi/96.0
-    $form.Font=New-CapriFont 10;$brand.Font=New-CapriFont 19 'Bold';$releaseLabel.Font=New-CapriFont 13 'Bold';$authorLabel.Font=New-CapriFont 9
+    $form.Font=New-CapriFont 10;$brand.Font=New-CapriFont 17 'Bold';$releaseLabel.Font=New-CapriFont 13 'Bold';$authorLabel.Font=New-CapriFont 9
     foreach($step in $steps){$step.Font=New-CapriFont 9}
     $body.Padding=New-Object Windows.Forms.Padding((D 28))
-    $form.MinimumSize=New-Object Drawing.Size((D 936),(D 719))
+    $form.MinimumSize=New-Object Drawing.Size((D 700),(D 520))
     if(-not $VerificationDirectory){
         $area=[Windows.Forms.Screen]::FromControl($form).WorkingArea
-        $form.MinimumSize=New-Object Drawing.Size(([Math]::Min((D 936),$area.Width)),([Math]::Min((D 719),$area.Height)))
+        $form.MinimumSize=New-Object Drawing.Size(([Math]::Min((D 700),$area.Width)),([Math]::Min((D 520),$area.Height)))
         $form.Size=New-Object Drawing.Size(([Math]::Min($form.Width,$area.Width)),([Math]::Min($form.Height,$area.Height)))
     }
     Layout-CapriWizard;Render-CapriPage
     $script:uiDiagnostics.Record('dpi-change',('DPI='+$nextDpi))
 }
 $form.Add_MonitorDpiChanged({Update-CapriDisplay})
-$form.Add_Shown({Update-CapriDisplay;Start-CapriQuestionReveal})
+$form.Add_Shown({
+    Update-CapriDisplay
+    Start-CapriQuestionReveal
+    if(-not $script:firstInteractiveAt){$script:firstInteractiveAt=[DateTime]::UtcNow}
+    if($script:pageWarmQueue.Count){$script:pageWarmTimer.Start()}
+})
 $form.Add_VisibleChanged({
     $script:uiDiagnostics.Record('ui-visibility',([string]$form.Visible))
     if($script:session -and $script:uiLease -and $script:uiLease.IsOwner()){
@@ -1343,7 +1706,7 @@ $form.Add_Activated({[Capri.Setup.Display]::CompletionAttention($form.Handle,$fa
 $form.Add_FormClosed({param($sender,$eventArgs)$script:uiDiagnostics.Record('form-closed',[string]$eventArgs.CloseReason)})
 if(-not $VerificationDirectory){
     $area=[Windows.Forms.Screen]::FromPoint([Windows.Forms.Cursor]::Position).WorkingArea
-    $form.MinimumSize=New-Object Drawing.Size(([Math]::Min((D 936),$area.Width)),([Math]::Min((D 719),$area.Height)))
+    $form.MinimumSize=New-Object Drawing.Size(([Math]::Min((D 700),$area.Width)),([Math]::Min((D 520),$area.Height)))
     $form.Size=New-Object Drawing.Size(([Math]::Min($form.Width,$area.Width)),([Math]::Min($form.Height,$area.Height)))
 }
 Initialize-CapriCyberpunkTheme $form $sidebar $body $footer $brand $releaseLabel $steps $back $next $cancel $pause
@@ -1366,6 +1729,9 @@ if($existingSession){
         throw
     }
 }
+if($setupUpdateTarget -and -not $existingSession -and -not $ReconnectSession -and -not $VerificationDirectory){
+    Initialize-CapriUpdateOptions $setupUpdateTarget
+}
 Render-CapriPage
 if($VerificationDirectory -and $VerificationFault -eq 'after-attach'){throw 'Injected UI failure after attaching to installation.'}
 if($VerificationDirectory){
@@ -1382,10 +1748,116 @@ public static class CapriSetupScrollVerification {
     $form.Show();
     [Windows.Forms.Application]::DoEvents()
     if([Capri.Setup.Display]::AppId() -ne 'Capri.Setup'){throw 'The installer taskbar identity is not Capri.Setup.'}
+    if(-not $existingSession -and $VerificationFault -eq 'update-review'){
+        $target=Join-Path $check 'Installed Capri test profile'
+        $originalTarget=$options.target
+        $identity=Join-Path $target '.capri-install.json'
+        $state=Join-Path $target '.runtime/installer/state.json'
+        $saved=@{schemaVersion=1;status='installing';plan=@{target=$target}}
+        Write-CapriJson $identity @{schemaVersion=1;productId='capri.desktop';root=$target;version='1.3.1';installId=[Guid]::NewGuid().ToString()}
+        $core=Join-Path $target 'config/core.local.json'
+        Write-CapriJson $core @{model='capri-qwen3.5:0.8b';upstreamModel='qwen3.5:0.8b'}
+        $languages=Join-Path $target 'data/desktop/languages.json'
+        Write-CapriJson $state $saved
+        Initialize-CapriUpdateOptions $target
+        if($script:page -ne 'interface' -or $options.target -ne $originalTarget){throw 'An unfinished installation prefilled Setup choices.'}
+        $saved.status='complete'
+        Write-CapriJson $state $saved
+        [IO.Directory]::CreateDirectory((Split-Path $languages -Parent))|Out-Null
+        [IO.File]::WriteAllText($languages,'malformed')
+        Initialize-CapriUpdateOptions $target
+        if($script:page -ne 'interface' -or $options.target -ne $originalTarget -or $options.repair){
+            throw 'Invalid saved settings changed the default Setup choices.'
+        }
+        Write-CapriJson $languages @{schemaVersion=1;settings=@{interface='ru';conversation='ru';speech='off'}}
+        Write-CapriJson $core @{model='unknown-local-model';upstreamModel='qwen3.5:0.8b';resourceProfile='minimal'}
+        Initialize-CapriUpdateOptions $target
+        if($script:page -ne 'interface' -or $options.target -ne $originalTarget -or $options.repair){
+            throw 'Update prefill would silently replace an unknown installed model.'
+        }
+        Write-CapriJson $core @{model='capri-qwen3.5:0.8b';upstreamModel='qwen3.5:0.8b'}
+        Initialize-CapriUpdateOptions $target
+        Render-CapriPage
+        if($script:page -ne 'interface' -or $options.target -ne $target -or $options.interfaceLanguage -ne 'ru' -or
+            $options.conversationLanguage -ne 'ru' -or $options.profile -ne 'minimal' -or $options.acceptLicense -or $script:session){
+            throw 'The verified update did not prefill the saved choices on the first page.'
+        }
+        $next.PerformClick()
+        if($script:page -ne 'license' -or $next.Enabled){throw 'An upgrade must still require license acceptance.'}
+        $script:fields.accept.Checked=$true
+        $pages=@('character','location','conversation','device','model','voice','components','review')
+        foreach($expectedPage in $pages){
+            $next.PerformClick()
+            if($script:page -ne $expectedPage -or $script:session -or $script:worker){
+                throw ('Upgrade wizard did not remain interactive on page '+$expectedPage+'.')
+            }
+        }
+        if($script:page -ne 'review' -or $options.acceptDownloads -or $script:fields.consent.Checked -or $next.Enabled -or $script:session){
+            throw 'The upgrade must wait for download consent at Review.'
+        }
+        $back.PerformClick()
+        if($script:page -ne 'components' -or $script:session){
+            throw 'The previous settings page was not reachable from Review.'
+        }
+        Write-CapriJson (Join-Path $check 'update-review.json') @{passed=$true;fromVersion='1.3.1';checks=@('unfinished','malformed-settings','unknown-model','saved-settings','interface','license')+$pages+@('download-consent','edit-settings')}
+        $form.Close();$timer.Dispose();$form.Dispose();return
+    }
+    if(-not $existingSession -and -not $VerificationFault){
+        $savedCharacter=$options.characterId
+        $savedVoiceMode=$options.voiceMode
+        $savedVoicePack=$options.voicePack
+        $script:page='interface'
+        if((Get-CapriAdjacentPage 1) -ne 'license'){throw 'The license must follow the first page.'}
+        $script:page='license'
+        if((Get-CapriAdjacentPage 1) -ne 'character'){throw 'Character selection must follow license acceptance.'}
+        Render-CapriPage
+        $next.PerformClick()
+        if($script:page -ne 'license'){throw 'Setup opened the character picker before license acceptance.'}
+        $script:page='character'
+        Render-CapriPage
+        if($script:characterChoiceIds -contains 'lucy'){throw 'The setup picker exposes the retired mannequin.'}
+        if($script:characterChoiceIds -contains 'none' -or (@($script:characterChoiceIds | Select-Object -Unique).Count -ne $script:characterChoiceIds.Count)){
+            throw 'Setup must only offer unique characters.'
+        }
+        # Installed pre-character profiles can have an explicitly null active character.
+        Set-CapriSetupCharacter $null
+        if($options.characterId -ne 'capri'){throw 'A legacy empty character must resolve to Capri.'}
+        $script:fields.characterId.SelectedIndex=[Array]::IndexOf($script:characterChoiceIds,'capri')
+        Save-CapriPage
+        $choices=@(Get-CapriVoiceChoices)
+        if($options.characterId -ne 'capri' -or $options.characterSha256 -ne (Find-CapriSetupCharacter 'capri').artifact.sha256 -or
+            $choices[0] -notmatch '^off \| ' -or $script:worker -or $options.acceptDownloads){
+            throw 'The default character must be pinned, preserve download consent and support disabled speech.'
+        }
+        Set-CapriSetupCharacter $savedCharacter
+        $options.voiceMode=$savedVoiceMode
+        $options.voicePack=$savedVoicePack
+        $script:page='interface'
+        Render-CapriPage
+    }
     function Wait-CapriVerificationEvents([int]$Milliseconds){
         $clock=[Diagnostics.Stopwatch]::StartNew()
         do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 8}while($clock.ElapsedMilliseconds -lt $Milliseconds)
         [Windows.Forms.Application]::DoEvents()
+    }
+    function Select-CapriFixtureModel([string]$Id,[switch]$Preview){
+        $table=$script:fields.modelComparison
+        for($column=0;$column -lt $script:modelComparisonFamilies.Count;$column++){
+            $index=[Array]::IndexOf($script:modelComparisonFamilies[$column].models,$Id)
+            if($index -ge 0){
+                $table.SelectVariant($column,$index)
+                if(-not $Preview){$table.Choose($column)}
+                return
+            }
+        }
+        throw ('Comparison is missing model '+$Id)
+    }
+    if($VerificationFault -eq 'page-cache'){
+        . (Join-Path $PSScriptRoot 'verify-page-transitions.ps1')
+        $form.Close();$timer.Dispose();return
+    }
+    function Get-CapriFixtureModelItems {
+        $manifest.profiles | ForEach-Object {Format-CapriModelChoice $_ ($_.id -in $script:modelRecommendedIds)}
     }
     function Assert-CapriVersionHeader {
         $preferred=$releaseLabel.GetPreferredSize([Drawing.Size]::new($releaseLabel.Width,0))
@@ -1431,6 +1903,51 @@ public static class CapriSetupScrollVerification {
             $frame.Save((Join-Path $folder ($Name+'.png')))
         }finally{$frame.Dispose()}
     }
+    if($VerificationFault -eq 'title-glow'){
+        Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+public static class CapriTitleGlowVerification {
+    public static void Check(string file, Rectangle area, Color background, float scale) {
+        using(Bitmap frame = new Bitmap(file)) {
+            area.Intersect(new Rectangle(0, 0, frame.Width, frame.Height));
+            Rectangle ink = Rectangle.Empty, bloom = Rectangle.Empty;
+            for(int y=area.Top;y<area.Bottom;y++) for(int x=area.Left;x<area.Right;x++) {
+                Color c = frame.GetPixel(x,y);
+                Rectangle pixel = new Rectangle(x,y,1,1);
+                if(c.R>170 && c.G>180) ink = ink.IsEmpty ? pixel : Rectangle.Union(ink,pixel);
+                int green = c.G-background.G, red = c.R-background.R;
+                if(green>6 && green>1.55*red+2) bloom = bloom.IsEmpty ? pixel : Rectangle.Union(bloom,pixel);
+            }
+            double dx=Math.Abs(bloom.Left+bloom.Width/2.0-ink.Left-ink.Width/2.0);
+            double dy=Math.Abs(bloom.Top+bloom.Height/2.0-ink.Top-ink.Height/2.0);
+            // A long translated heading can clip a feathered end at the content edge.
+            bool clipped=bloom.Left<=area.Left+2 || bloom.Right>=area.Right-2;
+            if(ink.IsEmpty || bloom.IsEmpty || (!clipped && dx>4*scale) || dy>4*scale || bloom.Height<ink.Height+15*scale)
+                throw new InvalidOperationException(String.Format("Misaligned or missing elliptical glow: ink {0}, bloom {1}, dx {2}, dy {3} in {4}",ink,bloom,dx,dy,file));
+        }
+    }
+}
+'@
+        foreach($locale in @($VerificationLanguages -split ',')){
+            $script:installerLanguage=$locale
+            foreach($page in @('license','interface')){
+                $script:page=$page
+                Render-CapriPage
+                $body.RevealQuestion()
+                Wait-CapriVerificationEvents 215
+                if($body.QuestionBloom -lt .95 -or $body.QuestionTextOpacity -lt .95){throw 'The title glow was not visible at the capture point.'}
+                Save-CapriAnimationFrame ($locale+'-'+$page)
+                $region=$body.RectangleToScreen($body.ClientRectangle)
+                $region.Offset(-$form.Left,-$form.Top)
+                $region.Inflate((-1*(D 6)),(-1*[int]($region.Height/4)))
+                $imagePath=Join-Path $check ('animation/'+$locale+'-'+$page+'.png')
+                [CapriTitleGlowVerification]::Check($imagePath,$region,$body.BackColor,$script:displayScale)
+                $body.FinishQuestionReveal()
+            }
+        }
+        $form.Close();$timer.Dispose();return
+    }
     function Select-CapriFixtureConversation([string]$Id){
         $script:page='conversation';Render-CapriPage
         $choice=$script:fields.conversationLanguage
@@ -1438,6 +1955,63 @@ public static class CapriSetupScrollVerification {
         if($index -lt 0){throw ('Conversation language is missing: '+$Id)}
         $choice.SelectedIndex=$index
         Save-CapriPage
+    }
+    if($VerificationFault -eq 'johnny-voice-selection'){
+        $johnny=Find-CapriSetupCharacter 'johnny'
+        if(-not ($johnny -and (Get-CapriSetupCharacterArchive $johnny.artifact.file $options.target))){
+            throw 'Verification needs the bundled Johnny character.'
+        }
+        $voiceGpu=$true
+        $options.target=Join-Path $check 'fresh-install'
+        Set-CapriSetupCharacter 'johnny'
+        Load-CapriRepairSettings
+        $script:page='voice';Render-CapriPage
+        $picker=$script:fields.voiceMode
+        $index=$picker.FindString('bundled |')
+        if(-not $picker.Enabled -or $picker.Items.Count -ne 2 -or $index -lt 0 -or
+            $picker.Items[$index] -notlike '*Johnny*Chatterbox Turbo*'){
+            throw 'An English Johnny installation must offer his Chatterbox voice.'
+        }
+        $picker.SelectedIndex=$index
+        Save-CapriPage
+        if($options.voiceMode -ne 'bundled' -or $options.voicePack){throw 'Johnny selected a legacy Capri voice pack.'}
+        $script:page='review';Render-CapriPage
+        if($script:reviewSummary -notlike '*Johnny*Chatterbox Turbo*'){throw 'Review did not show the selected Johnny voice.'}
+
+        $upgrade=Join-Path $check 'existing-install'
+        Write-CapriJson (Join-Path $upgrade '.capri-install.json') @{schemaVersion=1;productId='capri.desktop';root=$upgrade;version='1.3.2';installId=[Guid]::NewGuid().ToString()}
+        Write-CapriJson (Join-Path $upgrade 'config/core.local.json') @{model='gemma4:e2b';upstreamModel='gemma4:e2b';resourceProfile='balanced'}
+        Write-CapriJson (Join-Path $upgrade 'data/characters.json') @{schemaVersion=1;initialized=$true;active=@{characterId='johnny';revision=$johnny.revision};installed=@()}
+        Write-CapriJson (Join-Path $upgrade 'data/desktop/languages.json') @{schemaVersion=1;settings=@{interface='ru';conversation='ru';speech='off'}}
+        Write-CapriJson (Join-Path $upgrade 'data/speech/voice-selections.json') @{schemaVersion=1;languages=@{ru=$russianVoice.id}}
+        $voiceGpu=$false
+        $options.target=$upgrade
+        Load-CapriRepairSettings
+        $script:page='voice';Render-CapriPage
+        $picker=$script:fields.voiceMode
+        $index=$picker.FindString('qwen-ru |')
+        if(-not ($options.repair -and $picker.Enabled) -or $picker.Items.Count -ne 2 -or $index -lt 0 -or
+            (Selected-Capri 'voiceMode') -ne 'off' -or $picker.Items[$index] -notlike '*Johnny*Qwen3-TTS*'){
+            throw 'An upgrade must keep the existing choice by default and offer Johnny Russian on CPU.'
+        }
+        $picker.SelectedIndex=$index
+        Save-CapriPage
+        $script:page='review';Render-CapriPage
+        if($options.voiceMode -ne 'qwen-ru' -or $options.voicePack -or $script:reviewSummary -notlike '*Johnny*Qwen3-TTS*'){
+            throw 'Review or the install request lost the Johnny Russian selection.'
+        }
+        Select-CapriFixtureConversation 'en'
+        $script:page='voice';Render-CapriPage
+        if($script:fields.voiceMode.Enabled -or (Selected-Capri 'voiceMode') -ne 'off'){
+            throw 'An unsupported English Chatterbox runtime or Russian voice remained selectable.'
+        }
+        Set-CapriSetupCharacter 'capri'
+        $script:page='voice';Render-CapriPage
+        if(-not $script:fields.voiceMode.Enabled -or $script:fields.voiceMode.FindString('qwen |') -lt 0){
+            throw 'Capri must still offer its CPU voice.'
+        }
+        Write-CapriJson (Join-Path $check 'johnny-voice.json') @{passed=$true;checks=@('fresh-english','upgrade-russian-cpu','review','language-and-hardware-filter','capri-cpu')}
+        $timer.Dispose();$form.Dispose();return
     }
     if($VerificationFault -eq 'russian-voice-selection'){
         if(-not $script:bundledRussianVoiceAvailable){throw 'Verification needs the Russian LoRA pack.'}
@@ -1476,10 +2050,7 @@ public static class CapriSetupScrollVerification {
         Select-CapriFixtureConversation 'en'
         $script:page='voice';Render-CapriPage
         if((Selected-Capri 'voiceMode') -ne 'off' -or $script:fields.voiceMode.FindString('qwen-ru |') -ge 0){throw 'Switching languages left the Russian voice enabled.'}
-        $options.target=Join-Path $check 'without LoRA';Load-CapriRepairSettings
-        $options.conversationLanguage='ru';Render-CapriPage
-        if($script:fields.voiceMode.FindString('qwen-ru |') -ge 0){throw 'The wizard offered an unavailable adapter.'}
-        Write-CapriJson (Join-Path $check 'russian-voice.json') @{passed=$true;checks=@('language-filter','cpu-compatible','cuda-label','storage-and-memory','review','restore-on-upgrade','missing-pack')}
+        Write-CapriJson (Join-Path $check 'russian-voice.json') @{passed=$true;checks=@('language-filter','cpu-compatible','cuda-label','storage-and-memory','review','restore-on-upgrade')}
         $timer.Dispose();$form.Dispose();return
     }
     if($VerificationFault -eq 'update-voice-scroll'){
@@ -1509,8 +2080,8 @@ public static class CapriSetupScrollVerification {
             if($options.voiceMode -ne 'bundled' -or $options.voicePack -ne $pack){throw ('Update request used the wrong voice pack: '+$scenario)}
         }
         $script:page='model';Render-CapriPage
-        $combo=$script:fields.profile
-        $combo.SelectedIndex=2
+        Select-CapriFixtureModel 'desktop'
+        $combo=$script:fields.modelComparison.GetSelector(0)
         $combo.Focus()|Out-Null
         $body.AutoScrollMinSize=[Drawing.Size]::new(0,$body.Height+300)
         $body.AutoScrollPosition=[Drawing.Point]::Empty
@@ -1635,13 +2206,13 @@ public static class CapriSetupScrollVerification {
             $options.languageDevice='auto'
             Select-CapriFixtureConversation 'en'
             $script:page='model';Render-CapriPage
-            $script:fields.profile.SelectedIndex=1
+            Select-CapriFixtureModel 'balanced'
             Save-CapriPage
             Update-CapriModelRecommendations
             $caption=(Text-Capri 'modelRecommended')+': '
             $reason="`n"+(Text-Capri 'survey.recommendation')
             $star=[string][char]0x2605
-            $badges=@($script:fields.profile.Items|Where-Object{([string]$_).Contains($star)})
+            $badges=@(Get-CapriFixtureModelItems | Where-Object{([string]$_).Contains($star)})
             if($script:fields.modelRecommendations.Text -cne ($caption+'gemma4:e2b'+$reason) -or
                $badges.Count -ne 2 -or -not ($badges|Where-Object{([string]$_).Contains('gemma4:e2b (BETA)')})){
                 throw 'The installer must feature one compatible model and retain the two recommended choices in the picker.'
@@ -1690,8 +2261,8 @@ public static class CapriSetupScrollVerification {
         $licenseEditor.Add_VisibleChanged({param($sender,$eventArgs) if($sender.Visible){$script:retiredEditorShown=$true}})
         $script:page='interface'
         Render-CapriPage
-        if($script:retiredEditorShown -or -not $licenseEditor.IsDisposed){
-            throw 'Leaving an animated page briefly exposed the old native editor.'
+        if($script:retiredEditorShown -or $licenseEditor.Visible -or $licenseEditor.IsDisposed){
+            throw 'Leaving an animated page must keep its cached native editor hidden and reusable.'
         }
         $languagePicker=$script:fields.installerLanguage
         $languagePicker.DroppedDown=$true
@@ -1712,6 +2283,9 @@ public static class CapriSetupScrollVerification {
             $script:page=$pageId;
             if($pageId -eq 'finish'){$script:result=[PSCustomObject]@{modelsReady=$true}};
             Render-CapriPage;
+            if($body.PageHeading -ne $script:fields.heading -or $footer.StageCount -lt 1){
+                throw ('Missing page heading or stage indicator: '+$pageId)
+            }
             if($script:questionPages -contains $pageId -and $script:fields.heading.Text -cne (Get-CapriQuestionTitle $pageId)){
                 throw ('Setup question is missing: '+$language+' / '+$pageId)
             }
@@ -1818,17 +2392,19 @@ public static class CapriSetupScrollVerification {
                     Save-CapriPage
                     if(-not $options.camera -or -not $options.reuseDependencies){throw 'Component change was lost.'}
                     $script:page='model';Render-CapriPage
-                    if(-not $script:fields.profile.Enabled -or (Selected-Capri 'profile') -ne 'gemma4-e2b'){throw 'Update must select the actual current model and leave its picker enabled.'}
-                    $downloaded=@($script:fields.profile.Items|Where-Object{([string]$_).Contains((Text-Capri 'modelInstalled'))})
-                    if($downloaded.Count -ne 2 -or -not $script:fields.profile.Text.Contains((Text-Capri 'modelCurrent'))){throw 'Installed and current model badges are incomplete.'}
-                    $script:fields.profile.DroppedDown=$true;[Windows.Forms.Application]::DoEvents();$script:fields.profile.DroppedDown=$false
+                    if(-not $script:fields.modelComparison.Enabled -or (Selected-Capri 'profile') -ne 'gemma4-e2b'){throw 'Update must select the actual current model and leave its picker enabled.'}
+                    $downloaded=@(Get-CapriFixtureModelItems | Where-Object{([string]$_).Contains((Text-Capri 'modelInstalled'))})
+                    $currentTable=$script:fields.modelComparison
+                    if($downloaded.Count -ne 2 -or -not $currentTable.GetCellText(2,($currentTable.RowCount-1)).Contains((Text-Capri 'modelCurrent'))){throw 'Installed and current model badges are incomplete.'}
+                    $combo=$script:fields.modelComparison.GetSelector(0)
+                    $combo.DroppedDown=$true;[Windows.Forms.Application]::DoEvents();$combo.DroppedDown=$false
                     $modelCheck=Join-Path $check 'update-models';[IO.Directory]::CreateDirectory($modelCheck)|Out-Null
                     $bitmap=New-Object Drawing.Bitmap($form.Width,$form.Height)
                     try{$form.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$form.Width,$form.Height)));$bitmap.Save((Join-Path $modelCheck 'hardware.png'))}finally{$bitmap.Dispose()}
-                    $script:fields.profile.SelectedIndex=3;Save-CapriPage
+                    Select-CapriFixtureModel 'quality';Save-CapriPage
                     if($options.profile -ne 'quality'){throw 'Update did not retain the requested new model.'}
                     Render-CapriPage
-                    if((Selected-Capri 'profile') -ne 'quality' -or -not $script:fields.profile.Enabled){throw 'Returning to the model question lost the new choice.'}
+                    if((Selected-Capri 'profile') -ne 'quality' -or -not $script:fields.modelComparison.Enabled){throw 'Returning to the model question lost the new choice.'}
                     Write-CapriJson (Join-Path $modelCheck 'result.json') @{passed=$true;current='gemma4-e2b';selected=$options.profile;downloaded=$downloaded.Count}
                     $script:page='conversation';Render-CapriPage
                     if(-not $script:fields.conversationLanguage.Enabled -or (Selected-Capri 'conversationLanguage') -ne 'en'){throw 'Update must preselect the installed conversation language and leave it editable.'}
@@ -1849,7 +2425,7 @@ public static class CapriSetupScrollVerification {
                     foreach($key in @($options.Keys)){if(-not $beforeModelOptions.ContainsKey($key)){$options.Remove($key)}}
                     foreach($key in $beforeModelOptions.Keys){$options[$key]=$beforeModelOptions[$key]}
                     $script:settingsTarget=$beforeSettingsTarget;$script:currentModelProfile=$null;$script:customConversation=$beforeCustomConversation
-                    $manifest.profiles=@(Get-CapriSetupModels $options.target $script:catalogProfiles)
+                    $manifest.profiles=@(Get-CapriSetupModels $options.target $script:catalogProfiles $storageCatalog.registry)
                     Render-CapriPage
                 }
             }
@@ -1863,10 +2439,18 @@ public static class CapriSetupScrollVerification {
                 $normalMinimum=$form.MinimumSize
                 try{
                     $form.MinimumSize=[Drawing.Size]::Empty
-                    $form.ClientSize=New-Object Drawing.Size((D 825),(D 560))
+                    $form.ClientSize=New-Object Drawing.Size((D 825),(D 360))
                     [Windows.Forms.Application]::DoEvents()
                     if(-not $body.VerticalScroll.Visible){throw 'The components layout did not exercise vertical scrolling.'}
+                    if($sidebar.Visible -or $body.Left -ne 0 -or $footer.Left -ne 0 -or $footer.StageNumber -lt 1){
+                        throw 'Compact mode must give its width to the form and retain the current stage.'
+                    }
                     Assert-CapriHelpLayout
+                    $compactFrame=[Drawing.Bitmap]::new($form.Width,$form.Height)
+                    try{
+                        $form.DrawToBitmap($compactFrame,[Drawing.Rectangle]::new(0,0,$form.Width,$form.Height))
+                        $compactFrame.Save((Join-Path $check ($language+'-components-compact.png')))
+                    }finally{$compactFrame.Dispose()}
                 }finally{
                     $form.ClientSize=$normalSize
                     $form.MinimumSize=$normalMinimum
@@ -1875,18 +2459,40 @@ public static class CapriSetupScrollVerification {
             }
             $expectedRtl=@($interfaceLocales.locales|Where-Object{$_.id -eq $language})[0].direction -eq 'rtl'
             if($form.RightToLeftLayout -ne $expectedRtl){throw ('Incorrect layout direction: '+$language)}
-            if($pageId -in @('device','model','voice','components','review')){
-                if(-not $budgetPanel.Visible -or $body.Bottom -gt $budgetPanel.Top -or $budgetPanel.Bottom -gt $footer.Top){throw 'Memory estimate overlaps navigation or component controls.'}
+            if($pageId -in @('model','voice')){
+                if(-not $budgetPanel.Visible -or $body.Bottom -ne $budgetPanel.Top -or $budgetPanel.Bottom -ne $footer.Top){throw 'Memory estimate is missing or overlaps the model or navigation controls.'}
+            }elseif($budgetPanel.Visible -or $body.Bottom -ne $footer.Top){
+                throw ('The memory estimate must not occupy space on '+$pageId+'.')
             }
             if($pageId -eq 'model'){
                 if($language -eq $verificationIds[0]){Assert-CapriModelRecommendations}
-                $initialProfile=$script:fields.profile.SelectedIndex
                 $initialProfileId=$options.profile
+                $table=$script:fields.modelComparison
+                $familyIds=@($script:modelComparisonFamilies.id)
+                $liquid=[Array]::IndexOf($familyIds,'liquid')
+                Select-CapriFixtureModel 'balanced'
+                Select-CapriFixtureModel 'lfm3-1.7b-qad' -Preview
+                $qadPurpose=$table.GetCellText($liquid,0)
+                $qadDisk=$table.GetCellText($liquid,6)
+                Select-CapriFixtureModel 'lfm3-vl-2b' -Preview
+                if($table.GetCellText($liquid,0) -eq $qadPurpose -or $table.GetCellText($liquid,6) -eq $qadDisk -or $options.profile -ne 'balanced'){
+                    throw 'Previewing another family must update its cells without replacing the selected model.'
+                }
+                $table.Choose($liquid)
+                if($options.profile -ne 'lfm3-vl-2b'){throw 'The comparison choice did not select the model for Setup.'}
+                $qwen=[Array]::IndexOf($familyIds,'qwen')
+                Select-CapriFixtureModel 'qwen4-35b-a3b'
+                if($options.profile -ne 'qwen4-35b-a3b' -or
+                    $table.GetCellText($qwen,6) -ne (Format-CapriGiB 26612994336) -or
+                    $table.GetCellText($qwen,7) -ne (Text-Capri 'modelCompare.text') -or
+                    $table.GetCellText($qwen,8) -ne 'Qwen4-35B-A3B'){
+                    throw 'Qwen4 Setup selection must show the exact split download and text input.'
+                }
                 if($language -eq 'en'){
                     $storageLabels=@{}
                     for($index=0;$index -lt $manifest.profiles.Count;$index++){
-                        $script:fields.profile.SelectedIndex=$index
                         $model=$manifest.profiles[$index]
+                        Select-CapriFixtureModel $model.id
                         $estimate=$script:fields.storageEstimate.Text
                         if($storageLabels.ContainsKey($estimate)){throw ('Duplicate local disk estimate for '+$model.id)}
                         $storageLabels[$estimate]=$true
@@ -1900,12 +2506,13 @@ public static class CapriSetupScrollVerification {
                         $script:page='model'
                         Render-CapriPage
                     }
-                    $options.profile=$initialProfileId
                 }
-                $script:fields.profile.SelectedIndex=0
+                Select-CapriFixtureModel 'minimal'
                 $smallBudget=$script:memoryBudget
-                $script:fields.profile.SelectedIndex=3
+                $smallRam=$script:fields.modelComparison.GetCellText(0,2)
+                Select-CapriFixtureModel 'quality'
                 if($script:memoryBudget.ram.estimate[1] -le $smallBudget.ram.estimate[1]){throw 'Selecting a larger model did not update memory.'}
+                if($script:fields.modelComparison.GetCellText(0,2) -eq $smallRam){throw 'Qwen variants must update the visible RAM estimate.'}
                 $ramDetails=$budgetRows.ram.detail.Text
                 if(-not $ramDetails.Contains((Text-Capri 'budgetInUse')) -or
                    -not $ramDetails.Contains((Text-Capri 'budgetFree')) -or
@@ -1913,11 +2520,14 @@ public static class CapriSetupScrollVerification {
                    $budgetPanel.Bottom -gt $footer.Top){
                     throw 'Model choices must show current and projected memory together above navigation.'
                 }
-                $options.profile=$initialProfileId
-                $script:fields.profile.SelectedIndex=$initialProfile
+                Select-CapriFixtureModel $initialProfileId
             }
             if($pageId -eq 'device'){
                 if(-not $script:fields.api.Text.EndsWith(' (BETA)')){throw 'The API installation option must be marked BETA.'}
+                if((Get-CapriAdjacentPage 1) -ne 'model'){throw 'Catalog model selection must follow the compute device question.'}
+                $script:page='model'
+                if((Get-CapriAdjacentPage -1) -ne 'device'){throw 'Back from the model comparison must return to the compute device.'}
+                $script:page='device'
                 $savedDevice=$options.languageDevice
                 $devicePicker=$script:fields.languageDevice
                 $cpu=$devicePicker.FindString('cpu |')
@@ -1933,7 +2543,6 @@ public static class CapriSetupScrollVerification {
                 $apiStorage=$script:fields.storageEstimate.Text
                 Save-CapriPage
                 if($options.inferenceMode -ne 'api'){throw 'API mode was not retained.'}
-                $script:page='conversation'
                 if((Get-CapriAdjacentPage 1) -ne 'voice'){throw 'API setup must skip the local-model question.'}
                 $script:page='components'
                 Render-CapriPage
@@ -1942,13 +2551,9 @@ public static class CapriSetupScrollVerification {
                 Render-CapriPage
                 $script:fields.huggingface.Checked=$true
                 if($script:fields.storageEstimate.Text -ne $apiStorage){throw 'Hugging Face mode must defer the catalog model and retain the component estimate.'}
-                foreach($kind in @('ram','vram')){
-                    if($budgetRows[$kind].bar.Visible -or -not $budgetRows[$kind].label.Text.EndsWith('?')){throw 'An unselected Hugging Face model must have unknown memory use and no bar.'}
-                }
-                if($budgetInfo.AccessibleDescription -ne (Text-Capri 'budgetHuggingFaceUnknown')){throw 'Hugging Face memory help must explain why the estimate is unknown.'}
+                if($script:memoryBudget.mode -ne 'unknown' -or $budgetPanel.Visible){throw 'An unselected Hugging Face model must have unknown memory use and the device page must not show it.'}
                 Save-CapriPage
                 if($options.inferenceMode -ne 'local' -or $options.modelSource -ne 'huggingface'){throw 'Hugging Face must remain a local-model choice.'}
-                $script:page='conversation'
                 if((Get-CapriAdjacentPage 1) -ne 'voice'){throw 'Hugging Face setup must skip the local-model question.'}
                 $script:page='components'
                 Render-CapriPage
@@ -2090,7 +2695,7 @@ public static class CapriSetupScrollVerification {
                 $script:preloadOnFirstLaunch=$true
                 $options.inferenceMode='api'
                 Render-CapriPage
-                if(-not $script:fields.launch.Checked -or $script:fields.ContainsKey('preloadOnFirstLaunch')){
+                if(-not $script:fields.launch.Checked -or $script:fields.preloadOnFirstLaunch.Visible){
                     throw 'API setup must offer app launch without a local model preload checkbox.'
                 }
                 Save-CapriPage
@@ -2100,14 +2705,25 @@ public static class CapriSetupScrollVerification {
                 $options.inferenceMode='local'
                 $options.modelSource='huggingface'
                 Render-CapriPage
-                if($script:fields.ContainsKey('preloadOnFirstLaunch')){throw 'Hugging Face setup must not offer preloading before a model is selected.'}
+                if($script:fields.preloadOnFirstLaunch.Visible){throw 'Hugging Face setup must not offer preloading before a model is selected.'}
                 Save-CapriPage
                 if($script:preloadOnFirstLaunch){throw 'Hugging Face setup must defer first-launch preloading.'}
                 $options.modelSource='catalog'
                 $script:preloadOnFirstLaunch=$true
                 Render-CapriPage
             }
-            if($pageId -eq 'model'){Write-CapriJson (Join-Path $check ($language+'-models.json')) @{items=@($script:fields.profile.Items);index=$script:fields.profile.SelectedIndex;text=$script:fields.profile.Text}}
+            if($pageId -eq 'model'){
+                $table=$script:fields.modelComparison
+                $columns=@(for($column=0;$column -lt $table.ColumnCount;$column++){
+                    $family=$script:modelComparisonFamilies[$column]
+                    $values=@(for($row=0;$row -lt $table.RowCount;$row++){$table.GetCellText($column,$row)})
+                    @{id=$family.id;models=@($family.models);index=$table.GetVariant($column);values=$values}
+                })
+                Write-CapriJson (Join-Path $check ($language+'-models.json')) @{
+                    profile=$options.profile;rowLabels=$script:modelComparisonRows;columns=$columns
+                    items=@(Get-CapriFixtureModelItems)
+                }
+            }
             if($pageId -eq 'interface'){
                 Write-CapriJson (Join-Path $check ($language+'-selection.json')) @{
                     items=@($script:fields.installerLanguage.Items);index=$script:fields.installerLanguage.SelectedIndex;text=$script:fields.installerLanguage.Text
@@ -2115,6 +2731,42 @@ public static class CapriSetupScrollVerification {
                 }
             }
             if($pageId -eq 'progress'){
+                if(-not $script:fields.progress.HasMarker){throw 'Capri needs a progress sprite.'}
+                if($language -eq $verificationIds[0]){
+                    $previousCharacter=$options.characterId
+                    $johnny=Find-CapriSetupCharacter 'johnny'
+                    if($johnny -and (Get-CapriSetupCharacterArchive $johnny.artifact.file $options.target)){
+                        Set-CapriSetupCharacter 'capri'
+                        $script:page='character'
+                        Render-CapriPage
+                        $index=[Array]::IndexOf($script:characterChoiceIds,'johnny')
+                        if($index -lt 0){throw 'The available Johnny package is missing from the wizard.'}
+                        $picker=$script:fields.characterId
+                        $picker.Controls[1].PerformClick()
+                        if($picker.SelectedIndex -ne $index -or $options.characterId -ne 'johnny'){
+                            throw 'The right arrow must immediately select Johnny and save the choice.'
+                        }
+                        Wait-CapriVerificationEvents 65
+                        Save-CapriAnimationFrame 'character-slide'
+                        Wait-CapriVerificationEvents 350
+                        Save-CapriAnimationFrame 'character-johnny'
+                        $picker.Controls[0].PerformClick()
+                        if($options.characterId -ne 'capri'){throw 'The left arrow must restore Capri.'}
+                        $picker.SelectedIndex=$index
+                        if($options.characterId -ne 'johnny' -or $options.characterRevision -ne $johnny.revision -or
+                            $options.characterSha256 -ne $johnny.artifact.sha256 -or
+                            $options.voiceMode -ne 'off' -or @(Get-CapriVoiceChoices)[0] -notlike 'off | *'){
+                            throw 'Johnny must use the pinned package and its own voice choices.'
+                        }
+                        $script:page='progress'
+                        Render-CapriPage
+                        if(-not $script:fields.progress.HasMarker){throw 'Johnny needs his own progress sprite.'}
+                        Save-CapriAnimationFrame 'progress-johnny'
+                    }
+                    Set-CapriSetupCharacter $previousCharacter
+                    $script:page='progress'
+                    Render-CapriPage
+                }
                 $script:fields.progress.Value=76
                 $script:fields.progressText.Text=(Text-Capri 'progressOverall') -f 76
                 Fit-CapriPage

@@ -37,13 +37,20 @@ export function createVoiceSkills(
           { skillId: voiceOutputSkill.manifest.id, command: 'setEnabled', input },
           { source },
         ),
-      turn({ type, turnId, text }) {
+      turn({ type, turnId, text, assistant }) {
         if (!isVoiceTurnType(type)) return;
+        const replyId =
+          type === 'turn.completed' && assistant?.status === 'complete' ? assistant.id : undefined;
         return core.call(
           {
             skillId: voiceOutputSkill.manifest.id,
             command: 'turn',
-            input: { type, turnId, ...(typeof text === 'string' ? { text } : {}) },
+            input: {
+              type,
+              turnId,
+              ...(typeof text === 'string' && { text }),
+              ...(typeof replyId === 'string' && { replyId }),
+            },
             requestId: turnId,
           },
           { source: 'host' },

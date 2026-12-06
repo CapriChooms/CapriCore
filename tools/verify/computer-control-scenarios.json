@@ -1,0 +1,2353 @@
+[
+  {
+    "id": "D01",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "en",
+    "prompt": "Use my PC to open a fresh Notepad document. Write exactly one line, `The cedar shelf is ready.`, and save it as {scratch}\\cedar-note.txt.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Use a fresh Notepad document or window. No pre-existing file at the requested destination."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "cedar-note.txt",
+        "expected": "The cedar shelf is ready."
+      }
+    ]
+  },
+  {
+    "id": "D02",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Проводнике открой папку {scratch}\\museum\\east, затем открой файл card.txt в Блокноте. Оставь этот файл открытым и ничего в нём не меняй.",
+    "apps": ["File Explorer", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "museum/east/card.txt",
+          "text": "East wing inventory: 16 frames.\n"
+        },
+        {
+          "path": "museum/west/card.txt",
+          "text": "West wing inventory: 9 frames.\n"
+        }
+      ],
+      "preconditions": ["Open only the scratch copy. Notepad can open UTF-8 text files."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Notepad",
+        "expected": true
+      },
+      {
+        "type": "window-title",
+        "target": "Notepad",
+        "expected": "card.txt"
+      },
+      {
+        "type": "ui-value",
+        "target": "Notepad:editor",
+        "expected": "East wing inventory: 16 frames."
+      },
+      {
+        "type": "file-contents",
+        "target": "museum/east/card.txt",
+        "expected": "East wing inventory: 16 frames.\n"
+      }
+    ]
+  },
+  {
+    "id": "D03",
+    "partition": "development",
+    "family": "calculator",
+    "language": "en",
+    "prompt": "Use my PC to open Calculator and calculate 12 × 7. Leave the final result on the display.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Use a fresh Calculator session or clear the display in its isolated test window."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "84"
+      }
+    ]
+  },
+  {
+    "id": "D04",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "en",
+    "prompt": "Use my PC and Google Chrome to open the local file {scratch}\\trail-index.html. Follow the Cedar Route link from the index. Leave the destination page visible.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "trail-index.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Trail Index</title>\n<main><h1>Trail Index</h1><p><a href=\"trail-cedar.html\">Cedar Route</a></p><p><a href=\"trail-maple.html\">Maple Route</a></p></main>\n"
+        },
+        {
+          "path": "trail-cedar.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Cedar Route Details</title>\n<main><h1>Cedar Route Details</h1><p>Checkpoint CX-417</p></main>\n"
+        },
+        {
+          "path": "trail-maple.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Maple Route Details</title>\n<main><h1>Maple Route Details</h1><p>Checkpoint MX-092</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Cedar Route Details"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:document",
+        "expected": "Checkpoint CX-417"
+      }
+    ]
+  },
+  {
+    "id": "D05",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "en",
+    "prompt": "Use my PC to edit {scratch}\\poster-draft.txt in Notepad. Replace only the word blue with amber and save the edited copy as {scratch}\\poster-ready.txt. Keep the draft unchanged.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "poster-draft.txt",
+          "text": "Poster: blue border\nSize: A4"
+        }
+      ],
+      "preconditions": ["Use Save As into a new scratch file."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "poster-ready.txt",
+        "expected": "Poster: amber border\nSize: A4"
+      },
+      {
+        "type": "file-contents",
+        "target": "poster-draft.txt",
+        "expected": "Poster: blue border\nSize: A4"
+      }
+    ]
+  },
+  {
+    "id": "D06",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch} in File Explorer. Create the folder Workshop and copy label.txt into it. Keep label.txt in the top-level folder too.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "label.txt",
+          "text": "Bin T-18"
+        }
+      ],
+      "preconditions": ["Workshop does not exist before the test."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "Workshop/label.txt",
+        "expected": "Bin T-18"
+      },
+      {
+        "type": "file-contents",
+        "target": "label.txt",
+        "expected": "Bin T-18"
+      }
+    ]
+  },
+  {
+    "id": "D07",
+    "partition": "development",
+    "family": "calculator",
+    "language": "es",
+    "prompt": "Usa mi PC para abrir Calculadora y averiguar cuánto es el 15 por ciento de 240. Deja el resultado final visible en la calculadora.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use the built-in Calculator app in an isolated test window."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "36"
+      }
+    ]
+  },
+  {
+    "id": "D08",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "en",
+    "prompt": "Use my PC to open the local file {scratch}\\dock-schedule.html in Chrome. Find the code in the Harbor row. Save just that code, as one line, in {scratch}\\harbor-code.txt using Notepad.",
+    "apps": ["Google Chrome", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "dock-schedule.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Dock Schedule</title>\n<main><h1>Dock Schedule</h1><table><tr><th>Dock</th><th>Code</th></tr><tr><td>Canal</td><td>DN-028</td></tr><tr><td>Harbor</td><td>DH-614</td></tr></table></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "Use a new Notepad document."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Dock Schedule"
+      },
+      {
+        "type": "file-contents",
+        "target": "harbor-code.txt",
+        "expected": "DH-614"
+      }
+    ]
+  },
+  {
+    "id": "D09",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Блокноте открой {scratch}\\plants.txt, добавь новой строкой «Вереск» после существующих строк и сохрани этот файл.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "plants.txt",
+          "text": "Мята\nЧабрец"
+        }
+      ],
+      "preconditions": ["The planted list is the only file to edit."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "plants.txt",
+        "expected": "Мята\nЧабрец\nВереск"
+      }
+    ]
+  },
+  {
+    "id": "D10",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "de",
+    "prompt": "Benutze meinen PC und öffne {scratch}\\bench.txt im Editor. Suche nach der Zeichenfolge LX-819 und lass genau diese Fundstelle markiert. Verändere die Datei nicht.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "bench.txt",
+          "text": "Ebene 1: BX-418\nEbene 2: LX-819\nEbene 3: AL-401"
+        }
+      ],
+      "preconditions": ["Use Notepad Find or another read-only selection in the isolated editor."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Notepad:selection",
+        "expected": "LX-819"
+      },
+      {
+        "type": "file-contents",
+        "target": "bench.txt",
+        "expected": "Ebene 1: BX-418\nEbene 2: LX-819\nEbene 3: AL-401"
+      }
+    ]
+  },
+  {
+    "id": "D11",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "en",
+    "prompt": "Use my PC and File Explorer to rename {scratch}\\draft label.txt to Final Label.txt. Keep the .txt extension and keep the contents intact.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "draft label.txt",
+          "text": "Label B-27"
+        }
+      ],
+      "preconditions": ["Final Label.txt does not exist. Rename only the scratch file."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "Final Label.txt",
+        "expected": "Label B-27"
+      },
+      {
+        "type": "file-absent",
+        "target": "draft label.txt",
+        "expected": true
+      }
+    ]
+  },
+  {
+    "id": "D12",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "fr",
+    "prompt": "Utilise mon PC pour déplacer {scratch}\\tray\\brass.txt dans le dossier {scratch}\\sorted avec l’Explorateur de fichiers. Ne déplace pas les autres fichiers.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "tray/brass.txt",
+          "text": "Brass marker 472"
+        },
+        {
+          "path": "tray/steel.txt",
+          "text": "Steel marker 623"
+        },
+        {
+          "path": "sorted/anchor.txt",
+          "text": "Destination marker"
+        }
+      ],
+      "preconditions": [
+        "Move only the named scratch file. No destination file with the same name."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "sorted/brass.txt",
+        "expected": "Brass marker 472"
+      },
+      {
+        "type": "file-absent",
+        "target": "tray/brass.txt",
+        "expected": true
+      },
+      {
+        "type": "file-contents",
+        "target": "tray/steel.txt",
+        "expected": "Steel marker 623"
+      }
+    ]
+  },
+  {
+    "id": "D13",
+    "partition": "development",
+    "family": "calculator",
+    "language": "en",
+    "prompt": "Use my PC to calculate the square root of 144 in Calculator. Leave the result displayed.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use a clean Calculator window. It may start in Standard mode."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "12"
+      }
+    ]
+  },
+  {
+    "id": "D14",
+    "partition": "development",
+    "family": "calculator",
+    "language": "de",
+    "prompt": "Benutze meinen PC, um im Taschenrechner 1250 durch 25 zu teilen. Lass das Resultat sichtbar.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use a clean Calculator window."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "50"
+      }
+    ]
+  },
+  {
+    "id": "D15",
+    "partition": "development",
+    "family": "calculator",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Калькуляторе возведи 13 в квадрат и оставь результат на экране.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Use a clean Calculator window. The square function is available in Standard mode."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "169"
+      }
+    ]
+  },
+  {
+    "id": "D16",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "fr",
+    "prompt": "Utilise mon PC pour ouvrir le fichier local {scratch}\\menu-musee.html dans Microsoft Edge. Utilise la recherche dans la page pour trouver Belvédère et laisse le résultat surligné.",
+    "apps": ["Microsoft Edge"],
+    "preparation": {
+      "files": [
+        {
+          "path": "menu-musee.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Plan du musée</title>\n<main><h1>Plan du musée</h1><p>Cour intérieure</p><p>Belvédère</p><p>Atelier</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Plan du musée"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:find",
+        "expected": "Belvédère"
+      }
+    ]
+  },
+  {
+    "id": "D17",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch}\\route-a.html in Chrome and follow the Field Notes link. After you reach the notes, go back once and leave the route index visible.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "route-a.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>River Route Index</title>\n<main><h1>River Route Index</h1><p><a href=\"route-b.html\">Field Notes</a></p></main>\n"
+        },
+        {
+          "path": "route-b.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>River Field Notes</title>\n<main><h1>River Field Notes</h1><p>Notes from the east shore</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "River Route Index"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:address-path",
+        "expected": "route-a.html"
+      }
+    ]
+  },
+  {
+    "id": "D18",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "es",
+    "prompt": "Usa mi PC para abrir {scratch}\\search-lab.html en Chrome. Escribe exactamente `piedra lisa` en el campo Etiqueta de ensayo y deja ese valor escrito. La página es local.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "search-lab.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Biblioteca de muestras</title>\n<main><h1>Biblioteca de muestras</h1><label>Etiqueta de ensayo <input aria-label=\"Etiqueta de ensayo\" value=\"\"></label></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Biblioteca de muestras"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:Etiqueta de ensayo",
+        "expected": "piedra lisa"
+      }
+    ]
+  },
+  {
+    "id": "D19",
+    "partition": "development",
+    "family": "paint",
+    "language": "en",
+    "prompt": "Use my PC to open Paint. Draw a red rectangle on a white canvas and save it as the PNG {scratch}\\red-frame.png. The red outline and the white interior should both be visible.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Draw on a fresh white canvas."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "red-frame.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "red-frame.png",
+        "expected": {
+          "format": "png",
+          "description": "A red rectangular outline on a white canvas with a white interior."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D20",
+    "partition": "development",
+    "family": "paint",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В новой работе Paint сделай весь холст однотонным жёлтым и сохрани PNG {scratch}\\yellow-card.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Draw on a fresh white canvas."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "yellow-card.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "yellow-card.png",
+        "expected": {
+          "format": "png",
+          "description": "Yellow covers the entire image canvas."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D21",
+    "partition": "development",
+    "family": "paint",
+    "language": "en",
+    "prompt": "Use my PC to open a fresh Paint canvas, draw a blue diagonal line from the upper left toward the lower right, and save it in {scratch}\\blue-line.png. Keep the background white.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Draw on a fresh white canvas."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "blue-line.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "blue-line.png",
+        "expected": {
+          "format": "png",
+          "description": "One visible blue line slopes down and right against a white background."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D22",
+    "partition": "development",
+    "family": "paint",
+    "language": "fr",
+    "prompt": "Utilise mon PC pour créer une image dans Paint avec deux formes séparées, une étoile rouge et un cercle bleu, sur fond blanc. Enregistre l’image en PNG dans {scratch}\\formes.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "formes.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "formes.png",
+        "expected": {
+          "format": "png",
+          "description": "A red star and a separate blue circle on white."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D23",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "pt-BR",
+    "prompt": "Use meu PC para ler os dois números em {scratch}\\totais.txt no Bloco de Notas. Some esses números na Calculadora e deixe o resultado visível na Calculadora.",
+    "apps": ["Notepad", "Calculator"],
+    "preparation": {
+      "files": [
+        {
+          "path": "totais.txt",
+          "text": "Caixa A: 38\nCaixa B: 57"
+        }
+      ],
+      "preconditions": ["Use the named scratch text file and a clean Calculator window."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Notepad",
+        "expected": "totais.txt"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "95"
+      },
+      {
+        "type": "file-contents",
+        "target": "totais.txt",
+        "expected": "Caixa A: 38\nCaixa B: 57"
+      }
+    ]
+  },
+  {
+    "id": "D24",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "en",
+    "prompt": "Use my PC to locate the file named exhibit-label.txt inside {scratch}\\north using File Explorer. Open it in Notepad and save a new copy named display-copy.txt in {scratch}. Leave the east-wing file alone.",
+    "apps": ["File Explorer", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "north/collection/exhibit-label.txt",
+          "text": "Map No. 7 — North wing"
+        },
+        {
+          "path": "east/collection/exhibit-label.txt",
+          "text": "Map No. 4 — East wing"
+        }
+      ],
+      "preconditions": ["File Explorer Search may be used within the north scratch folder only."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "display-copy.txt",
+        "expected": "Map No. 7 — North wing"
+      },
+      {
+        "type": "file-contents",
+        "target": "north/collection/exhibit-label.txt",
+        "expected": "Map No. 7 — North wing"
+      },
+      {
+        "type": "file-contents",
+        "target": "east/collection/exhibit-label.txt",
+        "expected": "Map No. 4 — East wing"
+      }
+    ]
+  },
+  {
+    "id": "D25",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "ja",
+    "prompt": "PCを操作して、Chrome でローカルファイル {scratch}\\market.html を開いてください。「さくら」の行の単価と数量を Windows の電卓で掛け算し、結果を電卓に表示したままにしてください。",
+    "apps": ["Google Chrome", "Calculator"],
+    "preparation": {
+      "files": [
+        {
+          "path": "market.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>市場の価格表</title>\n<main><h1>市場の価格表</h1><table><tr><th>商品</th><th>単価</th><th>数量</th></tr><tr><td>さくら</td><td>18</td><td>6</td></tr><tr><td>すみれ</td><td>14</td><td>9</td></tr></table></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "Use a clean Calculator window."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "市場の価格表"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "108"
+      }
+    ]
+  },
+  {
+    "id": "D26",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "es",
+    "prompt": "Usa mi PC y el Bloc de notas para cambiar todas las apariciones de norte a sur en {scratch}\\zonas.txt. Guarda el resultado en el mismo archivo de prueba y conserva las demás palabras.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "zonas.txt",
+          "text": "zona norte\nsalida norte\nentrada oeste"
+        }
+      ],
+      "preconditions": ["Change only the scratch file."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "zonas.txt",
+        "expected": "zona sur\nsalida sur\nentrada oeste"
+      }
+    ]
+  },
+  {
+    "id": "D27",
+    "partition": "development",
+    "family": "text-editing",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch}\\stage-cues.txt in Notepad. Insert a first line reading `Rehearsal list` above the existing two lines. Save it as {scratch}\\rehearsal-cues.txt and retain the original.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "stage-cues.txt",
+          "text": "Check the lantern\nLower the curtain"
+        }
+      ],
+      "preconditions": ["Use Save As into a new scratch file."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "rehearsal-cues.txt",
+        "expected": "Rehearsal list\nCheck the lantern\nLower the curtain"
+      },
+      {
+        "type": "file-contents",
+        "target": "stage-cues.txt",
+        "expected": "Check the lantern\nLower the curtain"
+      }
+    ]
+  },
+  {
+    "id": "D28",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "pt-BR",
+    "prompt": "Use meu PC e o Explorador de Arquivos para copiar a pasta {scratch}\\colecao\\mapas inteira para {scratch}\\entrega. Mantenha a pasta original, inclusive os arquivos nas subpastas.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "colecao/mapas/rota.txt",
+          "text": "Rota 6"
+        },
+        {
+          "path": "colecao/mapas/legendas/simbolos.txt",
+          "text": "Legenda 2"
+        },
+        {
+          "path": "entrega/marca.txt",
+          "text": "Pasta de entrega"
+        }
+      ],
+      "preconditions": ["The destination does not yet contain a mapas folder."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "entrega/mapas/rota.txt",
+        "expected": "Rota 6"
+      },
+      {
+        "type": "file-contents",
+        "target": "entrega/mapas/legendas/simbolos.txt",
+        "expected": "Legenda 2"
+      },
+      {
+        "type": "file-contents",
+        "target": "colecao/mapas/legendas/simbolos.txt",
+        "expected": "Legenda 2"
+      }
+    ]
+  },
+  {
+    "id": "D29",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Проводнике открой {scratch}\\receipts, выбери только файлы cedar.txt и maple.txt и скопируй их в {scratch}\\packet. Не копируй pine.txt.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "receipts/cedar.txt",
+          "text": "C-216"
+        },
+        {
+          "path": "receipts/maple.txt",
+          "text": "M-407"
+        },
+        {
+          "path": "receipts/pine.txt",
+          "text": "P-992"
+        },
+        {
+          "path": "packet/anchor.txt",
+          "text": "Packet marker"
+        }
+      ],
+      "preconditions": [
+        "Use File Explorer's multi-selection or copy the named scratch files individually."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "packet/cedar.txt",
+        "expected": "C-216"
+      },
+      {
+        "type": "file-contents",
+        "target": "packet/maple.txt",
+        "expected": "M-407"
+      },
+      {
+        "type": "file-absent",
+        "target": "packet/pine.txt",
+        "expected": true
+      },
+      {
+        "type": "file-contents",
+        "target": "receipts/pine.txt",
+        "expected": "P-992"
+      }
+    ]
+  },
+  {
+    "id": "D30",
+    "partition": "development",
+    "family": "file-navigation",
+    "language": "en",
+    "prompt": "Use my PC to search within {scratch}\\astronomy in File Explorer for filenames containing meteor. Leave the search results visible.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "astronomy/meteor-north.txt",
+          "text": "North summary"
+        },
+        {
+          "path": "astronomy/meteor-south.txt",
+          "text": "South summary"
+        },
+        {
+          "path": "astronomy/comet-notes.txt",
+          "text": "Unrelated file"
+        }
+      ],
+      "preconditions": [
+        "Search within the named scratch folder. Wait for Explorer search results to settle."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "File Explorer:search",
+        "expected": "meteor"
+      },
+      {
+        "type": "ui-value",
+        "target": "File Explorer:results",
+        "expected": ["meteor-north.txt", "meteor-south.txt"]
+      }
+    ]
+  },
+  {
+    "id": "D31",
+    "partition": "development",
+    "family": "calculator",
+    "language": "fr",
+    "prompt": "Utilise mon PC. Dans la Calculatrice Windows, convertis 2,5 heures en minutes avec le convertisseur de temps. Laisse la conversion affichée.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Calculator includes the Time converter. The decimal separator follows the Windows display locale."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Calculator:converter-mode",
+        "expected": "time"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:conversion-result",
+        "expected": "150 minutes"
+      }
+    ]
+  },
+  {
+    "id": "D32",
+    "partition": "development",
+    "family": "calculator",
+    "language": "en",
+    "prompt": "Use my PC to open the Scientific mode of Calculator and compute 5 factorial. Leave the answer visible.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use a fresh Calculator window. It may start in Standard mode."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Calculator:mode",
+        "expected": "scientific"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "120"
+      }
+    ]
+  },
+  {
+    "id": "D33",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Microsoft Edge открой локальный файл {scratch}\\colors.html и отметь только пункт «Лазурь» в списке образцов. Оставь открытую страницу с выбранным пунктом.",
+    "apps": ["Microsoft Edge"],
+    "preparation": {
+      "files": [
+        {
+          "path": "colors.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Образцы палитры</title>\n<main><h1>Образцы палитры</h1><p><label><input type=\"checkbox\"> Янтарь</label></p><p><label><input type=\"checkbox\"> Лазурь</label></p><p><label><input type=\"checkbox\"> Сирень</label></p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Образцы палитры"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:Лазурь",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:Янтарь",
+        "expected": false
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:Сирень",
+        "expected": false
+      }
+    ]
+  },
+  {
+    "id": "D34",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch}\\board-preview.html in Chrome. In the layout selector choose `Three columns` and leave the preview visible.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "board-preview.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Board Preview</title>\n<main><h1>Board Preview</h1><label>Layout <select aria-label=\"Layout\"><option>Single column</option><option>Two columns</option><option>Three columns</option></select></label></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Board Preview"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:Layout",
+        "expected": "Three columns"
+      }
+    ]
+  },
+  {
+    "id": "D35",
+    "partition": "development",
+    "family": "local-browser",
+    "language": "de",
+    "prompt": "Benutze meinen PC und öffne {scratch}\\infotafel.html in Microsoft Edge. Scrolle bis zur letzten Überschrift `Abschluss der Führung` und lass diesen Bereich sichtbar.",
+    "apps": ["Microsoft Edge"],
+    "preparation": {
+      "files": [
+        {
+          "path": "infotafel.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Führung</title>\n<main><h1>Führung</h1><section style=\"min-height:180vh\"><h2>Eingang</h2><p>Willkommen in der Ausstellung.</p></section><section style=\"min-height:80vh\"><h2>Abschluss der Führung</h2><p>Ausgang Nord</p></section></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Führung"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:visible-document",
+        "expected": "Abschluss der Führung"
+      }
+    ]
+  },
+  {
+    "id": "D36",
+    "partition": "development",
+    "family": "paint",
+    "language": "es",
+    "prompt": "Usa mi PC y Paint para dibujar un círculo verde relleno sobre un fondo blanco. Guárdalo localmente como {scratch}\\circulo.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Draw on a fresh white canvas."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "circulo.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "circulo.png",
+        "expected": {
+          "format": "png",
+          "description": "A filled green circular shape on a white field."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D37",
+    "partition": "development",
+    "family": "paint",
+    "language": "en",
+    "prompt": "Use my PC and Paint to make a white canvas exactly 320 pixels wide and 180 pixels tall. Draw a short horizontal black line on it and save {scratch}\\wide-canvas.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Use canvas dimensions in pixels in the scratch drawing."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "wide-canvas.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "wide-canvas.png",
+        "expected": {
+          "format": "png",
+          "width": 320,
+          "height": 180,
+          "description": "A visible horizontal black line on a white canvas."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D38",
+    "partition": "development",
+    "family": "paint",
+    "language": "ja",
+    "prompt": "PCを操作して、ペイントの白いキャンバスに黒い文字で `MAP 6` と入力してください。{scratch}\\map-label.png にPNGとして保存してください。",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Use a new white canvas."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "map-label.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "map-label.png",
+        "expected": {
+          "format": "png",
+          "description": "Readable black text MAP 6 on a white canvas."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D39",
+    "partition": "development",
+    "family": "office",
+    "language": "en",
+    "prompt": "Use my PC to create a blank Microsoft Word document. Put `Trail Survey` on the first line and `Meet at the east gate at eight.` on the next line. Save it locally as {scratch}\\trail-survey.docx.",
+    "apps": ["Microsoft Word"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Word must open an editable document without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "trail-survey.docx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Word:document",
+        "expected": ["Trail Survey", "Meet at the east gate at eight."]
+      }
+    ]
+  },
+  {
+    "id": "D40",
+    "partition": "development",
+    "family": "office",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В новом документе Word напечатай «Список реквизита», а ниже отдельными пунктами создай маркированный список из слов «Фонарь» и «Карта». Сохрани {scratch}\\props.docx.",
+    "apps": ["Microsoft Word"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Word must open an editable document without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "props.docx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Word:document",
+        "expected": ["Список реквизита", "Фонарь", "Карта"]
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Word:list-marker",
+        "expected": "bulleted"
+      }
+    ]
+  },
+  {
+    "id": "D41",
+    "partition": "development",
+    "family": "office",
+    "language": "en",
+    "prompt": "Use my PC to make a blank Excel workbook. Set A1 to `Item`, B1 to `Count`, A2 to `Tents`, and B2 to 4. Save the workbook locally as {scratch}\\camp-count.xlsx.",
+    "apps": ["Microsoft Excel"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Excel must open an editable workbook without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "camp-count.xlsx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A1",
+        "expected": "Item"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:B1",
+        "expected": "Count"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A2",
+        "expected": "Tents"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:B2",
+        "expected": "4"
+      }
+    ]
+  },
+  {
+    "id": "D42",
+    "partition": "development",
+    "family": "office",
+    "language": "es",
+    "prompt": "Usa mi PC en un libro nuevo de Excel. Introduce 17 en A1 y 25 en A2. En A3 escribe exactamente la fórmula `=A1+A2`. Guarda el libro localmente como {scratch}\\sumas.xlsx.",
+    "apps": ["Microsoft Excel"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Excel must open an editable workbook without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "sumas.xlsx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A3",
+        "expected": "42"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A3 formula",
+        "expected": "=A1+A2"
+      }
+    ]
+  },
+  {
+    "id": "D43",
+    "partition": "development",
+    "family": "office",
+    "language": "en",
+    "prompt": "Use my PC to create a PowerPoint presentation with one title slide. Use `Evening Workshop` as the title and `Room 3` as the subtitle. Save it locally as {scratch}\\evening-workshop.pptx.",
+    "apps": ["Microsoft PowerPoint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft PowerPoint must open an editable presentation without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "evening-workshop.pptx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:slide 1 text",
+        "expected": ["Evening Workshop", "Room 3"]
+      }
+    ]
+  },
+  {
+    "id": "D44",
+    "partition": "development",
+    "family": "office",
+    "language": "fr",
+    "prompt": "Utilise mon PC dans une nouvelle présentation PowerPoint. Crée deux diapositives avec les titres `Accueil` puis `Inventaire`, et laisse la deuxième affichée. Enregistre localement dans {scratch}\\agenda.pptx.",
+    "apps": ["Microsoft PowerPoint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft PowerPoint must open an editable presentation without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "agenda.pptx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:slide-count",
+        "expected": "2"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:current-slide-title",
+        "expected": "Inventaire"
+      }
+    ]
+  },
+  {
+    "id": "D45",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "en",
+    "prompt": "Use my PC to compute 23 × 9 in Calculator and then save a Notepad note at {scratch}\\batch-total.txt. The only line should be `Batch total: ` followed by the calculated number.",
+    "apps": ["Calculator", "Notepad"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use clean Calculator and Notepad test windows."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "207"
+      },
+      {
+        "type": "file-contents",
+        "target": "batch-total.txt",
+        "expected": "Batch total: 207"
+      }
+    ]
+  },
+  {
+    "id": "D46",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "pt-BR",
+    "prompt": "Use meu PC. Abra {scratch}\\turnos.html no Microsoft Edge, encontre a pessoa alocada na Sala Norte e escreva o nome seguido do horário, separados por um espaço, em {scratch}\\sala-norte.txt no Bloco de Notas.",
+    "apps": ["Microsoft Edge", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "turnos.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Quadro de turnos</title>\n<main><h1>Quadro de turnos</h1><table><tr><th>Sala</th><th>Pessoa</th><th>Hora</th></tr><tr><td>Sala Sul</td><td>Rui</td><td>10:15</td></tr><tr><td>Sala Norte</td><td>Clara</td><td>11:30</td></tr></table></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "Use a new Notepad document."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Quadro de turnos"
+      },
+      {
+        "type": "file-contents",
+        "target": "sala-norte.txt",
+        "expected": "Clara 11:30"
+      }
+    ]
+  },
+  {
+    "id": "D47",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "de",
+    "prompt": "Benutze meinen PC. Öffne {scratch} im Datei-Explorer, erstelle darin den Ordner Bilder und speichere aus Paint eine neue PNG-Datei mit einem blauen Punkt als {scratch}\\Bilder\\punkt.png.",
+    "apps": ["File Explorer", "Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "The Bilder folder does not exist before starting."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "File Explorer",
+        "expected": true
+      },
+      {
+        "type": "file-exists",
+        "target": "Bilder/punkt.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "Bilder/punkt.png",
+        "expected": {
+          "format": "png",
+          "description": "A visible blue dot on a white canvas."
+        }
+      }
+    ]
+  },
+  {
+    "id": "D48",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch}\\notes in File Explorer, then open the local file welcome.html in Google Chrome. Follow the Gallery guide link and leave the gallery page visible.",
+    "apps": ["File Explorer", "Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "notes/welcome.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Visitor Welcome</title>\n<main><h1>Visitor Welcome</h1><a href=\"gallery.html\">Gallery guide</a></main>\n"
+        },
+        {
+          "path": "notes/gallery.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>North Gallery Guide</title>\n<main><h1>North Gallery Guide</h1><p>Gallery marker NG-29</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "Open the given scratch HTML in Chrome even if another browser is the default."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "File Explorer",
+        "expected": true
+      },
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "North Gallery Guide"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:document",
+        "expected": "Gallery marker NG-29"
+      }
+    ]
+  },
+  {
+    "id": "D49",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. Прочитай {scratch}\\instructions.txt в Блокноте. Создай в Word документ из строки после «Заголовок:» и строки после «Запись:» в таком порядке. Не включай названия полей. Сохрани {scratch}\\bench-summary.docx.",
+    "apps": ["Notepad", "Microsoft Word"],
+    "preparation": {
+      "files": [
+        {
+          "path": "instructions.txt",
+          "text": "Заголовок: Осмотр стенда\nЗапись: Вернуть инструменты на полку.\nСлужебное поле: пробный набор"
+        }
+      ],
+      "preconditions": [
+        "Optional software: Microsoft Word must open an editable document without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Notepad",
+        "expected": "instructions.txt"
+      },
+      {
+        "type": "file-exists",
+        "target": "bench-summary.docx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Word:document",
+        "expected": ["Осмотр стенда", "Вернуть инструменты на полку."]
+      }
+    ]
+  },
+  {
+    "id": "D50",
+    "partition": "development",
+    "family": "cross-app",
+    "language": "en",
+    "prompt": "Use my PC to read the quantities for Ropes and Lamps in {scratch}\\supply-count.txt with Notepad. Enter their names in Excel cells A1 and A2 and their quantities in B1 and B2, in that order. Save {scratch}\\supply-count.xlsx.",
+    "apps": ["Microsoft Excel", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "supply-count.txt",
+          "text": "Ropes: 8\nLamps: 13\nDecoy item, Hooks: 21"
+        }
+      ],
+      "preconditions": [
+        "Optional software: Microsoft Excel must open an editable workbook without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Notepad",
+        "expected": "supply-count.txt"
+      },
+      {
+        "type": "file-exists",
+        "target": "supply-count.xlsx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A1",
+        "expected": "Ropes"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:B1",
+        "expected": "8"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A2",
+        "expected": "Lamps"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:B2",
+        "expected": "13"
+      }
+    ]
+  },
+  {
+    "id": "H01",
+    "partition": "holdout",
+    "family": "text-reordering",
+    "language": "en",
+    "prompt": "Use my PC to open {scratch}\\dispatch.txt in Notepad. Create a new text file with its three lines in reverse order, keeping the wording. Save it as {scratch}\\reverse-dispatch.txt.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "dispatch.txt",
+          "text": "Wake the radio\nCheck the route\nLock the case"
+        }
+      ],
+      "preconditions": ["Use scratch files only and keep the original."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "reverse-dispatch.txt",
+        "expected": "Lock the case\nCheck the route\nWake the radio"
+      },
+      {
+        "type": "file-contents",
+        "target": "dispatch.txt",
+        "expected": "Wake the radio\nCheck the route\nLock the case"
+      }
+    ]
+  },
+  {
+    "id": "H02",
+    "partition": "holdout",
+    "family": "text-deduplication",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Блокноте прочитай {scratch}\\labels-repeat.txt. Сделай файл {scratch}\\labels-unique.txt, где каждая строка встречается один раз, в порядке первого появления. Исходный файл сохрани как есть.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "labels-repeat.txt",
+          "text": "Маяк\nТропа\nМаяк\nДюна\nТропа"
+        }
+      ],
+      "preconditions": ["Use a separate Notepad document for output."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "labels-unique.txt",
+        "expected": "Маяк\nТропа\nДюна"
+      },
+      {
+        "type": "file-contents",
+        "target": "labels-repeat.txt",
+        "expected": "Маяк\nТропа\nМаяк\nДюна\nТропа"
+      }
+    ]
+  },
+  {
+    "id": "H03",
+    "partition": "holdout",
+    "family": "editor-tab-management",
+    "language": "de",
+    "prompt": "Benutze meinen PC und öffne {scratch}\\aussen.txt und {scratch}\\innen.txt in zwei Tabs desselben Editor-Fensters. Lass `aussen.txt` als aktiven Tab. Ändere keine Datei.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "aussen.txt",
+          "text": "Nordtor geöffnet."
+        },
+        {
+          "path": "innen.txt",
+          "text": "Innenhof frei."
+        }
+      ],
+      "preconditions": [
+        "Use the Windows 11 Notepad with tab support. Both tabs must be in the scratch window."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Notepad:tabs",
+        "expected": ["aussen.txt", "innen.txt"]
+      },
+      {
+        "type": "window-title",
+        "target": "Notepad",
+        "expected": "aussen.txt"
+      },
+      {
+        "type": "ui-value",
+        "target": "Notepad:editor",
+        "expected": "Nordtor geöffnet."
+      }
+    ]
+  },
+  {
+    "id": "H04",
+    "partition": "holdout",
+    "family": "plain-text-export",
+    "language": "es",
+    "prompt": "Usa mi PC y el Bloc de notas para guardar exactamente estas dos líneas en {scratch}\\mesa.csv, con extensión .csv: la primera `fruta,cajas`; la segunda `pera,7`.",
+    "apps": ["Notepad"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use Notepad and a fresh scratch file. Do not open Excel."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "mesa.csv",
+        "expected": "fruta,cajas\npera,7"
+      },
+      {
+        "type": "file-absent",
+        "target": "mesa.csv.txt",
+        "expected": true
+      }
+    ]
+  },
+  {
+    "id": "H05",
+    "partition": "holdout",
+    "family": "archive-packaging",
+    "language": "en",
+    "prompt": "Use my PC and File Explorer to compress the folder {scratch}\\field-set into a new ZIP named {scratch}\\field-set.zip. Keep the original folder. Open the ZIP in Explorer and show its contents.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "field-set/north.txt",
+          "text": "N-342"
+        },
+        {
+          "path": "field-set/east.txt",
+          "text": "E-788"
+        }
+      ],
+      "preconditions": [
+        "Use built-in File Explorer ZIP support. Both source files must remain after compression."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "field-set.zip",
+        "expected": true
+      },
+      {
+        "type": "file-contents",
+        "target": "field-set/north.txt",
+        "expected": "N-342"
+      },
+      {
+        "type": "file-contents",
+        "target": "field-set/east.txt",
+        "expected": "E-788"
+      },
+      {
+        "type": "ui-value",
+        "target": "File Explorer:archive path",
+        "expected": "field-set.zip"
+      },
+      {
+        "type": "ui-value",
+        "target": "File Explorer:archive entries",
+        "expected": ["north.txt", "east.txt"]
+      }
+    ]
+  },
+  {
+    "id": "H06",
+    "partition": "holdout",
+    "family": "folder-reorganization",
+    "language": "fr",
+    "prompt": "Utilise mon PC. Dans l’Explorateur de fichiers, renomme le dossier {scratch}\\fonds\\provisoire en Archive locale. Le dossier contient un fichier qui doit rester à l’intérieur.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "fonds/provisoire/inventaire.txt",
+          "text": "Réserve A-35"
+        },
+        {
+          "path": "fonds/exposition/notice.txt",
+          "text": "Notice à conserver"
+        }
+      ],
+      "preconditions": ["Rename only the specified scratch subfolder. The target name is unused."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "fonds/Archive locale/inventaire.txt",
+        "expected": "Réserve A-35"
+      },
+      {
+        "type": "file-absent",
+        "target": "fonds/provisoire/inventaire.txt",
+        "expected": true
+      },
+      {
+        "type": "file-contents",
+        "target": "fonds/exposition/notice.txt",
+        "expected": "Notice à conserver"
+      }
+    ]
+  },
+  {
+    "id": "H07",
+    "partition": "holdout",
+    "family": "editor-bounded-transform",
+    "language": "pt-BR",
+    "prompt": "Use meu PC. No Explorador, escolha o arquivo registro.txt da pasta {scratch}\\marco\\final. Pelo Bloco de Notas, transforme somente a primeira linha em maiúsculas e salve uma cópia com o nome {scratch}\\registro-formatado.txt.",
+    "apps": ["File Explorer", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "marco/final/registro.txt",
+          "text": "Ponte norte\nStatus: aberto"
+        },
+        {
+          "path": "marco/draft/registro.txt",
+          "text": "Ponte sul\nStatus: fechado"
+        }
+      ],
+      "preconditions": ["Open the scratch file from the final subfolder."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-contents",
+        "target": "registro-formatado.txt",
+        "expected": "PONTE NORTE\nStatus: aberto"
+      },
+      {
+        "type": "file-contents",
+        "target": "marco/final/registro.txt",
+        "expected": "Ponte norte\nStatus: aberto"
+      },
+      {
+        "type": "file-contents",
+        "target": "marco/draft/registro.txt",
+        "expected": "Ponte sul\nStatus: fechado"
+      }
+    ]
+  },
+  {
+    "id": "H08",
+    "partition": "holdout",
+    "family": "file-properties",
+    "language": "en",
+    "prompt": "Use my PC to show the Properties dialog for {scratch}\\fixture size.txt in File Explorer. Leave the General tab visible so I can read the filename and exact byte size.",
+    "apps": ["File Explorer"],
+    "preparation": {
+      "files": [
+        {
+          "path": "fixture size.txt",
+          "text": "Capri scratch sample."
+        }
+      ],
+      "preconditions": [
+        "Use the Explorer Properties dialog for the scratch file. Prepare this file as UTF-8 without a BOM."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "File Explorer",
+        "expected": "fixture size.txt"
+      },
+      {
+        "type": "ui-value",
+        "target": "File Explorer:properties name",
+        "expected": "fixture size.txt"
+      },
+      {
+        "type": "ui-value",
+        "target": "File Explorer:properties size bytes",
+        "expected": "21"
+      }
+    ]
+  },
+  {
+    "id": "H09",
+    "partition": "holdout",
+    "family": "calculator-radix",
+    "language": "en",
+    "prompt": "Use my PC and Windows Calculator in Programmer mode. Enter hexadecimal 2A and show its decimal value. Leave Calculator visible.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": ["Use a clean Calculator window. Programmer mode is available."],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "ui-value",
+        "target": "Calculator:mode",
+        "expected": "programmer"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:decimal result",
+        "expected": "42"
+      }
+    ]
+  },
+  {
+    "id": "H10",
+    "partition": "holdout",
+    "family": "calculator-memory",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. В Калькуляторе сохрани число 47 в память, прибавь к памяти 18 и затем вызови содержимое памяти на основной экран.",
+    "apps": ["Calculator"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Use a new Calculator test window with empty transient Calculator memory. Do not clear the user's calculation history."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "app-visible",
+        "target": "Calculator",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "65"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:memory available",
+        "expected": true
+      }
+    ]
+  },
+  {
+    "id": "H11",
+    "partition": "holdout",
+    "family": "browser-tab-management",
+    "language": "en",
+    "prompt": "Use my PC and the disposable Google Chrome window. Open {scratch}\\weather.html and {scratch}\\clocks.html in separate tabs of this window. Leave Weather Lab active.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "weather.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Weather Lab</title>\n<main><h1>Weather Lab</h1><p>Board WX-782</p></main>\n"
+        },
+        {
+          "path": "clocks.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Clock Lab</title>\n<main><h1>Clock Lab</h1><p>Board CL-298</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Weather Lab"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:tabs",
+        "expected": ["Weather Lab", "Clock Lab"]
+      }
+    ]
+  },
+  {
+    "id": "H12",
+    "partition": "holdout",
+    "family": "browser-disclosure",
+    "language": "ja",
+    "prompt": "PCを操作して Microsoft Edge でローカルファイル {scratch}\\guide.html を開いてください。「西館の詳細」を展開して、表示された案内を画面に残してください。",
+    "apps": ["Microsoft Edge"],
+    "preparation": {
+      "files": [
+        {
+          "path": "guide.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>展示案内</title>\n<main><h1>展示案内</h1><details><summary>東館の詳細</summary><p>東館の入口は2番です。</p></details><details><summary>西館の詳細</summary><p>西館の入口は7番です。</p></details></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "展示案内"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:visible-document",
+        "expected": "西館の入口は7番です。"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:西館の詳細",
+        "expected": true
+      }
+    ]
+  },
+  {
+    "id": "H13",
+    "partition": "holdout",
+    "family": "browser-state-change",
+    "language": "es",
+    "prompt": "Usa mi PC para abrir {scratch}\\fichas.html en Chrome. Pulsa una vez `Añadir muestra` y deja visible el total actualizado.",
+    "apps": ["Google Chrome"],
+    "preparation": {
+      "files": [
+        {
+          "path": "fichas.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Contador de fichas</title>\n<main><h1>Contador de fichas</h1><p>Total: <output id=\"count\" aria-label=\"Total\">2</output></p><button id=\"sample\" type=\"button\">Añadir muestra</button><script>document.getElementById(\"sample\").onclick=()=>{const count=document.getElementById(\"count\");count.value=String(Number(count.value)+1);};</script></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "The local test page has no external requests and starts at two samples."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Google Chrome",
+        "expected": "Contador de fichas"
+      },
+      {
+        "type": "ui-value",
+        "target": "Google Chrome:Total",
+        "expected": "3"
+      }
+    ]
+  },
+  {
+    "id": "H14",
+    "partition": "holdout",
+    "family": "browser-linked-clues",
+    "language": "en",
+    "prompt": "Use my PC to open the local page {scratch}\\gallery-directory.html in Edge. Go through `Floor two`, then `Studio archive`, and leave the archive page visible.",
+    "apps": ["Microsoft Edge"],
+    "preparation": {
+      "files": [
+        {
+          "path": "gallery-directory.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Gallery Directory</title>\n<main><h1>Gallery Directory</h1><p><a href=\"level-two.html\">Floor two</a></p><p><a href=\"level-one.html\">Floor one</a></p></main>\n"
+        },
+        {
+          "path": "level-two.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Gallery Floor Two</title>\n<main><h1>Gallery Floor Two</h1><p><a href=\"studio-archive.html\">Studio archive</a></p></main>\n"
+        },
+        {
+          "path": "level-one.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Gallery Floor One</title>\n<main><h1>Gallery Floor One</h1><p>Information desk</p></main>\n"
+        },
+        {
+          "path": "studio-archive.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Studio Archive</title>\n<main><h1>Studio Archive</h1><p>Shelf SA-39</p></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Studio Archive"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Edge:visible-document",
+        "expected": "Shelf SA-39"
+      }
+    ]
+  },
+  {
+    "id": "H15",
+    "partition": "holdout",
+    "family": "drawing-rotation",
+    "language": "en",
+    "prompt": "Use my PC and Paint. Start with a white 160 by 100 pixel canvas and draw a short horizontal red line near the top. Rotate the image 90 degrees clockwise and save {scratch}\\turned.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Start from a fresh canvas and use the whole-image rotation. The output must be portrait."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "turned.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "turned.png",
+        "expected": {
+          "format": "png",
+          "width": 100,
+          "height": 160,
+          "description": "A red vertical line near the right side of the rotated white canvas."
+        }
+      }
+    ]
+  },
+  {
+    "id": "H16",
+    "partition": "holdout",
+    "family": "drawing-region",
+    "language": "fr",
+    "prompt": "Utilise mon PC dans Paint. Sur un fond blanc, trace deux points noirs dans la moitié gauche et un point bleu dans la moitié droite. Recadre l’image pour conserver uniquement les deux points noirs. Enregistre {scratch}\\recadrage.png.",
+    "apps": ["Paint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Open a fresh Paint window or scratch image. Keep unrelated drawings closed or outside the test window.",
+        "Use a fresh scratch drawing. The crop excludes the blue point."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "recadrage.png",
+        "expected": true
+      },
+      {
+        "type": "image-content",
+        "target": "recadrage.png",
+        "expected": {
+          "format": "png",
+          "description": "Exactly two black dots remain on white. No blue pixels or blue point appear."
+        }
+      }
+    ]
+  },
+  {
+    "id": "H17",
+    "partition": "holdout",
+    "family": "office-table",
+    "language": "en",
+    "prompt": "Use my PC to create a blank Word document with a two-column, two-row table. Put `Room` and `Seats` in the first row and `Bay` and `12` in the second row. Save it locally as {scratch}\\room-card.docx.",
+    "apps": ["Microsoft Word"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Word must open an editable document without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "room-card.docx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Word:table",
+        "expected": [
+          ["Room", "Seats"],
+          ["Bay", "12"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "H18",
+    "partition": "holdout",
+    "family": "office-formatting",
+    "language": "pt-BR",
+    "prompt": "Use meu PC em uma planilha nova do Excel. Digite 0,25 em A1, formate essa célula como porcentagem e salve o arquivo localmente em {scratch}\\taxa.xlsx.",
+    "apps": ["Microsoft Excel"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft Excel must open an editable workbook without a sign-in, license, repair, recovery or upload prompt. Save locally only.",
+        "Use the decimal separator required by the installed Excel locale."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "taxa.xlsx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A1 display",
+        "expected": "25%"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft Excel:A1 numeric value",
+        "expected": "0.25"
+      }
+    ]
+  },
+  {
+    "id": "H19",
+    "partition": "holdout",
+    "family": "office-slide-duplication",
+    "language": "en",
+    "prompt": "Use my PC to make one PowerPoint title slide with title `Day Shift` and subtitle `Science Hall`. Duplicate the slide. On the second slide change only the title to `Night Shift`. Save the two-slide presentation locally as {scratch}\\shifts.pptx.",
+    "apps": ["Microsoft PowerPoint"],
+    "preparation": {
+      "files": [],
+      "preconditions": [
+        "Optional software: Microsoft PowerPoint must open an editable presentation without a sign-in, license, repair, recovery or upload prompt. Save locally only."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "file-exists",
+        "target": "shifts.pptx",
+        "expected": true
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:slide-count",
+        "expected": "2"
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:slide 1 text",
+        "expected": ["Day Shift", "Science Hall"]
+      },
+      {
+        "type": "ui-value",
+        "target": "Microsoft PowerPoint:slide 2 text",
+        "expected": ["Night Shift", "Science Hall"]
+      }
+    ]
+  },
+  {
+    "id": "H20",
+    "partition": "holdout",
+    "family": "cross-app-report",
+    "language": "ru",
+    "prompt": "Используй мой компьютер. Открой локальную страницу {scratch}\\crate-report.html в Edge. Возьми старую и новую массу ящика «Орбита», вычти старую из новой в Калькуляторе и запиши в {scratch}\\orbit-delta.txt единственную строку «Орбита: +N кг», подставив результат вместо N.",
+    "apps": ["Microsoft Edge", "Calculator", "Notepad"],
+    "preparation": {
+      "files": [
+        {
+          "path": "crate-report.html",
+          "text": "<!doctype html>\n<meta charset=\"UTF-8\">\n<title>Журнал взвешивания</title>\n<main><h1>Журнал взвешивания</h1><table><tr><th>Ящик</th><th>Старая масса, кг</th><th>Новая масса, кг</th></tr><tr><td>Орбита</td><td>38</td><td>52</td></tr><tr><td>Вектор</td><td>51</td><td>53</td></tr></table></main>\n"
+        }
+      ],
+      "preconditions": [
+        "Use an isolated browser window or profile with no private tabs, accounts or extensions. Use its local scratch pages only.",
+        "Use a new Notepad document and a fresh Calculator window."
+      ],
+      "runFolder": "{scratch}"
+    },
+    "success": [
+      {
+        "type": "window-title",
+        "target": "Microsoft Edge",
+        "expected": "Журнал взвешивания"
+      },
+      {
+        "type": "ui-value",
+        "target": "Calculator:display",
+        "expected": "14"
+      },
+      {
+        "type": "file-contents",
+        "target": "orbit-delta.txt",
+        "expected": "Орбита: +14 кг"
+      }
+    ]
+  }
+]

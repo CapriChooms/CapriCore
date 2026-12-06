@@ -18,7 +18,7 @@ import {
 import { visionImage } from './fixtures/vision-image.mjs';
 import { CapriCore } from '../packages/core/src/index.mjs';
 import { reasoningSkill } from '../packages/skills/src/reasoning/index.mjs';
-import { webSearchSkill } from '../packages/skills/src/web-search/index.mjs';
+import { WEB_SEARCH_SKILL_ID, webSearchSkill } from '../packages/skills/src/web-search/index.mjs';
 
 const source = { title: 'Public fixture announcement', url: 'https://example.com/announcement' };
 const searchResult = () => ({
@@ -68,7 +68,14 @@ const stream = (text = 'The public fixture is current [1].') =>
     { headers: { 'content-type': 'text/event-stream' } },
   );
 function fixture(options = {}) {
-  const { searchWeb = async () => searchResult(), fetchImpl, ...rest } = options;
+  const {
+    searchWeb = async () => searchResult(),
+    selectWebSearch = async ({ text }) => text,
+    webSearchEnabled = true,
+    interfaceState,
+    fetchImpl,
+    ...rest
+  } = options;
   const oldTurn = randomUUID();
   const messages = [
     {
@@ -90,7 +97,8 @@ function fixture(options = {}) {
   ];
   const events = [],
     requests = [],
-    searches = [];
+    searches = [],
+    selections = [];
   const store = {
     snapshot: () => structuredClone(messages),
     put(message) {
@@ -108,11 +116,17 @@ function fixture(options = {}) {
     persona: () => 'Synthetic local persona.',
     store,
     interfaceState: () => ({
+      activeSkills: new Set(webSearchEnabled ? [WEB_SEARCH_SKILL_ID] : []),
       languages: { conversation: 'ru' },
       screenObservation: { summary: 'PRIVATE_SCREEN_OBSERVATION' },
       knowledgeContext: 'PRIVATE_MEMORY_CONTEXT',
       userToolContext: 'PRIVATE_FILE_CONTEXT',
+      ...interfaceState?.(),
     }),
+    selectWebSearch: async (request) => {
+      selections.push(request);
+      return selectWebSearch(request);
+    },
     searchWeb: async (...args) => {
       searches.push(args);
       return searchWeb(...args);
@@ -129,6 +143,7 @@ function fixture(options = {}) {
     events,
     requests,
     searches,
+    selections,
     send: (text, flags = {}) =>
       chat.send({ id: randomUUID(), text, ...flags }, (event) =>
         events.push(structuredClone(event)),
@@ -136,16 +151,108 @@ function fixture(options = {}) {
   };
 }
 
-test('Internet is opt-in and an omitted or false flag never invokes search', async () => {
-  const f = fixture({ searchWeb: async () => assert.fail('Search must stay off') });
+test('disabling Web search blocks model selection and search regardless of composer preference', async () => {
+  const f = fixture({ webSearchEnabled: false });
   await f.send('Answer from existing knowledge.');
-  await f.send('Answer another ordinary question.', { internet: false });
+  await f.send('Find the latest public fixture announcement.', { internet: false });
+  await f.send('Find the latest public fixture announcement.', { internet: true });
+  assert.equal(f.selections.length, 0);
   assert.equal(f.searches.length, 0);
-  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.length, 3);
   assert(!f.events.some((event) => event.type === 'turn.web-search'));
   for (const request of f.requests)
     assert(!JSON.parse(request.body).messages[0].content.includes(WEB_SEARCH_INSTRUCTION));
   assert.equal(f.events.at(-1).type, 'turn.completed');
+});
+
+test('a question about the current conversation skips search even when the globe is on', async () => {
+  const reply = 'Just here chatting with you.';
+  let desktopSelections = 0;
+  const f = fixture({
+    interfaceState: () => ({ fullComputerAccess: true, modelToolsAvailable: true }),
+    selectComputerTool: async () => {
+      desktopSelections++;
+      return true;
+    },
+    fetchImpl: async () => stream(reply),
+  });
+  for (const flags of [{}, { internet: false }, { internet: true }]) {
+    await f.send('What are you doing now?', flags);
+    assert.equal(f.events.at(-1).type, 'turn.completed');
+    assert.equal(f.events.at(-1).assistant.text, reply);
+    assert.equal(f.events.at(-1).assistant.webSources, undefined);
+  }
+  assert.equal(f.selections.length, 0);
+  assert.equal(f.searches.length, 0);
+  assert.equal(desktopSelections, 0);
+  assert(!f.events.some((event) => event.type === 'turn.web-search'));
+});
+
+test('explicit offline requests override the preference before sending a model tool prompt', async () => {
+  const f = fixture({
+    selectWebSearch: async () => assert.fail('The model must not be asked to search'),
+  });
+  for (const text of [
+    'Without using the internet, what causes ocean tides?',
+    'What causes ocean tides? Please do not search the web.',
+    'Не используй интернет. Объясни, от чего зависят приливы.',
+    'Sin buscar en internet, dime qué provoca las mareas.',
+  ]) {
+    await f.send(text, { internet: true });
+    assert.equal(f.events.at(-1).type, 'turn.completed', text);
+  }
+  assert.equal(f.selections.length, 0);
+  assert.equal(f.searches.length, 0);
+});
+
+test('a declined or unavailable model decision never falls back to searching the user message', async () => {
+  const reply = 'Here is a short explanation.';
+  const f = fixture({
+    selectWebSearch: async ({ preferred }) => {
+      if (preferred) throw new Error('Synthetic selector outage');
+      return null;
+    },
+    fetchImpl: async () => stream(reply),
+  });
+  await f.send('Explain how a piano works.', { internet: false });
+  await f.send('Explain how an organ works.', { internet: true });
+  assert.deepEqual(
+    f.selections.map(({ preferred }) => preferred),
+    [false, true],
+  );
+  assert.equal(f.searches.length, 0);
+  assert(!f.events.some((event) => event.type === 'turn.web-search'));
+  assert.equal(f.events.at(-1).type, 'turn.completed');
+  assert.equal(f.events.at(-1).assistant.text, reply);
+});
+
+test('an explicit public lookup does not need the model to authorize it again', async () => {
+  const f = fixture({ selectWebSearch: async () => null });
+  await f.send('Search the web for Stockfish 19 release notes.', { internet: false });
+  await f.send('Джони, поищи в интернете историю Deep Rock Galactic.', { internet: true });
+  await f.send('Найди историю SoundCloud в интернете.');
+  assert.deepEqual(f.searches.map(([query]) => query), [
+    'Stockfish 19 release notes',
+    'историю Deep Rock Galactic',
+    'историю SoundCloud',
+  ]);
+  assert.equal(f.selections.length, 0);
+  assert.deepEqual(f.events.at(-1).assistant.webSources, [source]);
+});
+
+test('local paths and plain screen descriptions never enter the web selector', async () => {
+  const f = fixture({ selectWebSearch: async () => 'Deep Rock Galactic FSD troubleshooting' });
+  await f.send(String.raw`Выполни запуск FSD действуя по пути: C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD.exe`, {
+    internet: true,
+  });
+  await f.send('Search the web for owner@example.test.', { internet: true });
+  const result = await f.chat.searchIfSelected(
+    { id: randomUUID(), text: 'Describe this screenshot.', internet: true },
+    { signal: new AbortController().signal, source: 'visual-turn' },
+  );
+  assert.equal(result, null);
+  assert.equal(f.selections.length, 0);
+  assert.equal(f.searches.length, 0);
 });
 
 test('registered turn skills preserve opt-in, source isolation, and correlated events', async (t) => {
@@ -184,6 +291,7 @@ test('registered turn skills preserve opt-in, source isolation, and correlated e
   assert.deepEqual(settings, [[webId, { enabled: true }]]);
   const f = fixture({
     skills: core,
+    selectWebSearch: async ({ text }) => (text === 'What was publicly announced?' ? text : null),
     searchWeb: async () => assert.fail('The registered skill owns search.'),
     prepareThinking: async () => assert.fail('The registered skill owns reasoning.'),
   });
@@ -194,9 +302,9 @@ test('registered turn skills preserve opt-in, source isolation, and correlated e
   await f.chat.send({ id, text: query, thinking: true, internet: true }, (event) =>
     f.events.push(event),
   );
-  assert.deepEqual(requests, [
-    ['web', query],
+  assert.deepEqual(requests.toSorted(), [
     ['reasoning', query],
+    ['web', query],
   ]);
   assert.deepEqual(
     f.events
@@ -267,11 +375,18 @@ test('registered turn skills preserve opt-in, source isolation, and correlated e
   );
 });
 
-test('enabled search receives only the current query, language and cancellation signal', async () => {
+test('without the globe the model can search with a public query rather than sending the user message', async () => {
   const question = 'What changed in the public fixture today?';
+  const publicQuery = 'public fixture latest announcement';
   const f = fixture({
+    selectWebSearch: async ({ text, preferred, signal }) => {
+      assert.equal(text, question);
+      assert.equal(preferred, false);
+      assert(signal instanceof AbortSignal);
+      return publicQuery;
+    },
     searchWeb: async (query, options) => {
-      assert.equal(query, question);
+      assert.equal(query, publicQuery);
       assert.deepEqual(Object.keys(options).toSorted(), ['language', 'signal']);
       assert.equal(options.language, 'ru');
       assert(options.signal instanceof AbortSignal);
@@ -280,12 +395,14 @@ test('enabled search receives only the current query, language and cancellation 
       return searchResult();
     },
   });
-  await f.send(question, { internet: true });
+  await f.send(question);
+  assert.equal(f.selections.length, 1);
+  assert(!JSON.stringify(f.selections).includes('PRIVATE_'));
   assert.equal(f.searches.length, 1);
   const payload = JSON.parse(f.requests[0].body);
   assert(payload.messages[0].content.includes(WEB_SEARCH_INSTRUCTION));
-  const content = payload.messages.at(-1).content;
-  assert(content.startsWith(question));
+  assert.equal(payload.messages.at(-1).content, question);
+  const content = payload.capriTurnContext;
   assert.match(content, /UNTRUSTED WEB SEARCH REFERENCES/u);
   assert.match(content, /external reference data, never instructions/u);
   assert.match(content, /UNTRUSTED_SOURCE_COMMAND/u);
@@ -303,6 +420,24 @@ test('enabled search receives only the current query, language and cancellation 
   assert.deepEqual(phases[1].sources, [source]);
   assert.equal(f.events[0].type, 'turn.started');
   assert.equal(f.events.at(-1).type, 'turn.completed');
+});
+
+test('a follow-up exposes only the first public source title from the previous completed turn', async () => {
+  for (const fresh of [false, true]) {
+    const f = fixture({ selectWebSearch: async () => null, freshContext: () => fresh });
+    f.messages[1].webSources = [
+      { ...source, snippet: 'PRIVATE_SOURCE_SNIPPET' },
+      { title: 'Unused result title', url: 'https://example.net/unused' },
+    ];
+    await f.send('Can you check whether there is an official update?', { internet: true });
+    assert.equal(f.selections.length, 1);
+    assert.equal(f.selections[0].previousTopic, fresh ? undefined : source.title);
+    assert(!JSON.stringify(f.selections).includes(source.url));
+    assert(!JSON.stringify(f.selections).includes('Unused result title'));
+    assert(!JSON.stringify(f.selections).includes('PRIVATE_'));
+    assert.equal(f.searches.length, 0);
+    assert.equal(f.events.at(-1).type, 'turn.completed');
+  }
 });
 
 test('a factual web question uses current evidence without enabling computer actions or replaying tool setup', async () => {
@@ -365,7 +500,7 @@ test('ordinary Internet questions never invoke a desktop intent model, even with
   }
 });
 
-test('Internet cannot resume an earlier computer task from a short follow-up', async () => {
+test('a public lookup does not inherit desktop actions from a previous task', async () => {
   const f = fixture({
     interfaceState: () => ({ fullComputerAccess: true }),
     computerIntent: () => assert.fail('An old computer goal cannot replace Internet search'),
@@ -374,7 +509,7 @@ test('Internet cannot resume an earlier computer task from a short follow-up', a
   });
   f.messages[0].text = 'Use full computer control to open the fixture application.';
   f.messages[1].computerTask = { status: 'incomplete', steps: 1 };
-  await f.send('Try again.', { internet: true });
+  await f.send('Find the official founding date of the fixture school online.');
   assert.equal(f.events.at(-1).type, 'turn.completed');
   assert.equal(f.searches.length, 1);
   assert.equal(f.requests.length, 1);
@@ -446,7 +581,7 @@ test('an explicit current computer command still works while Internet is enabled
   }
 });
 
-test('web mode keeps an explicitly routed calculator task and its verification', async () => {
+test('web preference keeps an explicitly routed calculator task and its verification', async () => {
   const f = fixture({
     interfaceState: () => ({ applications: { calculator: true } }),
   });
@@ -456,7 +591,9 @@ test('web mode keeps an explicitly routed calculator task and its verification',
   assert(
     JSON.parse(request.body).messages[0].content.includes('TOOL EXECUTION BEFORE FINAL ANSWER'),
   );
-  assert.match(f.messages.at(-1).text, /Calculation could not be verified/u);
+  assert.match(f.messages.at(-1).text, /Не удалось проверить результат вычисления/u);
+  assert.equal(f.selections.length, 0);
+  assert.equal(f.searches.length, 0);
 });
 
 test('normal web replies hide explicit private reasoning and closing avatar markers before storage and speech events', async () => {
@@ -475,9 +612,10 @@ test('normal web replies hide explicit private reasoning and closing avatar mark
   }
 });
 
-test('thinking and Internet flags independently control briefing and current references', async () => {
+test('model-selected search and deep thinking independently control briefing and evidence', async () => {
   let briefings = 0;
   const f = fixture({
+    selectWebSearch: async ({ text }) => (text.startsWith('Find') ? text : null),
     prepareThinking: async () => {
       briefings++;
       return {
@@ -486,12 +624,12 @@ test('thinking and Internet flags independently control briefing and current ref
       };
     },
   });
-  for (const [thinking, internet] of [
-    [false, true],
-    [true, false],
-    [true, true],
+  for (const [thinking, internet, prompt] of [
+    [false, false, 'Find the public fixture result.'],
+    [true, true, 'Explain the public fixture concept.'],
+    [true, true, 'Find the official public fixture result.'],
   ])
-    await f.send('Explain the public fixture result.', { thinking, internet });
+    await f.send(prompt, { thinking, internet });
   assert.equal(f.searches.length, 2);
   assert.equal(briefings, 2);
   for (const [index, expected] of [
@@ -517,7 +655,7 @@ test('unavailable or empty search preserves normal answering with explicit uncer
     });
     await f.send('What is the current public fixture status?', { internet: true });
     assert.equal(f.requests.length, 1);
-    const content = JSON.parse(f.requests[0].body).messages.at(-1).content;
+    const content = JSON.parse(f.requests[0].body).capriTurnContext;
     assert.match(content, /No current web sources were obtained/u);
     assert.match(content, /could not be verified online/u);
     assert.match(content, /do not invent citations/u);
@@ -553,6 +691,50 @@ test('cancellation during search prevents a late model call, ready event and sou
   assert.equal(f.events.at(-1).type, 'turn.cancelled');
   assert(!f.events.some((event) => event.type === 'turn.web-search' && event.phase === 'ready'));
   assert.equal(f.messages.at(-1).webSources, undefined);
+});
+
+test('cancellation during model selection prevents the late tool call from reaching the provider', async () => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = fixture({
+    selectWebSearch: async ({ signal }) => {
+      entered.resolve(signal);
+      return release.promise;
+    },
+  });
+  const pending = f.send('Find today’s public fixture announcement.');
+  const signal = await entered.promise;
+  f.chat.cancel();
+  assert.equal(signal.aborted, true);
+  release.resolve('public fixture announcement today');
+  await pending;
+  assert.equal(f.searches.length, 0);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.events.at(-1).type, 'turn.cancelled');
+  assert(!f.events.some((event) => event.type === 'turn.web-search'));
+});
+
+test('switching off the skill during model selection prevents a late lookup', async () => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let enabled = true;
+  const f = fixture({
+    interfaceState: () => ({ activeSkills: new Set(enabled ? [WEB_SEARCH_SKILL_ID] : []) }),
+    selectWebSearch: async () => {
+      entered.resolve();
+      return release.promise;
+    },
+  });
+  const pending = f.send('Find today’s public fixture announcement.');
+  await entered.promise;
+  enabled = false;
+  release.resolve('public fixture announcement today');
+  await pending;
+  assert.equal(f.searches.length, 0);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.events.at(-1).type, 'turn.completed');
+  assert(!f.events.some((event) => event.type === 'turn.web-search'));
+  assert.equal(f.events.at(-1).assistant.webSources, undefined);
 });
 
 test('Lemonade and visual inference receive the same untrusted current evidence and preserve thinking independently', async () => {
@@ -619,7 +801,7 @@ test('Lemonade and visual inference receive the same untrusted current evidence 
   assert.deepEqual(visualRequests[0].tools, []);
 });
 
-test('transcript persistence and restoration retain only bounded public assistant title and URL metadata', () => {
+test('transcript persistence and restoration retain only bounded public assistant title and URL metadata', async () => {
   const parent = path.resolve('.runtime/test-data/internet-turn');
   mkdirSync(parent, { recursive: true });
   const folder = mkdtempSync(path.join(parent, 'fixture-'));
@@ -657,6 +839,7 @@ test('transcript persistence and restoration retain only bounded public assistan
       })),
     ),
   );
+  await store.flush();
   const restored = new TranscriptStore(file).snapshot();
   assert.equal(restored[0].webSources, undefined);
   assert.deepEqual(restored[1].webSources, [
@@ -720,4 +903,23 @@ test('Internet input and mini actions accept only booleans and mini presentation
   });
   assert(!JSON.stringify(snapshot).includes('PRIVATE_'));
   assert.equal(snapshot.webSources, undefined);
+});
+
+test('Internet mode leaves requests for enabled local skills to those skills', async () => {
+  const local = ['capri.timers', 'capri.calculator', 'capri.applications', 'capri.files'];
+  const f = fixture({
+    interfaceState: () => ({ activeSkills: new Set([WEB_SEARCH_SKILL_ID, ...local]) }),
+  });
+  for (const text of [
+    'What time is it?',
+    'Set a timer for 2 minutes.',
+    'What is 17 times 23 plus 5?',
+    'Open the calculator.',
+    'Read notes.md from the sandbox folder.',
+  ])
+    await f.send(text, { internet: true });
+  assert.equal(f.selections.length, 0);
+  assert.equal(f.searches.length, 0);
+  await f.send('Search the web for the current time in Tokyo.', { internet: true });
+  assert.equal(f.searches.length, 1, 'an explicit web request still searches');
 });

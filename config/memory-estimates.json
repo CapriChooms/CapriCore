@@ -43,6 +43,35 @@
       "hostRam": [1, 2],
       "gpuSystemRamGiB": 12
     },
-    "gemma4-e2b": { "vram": [8, 12], "cpuRam": [9, 14], "hostRam": [1.5, 3], "gpuSystemRamGiB": 16 }
+    "gemma4-e2b": {
+      "vram": [8, 12],
+      "cpuRam": [9, 14],
+      "hostRam": [1.5, 3],
+      "gpuSystemRamGiB": 16
+    },
+    "lfm3-1.7b-qad": {
+      "vram": [1.3, 2.3],
+      "cpuRam": [2, 3.5],
+      "hostRam": [1, 2],
+      "gpuSystemRamGiB": 8
+    },
+    "lfm3-1.7b": {
+      "vram": [1.4, 2.4],
+      "cpuRam": [2, 3.5],
+      "hostRam": [1, 2],
+      "gpuSystemRamGiB": 8
+    },
+    "lfm3-vl-2b": {
+      "vram": [1.8, 3.3],
+      "cpuRam": [3, 5],
+      "hostRam": [1.2, 2.5],
+      "gpuSystemRamGiB": 8
+    },
+    "qwen4-35b-a3b": {
+      "vram": [4, 10],
+      "cpuRam": [15, 24],
+      "hostRam": [8, 17],
+      "gpuSystemRamGiB": 24
+    }
   }
 }

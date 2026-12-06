@@ -1,26 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { GLITCH_DEFAULTS, validateGlitchSettings } from './renderer/glitch-settings.mjs';
 import { MOTION_DEFAULTS, validateMotionSettings } from './renderer/motion-settings.mjs';
+import { INTERFACE_FRAME_LIMITS } from './renderer/interface-animation.mjs';
 import {
-  DRAG_LIGHTNING_COLOR,
+  defaultTeleportSound,
+  DRAG_TETHER_DEFAULTS,
+  dragLightningSettings,
   TELEPORT_EFFECT_DEFAULTS,
+  validDragLightning,
   validTeleportEffect,
 } from './renderer/teleport-effects.mjs';
-import { THEME_DEFAULTS, validateInterfaceTheme } from './renderer/interface-theme.mjs';
+import {
+  normalizeInterfaceThemePresets,
+  THEME_DEFAULTS,
+  validateInterfaceTheme,
+} from './renderer/interface-theme.mjs';
 import { AVATAR_COLOR_DEFAULTS, validateAvatarColors } from './renderer/avatar-colors.mjs';
+import { AVATAR_SIZE_PERCENT, JOHNNY_DESKTOP_SIZE_PERCENT } from './avatar-size.mjs';
+import { validateAbbreviations } from './language-lexicon.mjs';
+import { REPLY_SPACE, REPLY_SPACE_MIN, REPLY_SPACE_MAX } from './renderer/reply-geometry.mjs';
+import { HOLIDAY_LIGHT_EFFECT_DEFAULTS } from './renderer/holiday-decor.mjs';
+import { TELEPORT_SOUND_PRESETS } from './renderer/avatar-teleport-sound.mjs';
 import {
   DEFAULT_RESOURCE_GRAPHS,
   DEFAULT_RESOURCE_METERS,
   RESOURCE_REFRESH_INTERVALS,
   validateResourceMetrics,
 } from './renderer/resource-metrics.mjs';
+export const HOLIDAY_LIGHT_MODES = Object.freeze(['steady', 'twinkle', 'chase', 'aurora', 'music']);
+
 export const COMPANION_DEFAULTS = Object.freeze({
   ...GLITCH_DEFAULTS,
   ...MOTION_DEFAULTS,
   windowLayout: 'vertical',
   horizontalMonitorPosition: 'between',
+  showToolbarModel: true,
+  showToolbarContext: true,
+  interfaceAnimationSync: true,
+  interfaceAnimationFps: 60,
+  holidayLights: true,
+  holidayLightMode: 'twinkle',
+  holidayLightBrightness: 70,
+  ...HOLIDAY_LIGHT_EFFECT_DEFAULTS,
+  holidayLightSpeed: 100,
+  holidaySnow: true,
+  holidaySnowIntensity: 45,
+  holidaySnowSpeed: 100,
+  holidaySnowSize: 100,
   expandOnReply: true,
   replyAnimation: false,
+  replyBubbleHeight: REPLY_SPACE,
   replyAutoHide: true,
   replyAutoHideSeconds: 8,
   detachedStyle: 'character',
@@ -35,6 +64,7 @@ export const COMPANION_DEFAULTS = Object.freeze({
   conversationMode: false,
   microphoneOnStart: false,
   freshContext: false,
+  conversationAbbreviations: Object.freeze({}),
   unrestrictedConversation: false,
   wildCloseAiTabs: false,
   wildDesktopPranks: false,
@@ -46,21 +76,23 @@ export const COMPANION_DEFAULTS = Object.freeze({
   memoryStyle: 'rings',
   memoryIntervalSeconds: 3,
   ...TELEPORT_EFFECT_DEFAULTS,
-  teleportSound: 'spark',
+  teleportSound: defaultTeleportSound(),
   avatarTapGapSeconds: 10,
   avatarSnapRadius: 36,
   avatarRoaming: false,
   avatarRoamCursorPranks: false,
   avatarRoamMonitors: 'current',
   avatarRoamIntervalSeconds: 120,
-  avatarDragTether: true,
-  avatarDragTetherColor: DRAG_LIGHTNING_COLOR,
-  avatarDragTetherIntensity: 45,
-  avatarDragTetherChaos: 55,
-  avatarDragTetherDeadZone: 30,
+  ...DRAG_TETHER_DEFAULTS,
   interfaceTheme: THEME_DEFAULTS,
+  interfaceThemePresets: Object.freeze([]),
+  interfaceThemePresetId: '',
   avatarColors: AVATAR_COLOR_DEFAULTS,
+  avatarSizePercent: AVATAR_SIZE_PERCENT.default,
+  johnnyDesktopSizePercent: JOHNNY_DESKTOP_SIZE_PERCENT.default,
 });
+const integerBetween = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
 export function validateCompanionSettings(value) {
   if (
     !value ||
@@ -71,12 +103,19 @@ export function validateCompanionSettings(value) {
     )
   )
     throw new Error('Invalid companion settings');
-  const next = { ...COMPANION_DEFAULTS, ...value };
+  const next = { ...COMPANION_DEFAULTS, ...dragLightningSettings(value), ...value };
   if (next.teleportStyle === 'afterimage') next.teleportStyle = 'sandevistan';
   // Older profiles stored this preference. Button feedback is now always on.
   delete next.buttonFeedback;
   next.interfaceTheme = validateInterfaceTheme(next.interfaceTheme);
+  next.interfaceThemePresets = normalizeInterfaceThemePresets(next.interfaceThemePresets);
+  const savedTheme = next.interfaceThemePresets.find(
+    ({ id }) => id === next.interfaceThemePresetId,
+  );
+  next.interfaceThemePresetId = savedTheme?.id ?? '';
+  if (savedTheme) next.interfaceTheme = { ...savedTheme.value };
   next.avatarColors = validateAvatarColors(next.avatarColors);
+  next.conversationAbbreviations = validateAbbreviations(next.conversationAbbreviations);
   next.graphMetrics = validateResourceMetrics(next.graphMetrics);
   next.meterMetrics = validateResourceMetrics(next.meterMetrics);
   validateGlitchSettings(next);
@@ -84,6 +123,20 @@ export function validateCompanionSettings(value) {
   if (
     !['vertical', 'horizontal'].includes(next.windowLayout) ||
     !['between', 'right'].includes(next.horizontalMonitorPosition) ||
+    typeof next.showToolbarModel !== 'boolean' ||
+    typeof next.showToolbarContext !== 'boolean' ||
+    typeof next.interfaceAnimationSync !== 'boolean' ||
+    !INTERFACE_FRAME_LIMITS.includes(next.interfaceAnimationFps) ||
+    typeof next.holidayLights !== 'boolean' ||
+    !HOLIDAY_LIGHT_MODES.includes(next.holidayLightMode) ||
+    !integerBetween(next.holidayLightBrightness, 0, 100) ||
+    !integerBetween(next.holidayLightBloom, 0, 100) ||
+    !integerBetween(next.holidayLightGlare, 0, 100) ||
+    !integerBetween(next.holidayLightSpeed, 25, 200) ||
+    typeof next.holidaySnow !== 'boolean' ||
+    !integerBetween(next.holidaySnowIntensity, 0, 100) ||
+    !integerBetween(next.holidaySnowSpeed, 25, 200) ||
+    !integerBetween(next.holidaySnowSize, 50, 150) ||
     !['tone', 'file', 'voice', 'off'].includes(next.wakeSound) ||
     !['Listening.', 'Yes, choom.', 'Mhm?'].includes(next.wakePhrase) ||
     !Number.isFinite(next.wakeVolume) ||
@@ -100,6 +153,9 @@ export function validateCompanionSettings(value) {
     typeof next.wakeOnReminder !== 'boolean' ||
     typeof next.expandOnReply !== 'boolean' ||
     typeof next.replyAnimation !== 'boolean' ||
+    !Number.isInteger(next.replyBubbleHeight) ||
+    next.replyBubbleHeight < REPLY_SPACE_MIN ||
+    next.replyBubbleHeight > REPLY_SPACE_MAX ||
     typeof next.replyAutoHide !== 'boolean' ||
     typeof next.minimizedChip !== 'boolean' ||
     !['character', 'dialogue'].includes(next.detachedStyle) ||
@@ -110,7 +166,12 @@ export function validateCompanionSettings(value) {
     typeof next.memoryMonitor !== 'boolean' ||
     typeof next.processGraphs !== 'boolean' ||
     !validTeleportEffect(next) ||
-    !['off', 'spark', 'thunder', 'pulse'].includes(next.teleportSound) ||
+    !validDragLightning(next) ||
+    (next.teleportSound !== 'off' && !TELEPORT_SOUND_PRESETS.includes(next.teleportSound)) ||
+    !Number.isInteger(next.avatarSizePercent) ||
+    next.avatarSizePercent < AVATAR_SIZE_PERCENT.min ||
+    next.avatarSizePercent > AVATAR_SIZE_PERCENT.max ||
+    !integerBetween(next.johnnyDesktopSizePercent, JOHNNY_DESKTOP_SIZE_PERCENT.min, JOHNNY_DESKTOP_SIZE_PERCENT.max) ||
     !Number.isInteger(next.avatarTapGapSeconds) ||
     next.avatarTapGapSeconds < 1 ||
     next.avatarTapGapSeconds > 15 ||
@@ -118,6 +179,7 @@ export function validateCompanionSettings(value) {
     next.avatarSnapRadius < 12 ||
     next.avatarSnapRadius > 100 ||
     typeof next.avatarDragTether !== 'boolean' ||
+    !['auto', 'classic', 'realistic'].includes(next.avatarDragTetherStyle) ||
     typeof next.avatarDragTetherColor !== 'string' ||
     !/^#[\da-f]{6}$/i.test(next.avatarDragTetherColor) ||
     typeof next.avatarRoaming !== 'boolean' ||

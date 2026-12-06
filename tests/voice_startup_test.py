@@ -1,5 +1,6 @@
 """Cold-start optimizations must preserve native weights and fail closed."""
 import json
+import logging
 import sys
 import threading
 import unittest
@@ -13,8 +14,9 @@ from torch import nn
 
 from integrations.voice_runtime.initialization import initialization_threads
 from integrations.voice_runtime.model import settings
+from integrations.voice_runtime.multilingual_cuda import acoustic_attention_masks, fixed_attention_mask
 from integrations.voice_training.backend import load_engine
-from integrations.voice_training.low_memory import load_decoder_cpu
+from integrations.voice_training.low_memory import _empty_multilingual_t3, load_decoder_cpu
 from integrations.voice_training.provision import verify_model_metadata
 
 
@@ -33,6 +35,67 @@ def restore_caches(decoder):
 
 
 class VoiceStartupTests(unittest.TestCase):
+    def test_multilingual_rotary_works_with_constructor_without_device_keyword(self):
+        from safetensors.torch import save_file
+
+        class Rotary(nn.Module):
+            def __init__(self, config):
+                super().__init__()
+                self.config = config
+                self.register_buffer('inv_freq', torch.ones(2), persistent=False)
+
+        class TinyT3(nn.Module):
+            def __init__(self, config):
+                super().__init__()
+                self.tfmr = nn.Module()
+                self.tfmr.rotary_emb = Rotary(config)
+                self.weight = nn.Parameter(torch.zeros(2))
+
+        native = SimpleNamespace(T3=TinyT3, T3Config=SimpleNamespace(multilingual=lambda: {}))
+        with TemporaryDirectory() as folder, patch(
+            'transformers.models.llama.modeling_llama.LlamaRotaryEmbedding', Rotary,
+        ):
+            checkpoint = Path(folder)
+            save_file({'weight': torch.tensor([1., 2.])}, checkpoint / 't3_mtl23ls_v3.safetensors')
+            model = _empty_multilingual_t3(native, checkpoint, cpu_inference=False)
+        self.assertEqual(model.tfmr.rotary_emb.inv_freq.device.type, 'cpu')
+        self.assertTrue(torch.equal(model.weight, torch.tensor([1., 2.])))
+        self.assertFalse(model.training)
+
+    def test_acoustic_attention_masks_preserve_native_padding_and_empty_rows(self):
+        from chatterbox.models.s3gen.utils import mask
+
+        inputs = torch.zeros(3, 4, 1)
+        masks = torch.tensor([[[True, True, True, False]], [[False, False, True, True]],
+                              [[False, False, False, False]]])
+        for chunk_size in (0, 2):
+            with self.subTest(chunk_size=chunk_size):
+                original_masks, optimized_masks = masks.clone(), masks.clone()
+                with patch.object(mask, 'logging', logging, create=True), self.assertLogs(level='WARNING'):
+                    native = mask.add_optional_chunk_mask(inputs, original_masks, False, False, 0, chunk_size, -1)
+                optimized = fixed_attention_mask(inputs, optimized_masks, chunk_size, -1, mask.subsequent_chunk_mask)
+                self.assertTrue(torch.equal(optimized, native))
+                self.assertTrue(torch.equal(optimized_masks, original_masks))
+                self.assertEqual(optimized is optimized_masks, native is original_masks)
+
+    def test_acoustic_attention_restores_pinned_implementations_after_failure(self):
+        from chatterbox.models.s3gen import decoder
+        from chatterbox.models.s3gen.transformer import upsample_encoder
+        from chatterbox.models.s3gen.utils import mask
+
+        native = mask.add_optional_chunk_mask
+        with patch.object(torch.version, 'cuda', '12.4'):
+            with acoustic_attention_masks('cpu'):
+                self.assertIs(decoder.add_optional_chunk_mask, native)
+                self.assertIs(upsample_encoder.add_optional_chunk_mask, native)
+            with self.assertRaisesRegex(RuntimeError, 'fixture failure'), acoustic_attention_masks('cuda:0'):
+                self.assertIsNot(decoder.add_optional_chunk_mask, native)
+                self.assertIs(upsample_encoder.add_optional_chunk_mask, decoder.add_optional_chunk_mask)
+                self.assertIs(mask.add_optional_chunk_mask, native)
+                raise RuntimeError('fixture failure')
+        self.assertIs(decoder.add_optional_chunk_mask, native)
+        self.assertIs(upsample_encoder.add_optional_chunk_mask, native)
+
     def test_meta_decoder_preserves_state_caches_and_inference_without_copying_weights(self):
         original = TinyDecoder(meanflow=True).eval()
         state = original.state_dict()
@@ -69,8 +132,8 @@ class VoiceStartupTests(unittest.TestCase):
             calls = []
 
             @initialization_threads
-            def initialize(_self, _config):
-                calls.append('initializing')
+            def initialize(_self, _config, component, *, device):
+                calls.append((component, device))
                 if fail:
                     raise ValueError('fixture failure')
                 return 'ready'
@@ -78,10 +141,10 @@ class VoiceStartupTests(unittest.TestCase):
             with patch('torch.set_num_threads', side_effect=calls.append):
                 if fail:
                     with self.assertRaises(ValueError):
-                        initialize(None, {'cpuThreads': 2, 'startupCpuThreads': 8})
+                        initialize(None, {'cpuThreads': 2, 'startupCpuThreads': 8}, 'tts', device='cuda:0')
                 else:
-                    self.assertEqual(initialize(None, {'cpuThreads': 2, 'startupCpuThreads': 8}), 'ready')
-            self.assertEqual(calls, [8, 'initializing', 2])
+                    self.assertEqual(initialize(None, {'cpuThreads': 2, 'startupCpuThreads': 8}, 'tts', device='cuda:0'), 'ready')
+            self.assertEqual(calls, [8, ('tts', 'cuda:0'), 2])
 
     def test_weak_cpu_and_explicit_cpu_voice_keep_the_existing_thread_limit(self):
         config = dict(schemaVersion=1, engine='chatterbox-turbo', enabled=False,

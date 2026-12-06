@@ -54,6 +54,70 @@ function fixture() {
   return { state, control };
 }
 
+test('bound Calculator input is owner-derived, foreground-bound and attempted only once', async () => {
+  const { state, control } = fixture();
+  control.visionAvailable = () => false;
+  state.bridge = async (command, options) => {
+    state.calls.push(command);
+    if (command.action === 'computer_state') {
+      return {
+        ok: true,
+        windowId: '123',
+        processId: '456',
+        startedAtTicks: '789',
+        untrustedControls: [{ id: 'out', automationId: 'CalculatorResults' }],
+      };
+    }
+    assert.equal(options.stillAllowed(), true);
+    return {
+      ok: true,
+      verified: true,
+      windowId: '123',
+      untrustedExpressionLabel: '12 × 7 =',
+      untrustedResultLabel: 'Display is 84',
+    };
+  };
+  try {
+    await control.begin(
+      'Use my PC to open Calculator and calculate 12 × 7. Leave the final result on the display.',
+    );
+    const observed = await control.execute({ action: 'observe', vision: false });
+    const action = { action: 'calculate_in_window', observationId: observed.observationId };
+    await assert.rejects(control.execute(action), {
+      code: 'COMPUTER_CALCULATOR_UNAVAILABLE',
+      inputPerformed: false,
+    });
+    control.calculateInWindowAllowed = () => true;
+    await assert.rejects(control.execute({ ...action, observationId: 'old' }), {
+      code: 'COMPUTER_OBSERVATION_CHANGED',
+      inputPerformed: false,
+    });
+    const receipt = await control.execute({ ...action, expression: '8+9' });
+    assert.equal(receipt.verified, true);
+    assert.equal(receipt.result, '84');
+    const next = await control.execute({ action: 'observe', vision: false });
+    await assert.rejects(control.execute({ ...action, observationId: next.observationId }), {
+      code: 'COMPUTER_CALCULATOR_UNAVAILABLE',
+      inputPerformed: false,
+    });
+    assert.deepEqual(
+      state.calls.filter(({ action }) => action === 'computer_calculate'),
+      [
+        {
+          action: 'computer_calculate',
+          windowId: '123',
+          processId: '456',
+          startedAtTicks: '789',
+          buttons: '1 2 multiply 7',
+          expected: '84',
+        },
+      ],
+    );
+  } finally {
+    await control.stop();
+  }
+});
+
 test('idle cursor requires permission and animates only the confirmed native move', async () => {
   const { state, control } = fixture();
   const cancelled = { moved: false, code: 'CAPRI_IDLE_CURSOR_CANCELLED' };

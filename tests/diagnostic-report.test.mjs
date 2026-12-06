@@ -11,6 +11,7 @@ import { redactor } from '../apps/desktop/diagnostics/redact.mjs';
 import { diagnosticState, rendererDiagnosticLocation } from '../apps/desktop/diagnostics/state.mjs';
 import { diagnosticZip } from '../apps/desktop/diagnostics/archive.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { registerCompanionIpc } from '../apps/desktop/main/companion-ipc.mjs';
 import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
 import { SETTINGS_CHANNELS } from '../apps/desktop/main/settings-channels.mjs';
@@ -499,7 +500,15 @@ test('a useful report survives missing voice components and includes bounded red
         workerErrorClass: 'ImportError',
         message: 'Authorization: Bearer private_token',
       },
-      windowGraphics: { lastGpuExit: { processReason: 'oom', exitCode: 17 } },
+      windowGraphics: {
+        graphicsMode: 'software',
+        lastGpuExit: { processReason: 'oom', exitCode: 17 },
+        lastFallback: {
+          graphicsMode: 'compatible',
+          gpuProcessFailures: 3,
+          lastGpuExit: { processReason: 'launch-failed', exitCode: 19 },
+        },
+      },
       callAudio: { setup: { phase: 'error', lastFailure: 'skill-disabled' } },
     },
     hardware: async () => ({
@@ -526,6 +535,8 @@ test('a useful report survives missing voice components and includes bounded red
   assert.match(files.get('REPORT.md'), /stage: headers.*Deadline: first-text \(30000 ms\)/);
   assert.match(files.get('REPORT.md'), /voice-imports \(CAPRI_VOICE_NATIVE_LIBRARY\)/);
   assert.match(files.get('REPORT.md'), /GPU process stopped \(oom, exit code 17\)/);
+  assert.match(files.get('REPORT.md'), /GPU process in the previous graphics mode stopped \(launch-failed, exit code 19\)/);
+  assert.equal(JSON.parse(files.get('session.json')).windowGraphics.lastFallback.graphicsMode, 'compatible');
   assert.match(
     files.get('REPORT.md'),
     /OpenClaw exited unexpectedly \(exit code 1\).*SQLITE_CORRUPT/,
@@ -553,6 +564,27 @@ test('a useful report survives missing voice components and includes bounded red
   assert.equal(voiceLog.capturedBytes, 256 * 1024);
   for (const [name, content] of files)
     if (name.endsWith('.json')) assert.doesNotThrow(() => JSON.parse(content), name);
+});
+
+test('voice diagnostics retain a loopback connection error without the underlying address', async () => {
+  const report = await createDiagnosticReport({
+    root: fixture(),
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { language: 'en', enabled: true, ready: false } },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
+    health: async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('private-loopback-origin'), { code: 'ECONNREFUSED' }),
+      });
+    },
+    installerDirectory: null,
+  });
+  const files = unpack(report.bytes);
+  const { health } = JSON.parse(files.get('voice.json'));
+  assert.equal(health.available, false);
+  assert.equal(health.code, 'ECONNREFUSED');
+  assert.doesNotMatch([...files.values()].join('\n'), /private-loopback-origin/);
 });
 
 test('avatar diagnostics identify missing frames without including images or accepting paths outside the pack', async () => {
@@ -697,10 +729,7 @@ test('voice reports do not attribute Chatterbox files to other engines or text-o
       assert.doesNotMatch(files.get('REPORT.md'), /Missing voice component|Chatterbox Turbo/);
       if (engine === 'qwen3-tts') {
         assert.equal(pythonProbes.length, 1);
-        assert.equal(
-          pythonProbes[0].runtime.python,
-          path.join(base, '.runtime/qwen-tts-venv/Scripts/python.exe'),
-        );
+        assert.equal(pythonProbes[0].runtime.python, runtimePython(base, 'qwen-tts-venv'));
         assert.equal(pythonProbes[0].checkChatterbox, false);
         assert.match(files.get('REPORT.md'), /Qwen3-TTS Python runtime could not be verified/);
       } else {
@@ -714,6 +743,105 @@ test('voice reports do not attribute Chatterbox files to other engines or text-o
       }
     });
   }
+});
+
+test('a Johnny Russian voice report probes Qwen even when the worker never starts', async () => {
+  const base = fixture();
+  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo', profileDir: 'data/voice' });
+  put(base, 'config/multilingual-runtime.json', {
+    tts: {
+      directory: 'data/speech/chatterbox-multilingual-v3',
+      files: [{ file: 't3_mtl23ls_v3.safetensors', bytes: 20 }],
+    },
+  });
+  const probes = [];
+  const options = {
+    root: base,
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { characterId: 'johnny', configuredLanguage: 'ru', source: 'local' } },
+    hardware: async () => ({}),
+    pythonProbe: async (_root, settings) => {
+      probes.push(settings);
+      return { available: true };
+    },
+    installerDirectory: null,
+  };
+  const offline = unpack((await createDiagnosticReport({
+    ...options,
+    health: async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); },
+  })).bytes);
+  const diagnostics = JSON.parse(offline.get('voice.json'));
+  assert.equal(diagnostics.config.engine, 'qwen3-tts-ru-lora');
+  assert.deepEqual(diagnostics.files, []);
+  assert.doesNotMatch(offline.get('REPORT.md'), /Missing voice component|Chatterbox/);
+  assert.equal(probes.length, 1);
+  assert.equal(probes[0].runtime.python, runtimePython(base, 'qwen-tts-venv'));
+  assert.equal(probes[0].checkChatterbox, false);
+
+  const online = unpack((await createDiagnosticReport({
+    ...options,
+    health: async () => ({
+      activeEngine: 'qwen3-tts-ru-lora', ready: true, computeDevice: 'cuda:1',
+      decoderDevice: 'private value that must not enter the report',
+      gpuAllocatedMiB: 4103.7,
+    }),
+  })).bytes);
+  const onlineHealth = JSON.parse(online.get('voice.json')).health;
+  assert.equal(onlineHealth.activeEngine, 'qwen3-tts-ru-lora');
+  assert.equal(onlineHealth.computeDevice, 'cuda:1');
+  assert.equal(onlineHealth.decoderDevice, '[PRIVATE TEXT OMITTED]');
+  assert.equal(onlineHealth.gpuAllocatedMiB, 4103.7);
+});
+
+test('a Brazilian Portuguese voice report distinguishes present, short and missing model weights', async () => {
+  const base = fixture(),
+    ptBr = 'data/speech/chatterbox-multilingual-pt-br';
+  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo' });
+  put(base, 'config/multilingual-runtime.json', {
+    'tts-pt-br': {
+      directory: ptBr,
+      files: [
+        { file: 't3_mtl23ls_v3.safetensors', bytes: 4 },
+        { file: 's3gen.pt', bytes: 4 },
+        { file: 've.pt', bytes: 4 },
+      ],
+    },
+    tts: {
+      directory: 'data/speech/chatterbox-multilingual-v3',
+      files: [{ file: 't3_mtl23ls_v3.safetensors', bytes: 20 }],
+    },
+  });
+  put(base, ptBr + '/t3_mtl23ls_v3.safetensors', '1234');
+  put(base, ptBr + '/s3gen.pt', '12');
+  const options = {
+    root: base,
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { configuredLanguage: 'pt-BR', enabled: true } },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({ available: true }),
+    installerDirectory: null,
+  };
+  if (process.platform === 'linux') {
+    const systemReport = unpack((await createDiagnosticReport(options)).bytes);
+    assert.equal(JSON.parse(systemReport.get('voice.json')).config.engine, 'espeak-ng');
+    assert.doesNotMatch(systemReport.get('REPORT.md'), /Voice component size mismatch|Missing voice component/);
+  }
+  put(base, 'data/speech/voice-selections.json', {
+    schemaVersion: 1,
+    languages: { 'pt-BR': 'chatterbox-multilingual-pt-br' },
+  });
+  const report = await createDiagnosticReport(options);
+  const files = unpack(report.bytes);
+  const voice = JSON.parse(files.get('voice.json'));
+  assert.equal(voice.config.engine, 'tts-pt-br');
+  assert.deepEqual(voice.files.slice(1), [
+    { file: 't3_mtl23ls_v3.safetensors', exists: true, bytes: 4, expectedBytes: 4 },
+    { file: 's3gen.pt', exists: true, bytes: 2, expectedBytes: 4 },
+    { file: 've.pt', exists: false, code: 'ENOENT', expectedBytes: 4 },
+  ]);
+  assert.match(files.get('REPORT.md'), /Voice component size mismatch: s3gen.pt/);
+  assert.match(files.get('REPORT.md'), /Missing voice component: ve.pt/);
+  assert.ok(!files.get('voice.json').includes(ptBr));
 });
 
 test('bug reports validate bounded fields and ZIP entries before writing any file', async () => {

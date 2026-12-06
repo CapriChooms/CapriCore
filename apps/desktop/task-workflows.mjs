@@ -212,7 +212,7 @@ export class TaskWorkflows {
           return;
         }
         output += chunk;
-        for (let newline; (newline = output.indexOf('\n')) >= 0; ) {
+        for (let newline; (newline = output.indexOf('\n')) >= 0;) {
           const line = output.slice(0, newline);
           output = output.slice(newline + 1);
           try {

@@ -191,3 +191,29 @@ It creates a uniquely named new montage and checks two adjacent 48-frame ranges.
 The complete native input check is `node tools/verify/verify-input-workflow.mjs`;
 it covers copying/pasting, double/right/middle clicks, an owned context menu,
 Ctrl-drag and smooth pointer motion, restoring the clipboard afterward.
+
+## Real-application benchmark
+
+`tools/verify/computer-control-scenarios.json` defines 50 development cases and
+20 separate holdout cases. Each specifies fixture inputs, real applications and
+observable completion evidence. Keep the holdout cases separate while tuning.
+Count a pass only when the agent reports completion and the independent checks
+agree. Report unavailable apps, policy stops, and partial outcomes separately.
+
+`tools/verify/benchmark-computer-control.mjs` prepares a new scratch directory
+per run. Its live runner covers Windows Calculator, scratch Notepad, and the
+Explorer rename cases D11 and H06. It uses the production planner and control
+indicator with an independently armed Escape stop. Select a dedicated real
+window before starting. The runner pins its process and window identity,
+observes again after input, and checks actual UI or file state.
+
+`tools/verify/benchmark-browser-catalog.mjs` supports 11 Chrome and Edge cases
+in disposable profiles on loopback. `tools/verify/benchmark-office-control.mjs`
+supports D39 in a selected blank Word document. The Office and Paint proof
+helpers independently check output files. They can be used after running a
+task and do not count as real-application runs on their own.
+
+Run `node tools/verify/summarize-computer-control.mjs --since <ISO timestamp>`
+to assemble the model-by-case matrix. It separates setup blocks and missing
+checks from failures after a model run, and identifies results handled by the
+native Calculator path without a planner request.

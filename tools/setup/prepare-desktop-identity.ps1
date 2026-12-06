@@ -23,7 +23,7 @@ $capriMetadataSource=Join-Path $capriMetadataDirectory 'Metadata.cs'
 $capriMetadataDll=Join-Path $capriMetadataDirectory 'Metadata.dll'
 $capriVersion=(Get-Content -LiteralPath (Join-Path $capriBrandRoot 'package.json') -Raw -Encoding UTF8|ConvertFrom-Json).version
 if($capriVersion -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid application version.'}
-[IO.File]::WriteAllText($capriMetadataSource,('[assembly:System.Reflection.AssemblyTitle("Capri")][assembly:System.Reflection.AssemblyProduct("Capri")][assembly:System.Reflection.AssemblyCompany("Overyx and Capri contributors")][assembly:System.Reflection.AssemblyVersion("'+$capriVersion+'.0")][assembly:System.Reflection.AssemblyFileVersion("'+$capriVersion+'.0")] public static class CapriDesktopMetadata {}'))
+[IO.File]::WriteAllText($capriMetadataSource,('[assembly:System.Reflection.AssemblyTitle("CapriCore")][assembly:System.Reflection.AssemblyProduct("CapriCore")][assembly:System.Reflection.AssemblyCompany("Overyx and Capri contributors")][assembly:System.Reflection.AssemblyVersion("'+$capriVersion+'.0")][assembly:System.Reflection.AssemblyFileVersion("'+$capriVersion+'.0")] public static class CapriDesktopMetadata {}'))
 $capriCompiler=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $capriCompiler /nologo /target:library ('/out:'+$capriMetadataDll) $capriMetadataSource
 if($LASTEXITCODE -ne 0){throw 'Could not create desktop metadata.'}

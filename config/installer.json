@@ -10,7 +10,7 @@
     "coreExpandedMiB": 3584,
     "nodeExpandedMiB": 128,
     "reserveMiB": 1024,
-    "embeddingBytes": 1157672831,
+    "embeddingBytes": 1157672268,
     "englishVoiceBytes": 2987690140,
     "python": { "downloadMiB": 27, "expandedMiB": 80 },
     "recognition": { "downloadMiB": 144, "expandedMiB": 352 },
@@ -37,15 +37,15 @@
       "directory": "node-v24.22.3-win-x64"
     },
     "llama": {
-      "version": "b12317",
-      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12317/llama-b12317-bin-win-vulkan-x64.zip",
+      "version": "b13030",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13030/llama-b13030-bin-win-vulkan-x64.zip",
       "mirrors": [
-        "https://gh-proxy.org/https://github.com/ggml-org/llama.cpp/releases/download/b12317/llama-b12317-bin-win-vulkan-x64.zip"
+        "https://gh-proxy.org/https://github.com/ggml-org/llama.cpp/releases/download/b13030/llama-b13030-bin-win-vulkan-x64.zip"
       ],
-      "sha256": "968a487604622f4194d0451d77a92b6a7cff1c29338e88841dd38472c81013ca",
-      "bytes": 38051900,
-      "expandedBytes": 106633501,
-      "directory": "llama-b12317-vulkan"
+      "sha256": "339bb9549e724218c1b662e8989bca1b99f2dc2b8280e4dfd46d84f922916e15",
+      "bytes": 38682370,
+      "expandedBytes": 110785309,
+      "directory": "llama-b13030-vulkan"
     },
     "git": {
       "version": "2.56.0.4",
@@ -104,6 +104,34 @@
       "id": "gemma4-e2b",
       "ramGiB": 24,
       "model": "gemma4:e2b",
+      "recommendedVramGiB": 12,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-1.7b-qad",
+      "ramGiB": 8,
+      "model": "lfm3:1.7b-qad",
+      "recommendedVramGiB": 3,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-1.7b",
+      "ramGiB": 8,
+      "model": "lfm3:1.7b",
+      "recommendedVramGiB": 3,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-vl-2b",
+      "ramGiB": 12,
+      "model": "lfm3-vl:2b",
+      "recommendedVramGiB": 4,
+      "experimental": true
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "ramGiB": 32,
+      "model": "qwen4:35b-a3b",
       "recommendedVramGiB": 12,
       "experimental": true
     }

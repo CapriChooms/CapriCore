@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { mannequinSegments } from './avatar-mannequin-geometry.mjs';
 // Only unsupported lower limbs move. Each cut shares its hinge with the base
 // raster and never includes a hand, foot contact, neck or any part of the face.
 const segments = Object.freeze({
@@ -18,9 +19,9 @@ const segments = Object.freeze({
 });
 
 const empty = Object.freeze([]);
-
-export function avatarPoseSegments(frameId) {
-  return Object.hasOwn(segments, frameId) ? segments[frameId] : empty;
+export function avatarPoseSegments(frameId, characterRig = 'capri', geometry) {
+  if (characterRig === 'mannequin') return mannequinSegments(frameId, geometry ?? undefined);
+  return characterRig === 'capri' && Object.hasOwn(segments, frameId) ? segments[frameId] : empty;
 }
 
 export function avatarPoseSwing(time, { amplitude, phase }) {

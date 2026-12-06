@@ -55,6 +55,7 @@ export async function pullModel(
     fetchImpl = fetch,
     emit = console.log,
     signal,
+    repair = false,
     onProgress = () => {},
     pollMs = 200,
     sleep = (ms) => delay(ms, undefined, { signal }),
@@ -86,7 +87,7 @@ export async function pullModel(
       const response = await fetchImpl(`${rt.ollamaUrl}/api/pull`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...llamaAdminHeaders(rt.ollamaUrl) },
-        body: JSON.stringify({ model, stream: true }),
+        body: JSON.stringify({ model, stream: true, ...(repair && { repair: true }) }),
         redirect: 'error',
         signal: AbortSignal.any([
           controller.signal,

@@ -64,6 +64,31 @@
   block-size: 100%;
 }
 
+[data-mesh-gallery] .avatar-gallery-art {
+  pointer-events: auto;
+}
+
+[data-mesh-gallery] .avatar-gallery-poster {
+  object-fit: contain;
+}
+
+[data-mesh-gallery] .avatar-gallery-art.mesh-ready .avatar-gallery-poster {
+  visibility: hidden;
+}
+
+.settings-window #companion [data-mesh-gallery] .avatar-gallery-card {
+  display: block;
+  min-block-size: 2.4rem;
+  padding: 8px 10px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.settings-window #companion [data-mesh-gallery] .avatar-gallery-card[aria-pressed='true'] {
+  border-color: var(--settings-title);
+  color: var(--settings-title);
+}
+
 .avatar-gallery-card[data-gallery-detail] img {
   inset: -23% auto auto -65%;
   inline-size: 230%;

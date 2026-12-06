@@ -36,11 +36,11 @@ export class MusicAudioCapture {
     const grant = this.grant;
     return Boolean(
       grant &&
-        this.supported() &&
-        grant.expiresAt > this.now() &&
-        grant.id === this.sessionId() &&
-        grant.frame === this.ownerFrame() &&
-        grant.frame.url === companionUrl,
+      this.supported() &&
+      grant.expiresAt > this.now() &&
+      grant.id === this.sessionId() &&
+      grant.frame === this.ownerFrame() &&
+      grant.frame.url === companionUrl,
     );
   }
   cancel(id, frame) {

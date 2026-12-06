@@ -77,7 +77,7 @@ function Get-CapriPythonRuntime {
 }
 
 function Ensure-CapriVirtualEnvironment {
-    param([Parameter(Mandatory=$true)][string]$ProjectRoot,[Parameter(Mandatory=$true)][ValidateSet('asr-venv','router-venv','voice-training-venv','qwen-tts-venv','qwen-tts-cuda-venv','qwen-tts-rocm-venv','npu-openvino')][string]$Name,[Parameter(Mandatory=$true)]$Runtime)
+    param([Parameter(Mandatory=$true)][string]$ProjectRoot,[Parameter(Mandatory=$true)][ValidateSet('asr-venv','router-venv','voice-training-venv','qwen-tts-venv','qwen-tts-cuda-venv','qwen-tts-rocm-venv','npu-openvino')][string]$Name,[Parameter(Mandatory=$true)]$Runtime,[switch]$ReadOnly)
     $capriRuntimeRoot=[IO.Path]::GetFullPath((Join-Path $ProjectRoot '.runtime')).TrimEnd('\')
     $capriVenv=[IO.Path]::GetFullPath((Join-Path $capriRuntimeRoot $Name))
     if(-not $capriVenv.StartsWith($capriRuntimeRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid owned Python environment path.'}
@@ -94,6 +94,7 @@ function Ensure-CapriVirtualEnvironment {
             if($LASTEXITCODE -eq 0 -and [string]$capriVenvVersion -match ('^Python '+[regex]::Escape($capriRequiredSeries)+'\.\d+')){return $capriVenvPython}
         }catch{}
     }
+    if($ReadOnly){throw ('The existing '+$Name+' Python environment no longer starts. Select Rebuild dependencies in the Components step and retry Setup.')}
     if(Test-Path -LiteralPath $capriVenv){
         if(-not(Test-Path -LiteralPath $capriVenv -PathType Container)){throw 'The owned Python environment path is not a directory.'}
         $capriRecovery=[IO.Path]::GetFullPath((Join-Path $capriRuntimeRoot ('venv-recovery/'+$Name+'-'+[Guid]::NewGuid().ToString('N'))))

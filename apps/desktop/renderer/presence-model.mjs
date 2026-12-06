@@ -4,7 +4,7 @@ export const SIGNAL_STATES = Object.freeze({
   idle: { label: 'STANDBY', color: '#8ef5ed' },
   input: { label: 'TEXT INPUT', color: '#8ef5ed' },
   listening: { label: 'LISTENING', color: '#8ef5ed' },
-  wake: { label: 'SAY CAPRI', color: '#8ef5ed' },
+  wake: { label: 'Say {name}', color: '#8ef5ed' },
   thinking: { label: 'THINKING', color: '#f4ed75' },
   replying: { label: 'RECEIVING', color: '#f4ed75' },
   buffering: { label: 'VOICE PENDING', color: '#f4ed75' },

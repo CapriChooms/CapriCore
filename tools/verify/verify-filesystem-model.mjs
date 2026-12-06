@@ -4,14 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import {
-  root,
-  runtime,
-  initialize,
-  startGateway,
-  stopManaged,
-  runCli,
-} from '../../packages/runtime/src/index.mjs';
+import { localTestInference } from './local-test-inference.mjs';
+import { startIsolatedTestGateway } from './isolated-test-gateway.mjs';
+import { root, runtime, stopManaged, runCli } from '../../packages/runtime/src/index.mjs';
 import { FilePermissions, protectedLocations } from '../../integrations/filesystem/permissions.mjs';
 import { ChatService } from '../../apps/desktop/chat-service.mjs';
 import { loadAvatarCatalog, ACTIVE_AVATAR_CATALOG } from '../../apps/desktop/avatar-catalog.mjs';
@@ -31,17 +26,11 @@ const rt = runtime({
   stateDir: path.join(folder, 'openclaw'),
   workspace: path.join(folder, 'workspace'),
   gatewayPort: 18794,
-  logPrefix: 'filesystem-verification',
+  logPrefix: 'filesystem-verification-' + randomUUID().slice(0, 8),
 });
-initialize(rt);
+rt.ollamaUrl = localTestInference(rt.ollamaUrl);
 const isolated = path.join(folder, 'files-state');
 mkdirSync(isolated);
-const config = JSON.parse(readFileSync(rt.configPath, 'utf8'));
-config.plugins.entries['capri-filesystem'].config = {
-  stateDirectory: path.relative(root, isolated),
-};
-config.tools.allow = ['filesystem_control', 'session_status'];
-writeFileSync(rt.configPath, JSON.stringify(config, null, 2));
 const permissions = new FilePermissions(path.join(isolated, 'file-permissions.json'), {
   protectedRoots: protectedLocations(root),
 });
@@ -103,7 +92,10 @@ async function ask(text) {
   console.log(JSON.stringify(report.turns.at(-1)));
 }
 try {
-  await startGateway(rt);
+  await startIsolatedTestGateway(rt, {
+    tool: 'filesystem_control',
+    pluginStates: { 'capri-filesystem': isolated },
+  });
   await ask('Which folders are you allowed to use? Check your actual file access.');
   await ask('Read input.txt in that approved test folder and tell me the verification phrase.');
   assert.match(report.turns.at(-1).answer, /copper moon/i);

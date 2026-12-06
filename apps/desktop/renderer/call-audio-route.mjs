@@ -63,9 +63,9 @@ export function isVerifiedSeparateCallCable(devices, { output, microphone } = {}
   );
   return Boolean(
     sources.length === 1 &&
-      sinks.length === 1 &&
-      sinks[0].deviceId === sink.deviceId &&
-      sources[0].deviceId !== sink.deviceId &&
-      sources[0].deviceId !== mic.deviceId,
+    sinks.length === 1 &&
+    sinks[0].deviceId === sink.deviceId &&
+    sources[0].deviceId !== sink.deviceId &&
+    sources[0].deviceId !== mic.deviceId,
   );
 }

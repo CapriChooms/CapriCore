@@ -1,6 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export const VOICE_COMMIT_MESSAGE =
   'Windows ran out of committed memory while loading the voice. Enable a system-managed paging file, close memory-heavy apps, or choose a smaller Qwen model, then restart Capri. Text replies remain available.';
+const startupMessages = new Map([
+  ['CAPRI_VOICE_COMMIT_LIMIT', VOICE_COMMIT_MESSAGE],
+  [
+    'CAPRI_VOICE_NATIVE_LIBRARY',
+    'The local voice could not load a required system library. Repair the voice runtime in Setup or choose another voice in Spoken replies. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_GPU_UNAVAILABLE',
+    'The voice runtime could not access the selected GPU. Check its driver or select CPU in Model devices. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_GPU_ARCH',
+    'The installed voice runtime cannot run on the selected GPU. Repair the voice runtime or select CPU in Model devices. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_CUDA_OOM',
+    'The GPU ran out of memory while starting the voice. Free GPU memory or select CPU in Model devices. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_MODEL_MISSING',
+    'Files for the selected voice are missing or incomplete. Install the voice again in Spoken replies. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_DEPENDENCIES',
+    'The local voice is missing a required dependency. Repair the voice runtime in Setup. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_ACCESS_DENIED',
+    'The local voice could not access its files. Check the installation folder permissions or run Repair in Setup. Text replies remain available.',
+  ],
+  [
+    'CAPRI_VOICE_PORT_BUSY',
+    'The local voice port is in use. Close the other voice session and retry. Text replies remain available.',
+  ],
+]);
+
+export function voiceStartupMessage(code) {
+  return (
+    startupMessages.get(code) ?? 'Capri’s voice could not start. Text replies are still available.'
+  );
+}
+
 export const voiceStartupStages = new Set([
   'voice-imports',
   'voice-configuration',
@@ -9,17 +51,7 @@ export const voiceStartupStages = new Set([
   'voice-warmup',
   'voice-listen',
 ]);
-export const voiceStartupCodes = new Set([
-  'CAPRI_VOICE_COMMIT_LIMIT',
-  'CAPRI_VOICE_NATIVE_LIBRARY',
-  'CAPRI_VOICE_GPU_ARCH',
-  'CAPRI_VOICE_CUDA_OOM',
-  'CAPRI_VOICE_MODEL_MISSING',
-  'CAPRI_VOICE_DEPENDENCIES',
-  'CAPRI_VOICE_ACCESS_DENIED',
-  'CAPRI_VOICE_PORT_BUSY',
-  'CAPRI_VOICE_STARTUP_FAILED',
-]);
+export const voiceStartupCodes = new Set([...startupMessages.keys(), 'CAPRI_VOICE_STARTUP_FAILED']);
 export const voiceStartupErrorClasses = new Set([
   'RuntimeError',
   'ValueError',
@@ -31,6 +63,8 @@ export const voiceStartupErrorClasses = new Set([
   'PermissionError',
   'FileNotFoundError',
   'MissingSpeechModel',
+  'TypeError',
+  'KeyError',
 ]);
 
 export function voiceStartupDetails(value, { pid, startedAt }) {
@@ -59,8 +93,12 @@ export function voiceStartupDetails(value, { pid, startedAt }) {
   return details;
 }
 
-export function voiceStartupError(value, owner) {
+export function voiceStartupError(value, owner, cause) {
   const details = voiceStartupDetails(value, owner);
-  if (details?.code !== 'CAPRI_VOICE_COMMIT_LIMIT') return null;
-  return Object.assign(new Error(VOICE_COMMIT_MESSAGE), details);
+  if (!details || !Object.keys(details).length) return null;
+  if (!startupMessages.has(details.code)) return cause ? Object.assign(cause, details) : null;
+  return Object.assign(new Error(voiceStartupMessage(details.code), { cause }), {
+    exitCode: cause?.exitCode,
+    ...details,
+  });
 }

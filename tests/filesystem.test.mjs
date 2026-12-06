@@ -67,6 +67,44 @@ test('no implicit access; explicit folder grants start read-only and can be revo
   assert.throws(() => f.permissions.grant(f.privateDir));
 });
 
+test('a launch-only folder permits only its scoped executables and survives reopening the permission file', async (t) => {
+  const f = await fixture(t);
+  const protectedPrograms = path.join(f.dir, 'Program Files fixture');
+  await fs.mkdir(protectedPrograms);
+  const executable = path.join(protectedPrograms, 'Test App.exe');
+  await fs.writeFile(executable, 'Fixture');
+  const config = {
+    protectedRoots: [protectedPrograms, f.privateDir],
+    launchDeniedRoots: [f.privateDir],
+    computerScopes: () => [{ id: '00c00000-0000-4000-8000-000000000001', root: f.dir, write: true, kind: 'computer' }],
+  };
+  const permissions = new FilePermissions(path.join(f.privateDir, 'launch.json'), config);
+  assert.equal(permissions.launchTarget(executable), null, 'Synthetic Full access is not a launch grant');
+  assert.throws(() => permissions.grant(protectedPrograms), /personal folder/);
+  permissions.grantLaunch(protectedPrograms);
+  const [scope] = permissions.load();
+  const reopened = new FilePermissions(permissions.file, config);
+  assert.equal(reopened.launchTarget(executable).grantId, scope.id);
+  assert.equal(reopened.snapshot({ includeLaunchOnly: true })[0].kind, 'launch');
+  assert.equal(reopened.all().some(({ id }) => id === scope.id), false);
+  assert.throws(() => reopened.target(scope.id, 'Test App.exe'), /allowed folder/);
+  assert.throws(() => reopened.update(scope.id, true), /only allows application launches/);
+  assert.equal(reopened.launchTarget(path.join(f.dir, 'Program Files fixture elsewhere', 'Test App.exe')), null);
+  assert.throws(() => reopened.grantLaunch(f.privateDir), /outside this launch grant/);
+  const source = path.join(protectedPrograms, 'source.exe');
+  await fs.link(executable, source);
+  assert.throws(() => reopened.launchTarget(source), /regular executable/);
+  await fs.unlink(source);
+  await fs.rename(protectedPrograms, protectedPrograms + '-other');
+  await fs.mkdir(protectedPrograms);
+  await fs.writeFile(executable, 'Replacement fixture');
+  assert.throws(() => reopened.launchTarget(executable), /approved folder target changed/);
+  reopened.grantLaunch(protectedPrograms);
+  assert.equal(reopened.launchTarget(executable).grantId, scope.id);
+  reopened.revoke(scope.id);
+  assert.equal(reopened.launchTarget(executable), null);
+});
+
 test('installation write rights from older profiles cannot survive or be granted through an ancestor', async (t) => {
   const f = await fixture(t);
   const app = path.join(f.dir, 'Installation');

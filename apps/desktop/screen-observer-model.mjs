@@ -7,6 +7,71 @@ import {
 import { CYBERPUNK_CHARACTER_GUIDE, portraitEvidence } from './cyberpunk-lore.mjs';
 import { modelImagesUnsupportedError } from './screen-observation.mjs';
 
+const screenReplyLimit = 32768;
+const streamWireLimit = 256 * 1024;
+
+/** Use the streamed local response for cancellation without exposing partial evidence. */
+async function readBackgroundSummary(response, signal) {
+  const reader = response.body?.getReader();
+  const invalid = () => new Error('Invalid screen analysis response');
+  if (!reader) throw invalid();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let content = '';
+  let pending = '';
+  let totalBytes = 0;
+  let finished = false;
+  let ended = false;
+  const abort = () => {
+    void reader.cancel(signal.reason).catch(() => {});
+  };
+  const accept = (line) => {
+    if (line.length > screenReplyLimit) throw new Error('Screen analysis exceeded limits');
+    if (!line.trim()) return;
+    let packet;
+    try {
+      packet = JSON.parse(line);
+    } catch {
+      throw invalid();
+    }
+    const calls = packet?.message?.tool_calls;
+    const fragment = packet?.message?.content ?? '';
+    if (
+      !packet || typeof packet !== 'object' || finished || 'error' in packet ||
+      typeof packet.done !== 'boolean' ||
+      (calls !== undefined && (!Array.isArray(calls) || calls.length)) ||
+      typeof fragment !== 'string' ||
+      (packet.done && packet.done_reason !== 'stop')
+    ) throw invalid();
+    content += fragment;
+    if (content.length > screenReplyLimit) throw new Error('Screen analysis exceeded limits');
+    finished = packet.done;
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    signal?.throwIfAborted();
+    while (!ended) {
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      ended = done;
+      totalBytes += value?.byteLength ?? 0;
+      if (totalBytes > streamWireLimit) throw new Error('Screen analysis exceeded limits');
+      const lines = (pending + decoder.decode(value, { stream: !done })).split('\n');
+      pending = done ? '' : lines.pop();
+      if (pending.length > screenReplyLimit) throw new Error('Screen analysis exceeded limits');
+      for (const line of lines) accept(line);
+    }
+    if (!finished) throw invalid();
+    return content;
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    if (!ended) void reader.cancel(signal?.reason).catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 /** Read only the bounded, typed local proxy code; never reflect provider text. */
 export async function rejectUnsupportedModelImages(response) {
   if (response.ok) return;
@@ -49,12 +114,14 @@ export function screenObserverModel({
   modelCapabilities,
   fetchImpl = fetch,
   identifyPortrait = () => undefined,
+  streamBackground = false,
 }) {
   const endpoint = new URL(url);
   if (endpoint.hostname !== '127.0.0.1' || endpoint.protocol !== 'http:')
     throw new Error('Screen analysis must remain local');
   return async ({ png, source, signal, question, follow = false }) => {
     const classify = follow && !question;
+    const stream = streamBackground && !question;
     const response = await fetchImpl(url + '/api/chat', {
       method: 'POST',
       redirect: 'error',
@@ -62,7 +129,7 @@ export function screenObserverModel({
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         model,
-        stream: false,
+        stream,
         ...(!modelCapabilities || modelCapabilities.includes('thinking') ? { think: false } : {}),
         truncate: false,
         shift: false,
@@ -112,16 +179,21 @@ export function screenObserverModel({
       await rejectUnsupportedModelImages(response);
       throw new Error('Screen analysis failed');
     }
-    const text = await response.text();
-    if (text.length > 32768) throw new Error('Screen analysis exceeded limits');
-    const result = JSON.parse(text);
-    if (
-      result.message?.tool_calls?.length ||
-      result.done !== true ||
-      result.done_reason === 'length'
-    )
-      throw new Error('Invalid screen analysis response');
-    const { summary, kind } = JSON.parse(result.message?.content ?? 'null') ?? {};
+    let content;
+    if (stream) content = await readBackgroundSummary(response, signal);
+    else {
+      const text = await response.text();
+      if (text.length > screenReplyLimit) throw new Error('Screen analysis exceeded limits');
+      const result = JSON.parse(text);
+      if (
+        result.message?.tool_calls?.length ||
+        result.done !== true ||
+        result.done_reason === 'length'
+      )
+        throw new Error('Invalid screen analysis response');
+      content = result.message?.content ?? 'null';
+    }
+    const { summary, kind } = JSON.parse(content) ?? {};
     if (typeof summary !== 'string') throw new Error('Missing screen description');
     if (question) return summary;
     const description = plainDialogueText(summary);

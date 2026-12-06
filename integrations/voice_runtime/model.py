@@ -10,6 +10,7 @@ from integrations.voice_training.dataset import ROOT, digest, inside, read_confi
 from .inference import check_cancelled, render, SpeechGenerationLimit
 from .optimize import merge_adapters
 from .profile_settings import merge_local_settings
+from .character_voice import character_voice_directory
 from .reference_memory import prepare_reference
 from .initialization import initialization_threads
 
@@ -37,7 +38,25 @@ def settings():
         raise ValueError("Invalid companion voice configuration")
     configured_threads = value['cpuThreads']
     value["cpuThreads"] = max(1, min(configured_threads, os.cpu_count() or 1, int(os.environ.get("CAPRI_CPU_THREADS", "16"))))
-    value["profilePath"] = inside(ROOT, value["profileDir"])
+    character = os.environ.get('CAPRI_TTS_CHARACTER', 'capri')
+    if character not in {'capri', 'johnny'}:
+        raise ValueError('Unknown voice character')
+    value['characterId'] = character
+    stock_voice = character == 'johnny' and os.environ.get('CAPRI_JOHNNY_MULTILINGUAL') == '1'
+    if stock_voice:
+        value['stockVoice'] = True
+    english = character_voice_directory(ROOT, f'{character}-en-v1', os.environ)
+    russian = character_voice_directory(ROOT, f'{character}-ru-v1', os.environ)
+    value['characterRussianVoice'] = russian
+    if stock_voice:
+        if english or russian:
+            raise ValueError('The standard multilingual voice cannot load a character voice pack')
+    elif character == 'johnny':
+        if bool(english) == bool(russian):
+            raise ValueError('A single installed Johnny voice is required')
+        value['profilePath'] = english or russian
+    else:
+        value['profilePath'] = english or inside(ROOT, value['profileDir'])
     device = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto')
     if device not in {'auto', 'cpu', 'cuda:0'}:
         raise ValueError('Invalid voice compute device')

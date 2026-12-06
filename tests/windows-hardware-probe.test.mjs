@@ -360,5 +360,36 @@ test('non-Windows probing keeps NVIDIA support and does not invoke PowerShell', 
   assert.equal(report.gpus[0].vramMiB, 12282);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].file, 'nvidia-smi.exe');
-  assert.equal(report.warnings.length, 1);
+  // Linux x64 runs the desktop, so doctor has nothing to warn about here.
+  assert.deepEqual(report.warnings, []);
+});
+
+test('macOS reports reclaimable memory as available instead of free pages only', async () => {
+  const report = await probeHardware({
+    env: {},
+    platform: 'darwin',
+    arch: 'arm64',
+    locateExecutable: () => null,
+    runCommand: async () => ({ stdout: '' }),
+    systemRam: async () => ({ freeBytes: 5 * 1024 ** 3 }),
+  });
+  assert.equal(report.availableRamBytes, 5 * 1024 ** 3);
+  const unread = await probeHardware({
+    env: {},
+    platform: 'darwin',
+    arch: 'arm64',
+    locateExecutable: () => null,
+    runCommand: async () => ({ stdout: '' }),
+    systemRam: async () => null,
+  });
+  assert.ok(Number.isFinite(unread.availableRamBytes));
+  const linux = await probeHardware({
+    env: {},
+    platform: 'linux',
+    arch: 'x64',
+    locateExecutable: () => null,
+    runCommand: async () => ({ stdout: '' }),
+    systemRam: () => assert.fail('only macOS reads vm_stat'),
+  });
+  assert.ok(Number.isFinite(linux.availableRamBytes));
 });

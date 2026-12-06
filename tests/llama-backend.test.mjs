@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,8 +13,10 @@ import {
 } from '../packages/runtime/src/providers/llama-bridge.mjs';
 import { LlamaModelStore } from '../packages/runtime/src/providers/llama-model-store.mjs';
 import { LlamaWorkers } from '../packages/runtime/src/providers/llama-workers.mjs';
+import pinned from '../config/llama-models.json' with { type: 'json' };
 import { ggufMetadata } from '../packages/runtime/src/providers/gguf-metadata.mjs';
 import { ensureLanguageModelReady } from '../packages/runtime/src/providers/model-residency.mjs';
+import { conversationBudget } from '../apps/desktop/conversation-budget.mjs';
 import {
   migrateLanguageDevice,
   modelDevice,
@@ -145,6 +148,144 @@ test('a Qwen registry outage preserves the DNS diagnosis after all four retries'
   assert.deepEqual(store.list(), []);
 });
 
+test('a pinned split model is available only after both verified shards are present', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'capri-qwen4-shards-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new LlamaModelStore(root);
+  const name = 'qwen4:35b-a3b';
+  const original = pinned[name];
+  assert.equal(original.extraWeights.length, 1);
+  assert.equal(original.nativeModel.bytes + original.extraWeights[0].bytes, 26612994336);
+  const bodies = [Buffer.from('first GGUF part'), Buffer.from('second GGUF part')];
+  const [nativeModel, extraWeight] = [original.nativeModel, ...original.extraWeights].map(
+    (file, index) => ({
+      ...file,
+      bytes: bodies[index].byteLength,
+      sha256: createHash('sha256').update(bodies[index]).digest('hex'),
+    }),
+  );
+  pinned[name] = { nativeModel, extraWeights: [extraWeight] };
+  t.after(() => (pinned[name] = original));
+  const requested = [];
+  const progress = [];
+  await store.pull(name, {
+    onProgress: (item) => progress.push(item),
+    fetchImpl: async (target) => {
+      const index = requested.length;
+      assert.equal(String(target), [nativeModel.url, extraWeight.url][index]);
+      assert.throws(() => store.get(name), /missing or incomplete/);
+      requested.push(index);
+      return new Response(bodies[index]);
+    },
+  });
+  assert.deepEqual(requested, [0, 1]);
+  const model = store.get(name);
+  assert.equal(model.size, nativeModel.bytes + extraWeight.bytes);
+  assert.deepEqual(
+    model.files.map(({ relative, projector }) => [relative, projector]),
+    [
+      [nativeModel.path, false],
+      [extraWeight.path, false],
+    ],
+  );
+  assert.deepEqual(
+    model.files.map(({ file }) => readFileSync(file)),
+    bodies,
+  );
+  assert.deepEqual(progress.at(-1), {
+    status: 'success',
+    completed: model.size,
+    total: model.size,
+  });
+});
+
+test('repair checks same-length cached artifacts and restores only the damaged layer', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'capri-llama-repair-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new LlamaModelStore(root);
+  const name = 'repair-fixture:latest';
+  const model = 'correct fixture',
+    projector = 'projector good';
+  const digest = (data) => createHash('sha256').update(data).digest('hex');
+  const modelDigest = digest(model),
+    projectorDigest = digest(projector);
+  const manifest = store.manifest(name);
+  const modelFile = path.join(store.blobs, 'sha256-' + modelDigest);
+  const projectorFile = path.join(store.blobs, 'sha256-' + projectorDigest);
+  mkdirSync(path.dirname(manifest), { recursive: true });
+  mkdirSync(store.blobs, { recursive: true });
+  writeFileSync(modelFile, 'damaged fixture');
+  writeFileSync(projectorFile, projector);
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      layers: [
+        {
+          digest: 'sha256:' + modelDigest,
+          size: model.length,
+          mediaType: 'application/vnd.ollama.image.model',
+        },
+        {
+          digest: 'sha256:' + projectorDigest,
+          size: projector.length,
+          mediaType: 'application/vnd.ollama.image.projector',
+        },
+      ],
+    }),
+  );
+  assert.ok(store.list().some(({ name: candidate }) => candidate === name));
+  const requests = [],
+    progress = [];
+  await store.pull(name, {
+    repair: true,
+    fetchImpl: async (target) => {
+      requests.push(new URL(target).pathname);
+      return new Response(model, { status: 200 });
+    },
+    onProgress: (item) => progress.push(item.status),
+  });
+  assert.deepEqual(requests, ['/v2/library/repair-fixture/blobs/sha256:' + modelDigest]);
+  assert.equal(readFileSync(modelFile, 'utf8'), model);
+  assert.equal(readFileSync(projectorFile, 'utf8'), projector);
+  assert.ok(progress.includes('verifying'));
+  assert.equal(progress.at(-1), 'success');
+  await store.pull(name, {
+    repair: true,
+    fetchImpl: () => assert.fail('Intact layers should be reused'),
+  });
+});
+
+test('an inference load failure distinguishes corrupt cached bytes from a healthy model', async (t) => {
+  let valid = false;
+  const model = { name: 'fixture:latest', files: [{ sha256: 'expected' }] };
+  const bridge = await listen(
+    t,
+    createLlamaBridge({
+      store: { get: () => model, verify: async () => new Set(valid ? ['expected'] : []) },
+      workers: {
+        use: async () => {
+          throw Object.assign(new Error('Fixture model load failed'), {
+            code: 'CAPRI_LLAMA_CPU_LOAD_FAILED',
+          });
+        },
+      },
+      version: 'test',
+      config: {},
+    }),
+  );
+  const request = () =>
+    post(bridge + '/api/chat', {
+      model: model.name,
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+  const corrupted = await request();
+  assert.equal(corrupted.status, 503);
+  assert.equal(corrupted.headers.get('x-capri-model-error'), 'CAPRI_LOCAL_MODEL_CORRUPT');
+  valid = true;
+  const intact = await request();
+  assert.equal(intact.headers.get('x-capri-model-error'), 'CAPRI_LLAMA_CPU_LOAD_FAILED');
+});
+
 test('an Ollama v2 Capri model alias reuses local GGUF files after switching engines', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'capri-llama-v2-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -177,22 +318,30 @@ test('an Ollama v2 Capri model alias reuses local GGUF files after switching eng
 test('local model administration requires its own credential and leaves inventory available', async (t) => {
   const token = 'a'.repeat(64);
   const unloaded = [];
-  const url = await listen(t, createLlamaBridge({
-    adminToken: token,
-    version: 'test',
-    store: { list: () => [], pendingImports: new Map() },
-    workers: { unload: (model) => unloaded.push(model) },
-  }));
+  const url = await listen(
+    t,
+    createLlamaBridge({
+      adminToken: token,
+      version: 'test',
+      store: { list: () => [], pendingImports: new Map() },
+      workers: { unload: (model) => unloaded.push(model) },
+    }),
+  );
   assert.equal((await fetch(url + '/api/tags')).status, 200);
-  for (const [route, method] of [['pull', 'POST'], ['create', 'POST'], ['delete', 'DELETE']]) {
+  for (const [route, method] of [
+    ['pull', 'POST'],
+    ['create', 'POST'],
+    ['delete', 'DELETE'],
+  ]) {
     const response = await fetch(url + '/api/' + route, { method, body: '{}' });
     assert.equal(response.status, 401);
   }
-  const unload = (authorization) => fetch(url + '/api/generate', {
-    method: 'POST',
-    headers: { authorization },
-    body: JSON.stringify({ model: 'fixture', keep_alive: 0 }),
-  });
+  const unload = (authorization) =>
+    fetch(url + '/api/generate', {
+      method: 'POST',
+      headers: { authorization },
+      body: JSON.stringify({ model: 'fixture', keep_alive: 0 }),
+    });
   assert.equal((await unload('Bearer ' + 'b'.repeat(64))).status, 401);
   assert.deepEqual(unloaded, []);
   assert.equal((await unload('Bearer ' + token)).status, 200);
@@ -278,6 +427,64 @@ test('stalled Vulkan startup allows Automatic to reach CPU and preserves an expl
   assert.deepEqual(attempts, ['auto', 'stop', 'cpu', 'Vulkan1', 'stop']);
 });
 
+test('automatic CPU fallback with no visible GPUs reaches the chat prefill budget', async (t) => {
+  const model = { name: 'local:latest', files: [{ file: 'fixture' }], size: 2 ** 30 };
+  let probed = 0;
+  const starts = [];
+  const workers = new LlamaWorkers({
+    root: tmpdir(),
+    config: { acceleration: 'auto', contextTokens: 32768, keepAlive: -1 },
+    hasAutomaticGpu: async () => {
+      probed++;
+      return false;
+    },
+    start: async (_role, args, _env, { allowGpu }) => {
+      starts.push({
+        allowGpu,
+        device: args.includes('--device') ? args[args.indexOf('--device') + 1] : undefined,
+      });
+      const server = createServer((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({ choices: [{ message: { content: 'Loaded' }, finish_reason: 'stop' }] }),
+        );
+      });
+      server.listen(Number(args[args.indexOf('--port') + 1]), '127.0.0.1');
+      await once(server, 'listening');
+      return {
+        alive: () => server.listening,
+        stop: () =>
+          new Promise((resolve) => {
+            server.close(resolve);
+            server.closeAllConnections();
+          }),
+      };
+    },
+  });
+  t.after(() => workers.close());
+  const url = await listen(
+    t,
+    createLlamaBridge({ config: {}, version: 'test', store: { get: () => model }, workers }),
+  );
+  const prepare = () =>
+    ensureLanguageModelReady({
+      url,
+      model: model.name,
+      contextTokens: 32768,
+      acceleration: 'auto',
+    });
+  const cold = await prepare();
+  assert.equal(cold.cold, true);
+  assert.equal(cold.residentGpuBytes, 0);
+  assert.equal(conversationBudget({ ...cold, model: model.name }).firstTextTimeoutMs, 120000);
+  const warm = await prepare();
+  assert.equal(warm.cold, false);
+  assert.equal(warm.residentGpuBytes, 0);
+  await workers.use(model, 'chat', {}, AbortSignal.timeout(2000), () => {});
+  assert.equal(probed, 1);
+  assert.deepEqual(starts, [{ allowGpu: false, device: 'none' }]);
+});
+
 test('a native access violation during CPU startup tries the baseline runtime once', async (t) => {
   const attempts = [];
   const workers = new LlamaWorkers({
@@ -305,6 +512,35 @@ test('a native access violation during CPU startup tries the baseline runtime on
     { code: 'CAPRI_LLAMA_ACCESS_VIOLATION' },
   );
   assert.deepEqual(attempts, [false, true]);
+});
+
+test('Windows dependency failures are reported through model preparation with the loader error', async (t) => {
+  const model = { name: 'local:latest', files: [{ file: 'fixture' }] };
+  for (const exitCode of [3221225781, -1073741515]) {
+    const config = { contextTokens: 4096, keepAlive: 0, acceleration: 'cpu' };
+    const workers = new LlamaWorkers({
+      root: tmpdir(),
+      config,
+      start: () => ({ alive: () => false, exitCode: () => exitCode, stop: async () => {} }),
+    });
+    t.after(() => workers.close());
+    const url = await listen(
+      t,
+      createLlamaBridge({ config, version: 'test', store: { get: () => model }, workers }),
+    );
+    await assert.rejects(
+      ensureLanguageModelReady({
+        url,
+        model: model.name,
+        contextTokens: config.contextTokens,
+        acceleration: config.acceleration,
+      }),
+      (error) =>
+        error.code === 'CAPRI_MODEL_NOT_READY' &&
+        error.cause?.code === 'CAPRI_LLAMA_WINDOWS_DLL_MISSING' &&
+        /Windows library.*Capri Setup/.test(error.message),
+    );
+  }
 });
 
 test('a larger resident context is reused without a synthetic warmup request', async () => {
@@ -406,8 +642,13 @@ test('idle policy defaults to retaining models and can rearm or cancel resident 
   assert.equal(workers.keepAlive(undefined, 'chat'), 720);
   assert.equal(workers.keepAlive(undefined, 'embedding'), 720);
   assert.equal(workers.keepAlive(0, 'chat'), 0);
+  // Explicit leases issued by model loading must still follow later settings changes.
+  await workers.use(model, 'chat', { keep_alive: 720 }, AbortSignal.timeout(5000), () => {});
+  assert.ok(workers.slots.chat.timer);
   unloadIdle = false;
   await workers.refreshIdlePolicy();
+  assert.equal(workers.slots.chat.timer, undefined);
+  await workers.use(model, 'chat', { keep_alive: '5m' }, AbortSignal.timeout(5000), () => {});
   assert.equal(workers.slots.chat.timer, undefined);
   assert.equal(workers.list().length, 1);
 });
@@ -499,6 +740,31 @@ test('llama.cpp receives local image data and stable tool IDs without network im
   );
 });
 
+test('the bundled LFM3 models get their native sampling defaults without overriding request limits', () => {
+  const config = { generation: { temperature: 0.85, repeat_last_n: 512 } };
+  const messages = [{ role: 'user', content: 'Hi' }];
+  for (const name of ['lfm3:1.7b-qad', 'lfm3:1.7b', 'lfm3-vl:2b']) {
+    const model = { name };
+    const body = llamaChatBody({ messages, max_tokens: 128 }, { config, model, legacy: false });
+    assert.equal(body.temperature, 0.1);
+    assert.equal(body.top_k, 50);
+    assert.equal(body.top_p, 1);
+    assert.equal(body.min_p, 0);
+    assert.equal(body.repeat_penalty, 1.1);
+    assert.equal(body.max_tokens, 128);
+    const custom = llamaChatBody(
+      { messages, options: { temperature: 0, num_predict: 1 }, think: true },
+      { config, model, legacy: true },
+    );
+    assert.equal(custom.temperature, 0);
+    assert.equal(custom.max_tokens, 1);
+    assert.equal(custom.chat_template_kwargs.enable_thinking, true);
+  }
+  const qwen = llamaChatBody({ messages }, { config, model: { name: 'capri-qwen3.5:4b' } });
+  assert.equal(qwen.temperature, 0.85);
+  assert.equal(qwen.repeat_penalty, undefined);
+});
+
 test('compatibility stream preserves reasoning, completed tool arguments, and native counters', async (t) => {
   const native = await listen(
     t,
@@ -525,7 +791,12 @@ test('compatibility stream preserves reasoning, completed tool arguments, and na
               finish_reason: 'tool_calls',
             },
           ],
-          usage: { prompt_tokens: 42, completion_tokens: 12 },
+          usage: {
+            prompt_tokens: 42,
+            completion_tokens: 12,
+            prompt_tokens_details: { cached_tokens: 32 },
+          },
+          timings: { prompt_n: 10, cache_n: 32, prompt_ms: 2.5 },
         },
       ])
         res.write('data: ' + JSON.stringify(item) + '\n\n');
@@ -557,7 +828,106 @@ test('compatibility stream preserves reasoning, completed tool arguments, and na
   });
   assert.equal(items[2].done, true);
   assert.equal(items[2].prompt_eval_count, 42);
+  assert.equal(items[2].prompt_processed_count, 10);
+  assert.equal(items[2].prompt_eval_cached_count, 32);
+  assert.equal(items[2].prompt_eval_duration, 2500000);
   assert.equal((await post(url + '/api/chat', {}, { origin: 'https://example.org' })).status, 403);
+});
+
+test('LFM Gateway delivery never emits a draft that its final reasoning scrub would retract', async (t) => {
+  const native = await listen(
+    t,
+    createServer(async (req, res) => {
+      for await (const chunk of req) void chunk;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      for (const content of ['Discard this draft.', '</thi', 'nk>Final result.']) {
+        res.write('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n');
+      }
+      res.end('data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }),
+  );
+  const url = await listen(
+    t,
+    createLlamaBridge({
+      config: {},
+      version: 'test',
+      store: { get: (name) => ({ name }) },
+      workers: {
+        use: (_model, _role, _input, signal, run) => run({ url: native, token: 'fixture' }, signal),
+      },
+    }),
+  );
+  const result = await post(url + '/api/chat', {
+    model: 'lfm3:1.7b',
+    messages: [{ role: 'user', content: 'hello' }],
+    stream: true,
+  });
+  const items = (await result.text()).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(
+    items.map((item) => [item.message.content, item.done]),
+    [
+      ['Final result.', false],
+      ['', true],
+    ],
+  );
+});
+
+test('LFM typed reasoning and first visible text stay separate across delayed stream packets', async (t) => {
+  const finalPacket = Promise.withResolvers();
+  t.after(() => finalPacket.resolve());
+  const native = await listen(
+    t,
+    createServer(async (req, res) => {
+      for await (const chunk of req) void chunk;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const delta = (value) =>
+        res.write('data: ' + JSON.stringify({ choices: [{ delta: value }] }) + '\n\n');
+      delta({ reasoning_content: 'structured reasoning' });
+      delta({ content: '<think>unclosed until the last packet' });
+      await finalPacket.promise;
+      delta({ content: '</think>Only visible text.' });
+      res.end('data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }),
+  );
+  const bridge = await listen(
+    t,
+    createLlamaBridge({
+      config: {},
+      version: 'test',
+      store: { get: (name) => ({ name }) },
+      workers: {
+        use: (_model, _role, _input, signal, run) => run({ url: native, token: 'fixture' }, signal),
+      },
+    }),
+  );
+  const result = await post(bridge + '/api/chat', {
+    model: 'lfm3:1.7b',
+    messages: [{ role: 'user', content: 'hello' }],
+    stream: true,
+  });
+  const reader = result.body.pipeThrough(new TextDecoderStream()).getReader();
+  const first = await reader.read();
+  const [detail] = first.value.trim().split('\n').map(JSON.parse);
+  assert.equal(detail.message.content, '');
+  assert.equal(detail.message.thinking, 'structured reasoning');
+  finalPacket.resolve();
+  let rest = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    rest += value;
+  }
+  assert.deepEqual(
+    rest
+      .trim()
+      .split('\n')
+      .map(JSON.parse)
+      .map((packet) => [packet.message.content, packet.done]),
+    [
+      ['Only visible text.', false],
+      ['', true],
+    ],
+  );
 });
 
 test('saved CUDA and HIP choices migrate only to an unambiguous matching Vulkan GPU', () => {
@@ -565,4 +935,134 @@ test('saved CUDA and HIP choices migrate only to an unambiguous matching Vulkan 
   const gpu = modelDevice('vulkan', 0, old.name);
   assert.equal(migrateLanguageDevice(old.id, [gpu]).at(-1).ordinal, 0);
   assert.equal(migrateLanguageDevice(old.id, [gpu, modelDevice('vulkan', 1, old.name)]).length, 2);
+});
+
+test('a completed HTTP response is not a client abort', async (t) => {
+  const native = await listen(t, createServer((_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: 'Done' }, finish_reason: 'stop' }] }));
+  }));
+  let requestSignal;
+  const server = createLlamaBridge({
+    config: {},
+    version: 'test',
+    store: { get: (name) => ({ name }) },
+    workers: {
+      use: (_model, _role, _input, signal, run) => {
+        requestSignal = signal;
+        return run({ url: native, token: 'fixture' }, signal);
+      },
+    },
+  });
+  const closed = Promise.withResolvers();
+  server.once('request', (_req, res) => res.once('close', closed.resolve));
+  const bridge = await listen(t, server);
+  const result = await post(bridge + '/api/chat', {
+    model: 'qwen3.5:2b',
+    messages: [{ role: 'user', content: 'hello' }],
+    stream: false,
+  });
+  assert.equal((await result.json()).message.content, 'Done');
+  await closed.promise;
+  assert.equal(requestSignal.aborted, false);
+});
+
+test('an abandoned request releases an unverifiable runner while finished and failed requests keep it', async (t) => {
+  const stopped = [];
+  const workers = new LlamaWorkers({
+    root: tmpdir(), config: { keepAlive: 300 }, onStop: (record) => stopped.push(record),
+  });
+  t.after(() => workers.close());
+  let stops = 0;
+  workers.open = async (model, _role, options) => ({
+    model,
+    ...options,
+    process: { alive: () => true, stop: async () => stops++ },
+    dispose() {},
+  });
+  const model = { name: 'local:latest' };
+  await workers.use(model, 'chat', {}, AbortSignal.timeout(3000), () => {});
+  await assert.rejects(
+    workers.use(model, 'chat', {}, AbortSignal.timeout(3000), () => {
+      throw new Error('upstream failed');
+    }),
+    /upstream failed/,
+  );
+  assert.equal(stops, 0, 'a failure that the client did not abandon keeps the warm runner');
+  const client = new AbortController();
+  await assert.rejects(
+    workers.use(model, 'chat', {}, client.signal, async (_worker, active) => {
+      client.abort();
+      active.throwIfAborted();
+    }),
+  );
+  assert.equal(stops, 1);
+  assert.equal(workers.list().length, 0);
+  assert.deepEqual(stopped, [{ role: 'chat', reason: 'cancelled-busy', exitCode: undefined }]);
+});
+
+test('a cancelled stream retains its worker after the native slot becomes idle', async (t) => {
+  let probes = 0;
+  let starts = 0;
+  let stops = 0;
+  const native = await listen(t, createServer((req, res) => {
+    assert.equal(req.url, '/slots?fail_on_no_slot=1');
+    assert.equal(req.headers.authorization, 'Bearer fixture');
+    if (++probes === 1) res.writeHead(503).end();
+    else res.writeHead(200).end('[{"is_processing":false}]');
+  }));
+  const workers = new LlamaWorkers({ root: tmpdir(), config: { keepAlive: -1 } });
+  t.after(() => workers.close());
+  workers.open = async (model, _role, options) => {
+    starts++;
+    return {
+      model, ...options, url: native, token: 'fixture',
+      process: { alive: () => true, stop: async () => stops++ },
+      dispose() {},
+    };
+  };
+  const model = { name: 'local:latest' };
+  const client = new AbortController();
+  const cancelled = workers.use(model, 'chat', {}, client.signal, (_worker, active) => {
+    client.abort();
+    active.throwIfAborted();
+  });
+  const followUp = workers.use(model, 'chat', {}, AbortSignal.timeout(3000), () => {
+    assert.equal(probes, 3, 'the slot recovered before the next request entered');
+  });
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  await followUp;
+  assert.equal(starts, 1);
+  assert.equal(stops, 0);
+
+  await workers.unload(model.name);
+  assert.equal(stops, 1, 'explicit unloading remains available');
+});
+
+test('a native slot that remains busy after cancellation can be replaced before queued work', async (t) => {
+  const native = await listen(t, createServer((_req, res) => res.writeHead(503).end()));
+  let starts = 0;
+  let stops = 0;
+  const workers = new LlamaWorkers({ root: tmpdir(), config: { keepAlive: -1 } });
+  t.after(() => workers.close());
+  workers.open = async (model, _role, options) => {
+    starts++;
+    return {
+      model, ...options, url: native, token: 'fixture',
+      process: { alive: () => true, stop: async () => stops++ },
+      dispose() {},
+    };
+  };
+  const model = { name: 'local:latest' };
+  const client = new AbortController();
+  const cancelled = workers.use(model, 'chat', {}, client.signal, (_worker, active) => {
+    client.abort();
+    active.throwIfAborted();
+  });
+  const followUp = workers.use(model, 'chat', {}, AbortSignal.timeout(6000), () => {
+    assert.equal(starts, 2);
+    assert.equal(stops, 1);
+  });
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  await followUp;
 });

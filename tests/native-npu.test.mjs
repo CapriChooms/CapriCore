@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -201,6 +202,93 @@ test('the selected idle timeout releases a resident NPU model and disabling it c
   t.mock.timers.tick(1);
   assert.equal(native.resident, false);
   assert.equal(native.loaded, null);
+});
+
+function isolatedWorker(options) {
+  const children = [];
+  const worker = new NpuWorker({
+    root: path.resolve('.'),
+    python: process.execPath,
+    ...options,
+    spawnImpl() {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stdout.setEncoding = () => {};
+      child.stdin = new EventEmitter();
+      child.stdin.write = (line) => {
+        child.request = JSON.parse(line);
+      };
+      child.packet = (packet) => child.stdout.emit('data', JSON.stringify(packet) + '\n');
+      child.kill = () => {
+        child.killed = true;
+      };
+      children.push(child);
+      return child;
+    },
+  });
+  return { worker, children };
+}
+
+test('cancelled worker events cannot interrupt or supply data to its replacement', async () => {
+  const { worker, children } = isolatedWorker();
+  try {
+    const controller = new AbortController();
+    const first = worker.request('generate', {}, { signal: controller.signal });
+    const cancelled = assert.rejects(first, { name: 'AbortError' });
+    await new Promise(setImmediate);
+    controller.abort();
+    await cancelled;
+    assert.equal(children[0].killed, true);
+
+    const deltas = [];
+    const second = worker.request('generate', {}, { delta: (text) => deltas.push(text) });
+    await new Promise(setImmediate);
+    const [old, current] = children;
+    old.packet({ id: current.request.id, type: 'delta', text: 'stale' });
+    old.stdout.emit('data', '{late malformed packet}\n');
+    old.stdin.emit('error', new Error('late write error'));
+    old.emit('error', new Error('late spawn error'));
+    old.emit('exit', 1);
+    assert.equal(current.killed, undefined);
+    current.packet({ id: current.request.id, type: 'delta', text: 'current' });
+    current.packet({ id: current.request.id, type: 'result', ok: true, data: 'done' });
+    assert.equal(await second, 'done');
+    assert.deepEqual(deltas, ['current']);
+  } finally {
+    worker.stop();
+  }
+});
+
+test('NPU silence is bounded and matching heartbeats do not extend the absolute timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { worker, children } = isolatedWorker({ silenceTimeoutMs: 100 });
+  try {
+    const first = assert.rejects(worker.request('load', {}, { timeoutMs: 250 }), {
+      code: 'CAPRI_NPU_TIMEOUT',
+    });
+    await new Promise(setImmediate);
+    const child = children[0];
+    for (let i = 0; i < 3; ++i) {
+      t.mock.timers.tick(80);
+      child.packet({ id: child.request.id, type: 'heartbeat' });
+      assert.equal(child.killed, undefined);
+    }
+    t.mock.timers.tick(10);
+    await first;
+    assert.equal(child.killed, true);
+
+    const second = assert.rejects(worker.request('load', {}, { timeoutMs: 250 }), {
+      code: 'CAPRI_NPU_TIMEOUT',
+    });
+    await new Promise(setImmediate);
+    t.mock.timers.tick(80);
+    children[1].packet({ id: child.request.id, type: 'heartbeat' });
+    t.mock.timers.tick(20);
+    await second;
+    assert.equal(children[1].killed, true);
+  } finally {
+    worker.stop();
+  }
 });
 
 test('real worker returns a safe missing-runtime error without SDK paths or prompts', async (t) => {

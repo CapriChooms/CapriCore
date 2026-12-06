@@ -10,6 +10,7 @@ import {
   speechLanguageMismatch,
 } from './renderer/speech-text.mjs';
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
+import { DEFAULT_REPLY_CACHE_SIZE, VoiceReplyCache } from './voice-reply-cache.mjs';
 export { SentenceBuffer, spokenText, MAX_SPEECH_SENTENCE } from './renderer/speech-text.mjs';
 
 const VOICE_LANGUAGE_MISMATCH = 'CAPRI_VOICE_LANGUAGE_MISMATCH';
@@ -22,6 +23,9 @@ const MAX_VOICE_SEGMENTS = 100;
 const MAX_SPLIT_SPEECH_LENGTH = 480;
 const MIN_SPEECH_RETRY_LENGTH = 160;
 const maxPcmBytes = 24000 * 4 * 45;
+const MAX_BUFFERED_TEXT = 65536;
+const MAX_BUFFERED_PCM_BYTES = 16 * 1024 ** 2;
+const BUFFERED_SYNTHESIS_TIMEOUT_MS = 180000;
 const voiceFailureCodes = new Set([
   VOICE_LANGUAGE_MISMATCH,
   VOICE_SPEECH_LIMIT,
@@ -29,6 +33,22 @@ const voiceFailureCodes = new Set([
   'CAPRI_VOICE_MODEL_MISSING',
   'CAPRI_VOICE_INFERENCE_FAILED',
 ]);
+
+function localVoiceMetrics(headers) {
+  const voiceDevice = headers.get('x-voice-device');
+  if (!voiceDevice || !/^(?:cpu|cuda:\d{1,2})$/u.test(voiceDevice)) return {};
+  const metrics = { voiceDevice };
+  if (voiceDevice === 'cpu') return metrics;
+  for (const [field, header] of [
+    ['voiceGpuAllocatedMiB', 'x-voice-gpu-allocated-mib'],
+    ['voiceGpuReservedMiB', 'x-voice-gpu-reserved-mib'],
+    ['voiceGpuPeakReservedMiB', 'x-voice-gpu-peak-reserved-mib'],
+  ]) {
+    const raw = headers.get(header);
+    if (raw && /^\d{1,7}(?:\.\d)?$/u.test(raw)) metrics[field] = Number(raw);
+  }
+  return metrics;
+}
 
 function splitSpeech(text, limit, capacity) {
   const parts = [];
@@ -47,6 +67,33 @@ function splitSpeech(text, limit, capacity) {
   if (parts.length >= capacity) return null;
   parts.push(text);
   return parts;
+}
+
+function bufferedSpeech(text, language) {
+  // Keep each utterance within the native engine's generation budget. A
+  // short reply normally fits in one call, which also saves a model reload.
+  const limit = language === 'zh' ? 100 : 400;
+  const groups = [];
+  let pending = '';
+  for (const sentence of new SentenceBuffer().push(text, true)) {
+    const parts = splitSpeech(sentence, limit, MAX_VOICE_SEGMENTS);
+    if (!parts) return null;
+    for (const part of parts) {
+      if (!pending) pending = part;
+      else if (
+        pending.length + part.length + 1 <= limit &&
+        speechLanguageMismatch(pending, language) === speechLanguageMismatch(part, language)
+      )
+        pending += ' ' + part;
+      else {
+        groups.push(pending);
+        if (groups.length >= MAX_VOICE_SEGMENTS) return null;
+        pending = part;
+      }
+    }
+  }
+  if (pending) groups.push(pending);
+  return groups;
 }
 
 async function voiceHttpFailure(response) {
@@ -105,7 +152,7 @@ async function readVoicePcm(response) {
   return unpacked;
 }
 
-/** Turn-scoped sentence queue. Text replies never wait for synthesis. */
+/** Turn-scoped speech generation and delivery. */
 export class VoiceService {
   constructor({
     url,
@@ -117,26 +164,43 @@ export class VoiceService {
     external,
     native,
     ensureReady,
+    deliveryMode = () => 'stream',
+    replyCacheSize = DEFAULT_REPLY_CACHE_SIZE,
+    recentReplyIds,
   }) {
     const endpoint = new URL(url);
     if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1')
       throw new Error('Voice service must use loopback');
-    Object.assign(this, { url, headers, emit, fetchImpl, enabled, external, native, ensureReady });
+    Object.assign(this, {
+      url,
+      headers,
+      emit,
+      fetchImpl,
+      enabled,
+      external,
+      native,
+      ensureReady,
+      deliveryMode,
+    });
     this.turn = null;
     this.ready = false;
     this.idle = false;
     this.running = false;
     this.language = language;
     this.error = null;
+    this.replyCache = new VoiceReplyCache(replyCacheSize);
+    this.recentReplyIds = recentReplyIds;
   }
   snapshot() {
     return {
       enabled: this.enabled,
       ready: this.ready && this.language !== 'off',
+      ...(this.ready && this.computeDevice && { computeDevice: this.computeDevice }),
       ...(this.idle && { idle: true }),
       language: this.language,
       error: this.error,
       source: this.external?.config.enabled ? 'api' : 'local',
+      replyCacheSize: this.replyCache.limit,
     };
   }
   diagnostics() {
@@ -168,7 +232,9 @@ export class VoiceService {
       throw new Error('Unsupported voice language');
     if (language !== this.language) {
       this.cancel();
+      this.replyCache.clear();
       this.prepareController?.abort();
+      this.computeDevice = null;
     }
     this.language = language;
     this.emit({ type: 'voice.settings', ...this.snapshot() });
@@ -211,8 +277,12 @@ export class VoiceService {
             : `Could not prepare the selected voice model: HTTP ${response.status}`,
         );
       }
-      await response.body?.cancel();
-      if (this.prepareController === controller && this.language === language) this.setReady(true);
+      const prepared = await response.json?.().catch(() => null);
+      if (this.prepareController === controller && this.language === language) {
+        const computeDevice = /^(?:cpu|cuda:\d{1,2})$/.test(prepared?.computeDevice)
+          ? prepared.computeDevice : null;
+        this.setReady(true, { computeDevice });
+      }
     } catch (error) {
       if (this.prepareController === controller && !controller.signal.aborted) {
         this.recordFailure(error, 'prepare');
@@ -233,8 +303,9 @@ export class VoiceService {
       if (this.prepareController === controller) this.prepareController = null;
     }
   }
-  setReady(value, { idle = false } = {}) {
+  setReady(value, { idle = false, computeDevice = null } = {}) {
     this.ready = value;
+    this.computeDevice = value ? computeDevice : null;
     this.idle = !value && idle;
     if (value) this.lastFailure = null;
     this.error = null;
@@ -290,15 +361,33 @@ export class VoiceService {
       this.emit({ type: 'voice.cancelled', turnId: turn.id });
     }
   }
+  pruneReplyCache() {
+    this.replyCache.prune(this.recentReplyIds?.(this.replyCache.limit));
+  }
+  clearReplyCache() {
+    this.replyCache.clear();
+    if (this.turn) this.turn.cache = null;
+  }
+  setReplyCacheSize(count) {
+    this.replyCache.setLimit(count);
+    if (!count && this.turn) this.turn.cache = null;
+    this.pruneReplyCache();
+  }
   beginTurn(turnId, preview = false) {
     this.cancel();
     if (this.error && !this.ready) return;
     if ((this.enabled || preview) && this.language !== 'off') {
+      const external = this.external?.config.enabled === true;
+      const native = external ? null : this.native?.(this.language);
+      const mode = !preview && native ? this.deliveryMode(native) : 'stream';
+      const batch = mode === 'buffered' || mode === 'synchronized';
       const turn = (this.turn = {
         id: turnId,
         language: this.language,
-        external: this.external?.config.enabled === true,
-        native: this.external?.config.enabled ? null : this.native?.(this.language),
+        external,
+        native,
+        deliveryMode: batch ? mode : 'stream',
+        ...(batch && { batch: { text: '', bytes: 0, packets: [], deadline: null } }),
         controller: new AbortController(),
         buffer: new SentenceBuffer(),
         queue: [],
@@ -308,6 +397,7 @@ export class VoiceService {
         segments: 0,
         started: performance.now(),
         timing: currentResponseTiming(),
+        cache: !preview && this.replyCache.limit ? { bytes: 0, packets: [] } : null,
       });
       if (!this.ready && this.ensureReady) {
         // Start beside text generation and give the renderer the turn before a
@@ -330,12 +420,42 @@ export class VoiceService {
       }
     }
   }
-  preview(turnId, text) {
+  preview(turnId, text, replyId) {
     if (!this.ready || this.language === 'off')
       throw new Error('No spoken voice is selected for this language.');
     this.beginTurn(turnId, true);
+    if (replyId && this.turn) {
+      this.turn.replay = true;
+      if (this.replyCache.limit) this.turn.cache = { bytes: 0, packets: [] };
+    }
     this.onChat({ type: 'turn.delta', turnId, text });
-    this.onChat({ type: 'turn.completed', turnId });
+    this.onChat({
+      type: 'turn.completed',
+      turnId,
+      ...(replyId && { replyId }),
+    });
+  }
+  hasCachedReply(id) {
+    this.pruneReplyCache();
+    return Boolean(this.replyCache.get(id));
+  }
+  replayCachedReply(turnId, id) {
+    this.pruneReplyCache();
+    const packets = this.replyCache.get(id);
+    if (!packets) return false;
+    this.cancel();
+    this.turn = {
+      id: turnId,
+      replyId: id,
+      controller: new AbortController(),
+      queue: [],
+      final: true,
+      generated: true,
+    };
+    for (const [sequence, packet] of packets.entries())
+      this.emit({ type: 'voice.audio', turnId, sequence, ...packet });
+    this.emit({ type: 'voice.generated', turnId, replay: true });
+    return true;
   }
   onChat(event) {
     if (event.type === 'turn.started') {
@@ -349,6 +469,7 @@ export class VoiceService {
     }
     if (event.type === 'turn.preface') {
       if (
+        turn.deliveryMode !== 'stream' ||
         turn.preface ||
         turn.segments >= MAX_VOICE_SEGMENTS ||
         typeof event.text !== 'string' ||
@@ -357,17 +478,41 @@ export class VoiceService {
       )
         return;
       turn.preface = true;
-      turn.queue.push({ text: event.text, canSplit: true });
+      turn.queue.push({ text: event.text, canSplit: true, preface: true });
       turn.segments++;
       this.pump().catch(() => {});
       return;
     }
     if (event.type === 'turn.delta' || event.type === 'turn.completed') {
+      if (turn.final && turn.deliveryMode !== 'stream') return;
       if (event.text && !turn.textReceived) {
         turn.textReceived = true;
         if (turn.timing) markResponseTiming('voice_text', {}, { turn: turn.timing });
       }
       turn.final = event.type === 'turn.completed';
+      if (turn.final) turn.replyId = event.replyId;
+      if (turn.batch) {
+        const text = event.text || '';
+        if (turn.batch.text.length + text.length <= MAX_BUFFERED_TEXT) {
+          turn.batch.text += text;
+          if (!turn.final) return;
+          const parts = bufferedSpeech(turn.batch.text, turn.language);
+          if (parts) {
+            turn.batch.text = '';
+            turn.segments = parts.length;
+            turn.queue.push(...parts.map((part) => ({ text: part, canSplit: true })));
+            this.pump().catch(() => {});
+            return;
+          }
+        }
+        this.cancel();
+        this.emit({
+          type: 'voice.warning',
+          turnId: turn.id,
+          message: 'This reply is too long to read aloud.',
+        });
+        return;
+      }
       const parts = turn.buffer.push(event.text || '', turn.final);
       if (turn.external && parts.some((text) => text.length > MAX_SPEECH_SENTENCE)) {
         this.cancel();
@@ -421,10 +566,31 @@ export class VoiceService {
         const turn = this.turn;
         const segment = turn.queue.shift();
         if (!segment) {
-          if (turn.final) this.emit({ type: 'voice.generated', turnId: turn.id });
+          if (turn.final && !turn.generated) {
+            turn.generated = true;
+            const batch = turn.batch;
+            turn.batch = null;
+            for (const packet of batch?.packets ?? []) {
+              if (this.turn !== turn) break;
+              this.emit(packet);
+            }
+            if (this.turn !== turn) continue;
+            if (turn.replyId && turn.cache && !turn.languageWarning && !turn.skippedSentence)
+              this.replyCache.remember(
+                turn.replyId,
+                turn.cache,
+                this.recentReplyIds?.(this.replyCache.limit),
+              );
+            turn.cache = null;
+            this.emit({
+              type: 'voice.generated',
+              turnId: turn.id,
+              ...(turn.replay && { replay: true }),
+            });
+          }
           break;
         }
-        const { text, canSplit } = segment;
+        const { text, canSplit, preface } = segment;
         if (!turn.external && speechLanguageMismatch(text, turn.language)) {
           if (!turn.languageWarning) {
             turn.languageWarning = true;
@@ -449,7 +615,13 @@ export class VoiceService {
           if (turn.external) {
             response = await this.external.synthesize({ text, signal: turn.controller.signal });
           } else if (turn.native) {
-            response = await turn.native.synthesize({ text, signal: turn.controller.signal });
+            const signal = turn.batch
+              ? AbortSignal.any([
+                  turn.controller.signal,
+                  (turn.batch.deadline ??= AbortSignal.timeout(BUFFERED_SYNTHESIS_TIMEOUT_MS)),
+                ])
+              : turn.controller.signal;
+            response = await turn.native.synthesize({ text, signal });
           } else {
             const signal = AbortSignal.any([turn.controller.signal, AbortSignal.timeout(90000)]);
             do {
@@ -483,6 +655,7 @@ export class VoiceService {
                 requestMs: Date.now() - started,
                 tokenMs: Number(response.headers.get('x-t3-ms')),
                 decoderMs: Number(response.headers.get('x-decoder-ms')),
+                ...(!turn.external && !turn.native && localVoiceMetrics(response.headers)),
               },
               { turn: turn.timing },
             );
@@ -495,14 +668,27 @@ export class VoiceService {
             tokenMs: Number(response.headers.get('x-t3-ms')),
             decoderMs: Number(response.headers.get('x-decoder-ms')),
           });
-          this.emit({
+          const packet = { text, sampleRate: 24000, pcm };
+          if (!preface) this.replyCache.collect(turn, packet);
+          const event = {
             type: 'voice.audio',
             turnId: turn.id,
             sequence: turn.sequence++,
-            text,
-            sampleRate: 24000,
-            pcm,
-          });
+            ...packet,
+          };
+          if (turn.batch) {
+            turn.batch.bytes += pcm.byteLength;
+            if (turn.batch.bytes > MAX_BUFFERED_PCM_BYTES) {
+              this.cancel();
+              this.emit({
+                type: 'voice.warning',
+                turnId: turn.id,
+                message: 'This reply is too long to read aloud.',
+              });
+              continue;
+            }
+            turn.batch.packets.push(event);
+          } else this.emit(event);
         } catch (error) {
           if (this.turn === turn && !turn.controller.signal.aborted) {
             if (
@@ -520,7 +706,9 @@ export class VoiceService {
               if (chunks) {
                 turn.requestId = null;
                 turn.segments += chunks.length - 1;
-                turn.queue.unshift(...chunks.map((chunk) => ({ text: chunk, canSplit: false })));
+                turn.queue.unshift(
+                  ...chunks.map((chunk) => ({ text: chunk, canSplit: false, preface })),
+                );
                 continue;
               }
             }
@@ -528,6 +716,7 @@ export class VoiceService {
               !turn.external && error.cause?.name === 'TimeoutError' ? error.cause : error;
             this.recordFailure(failure, 'synthesize');
             if (
+              !turn.batch &&
               !turn.external &&
               (failure.name === 'TimeoutError' || error.code === VOICE_SPEECH_LIMIT)
             ) {

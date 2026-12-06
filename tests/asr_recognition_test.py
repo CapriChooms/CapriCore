@@ -57,7 +57,8 @@ class RecognitionTests(unittest.TestCase):
             threading.Event().wait(.01)
         self.assertIsNone(queue.recognizer)
         session = SimpleNamespace(lock=threading.Lock(), alive=True, utterance=1, revision=0,
-                                  attention=True, deliver=lambda *_: delivered.set(), stop=lambda: None)
+                                  attention=True, wake_character='capri',
+                                  deliver=lambda *_: delivered.set(), stop=lambda: None)
         self.assertTrue(queue.submit(session, ('final', 1, 0, np.ones(16))))
         self.assertTrue(decoding.wait(1))
         threading.Event().wait(.04)
@@ -114,6 +115,27 @@ class RecognitionTests(unittest.TestCase):
         for bad in ([np.nan], [np.inf], np.zeros(3201), np.zeros((2, 10))):
             with self.assertRaises(ValueError):
                 session.accept(bad)
+
+    def test_pre_roll_keeps_a_quiet_address_without_repeating_the_previous_utterance(self):
+        captured = []
+
+        def transcribe(pcm):
+            captured.append(pcm.copy())
+            return 'Complete.'
+
+        session, vad, queue, _ = self.fixture(transcribe)
+        for _ in range(4):
+            session.accept(np.zeros(1600, dtype=np.float32))
+        session.accept(np.full(1600, .03, dtype=np.float32))
+        self.endpoint(session, vad, start=14400, value=.1)
+        queue.executor.submit(lambda: None).result(timeout=1)
+        np.testing.assert_array_equal(captured[0][4800:6400], np.full(1600, .03, dtype=np.float32))
+
+        self.endpoint(session, vad, start=20800, value=.2)
+        queue.executor.submit(lambda: None).result(timeout=1)
+        self.assertEqual(len(captured), 2)
+        self.assertFalse(np.any(np.isclose(captured[1], .1)))
+        np.testing.assert_array_equal(captured[1][3200:6400], np.full(3200, .2, dtype=np.float32))
 
     def test_pause_changes_wait_for_current_phrase_and_rebase_sample_positions(self):
         session, vad, queue, events = self.fixture(lambda pcm: 'A complete phrase.')

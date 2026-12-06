@@ -1540,15 +1540,22 @@ export class InferenceApi {
         });
         const message = publicApiError(error, this.lastFailure);
         if (!res.headersSent)
-          res.writeHead(httpStatus, { 'content-type': 'application/json' }).end(
-            JSON.stringify({
-              error: {
-                message,
-                ...(unsupportedImages ? { code: 'model_images_unsupported' } : {}),
-                ...(!unsupportedImages ? { code: this.lastFailure.code } : {}),
-              },
-            }),
-          );
+          res
+            .writeHead(httpStatus, {
+              'content-type': 'application/json',
+              ...(this.lastFailure.code === 'CAPRI_API_NETWORK_ERROR' && {
+                'x-capri-api-error': 'CAPRI_API_NETWORK_ERROR',
+              }),
+            })
+            .end(
+              JSON.stringify({
+                error: {
+                  message,
+                  ...(unsupportedImages ? { code: 'model_images_unsupported' } : {}),
+                  ...(!unsupportedImages ? { code: this.lastFailure.code } : {}),
+                },
+              }),
+            );
         else res.destroy();
       } finally {
         clearTimeout(timeout);

@@ -86,7 +86,13 @@ function numeric(value) {
   value = scalar(value);
   return {
     result: math.format(value, { notation: 'auto', precision: 50 }),
-    displayResult: math.format(value, { notation: 'auto', precision: 16 }),
+    // Show whole numbers in full up to the range people read digit by digit.
+    displayResult: math.format(value, {
+      notation: 'auto',
+      precision: 16,
+      lowerExp: -7,
+      upperExp: 21,
+    }),
     precisionDigits: 50,
   };
 }

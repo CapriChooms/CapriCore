@@ -7,6 +7,8 @@ export const WINDOWS_AUDIO_SAMPLE_RATE = 16000;
 export const WINDOWS_AUDIO_PACKET_BYTES =
   (WINDOWS_AUDIO_SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT) / 10;
 const captureMarker = Buffer.from('CAPRI-AUDIO-1\n');
+const timedCaptureMarker = Buffer.from('CAPRI-AUDIO-2\n');
+const captureTimestampBytes = Float64Array.BYTES_PER_ELEMENT;
 const listFailure = 'Audio devices could not be listed.';
 const startFailure = 'The selected audio source could not start.';
 const captureFailure = 'The selected audio source disconnected.';
@@ -65,7 +67,7 @@ export class WindowsAudioEndpoints {
     }
   }
 
-  async capture(id, { onPacket, onError = () => {}, signal } = {}) {
+  async capture(id, { onPacket, onError = () => {}, signal, includeTimestamp = false } = {}) {
     if (
       this.platform !== 'win32' ||
       !validWindowsAudioEndpointId(id) ||
@@ -77,7 +79,7 @@ export class WindowsAudioEndpoints {
     try {
       const executable = await this.prepare(this.root, 'audio-endpoints');
       signal?.throwIfAborted();
-      child = this.spawnProcess(executable, ['capture', id], {
+      child = this.spawnProcess(executable, [includeTimestamp ? 'capture-timed' : 'capture', id], {
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'ignore'],
       });
@@ -89,7 +91,9 @@ export class WindowsAudioEndpoints {
     const opened = Promise.withResolvers();
     let ready = false;
     let finished = false;
-    let pending = Buffer.allocUnsafe(captureMarker.length);
+    const marker = includeTimestamp ? timedCaptureMarker : captureMarker;
+    const packetBytes = WINDOWS_AUDIO_PACKET_BYTES + (includeTimestamp ? captureTimestampBytes : 0);
+    let pending = Buffer.allocUnsafe(marker.length);
     let used = 0;
     let forceStop;
     const finish = (error) => {
@@ -114,17 +118,17 @@ export class WindowsAudioEndpoints {
     });
     child.stdout.on('error', ended);
     child.stdout.on('data', (chunk) => {
-      for (let offset = 0; !finished && offset < chunk.length; ) {
+      for (let offset = 0; !finished && offset < chunk.length;) {
         const copy = Math.min(chunk.length - offset, pending.length - used);
         chunk.copy(pending, used, offset, offset + copy);
         offset += copy;
         used += copy;
         if (used !== pending.length) continue;
         const packet = pending;
-        pending = Buffer.allocUnsafe(WINDOWS_AUDIO_PACKET_BYTES);
+        pending = Buffer.allocUnsafe(packetBytes);
         used = 0;
         if (!ready) {
-          if (!packet.equals(captureMarker)) {
+          if (!packet.equals(marker)) {
             finish(new Error(startFailure));
             return;
           }
@@ -133,7 +137,13 @@ export class WindowsAudioEndpoints {
           opened.resolve({ stop });
         } else {
           try {
-            onPacket(packet);
+            if (includeTimestamp) {
+              const time = packet.readDoubleLE(0);
+              const capturedAt = Number.isFinite(time) && time > 0 ? time : undefined;
+              onPacket(packet.subarray(captureTimestampBytes), capturedAt);
+            } else {
+              onPacket(packet);
+            }
           } catch {
             finish(new Error(captureFailure));
           }

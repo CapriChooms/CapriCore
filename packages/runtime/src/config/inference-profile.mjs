@@ -12,8 +12,7 @@ export function applyInferenceProfile(config, rt, local) {
       config.agents.defaults.imageModel = 'ollama/' + local.model;
       const entry = config.agents.entries?.[local.agentId];
       if (entry?.model) delete entry.model;
-      if (providers['capri-api']?.models?.some((model) => model.params?.capriLoopbackContext))
-        applyLocalContextPolicy(config, local.contextTokens);
+      applyLocalContextPolicy(config, local.contextTokens);
     }
     delete providers['capri-api'];
     return config;
@@ -48,10 +47,7 @@ export function applyInferenceProfile(config, rt, local) {
   config.agents.defaults.model = { primary: 'capri-api/' + rt.remote.model, fallbacks: [] };
   config.agents.defaults.imageModel = 'capri-api/' + rt.remote.model;
   config.agents.defaults.thinkingDefault = 'off';
-  const compaction = applyLocalContextPolicy(config, rt.remote.contextTokens);
-  // A file's byte count is unrelated to the external model's token usage.
-  // Retain the rendered-prompt preflight and safeguard for genuine pressure.
-  if (loopback) compaction.maxActiveTranscriptBytes = 0;
+  applyLocalContextPolicy(config, rt.remote.contextTokens, { useTranscriptByteLimit: !loopback });
   const entry = config.agents.entries?.[local.agentId];
   if (entry?.model) delete entry.model;
   return config;

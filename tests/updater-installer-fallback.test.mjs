@@ -269,3 +269,29 @@ test('an installer spawn failure leaves Capri running and the verified fallback 
     f.service.close();
   }
 });
+
+test('a managed full-installer update supplies its existing installation without new CLI arguments', async () => {
+  const f = fixture({
+    launch: () => {
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      setImmediate(() => child.emit('spawn'));
+      return child;
+    },
+  });
+  try {
+    await f.service.check();
+    assert.equal((await f.service.prepare()).installerRequired, true);
+    assert.equal(
+      await f.service.install({ parentPid: process.pid, language: 'en', shutdown: f.shutdown }),
+      true,
+    );
+    assert.equal(f.state.launches.length, 1);
+    const [, argumentsList, settings] = f.state.launches[0];
+    assert.deepEqual(argumentsList, [], 'older Setup executables reject additional arguments');
+    assert.equal(settings.env?.CAPRI_SETUP_UPDATE_TARGET, f.installRoot);
+    assert.equal(f.state.shutdowns, 1);
+    f.unchanged();
+  } finally {
+    f.service.close();
+  }
+});

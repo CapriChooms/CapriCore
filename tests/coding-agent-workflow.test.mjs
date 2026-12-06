@@ -202,6 +202,72 @@ test('coding uses project navigation or a reported capability absence on a read-
   assert.equal(result.blocked, false);
 });
 
+test('a completed coding task carries out the exact final editor request after approved tests', async () => {
+  const { service, workspace } = fixture();
+  const file = 'units/behaviour.cjs';
+  mkdirSync(path.join(workspace, 'units'));
+  writeFileSync(path.join(workspace, file), 'module.exports = () => 1;\n');
+  writeFileSync(
+    path.join(workspace, 'check.cjs'),
+    "require('node:assert/strict').equal(require('./units/behaviour.cjs')(), 2);\n",
+  );
+  service.save({
+    ...service.config,
+    editor: { kind: 'notepad++', executable: process.execPath },
+    tasks: [{ id: 'Unit tests', executable: process.execPath, args: ['check.cjs'] }],
+  });
+  const opened = [];
+  service.launchEditor = async (args) => opened.push(args);
+  const agent = planner(service, [
+    { action: 'open', path: file, line: 2, column: 3 },
+    { action: 'read', path: file },
+    { action: 'edit', path: file, text: 'module.exports = () => 2;\n' },
+    { action: 'done' },
+    (context) => {
+      assert.equal(opened.length, 1, 'A done action cannot skip approved tests or open early.');
+      assert.match(context.recentActions.at(-1).result.error, /not verified/u);
+      return { action: 'run_task', task: 'Unit tests' };
+    },
+    { action: 'done' },
+  ]);
+  const result = await agent.run(
+    'Fix the return value and run Unit tests, then open `units/behaviour.cjs` at line 2, column 3 in the selected editor. Complete all requested steps.',
+  );
+  assert.equal(result.blocked, false);
+  assert.equal(result.verified, true);
+  assert.deepEqual(result.editorLocation, { path: file, line: 2, column: 3 });
+  assert.deepEqual(opened, [
+    ['-n2', '-c3', path.join(workspace, file)],
+    ['-n2', '-c3', path.join(workspace, file)],
+  ]);
+});
+
+test('editor completion requires a receipt and does not infer a command from a quote', async () => {
+  const { service, workspace } = fixture();
+  const file = 'guide draft.md';
+  writeFileSync(path.join(workspace, file), '# Guide');
+  let attempts = 0;
+  const execute = service.execute.bind(service);
+  service.execute = async (args, signal) => {
+    if (args.action !== 'open') return execute(args, signal);
+    attempts++;
+    assert.deepEqual(args, { action: 'open', path: file, line: 3 });
+    return { opened: false };
+  };
+  const quoted = await planner(service, [{ action: 'done' }]).run(
+    'Explain the example «then open guide.md at line 3 in the editor.»',
+  );
+  assert.equal(quoted.editorLocation, undefined);
+  assert.equal(attempts, 0);
+  const result = await planner(service, [{ action: 'done' }]).run(
+    'Затем открой «guide draft.md» на строке 3 в редакторе.',
+  );
+  assert.equal(result.blocked, true);
+  assert.equal(result.verified, false);
+  assert.equal(result.editorLocation, null);
+  assert.equal(attempts, 1);
+});
+
 test('initial model request has the active editor location when the bridge is enabled', async () => {
   const { service, workspace } = fixture();
   writeFileSync(path.join(workspace, 'active.js'), 'export const answer = 42;');

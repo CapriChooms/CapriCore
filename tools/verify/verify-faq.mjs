@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { COMMUNITY_LINKS, loadCommunityLinks } from '../../apps/desktop/community-links.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 

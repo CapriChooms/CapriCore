@@ -1,5 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { writeJsonAtomic, writeTextAtomic } from '../../packages/runtime/src/atomic-json.mjs';
+import { mkdir, open, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 import { historyAttachments } from './attachment-history.mjs';
 import { webSources } from './web-sources.mjs';
 import { PRIVATE_STORAGE_OVERHEAD, isLegacySealed } from './legacy-private-storage.mjs';
@@ -8,6 +12,11 @@ export { writeJsonAtomic };
 const MAX_MESSAGES = 200;
 const MAX_TEXT = 65536;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const HISTORY_HEAD = '{"schemaVersion":1,"messages":[';
+const HISTORY_TAIL = ']}\n';
+const records = new WeakMap();
+const SAVE_WARNING =
+  'The conversation is available now, but its local transcript could not be saved.';
 const validAvatar = (value) =>
   value &&
   ['id', 'pose', 'expression'].every(
@@ -27,31 +36,38 @@ function canonicalMessage(message) {
 const attachmentIds = (messages) =>
   messages.flatMap((message) => (message.attachments ?? []).map(({ id }) => id)).join(',');
 
-function boundedHistory(messages) {
-  const head = '{"schemaVersion":1,"messages":[';
-  const tail = ']}\n';
-  const separator = ',';
-  const rows = [];
-  let bytes = head.length + tail.length;
-  for (const message of messages) {
+function record(message) {
+  if (!records.has(message)) {
     const text = JSON.stringify(message);
-    const size = Buffer.byteLength(text);
-    bytes += size + (rows.length ? separator.length : 0);
-    rows.push({ text, size });
+    records.set(message, { text, bytes: Buffer.byteLength(text) });
   }
+  return records.get(message);
+}
+
+function boundedHistory(messages) {
+  let bytes = HISTORY_HEAD.length + HISTORY_TAIL.length + Math.max(0, messages.length - 1);
+  for (const message of messages) bytes += record(message).bytes;
   let first = 0;
-  while (bytes > MAX_FILE_BYTES && rows.length - first > 2)
-    bytes -= rows[first++].size + separator.length;
-  return {
-    first,
-    text:
-      head +
-      rows
-        .slice(first)
-        .map(({ text }) => text)
-        .join(separator) +
-      tail,
-  };
+  while (bytes > MAX_FILE_BYTES && messages.length - first > 2)
+    bytes -= record(messages[first++]).bytes + 1;
+  return first ? messages.slice(first) : messages;
+}
+
+async function writeTranscript(file, text) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  const handle = await open(temporary, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(text, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 function validMessage(message) {
@@ -71,10 +87,17 @@ function validMessage(message) {
 }
 
 export class TranscriptStore {
-  constructor(file, { privacy } = {}) {
+  constructor(file, { privacy, character, write = writeTranscript } = {}) {
     this.file = file;
     this.privacy = privacy;
+    this.character = character;
+    this.write = write;
     this.messages = [];
+    this.committedMessages = this.messages;
+    this.revision = 0;
+    this.committedRevision = 0;
+    this.attachmentRevision = 0;
+    this.prunedAttachmentRevision = 0;
     this.warning = null;
     this.restoreFailed = false;
     if (!existsSync(file)) return;
@@ -98,6 +121,8 @@ export class TranscriptStore {
         ...canonicalMessage(message),
         status: message.status === 'streaming' ? 'interrupted' : message.status,
       }));
+      for (const message of this.messages) record(message);
+      this.committedMessages = this.messages;
     } catch {
       // New messages must not replace recoverable history after an unreadable
       // file, wrong key or authentication failure. Only explicit clearing may.
@@ -110,40 +135,113 @@ export class TranscriptStore {
   snapshot() {
     return structuredClone(this.messages);
   }
-  persist(value, { discardUnreadable = false } = {}) {
-    if (this.restoreFailed && !discardUnreadable)
-      throw new Error('The local transcript could not be restored.');
-    writeJsonAtomic(this.file, value);
+
+  get count() {
+    return this.messages.length;
   }
+
+  // Keep the images needed by either the current view or the journal on disk.
+  retainedAttachmentReferences() {
+    if (this.committedMessages === this.messages) return this.messages;
+    return [...this.committedMessages, ...this.messages];
+  }
+
+  flush() {
+    if (this.clearing)
+      return this.clearing.then(
+        () => true,
+        () => false,
+      );
+    if (this.restoreFailed) return Promise.resolve(false);
+    if (this.committedRevision === this.revision) return Promise.resolve(true);
+    return (this.pending ??= this.writePending());
+  }
+
+  async writePending() {
+    // Let chat publish its first UI event and dispatch the model before writing.
+    await setImmediate();
+    try {
+      while (this.committedRevision < this.revision) {
+        const { revision, messages } = this;
+        const text =
+          HISTORY_HEAD + messages.map((message) => record(message).text).join(',') + HISTORY_TAIL;
+        try {
+          await this.write(this.file, text);
+        } catch {
+          this.warning = SAVE_WARNING;
+          if (revision === this.revision) return false;
+          continue;
+        }
+        this.committedMessages = messages;
+        this.committedRevision = revision;
+        this.warning = null;
+        if (
+          this.attachmentRevision > this.prunedAttachmentRevision &&
+          this.attachmentRevision <= revision
+        ) {
+          this.prunedAttachmentRevision = revision;
+          this.attachmentsChanged();
+        }
+      }
+      return true;
+    } finally {
+      this.pending = null;
+    }
+  }
+
   clear() {
-    this.persist({ schemaVersion: 1, messages: [] }, { discardUnreadable: true });
-    this.messages = [];
-    this.warning = null;
-    this.restoreFailed = false;
-    this.onAttachmentsChanged?.();
+    return (this.clearing ??= this.clearPending());
+  }
+
+  async clearPending() {
+    try {
+      await this.pending;
+      await this.write(this.file, HISTORY_HEAD + HISTORY_TAIL);
+      this.messages = this.committedMessages = [];
+      this.committedRevision = ++this.revision;
+      this.prunedAttachmentRevision = this.revision;
+      this.warning = null;
+      this.restoreFailed = false;
+      this.attachmentsChanged();
+    } finally {
+      this.clearing = null;
+    }
+  }
+
+  attachmentsChanged() {
+    try {
+      this.onAttachmentsChanged?.();
+    } catch {
+      // Attachment retention is best-effort after the transcript is durable.
+    }
   }
 
   put(message) {
-    if (!validMessage(message)) throw new Error('Invalid transcript entry');
-    const previousAttachments = attachmentIds(this.messages);
-    const index = this.messages.findIndex((item) => item.id === message.id);
-    if (index >= 0) this.messages[index] = canonicalMessage(message);
-    else this.messages.push(canonicalMessage(message));
-    this.messages = this.messages.slice(-MAX_MESSAGES);
+    return this.putMany([message]);
+  }
+
+  putMany(entries) {
+    if (this.clearing) throw new Error('The conversation is being cleared.');
+    if (!entries.every(validMessage)) throw new Error('Invalid transcript entry');
+    const messages = this.messages.slice();
+    for (let message of entries) {
+      if (this.character && message.role === 'assistant')
+        message = {
+          ...message,
+          characterId: this.character.id,
+          characterName: this.character.name,
+        };
+      const index = messages.findIndex((item) => item.id === message.id);
+      if (index >= 0) messages[index] = canonicalMessage(message);
+      else messages.push(canonicalMessage(message));
+    }
     // Bound total history as well as each message; this is a display journal,
     // never an additional prompt/history replay into OpenClaw.
-    const { first, text } = boundedHistory(this.messages);
-    if (first) this.messages.splice(0, first);
-    // Keep the current conversation usable in memory without overwriting the
-    // unreadable journal or permitting derivative pruning through its warning.
-    if (this.restoreFailed) return;
-    try {
-      writeTextAtomic(this.file, text);
-      this.warning = null;
-      if (previousAttachments !== attachmentIds(this.messages)) this.onAttachmentsChanged?.();
-    } catch {
-      this.warning =
-        'The conversation is available now, but its local transcript could not be saved.';
-    }
+    const bounded = boundedHistory(messages.slice(-MAX_MESSAGES));
+    this.revision++;
+    if (attachmentIds(this.messages) !== attachmentIds(bounded))
+      this.attachmentRevision = this.revision;
+    this.messages = bounded;
+    return this.flush();
   }
 }

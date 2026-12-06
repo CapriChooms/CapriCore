@@ -14,6 +14,11 @@ import { estimateInstallStorage } from './storage-estimate.mjs';
 import voiceCatalog from '../../../config/tts-catalog.json' with { type: 'json' };
 import { installerModelProfile } from './model-selection.mjs';
 import {
+  setupCharacterCacheBytes,
+  setupCharacterSelection,
+  setupCharacterVoice,
+} from './character-selection.mjs';
+import {
   validateLanguages,
   LANGUAGE_DEFAULTS,
   LANGUAGE_PACKS,
@@ -88,7 +93,7 @@ export function validateTarget(target, sourceRoot, version, { userHome = homedir
         throw new Error('Installation identity does not match this folder');
       if (compareVersions(version, identity.version) < 0)
         throw new Error(
-          'A newer Capri version is installed. Downgrades require a separate folder.',
+          'A newer CapriCore version is installed. Downgrades require a separate folder.',
         );
     }
   }
@@ -110,12 +115,15 @@ export function installerLanguageHardware(target, hardware, languageDevice) {
 export function validateRequest(input, { sourceRoot, version, hardware, freeBytes } = {}) {
   if (
     !input ||
-    input.schemaVersion !== 1 ||
+    ![1, 2].includes(input.schemaVersion) ||
     input.acceptLicense !== true ||
     input.acceptDownloads !== true
   )
     throw new Error('License acceptance and download consent are required');
   const target = validateTarget(input.target, sourceRoot, version);
+  const releaseFile = path.join(sourceRoot, 'config/release.json');
+  const releaseVersion = existsSync(releaseFile) ? readJson(releaseFile).tag : version;
+  const character = setupCharacterSelection(input, target, releaseVersion, sourceRoot);
   const inferenceMode = input.inferenceMode === undefined ? 'local' : input.inferenceMode;
   if (!['local', 'api'].includes(inferenceMode)) throw new Error('Invalid language model source');
   if (input.languageDevice !== undefined && !['', 'auto', 'cpu'].includes(input.languageDevice))
@@ -137,7 +145,7 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
     if (typeof input[key] !== 'boolean') throw new Error('Invalid installer option: ' + key);
   if (input.router !== undefined && typeof input.router !== 'boolean')
     throw new Error('Invalid installer option: router');
-  for (const key of ['camera', 'reuseDependencies'])
+  for (const key of ['camera', 'repair', 'reuseDependencies'])
     if (input[key] !== undefined && typeof input[key] !== 'boolean')
       throw new Error('Invalid installer option: ' + key);
   let customConversation = '';
@@ -161,6 +169,22 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
   const voiceMode = input.voiceMode ?? (voicePack ? 'custom' : 'off');
   if (!['off', 'bundled', 'custom', 'qwen', 'qwen-ru'].includes(voiceMode))
     throw new Error('Invalid installer voice option');
+  if (voiceMode !== 'off' && character && !character.voiceModes?.includes(voiceMode))
+    throw new Error('This voice is unavailable for the selected character.');
+  if (character?.characterId === 'johnny' && voiceMode !== 'off') {
+    if (voicePack) throw new Error('Use the included voice pack for the selected character.');
+    const language = voiceMode === 'bundled' ? 'en' : 'ru';
+    if (language !== languages.conversation)
+      throw new Error('This voice is unavailable for the selected conversation language.');
+  }
+  const characterVoice = setupCharacterVoice(
+    character,
+    voiceMode,
+    target,
+    releaseVersion,
+    sourceRoot,
+  );
+  const hasVoicePack = Boolean(voicePack || (characterVoice && voiceMode === 'bundled'));
   const qwen = voiceMode === 'qwen' || voiceMode === 'qwen-ru';
   if (
     qwen &&
@@ -172,13 +196,13 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
       .languages.includes(languages.conversation)
   )
     throw new Error('Qwen3-TTS does not support the selected conversation language');
-  if (!voicePack && ['bundled', 'custom'].includes(voiceMode))
+  if (!hasVoicePack && ['bundled', 'custom'].includes(voiceMode))
     throw new Error('Choose a voice pack for the selected voice option');
   if (voicePack && voiceMode === 'qwen-ru')
     throw new Error('Capri Russian LoRA uses its included voice adapter.');
   if (voicePack && voiceMode === 'off') throw new Error('Turn on voice to install a voice pack');
   if (
-    voicePack &&
+    hasVoicePack &&
     !LANGUAGE_PACKS.some((item) => item.id === input.conversationLanguage && item.speechReady)
   )
     throw new Error(
@@ -195,31 +219,42 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
   )
     throw new Error('The included voice reference needs an absolute folder.');
   if (bundledVoicePack) noLinks(bundledVoicePack);
-  if (voicePack && !qwen) {
+  if (hasVoicePack && !qwen) {
     const gpuError = windowsVoiceGpuError(hardware);
     if (gpuError) throw gpuError;
   }
   const downloadModels = inferenceMode === 'local' && !modelSetupRequired && input.downloadModels;
   const installedModel = profile.source === 'huggingface' ? profile.model : null;
-  const { requiredBytes } = estimateInstallStorage(
+  const { requiredBytes, speechPackages } = estimateInstallStorage(
     {
       ...input,
+      target,
       voiceMode,
       voicePack,
+      hasVoicePack,
       profile: profile.id,
       inferenceMode,
       modelSource,
       downloadModels,
       installedModel,
+      characterBytes:
+        (character?.requiredBytes ?? 0) +
+        (characterVoice?.requiredBytes ?? 0) +
+        setupCharacterCacheBytes(sourceRoot, target, releaseVersion),
+      characterDownloadBytes:
+        (character?.downloadBytes ?? 0) + (characterVoice?.downloadBytes ?? 0),
     },
     {
       hardware,
-      rocmVoice: Boolean(voicePack && !qwen && windowsVoiceBackend(hardware) === 'rocm'),
+      sourceRoot,
+      rocmVoice: Boolean(hasVoicePack && !qwen && windowsVoiceBackend(hardware) === 'rocm'),
     },
   );
   if (freeBytes !== undefined) assertDiskSpace(target, freeBytes, requiredBytes);
   return {
-    schemaVersion: 1,
+    schemaVersion: input.schemaVersion,
+    ...(character && { character }),
+    ...(characterVoice && { characterVoice }),
     target,
     profile: profile.id,
     ...(installedModel ? { installedModel } : {}),
@@ -239,6 +274,7 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
     desktopShortcut: input.desktopShortcut,
     startMenuShortcut: input.startMenuShortcut,
     requiredBytes,
+    speechPackages,
   };
 }
 export function diskFree(target) {

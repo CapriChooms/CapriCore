@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { requireCapriAvatar } from '../../apps/desktop/avatar-catalog.mjs';
 import { DesktopTeleportMenu } from '../../apps/desktop/main/desktop-teleport-menu.mjs';
@@ -160,7 +160,7 @@ try {
     ['#teleport-jaggedness', 'teleportJaggedness', 93],
     ['#teleport-branches', 'teleportBranches', 0],
   ];
-  const appearance = await settingsView(app, 'avatar-skill');
+  const appearance = await settingsView(app, 'teleport');
   for (const [id, , value] of sliders) await appearance.locator(id).fill(String(value));
   await appearance.locator('#teleport-reduced-flash').check();
   await saveSettings(appearance);
@@ -171,7 +171,7 @@ try {
     );
   }, sliders);
   await appearance.locator('#settings-window-close').evaluate((button) => button.click());
-  const reopened = await settingsView(app, 'avatar-skill');
+  const reopened = await settingsView(app, 'teleport');
   for (const [id, , value] of sliders)
     assert.equal(await reopened.locator(id).inputValue(), String(value));
   assert.ok(await reopened.locator('#teleport-reduced-flash').isChecked());

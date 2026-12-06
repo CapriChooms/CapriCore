@@ -6,7 +6,12 @@ import { galleryEntries } from '../apps/desktop/renderer/avatar-gallery.mjs';
 import { requireCapriAvatar } from '../apps/desktop/avatar-catalog.mjs';
 import { fileURLToPath } from 'node:url';
 import { FAQ_KEYS, faqContent } from '../apps/desktop/renderer/faq-content.mjs';
+import { guideContent } from '../apps/desktop/renderer/guide-content.mjs';
+import { coreGuides } from '../apps/desktop/renderer/settings-guide-core.mjs';
+import { skillGuides } from '../apps/desktop/renderer/settings-guide-skills.mjs';
 import { SETTINGS_SECTIONS } from '../apps/desktop/renderer/settings-registry.mjs';
+import { activeCharacterCopy, settingsCopy } from '../apps/desktop/renderer/settings-copy.mjs';
+import { NIGHT_CITY_SLANG } from '../apps/desktop/language-lexicon.mjs';
 import {
   INTERFACE_LOCALES,
   interfaceLocale,
@@ -23,6 +28,7 @@ import {
   validateTranslation,
   validateLocaleTranslation,
 } from '../tools/localization/interface-locale-validation.mjs';
+import { needsArtwork, SPRITE_SET } from './artwork.mjs';
 
 const config = JSON.parse(
   readFileSync(new URL('../config/interface-locales.json', import.meta.url), 'utf8'),
@@ -32,6 +38,28 @@ const glossary = JSON.parse(
 );
 const source = interfaceLocale('en').messages;
 const slots = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+test('Settings distinguishes CapriCore, the character, and literal setup instructions', () => {
+  const format = (key, locale = 'en') => {
+    const { messages } = interfaceLocale(locale);
+    return settingsCopy(key, messages[key] ?? key, locale, messages);
+  };
+  assert.equal(format('Start Capri at login'), 'Start CapriCore at login');
+  assert.equal(format('Start Capri at login', 'ru'), 'Запускать CapriCore при входе в систему');
+  assert.equal(format('Capri’s voice'), 'Character voice');
+  assert.equal(format('Capri’s voice', 'ru'), 'Голос персонажа');
+  assert.equal(format('Capri colors'), 'Character colors');
+  assert.equal(format('Capri'), 'Capri');
+  assert.match(
+    format('Select Capri Camera in Discord, Zoom or OBS to show Capri’s sprite.'),
+    /“Capri Camera”.*character’s sprite/,
+  );
+  assert.match(
+    format(
+      'Updates come from CapriChooms/Capri on GitHub and are checked with SHA-256 before installation.',
+    ),
+    /CapriChooms\/Capri /,
+  );
+});
 test('every advertised UI locale contains the full source catalog and curated core labels', () => {
   assert.deepEqual(
     INTERFACE_LOCALES.map((l) => l.id),
@@ -67,7 +95,30 @@ test('skill names, descriptions and visibility controls are in the source catalo
   for (const label of labels) assert.equal(source[label], label);
 });
 
-test('every bundled pose and animation shown in Avatar gallery has a source label', () => {
+test('all interface languages cover the first-run tour, contextual guides and slang definitions', () => {
+  const guides = [...Object.values(coreGuides), ...Object.values(skillGuides)].flat();
+  for (const { id } of INTERFACE_LOCALES) {
+    const { messages } = interfaceLocale(id);
+    const verify = (key, values) => {
+      assert.ok(Object.hasOwn(source, key), 'Missing source key: ' + key);
+      assert.ok(messages[key]?.trim(), id + ': ' + key);
+      if (id !== 'en') assert.notEqual(messages[key], key, id + ': English fallback for ' + key);
+      return uiText(key, id, values);
+    };
+    const tour = guideContent(verify, 'Johnny Silverhand', 'Johnny');
+    assert.match(tour.steps[0].title, /Johnny Silverhand/u, id);
+    assert.match(tour.steps.find(({ id }) => id === 'voice').description, /Johnny/u, id);
+    assert.doesNotMatch(tour.stepLabel(1, tour.steps.length), /\{\w+\}/u, id);
+    for (const [, english, , options] of guides)
+      if (options?.interfaceCopy) english.forEach((key) => verify(key));
+    for (const {
+      meaning: [key],
+    } of NIGHT_CITY_SLANG)
+      verify(key);
+  }
+});
+
+test('every bundled pose and animation shown in Avatar gallery has a source label', { skip: needsArtwork(SPRITE_SET) }, () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const catalog = requireCapriAvatar(root).publicGallery();
   const gallery = galleryEntries({ ...catalog, intro: { frames: [{}] } });
@@ -369,4 +420,32 @@ test('locale preparation preserves numeric settings, product names and data slot
     () => validateTranslation('Talk to Capri…', 'Talk to someone else'),
     /product name/,
   );
+});
+
+test('active character labels retain the product and camera identities', () => {
+  const active = (text, locale = 'en', character = 'Johnny Silverhand') => {
+    const messages = interfaceLocale(locale).messages;
+    return activeCharacterCopy(text, messages[text] ?? text, locale, messages, character);
+  };
+  assert.equal(active('Mute Capri'), 'Mute Johnny Silverhand');
+  assert.equal(active('Mute Capri', 'en', 'Capri'), 'Mute Capri');
+  assert.match(active('Show Capri', 'ru'), /Johnny Silverhand/);
+  for (const { id } of INTERFACE_LOCALES) {
+    for (const character of ['Capri', 'Johnny Silverhand']) {
+      assert.match(active('CAPRI / COMMUNITY LINK', id, character), /CapriCore/i);
+      assert.match(active('Help Capri grow', id, character), /CapriCore/i);
+    }
+  }
+  assert.equal(
+    active('Restart Capri to restore the connection.'),
+    'Restart CapriCore to restore the connection.',
+  );
+  assert.equal(
+    active('Select Capri Camera in Discord, Zoom or OBS to show Capri’s sprite.'),
+    'Select Capri Camera in Discord, Zoom or OBS to show Johnny Silverhand’s sprite.',
+  );
+  assert.equal(active('Capri'), 'Capri');
+  assert.deepEqual(SETTINGS_SECTIONS.slice(0, 6).map(([id]) => id), [
+    'general', 'characters', 'avatar-gallery', 'window', 'teleport', 'languages',
+  ]);
 });

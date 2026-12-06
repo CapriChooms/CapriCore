@@ -7959,8 +7959,8 @@
     },
     {
       "path": "tests/uninstall-progress.test.mjs",
-      "bytes": 21758,
-      "sha256": "afc58c17c289f01ae2b3129d8887f05498b86030aafe64fd41a770c4f4eb1b69"
+      "bytes": 22006,
+      "sha256": "f1729951e65ff45a3607f3e8983cbd620b14c357ae018322c09324b5b0617838"
     },
     {
       "path": "tests/update-notification.test.mjs",

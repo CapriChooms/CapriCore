@@ -130,13 +130,19 @@ internal static class ProgressProbe {
         string sample = Path.Combine(directory, "readable-app.txt");
         File.WriteAllText(sample, "Application file in the test fixture");
         string blocked = Directory.CreateDirectory(Path.Combine(directory, "unreadable-models")).FullName;
-        var original = Directory.GetAccessControl(blocked);
         var restricted = Directory.GetAccessControl(blocked);
+        FileSystemAccessRule rule;
         using (var user = WindowsIdentity.GetCurrent())
-            restricted.AddAccessRule(new FileSystemAccessRule(user.User, FileSystemRights.ListDirectory, AccessControlType.Deny));
+            rule = new FileSystemAccessRule(user.User, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        restricted.AddAccessRule(rule);
         Directory.SetAccessControl(blocked, restricted);
         try { CheckSelectionWithUnreadableModels(directory, messages, sample, blocked); }
-        finally { Directory.SetAccessControl(blocked, original); }
+        finally {
+            var current = Directory.GetAccessControl(blocked);
+            current.RemoveAccessRuleSpecific(rule);
+            Directory.SetAccessControl(blocked, current);
+        }
+        Check(Directory.GetFileSystemEntries(blocked).Length == 0, "Unreadable directory fixture was not restored.");
     }
     private static void CheckSelectionWithUnreadableModels(string directory, Dictionary<string, string> messages, string sample, string blocked) {
         string[][] groups = { new[] { sample }, new[] { blocked }, new string[0], new string[0] };

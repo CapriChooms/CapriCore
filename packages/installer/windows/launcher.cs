@@ -155,6 +155,35 @@ internal static class CapriSetup {
             return 0;
         } catch {return 1;}
     }
+    // The wizard accepts --language=<id> and --update <installation folder>, in
+    // either order and at most once each. Capri's updater sends --update when a
+    // release needs the full installer, so Setup can reuse that installation's
+    // choices instead of asking every question again.
+    internal sealed class WizardArguments {
+        internal string Language="";
+        internal string UpdateTarget="";
+    }
+    internal static WizardArguments ParseWizardArguments(string[] args) {
+        var parsed=new WizardArguments();
+        for(int i=0;i<args.Length;i++) {
+            string arg=args[i];
+            if(arg.StartsWith("--language=",StringComparison.Ordinal) && parsed.Language.Length==0 &&
+               arg.Length>"--language=".Length) {
+                parsed.Language=arg.Substring("--language=".Length);
+            } else if(arg=="--update" && parsed.UpdateTarget.Length==0 && i+1<args.Length) {
+                string folder=args[++i];
+                // A rooted, fully qualified folder only. The trailing separator is
+                // dropped so the quoted PowerShell argument cannot end in \".
+                if(folder.Length<3 || folder.IndexOf('"')>=0 || !Path.IsPathRooted(folder) ||
+                   !(folder.StartsWith(@"\\",StringComparison.Ordinal) || (folder[1]==':' && (folder[2]=='\\' || folder[2]=='/'))))
+                    throw new ArgumentException(L("unsupportedArguments"));
+                string full=Path.GetFullPath(folder).TrimEnd('\\','/');
+                if(full.Length<3)throw new ArgumentException(L("unsupportedArguments"));
+                parsed.UpdateTarget=full;
+            } else throw new ArgumentException(L("unsupportedArguments"));
+        }
+        return parsed;
+    }
     [STAThread] private static int Main(string[] args) {
         if(args.Length==2 && args[0]=="--provision-default-target")return ProvisionDefaultTarget(args[1]);
         Application.EnableVisualStyles();
@@ -166,9 +195,8 @@ internal static class CapriSetup {
                 string id=Guid.NewGuid().ToString("N");diagnosticLog=Path.Combine(logs,"launcher-"+id+".jsonl");uiLog=Path.Combine(logs,"ui-"+id+".jsonl");
                 Log("launcher-start","PID "+Process.GetCurrentProcess().Id);
             }
-            bool chooseLanguage=args.Length==1 && args[0].StartsWith("--language=",StringComparison.Ordinal);
-            if(chooseLanguage && !CapriSetupLocale.Select(args[0].Substring("--language=".Length)))throw new ArgumentException(L("unsupportedArguments"));
-            if(args.Length>0 && !extract && !chooseLanguage)throw new ArgumentException(L("unsupportedArguments"));
+            WizardArguments wizardArguments=extract?new WizardArguments():ParseWizardArguments(args);
+            if(wizardArguments.Language.Length>0 && !CapriSetupLocale.Select(wizardArguments.Language))throw new ArgumentException(L("unsupportedArguments"));
             string cacheKey=CapriPayloadInfo.Sha256;
             if(!String.IsNullOrEmpty(CapriPayloadInfo.VoiceSha256+CapriPayloadInfo.CameraSha256))using(SHA256 keyHash=SHA256.Create())cacheKey=Hex(keyHash.ComputeHash(Encoding.UTF8.GetBytes(CapriPayloadInfo.Sha256+CapriPayloadInfo.VoiceSha256+CapriPayloadInfo.CameraSha256)));
             Log("payload",cacheKey);
@@ -186,7 +214,8 @@ internal static class CapriSetup {
             }
             if(extract)return 0;
             string script=Path.Combine(source,"packages","installer","windows","wizard.ps1");
-            ProcessStartInfo start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+script+"\" -Language "+CapriSetupLocale.Language+" -UiLogPath \""+uiLog+"\""+(voice.Length>0?" -BundledVoicePack \""+voice+"\"":""));
+            ProcessStartInfo start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+script+"\" -Language "+CapriSetupLocale.Language+" -UiLogPath \""+uiLog+"\""+(voice.Length>0?" -BundledVoicePack \""+voice+"\"":"")+
+                (wizardArguments.UpdateTarget.Length>0?" -UpdateTarget \""+wizardArguments.UpdateTarget+"\"":""));
             start.UseShellExecute=false;start.CreateNoWindow=true;start.WorkingDirectory=source;start.RedirectStandardError=true;start.StandardErrorEncoding=Encoding.UTF8;
             start.RedirectStandardOutput=true;start.StandardOutputEncoding=Encoding.UTF8;
             start.EnvironmentVariables["CAPRI_SETUP_LAUNCHER"]=Assembly.GetExecutingAssembly().Location;

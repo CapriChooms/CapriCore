@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSearch, formatWebSearchContext } from '../apps/desktop/web-search.mjs';
 import { InternetMode } from '../apps/desktop/renderer/internet-mode.mjs';
-import { takeKeenableKey } from '../packages/runtime/src/host/environment.mjs';
+import { environment, takeKeenableKey } from '../packages/runtime/src/host/environment.mjs';
 import { prepareInternetSearch } from '../packages/skills/src/web-search/index.mjs';
 
 const response = (html, options = {}) =>
@@ -689,6 +692,35 @@ test('KEENABLE_API_KEY is taken out of the environment before child processes st
   assert.equal(takeKeenableKey(env), 'keen_example');
   assert.deepEqual(env, { PATH: '/bin' });
   assert.equal(takeKeenableKey(env), undefined);
+});
+
+test('runtime services do not inherit KEENABLE_API_KEY', (t) => {
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-env-'));
+  const tokenPath = path.join(fixture.path, 'gateway-token');
+  writeFileSync(tokenPath, 'gateway-token-value');
+  const previous = process.env.KEENABLE_API_KEY;
+  const mixedName = 'Keenable_Api_Key';
+  const previousMixed = process.env[mixedName];
+  process.env[mixedName] = 'keen_example';
+  t.after(() => {
+    if (previous === undefined) delete process.env.KEENABLE_API_KEY;
+    else process.env.KEENABLE_API_KEY = previous;
+    if (previousMixed === undefined) delete process.env[mixedName];
+    else process.env[mixedName] = previousMixed;
+  });
+  const env = environment({
+    stateDir: path.join(fixture.path, 'state'),
+    configPath: path.join(fixture.path, 'openclaw.json'),
+    workspace: path.join(fixture.path, 'workspace'),
+    gatewayPort: 18789,
+    tokenPath,
+  });
+  assert.equal(
+    Object.keys(env).some((name) => name.toUpperCase() === 'KEENABLE_API_KEY'),
+    false,
+  );
+  assert.equal(env.OPENCLAW_GATEWAY_TOKEN, 'gateway-token-value');
+  assert.equal(process.env[mixedName], 'keen_example');
 });
 
 test('Keenable failure reasons give the owner something to do in the progress message', async () => {

@@ -574,8 +574,8 @@
     },
     {
       "path": "apps/desktop/diagnostics/redact.mjs",
-      "bytes": 3389,
-      "sha256": "6feb6add13ac3693f4791facb6c71a814daff5730410628322f1705dcd56cab3"
+      "bytes": 3394,
+      "sha256": "a28b458586309ef94dcb4088c97f38268cfe26a8762d07984982d4641f796b9c"
     },
     {
       "path": "apps/desktop/diagnostics/report.mjs",
@@ -659,248 +659,248 @@
     },
     {
       "path": "apps/desktop/guide-locales/af.json",
-      "bytes": 112274,
-      "sha256": "fdbd717dff05fdf52114464f894dbdd1e1a3bbac520d9ee29bacd7a55db17590"
+      "bytes": 112676,
+      "sha256": "65fe545d958e58bef3cc03f14257fe537a507e52e06ab3081b0cceaeb843d1c8"
     },
     {
       "path": "apps/desktop/guide-locales/ar.json",
-      "bytes": 137427,
-      "sha256": "6020ae13aaa7db2dee518b39bd31b7557da409ef6f59791fbe39e2e2b4237e86"
+      "bytes": 138061,
+      "sha256": "3472517b03e7a1627a339783239234d21153e1ba1af1ef617f1fd4c5452345fc"
     },
     {
       "path": "apps/desktop/guide-locales/bg.json",
-      "bytes": 163671,
-      "sha256": "93a9f94dd0695c422dbf95477267198560c8ad4f9e0a72f83194bedeb9ec4c05"
+      "bytes": 164329,
+      "sha256": "bfae910f3af53ba377a485c3d70cb272be79d0f48dc8959ff4066807cc784b62"
     },
     {
       "path": "apps/desktop/guide-locales/bn.json",
-      "bytes": 203926,
-      "sha256": "cb0295de6a76a9bd5a95c6d7f34209ae0b4c491662dbb04f0dbd4ba5d19e8eca"
+      "bytes": 204691,
+      "sha256": "89e9e8d31952bdb9b15dd247ec50a419d6073cfa0f124c8ca6448fd5c9aa9dd6"
     },
     {
       "path": "apps/desktop/guide-locales/ca.json",
-      "bytes": 118321,
-      "sha256": "505382413cb0a50b1d061ede512b7573fd20848c187d25b13727d00bb7061645"
+      "bytes": 118770,
+      "sha256": "c0c9d766c3465dc33eca185423e4b38ff114d2a9a333e1cf9b6c29339e8edf74"
     },
     {
       "path": "apps/desktop/guide-locales/cs.json",
-      "bytes": 115461,
-      "sha256": "bac98a07ea7f704ef17fc0915ee0629c134627fdefd4e96498a0d228f15c7b36"
+      "bytes": 115911,
+      "sha256": "4f7b6ab94499fc3fddba08f1e0449afb0184e5d3222c442c8c3d9b5e94447c23"
     },
     {
       "path": "apps/desktop/guide-locales/da.json",
-      "bytes": 111944,
-      "sha256": "ca565d3339e5afcf008e1ce78d82838f19678b8dd7fa138ce836310deee89fea"
+      "bytes": 112376,
+      "sha256": "0df821f76ff86192950283903900fdf7effbd2343e9a5731ca2bd021deaec898"
     },
     {
       "path": "apps/desktop/guide-locales/de.json",
-      "bytes": 123371,
-      "sha256": "bd71054f62012d242b9b1b14877db84c41911e3beccbbfd6d09d0fcef791984b"
+      "bytes": 123840,
+      "sha256": "a8af1b792922da95ec0d15df3e0853e44776b99ac9dc5ae06af66eca4fdd1a8e"
     },
     {
       "path": "apps/desktop/guide-locales/el.json",
-      "bytes": 176423,
-      "sha256": "41b09b89e64b2d937429e9303285ec1010703b25a57ae5d74e8760e728cda6af"
+      "bytes": 177135,
+      "sha256": "4586203092eb717d80b3417dc215310de3d944189043e08e206ebee29ec567be"
     },
     {
       "path": "apps/desktop/guide-locales/es.json",
-      "bytes": 118842,
-      "sha256": "4af1a1f6c474a614259a35ad72c07aa53a212455ec5f27ed6cb1fad908fb75a9"
+      "bytes": 119287,
+      "sha256": "728fae63a155678b806be4273a02f208a4ee56d2807308a64fe0a023bd5b03c7"
     },
     {
       "path": "apps/desktop/guide-locales/et.json",
-      "bytes": 111592,
-      "sha256": "18b04caa4a54258d1bee196cb2b3ebb740a3616672275cac18a5f79aab177bca"
+      "bytes": 111999,
+      "sha256": "f7f18ae932c46b1f822d3e78f1d3b32e68457e033084516e51eba02eab0455fb"
     },
     {
       "path": "apps/desktop/guide-locales/fa.json",
-      "bytes": 154746,
-      "sha256": "6ad1a149869ec10712eae1aee609bcc73cb07581a94f1518c23e2175f5025e74"
+      "bytes": 155267,
+      "sha256": "0c1aaa3ac30ea362453e7fb874c4043100105f38ef4d6b4225686fc3425683cb"
     },
     {
       "path": "apps/desktop/guide-locales/fi.json",
-      "bytes": 115626,
-      "sha256": "97f4aefa81f542b5d59bcf8b769ce594d259538a0b4d9780dfcb90c1fa5fbb0c"
+      "bytes": 116061,
+      "sha256": "6f4516bc8c7cf6a0aa45797e2f161e90b795b524dd2c64d61e2c0140803b204e"
     },
     {
       "path": "apps/desktop/guide-locales/fr.json",
-      "bytes": 123093,
-      "sha256": "315ccdcb3e63446b5988933688dde47bec5d9742c036f4c1bb986748a707cf86"
+      "bytes": 123563,
+      "sha256": "aa1b03bfb82a266e532bcc6f5e5850b16a79ffc72ac3202ecf1a88d9ef313df8"
     },
     {
       "path": "apps/desktop/guide-locales/gu.json",
-      "bytes": 191386,
-      "sha256": "fde992a4d6ad506adf4e7bd0dce292d008356c14baa23d8e07e40f40578c3c8d"
+      "bytes": 192050,
+      "sha256": "69eea6c90f6466cd704e5fc83d92431ba2eaa22ee2340109ab137e69b8f03a2d"
     },
     {
       "path": "apps/desktop/guide-locales/he.json",
-      "bytes": 130141,
-      "sha256": "dd454d99637cee6b11c030d2ec3b8e75270ff4a4b34ab8d3149a96cd3e6863b9"
+      "bytes": 130662,
+      "sha256": "be057df9db6e5ad4cf1848e159b96d7230eac4ddfd19a97328fba773890fbb74"
     },
     {
       "path": "apps/desktop/guide-locales/hi.json",
-      "bytes": 196499,
-      "sha256": "88700b726063223ad71e055130086fde64b59bf5232b6aba94d0c7e8a841a6fa"
+      "bytes": 197229,
+      "sha256": "b8807254e00e351a416924664633d7011172c28d10f4f855f63040aa6720b694"
     },
     {
       "path": "apps/desktop/guide-locales/hr.json",
-      "bytes": 112702,
-      "sha256": "a4ebe4fb4402569d57265523d6df0c48ff9cd8806a93316f868746ec62a40461"
+      "bytes": 113122,
+      "sha256": "1d54f0bff5bdea25306ec37047aa39d6890ef8704f8d3ec8804f602bfe48fd1a"
     },
     {
       "path": "apps/desktop/guide-locales/hu.json",
-      "bytes": 125192,
-      "sha256": "88ab8da76308533a667138b4586901b60af446922fd933d7d853f0026f860480"
+      "bytes": 125675,
+      "sha256": "1abc027da21b875f6e7d8cce7b0dad5c1d0ba0762b4e4f0ac93f7b8b0ba15728"
     },
     {
       "path": "apps/desktop/guide-locales/id.json",
-      "bytes": 112882,
-      "sha256": "4ddac442c75417c2348f4088386a91717e6297742c42455d88a850edc0cae8b0"
+      "bytes": 113338,
+      "sha256": "91a4320932f9d51e14ba3de02c9fa91fb709744275439f5a6bab48595ff3a4d6"
     },
     {
       "path": "apps/desktop/guide-locales/is.json",
-      "bytes": 114801,
-      "sha256": "b0e9fb39ad4608972cfad29ca1974147b34016173ecb3c5798aca0107ab5b467"
+      "bytes": 115248,
+      "sha256": "08536e75300f9b16fa6978625fbbe41f4abe462243412ced4f30c1e829370236"
     },
     {
       "path": "apps/desktop/guide-locales/it.json",
-      "bytes": 118131,
-      "sha256": "0937b5bd4647641e1464de8923aa990a4a78db272c074dc54358e8ab897cd108"
+      "bytes": 118604,
+      "sha256": "a6f5a60eb6f5142eba57a4b4b8b9512d534222699784f9f07fc9442190dceca1"
     },
     {
       "path": "apps/desktop/guide-locales/ja.json",
-      "bytes": 135316,
-      "sha256": "cd82cf459f9b65fd68c452bb77dca32f9439f012abf19bbfc4bd26a05db97281"
+      "bytes": 135858,
+      "sha256": "fe0c4383a9f0560002204c2d15e3fd4014ea1d594761042b8e601a7d02acb3f3"
     },
     {
       "path": "apps/desktop/guide-locales/ko.json",
-      "bytes": 123859,
-      "sha256": "df287675e3fe82fa1e1ed9806adfcab34b4a62d4c8096ce86bbfbcb97a82ce77"
+      "bytes": 124322,
+      "sha256": "2bf154bfbd91712b3d5bc0f5201feb34fa9489b4cb739cf798c7a6e306ff73cc"
     },
     {
       "path": "apps/desktop/guide-locales/lt.json",
-      "bytes": 118127,
-      "sha256": "a2ada83341b00f1d0683e13d7224f6caa2de1e6eb35cb5820626601adee45834"
+      "bytes": 118570,
+      "sha256": "a5757cca8a38158c65af894d2ae8daecd2bdab6ca49864fbd1cb88aa743dd445"
     },
     {
       "path": "apps/desktop/guide-locales/lv.json",
-      "bytes": 117492,
-      "sha256": "8159286bbabaa752d5c889a16016296259a54952c9ba5b15747c247aced4b158"
+      "bytes": 117950,
+      "sha256": "6ab40c38d79de7eeb524c13645229ef52b23cb18471d47470b624c2d9365a902"
     },
     {
       "path": "apps/desktop/guide-locales/mr.json",
-      "bytes": 192738,
-      "sha256": "9058fa8649b88dd4c5f42aaa078061ab90f4f2beee9f33a387393460a3fd9bc9"
+      "bytes": 193423,
+      "sha256": "7b35d8099ec81beafcc469b988ac0d9301a4a3af48b31e8c88fd564ed69e8969"
     },
     {
       "path": "apps/desktop/guide-locales/ms.json",
-      "bytes": 113841,
-      "sha256": "c67ab0d1bde9cfe5dbe65e9146c5591d9cbb1a0b7792c1ee4b481451b5788366"
+      "bytes": 114261,
+      "sha256": "4880b5169d06ee999a530d252901d4294047bca365bc4dc27e49d6b2fafd4445"
     },
     {
       "path": "apps/desktop/guide-locales/nl.json",
-      "bytes": 116024,
-      "sha256": "4b258e2b7841344eb7eaf8f7307a7ffd9a94d571ee07a9f93e68ce3af392dfcd"
+      "bytes": 116473,
+      "sha256": "29286b93e23b117970ae236016628a6d7daf979a09238865ae847982e7863cf8"
     },
     {
       "path": "apps/desktop/guide-locales/no.json",
-      "bytes": 111622,
-      "sha256": "e7f01c99a6b468b2f4d7c26fe1f888f758d96c8cf549ac5bb599d792987c527e"
+      "bytes": 112053,
+      "sha256": "bf3ccf9f905cbb4a754c1ae13ed9bfa84906b566f83b496048207c3af40ffcd5"
     },
     {
       "path": "apps/desktop/guide-locales/pa.json",
-      "bytes": 192479,
-      "sha256": "3d4e4e13f3c82feb40259621979939304ce8f9183adfbf3732f10641c5dd3ea9"
+      "bytes": 193230,
+      "sha256": "a57e0965f63ed586cea1d00c4bf5a1827bb6377870e2c2365b60d51ea9421546"
     },
     {
       "path": "apps/desktop/guide-locales/pl.json",
-      "bytes": 115928,
-      "sha256": "6dccd1eeaa96b1f0c4fc44fe0b7035b9051db94271082c0fc01bab2e70676bfc"
+      "bytes": 116387,
+      "sha256": "14e5d079307c81d1fc90599042c9dc5ad6200e5f04febbf9653a657318eb98d0"
     },
     {
       "path": "apps/desktop/guide-locales/pt-BR.json",
-      "bytes": 116289,
-      "sha256": "1e8723ef0d5fac48de53b06359608e45067123e992aef1449b693fb02642645c"
+      "bytes": 116733,
+      "sha256": "7732454d94a696012a208b560fb9b202df1e2c0afc0acce63bd8374aeecb56d8"
     },
     {
       "path": "apps/desktop/guide-locales/pt.json",
-      "bytes": 116929,
-      "sha256": "23f9f476c1abe3fdf070cf5cca45bf52b77dc516dfbc55b7a0f0d0f077e5337c"
+      "bytes": 117365,
+      "sha256": "a4f189c6810e327d5ff08721d3c40905b7bcca93c2a54dc02df9e11a457126dd"
     },
     {
       "path": "apps/desktop/guide-locales/ro.json",
-      "bytes": 119645,
-      "sha256": "45147e7bcd0437b818b005fcd2556cbff240828c12d24a71c457a5445765e41b"
+      "bytes": 120062,
+      "sha256": "e659d8cad53e608738041e1b283fb3445adc948f24221f3c09c2827cd4dc7925"
     },
     {
       "path": "apps/desktop/guide-locales/sk.json",
-      "bytes": 115584,
-      "sha256": "18ddd5cd4b24b8e99fa657f404d102d3c880036271ad27fb8cce9f928ba9cb0c"
+      "bytes": 116034,
+      "sha256": "9030a5ae20f9a3e6aeeb063d355bf8530e592f352f84ecd175aa29aad668a523"
     },
     {
       "path": "apps/desktop/guide-locales/sl.json",
-      "bytes": 111755,
-      "sha256": "75123f0d74033a6e665d2b598fd817236a36bd7163f915adf7e987d4907d9aea"
+      "bytes": 112185,
+      "sha256": "d8639b03f181967e139de840c8200d942054fe92f0eff74376062cbfc1d8e2d6"
     },
     {
       "path": "apps/desktop/guide-locales/sr.json",
-      "bytes": 144833,
-      "sha256": "1cab2dcf8d763a90affe8d9161429fa3b0a14544d4f4bdf29fcc8c814d00ba45"
+      "bytes": 145460,
+      "sha256": "b3d7dcec1ea56c40b1db9ff7080049183b6a64cd3b9f392029cc5f925f46a7cf"
     },
     {
       "path": "apps/desktop/guide-locales/sv.json",
-      "bytes": 113436,
-      "sha256": "bcefb7272496ed337703ef3c74d6a29dba0118131c97f1525dd7e20105621ae4"
+      "bytes": 113853,
+      "sha256": "80adbb96cf93b1f9f4c053496b0292fbb536bb7a4901c725ec6fee050cdd7468"
     },
     {
       "path": "apps/desktop/guide-locales/sw.json",
-      "bytes": 113585,
-      "sha256": "002cff40a26c73826cf6d6f885265f9243ee24a609a228d712bb8f57521315eb"
+      "bytes": 114044,
+      "sha256": "b963bff9c8938b4c1b052d2b8bcf60f72efb9bd666c91ede13c0a5f902c036aa"
     },
     {
       "path": "apps/desktop/guide-locales/ta.json",
-      "bytes": 236171,
-      "sha256": "38c493aef4fc204dc18a004f356173d683a4c1bde6099063ad0ff9a47cdd5158"
+      "bytes": 236991,
+      "sha256": "e86c29fed81c53a503f49d16738484d9a5fceaff6fbc38f200d3d3b509ac9a3f"
     },
     {
       "path": "apps/desktop/guide-locales/te.json",
-      "bytes": 218208,
-      "sha256": "7fa6aa84aaddff8a61d0aca38319367be89318b39ba3a5f391f93e39b50add80"
+      "bytes": 218983,
+      "sha256": "5a7bcaf4c473ffd80ee16fcb502d530285a975cd5e713e7b5eaa09adf444c249"
     },
     {
       "path": "apps/desktop/guide-locales/th.json",
-      "bytes": 188931,
-      "sha256": "2fa0c88264bc33b693e74388f0b531f79a443c0bafb720f78d6f9dad0c5bfc36"
+      "bytes": 189700,
+      "sha256": "a8aa2a70c95cea4ee6bb9721440868870b668a16d5dec4e467c08948672a3b8a"
     },
     {
       "path": "apps/desktop/guide-locales/tl.json",
-      "bytes": 123116,
-      "sha256": "173af0101ba77d801815ec73d738de58777e973afff019178b39e2ae7909ef5f"
+      "bytes": 123578,
+      "sha256": "e3d6cd47dda6e0521299adbf73139d9df5c189bf2014bda72446743fe9d7a0dc"
     },
     {
       "path": "apps/desktop/guide-locales/tr.json",
-      "bytes": 118442,
-      "sha256": "5486c25f2188c95ef7d0b99112131a5fe7b25e9f6c41b76fa2a9200d74fbc1c1"
+      "bytes": 118925,
+      "sha256": "6f4fb08b6edeeab227fe7a191fa67d8e2807cd4b2c419216dc6bf3f5a5369a50"
     },
     {
       "path": "apps/desktop/guide-locales/uk.json",
-      "bytes": 160956,
-      "sha256": "4f4bd93b9960a3114e9a0052e0b0549db7252fdd072f025569145dbb86bc6011"
+      "bytes": 161592,
+      "sha256": "ec0abd2fd9442f209bdb84545e854d442a377346489fa6656a58ecc6bf4a385e"
     },
     {
       "path": "apps/desktop/guide-locales/ur.json",
-      "bytes": 152992,
-      "sha256": "e224cb24b6c0969c066f072518a8d57366c7783a2bea29316fba60200ca72ce3"
+      "bytes": 153588,
+      "sha256": "607f8bae97733950cfdab6b8624222694f33ce4670459dc3d851aa8317dfa4a4"
     },
     {
       "path": "apps/desktop/guide-locales/vi.json",
-      "bytes": 130159,
-      "sha256": "5da00a3837717bca62dc5445839aa22a2f71b6389e2966e7dbbe1435e9bc9da3"
+      "bytes": 130670,
+      "sha256": "9f512fac22291855ae593c5f9cb2e4c0394672ce81a255da8b9014f7f7847004"
     },
     {
       "path": "apps/desktop/guide-locales/zh.json",
-      "bytes": 104454,
-      "sha256": "ea617e998254719fe8b0a8c3643f37bcdc5fef1b7921769bf94bb0f94dc4367b"
+      "bytes": 104852,
+      "sha256": "ddf8954a9c02f424176a72f72703eaddb0f9cf2dc95c7a47b61d2a2358d5324b"
     },
     {
       "path": "apps/desktop/huggingface-credentials.mjs",
@@ -1259,8 +1259,8 @@
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 423449,
-      "sha256": "f3309461e92699f7a781bda92d04e361e33f0ba8825162bb7c1401767b9bb581"
+      "bytes": 423735,
+      "sha256": "999097ad5455892c430677b0d5dd1b7a53bc01fcafc8d35011942dce3ca56e1b"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -2154,8 +2154,8 @@
     },
     {
       "path": "apps/desktop/renderer/internet-mode.mjs",
-      "bytes": 5344,
-      "sha256": "000129b5d75c1fb6488ccc0685f0619aa3e1b3e1afdf1c12d5d5e2cdd28e21a4"
+      "bytes": 5351,
+      "sha256": "0444ede2d6995d7908c6be253c38808b96469f2ef160d6ed1392ce1f7f1304a2"
     },
     {
       "path": "apps/desktop/renderer/knowledge-panel.mjs",
@@ -2374,8 +2374,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-app.mjs",
-      "bytes": 101636,
-      "sha256": "c75b0adb8dad2db398c18993ccd6719c0677a0ae8ec8f997df8bd8c0dab9e9d4"
+      "bytes": 102054,
+      "sha256": "7c2e87b0c1a63f24823a01e3d872a406d8361880c842323e9b72ab5ed7897b28"
     },
     {
       "path": "apps/desktop/renderer/settings-divider.mjs",
@@ -2389,8 +2389,8 @@
     },
     {
       "path": "apps/desktop/renderer/settings-guide-core.mjs",
-      "bytes": 84349,
-      "sha256": "844d3b2be35fed1967dd4d2809265d7b51df07227726b7bb657bf3df986357a6"
+      "bytes": 85009,
+      "sha256": "10702cd870daa61a6319c16a4cd1338a2243c77bf9078d9a340fbfb4ee601c1e"
     },
     {
       "path": "apps/desktop/renderer/settings-guide-skills.mjs",
@@ -2844,8 +2844,8 @@
     },
     {
       "path": "apps/desktop/web-search.mjs",
-      "bytes": 11530,
-      "sha256": "590353580054b86ee36851932be9ea5fe9869eb7afc18ee4f9c9fde2ac25dd96"
+      "bytes": 16377,
+      "sha256": "26787e38426275a2be5a566d84649601fc67229e552a25bf7cddc2da6130dc92"
     },
     {
       "path": "apps/desktop/web-sources.mjs",
@@ -5579,8 +5579,8 @@
     },
     {
       "path": "packages/runtime/src/host/environment.mjs",
-      "bytes": 1391,
-      "sha256": "4d66b2950a55d29a45fda4eb9479f36f3cc6e781eafa4ab3f66832e43bcaa6d5"
+      "bytes": 1766,
+      "sha256": "74a254d2fa9c9f13d38b996123c3c5df45de3c73c47e69483cdddc4ba5425c50"
     },
     {
       "path": "packages/runtime/src/host/executables.mjs",
@@ -5914,8 +5914,8 @@
     },
     {
       "path": "packages/skills/src/settings-catalog.mjs",
-      "bytes": 29414,
-      "sha256": "f04f876bb671587350e248d63bdb87dba4e41e68228793e717be9aca931f1c9e"
+      "bytes": 30182,
+      "sha256": "6dc86e4505e9d41a0419bcfa618ce984fd64e19ca95d64ba816a6e65d3d9dd31"
     },
     {
       "path": "packages/skills/src/timers/conversation.mjs",
@@ -5944,8 +5944,8 @@
     },
     {
       "path": "packages/skills/src/web-search/index.mjs",
-      "bytes": 5707,
-      "sha256": "8da2f234dd53b795b669ae4ee4e7a9d92a5a15fadd29833e6bd9ae12892c18e3"
+      "bytes": 5723,
+      "sha256": "1efca69c7e77c9068dff679e7b0c65131cb2acaefab1a7cc2ca15a68dd127a57"
     },
     {
       "path": "packages/skills/src/web-search/passages.mjs",
@@ -5959,8 +5959,8 @@
     },
     {
       "path": "packages/skills/src/web-search/settings.mjs",
-      "bytes": 788,
-      "sha256": "706517fdf76b48bc512b753185d44be88892b923b5bcda17fdb78d9a51ae71b9"
+      "bytes": 1423,
+      "sha256": "04f682ea8c0a15c6f0922f197ecdf4a9f69dd246145d3f4b95287cd4f556d271"
     },
     {
       "path": "packages/skills/src/web-search/sources.mjs",
@@ -7034,8 +7034,8 @@
     },
     {
       "path": "tests/diagnostic-report.test.mjs",
-      "bytes": 31608,
-      "sha256": "2c1615bbb9a2a9187ec2d67ad66cd07b4365ad6540e326905ca10651057e1661"
+      "bytes": 31679,
+      "sha256": "d8fb358fafbfecb555ecadf4d11a7d5be11145c6e6ea22eb6acf8fd218199aa6"
     },
     {
       "path": "tests/diagnostic-resources.test.mjs",
@@ -8174,8 +8174,8 @@
     },
     {
       "path": "tests/web-page-passages.test.mjs",
-      "bytes": 19068,
-      "sha256": "206121d503aade042edd03081b53847b3790cbc789519872143ee0c3d9bcc260"
+      "bytes": 20648,
+      "sha256": "03bc7f96455bfe615706b20257ad0b253157b483534ab93e7b608645bc6e35f8"
     },
     {
       "path": "tests/web-search-query.test.mjs",
@@ -8184,8 +8184,8 @@
     },
     {
       "path": "tests/web-search.test.mjs",
-      "bytes": 17907,
-      "sha256": "8863cf40a4df6851c32984b41a05e668713411b2e4e367ff1e174955d9ab43c1"
+      "bytes": 28577,
+      "sha256": "9a044c5842468e5c8e9f6295d358cf1caeab3c12a7d72de270c618d8670199d4"
     },
     {
       "path": "tests/web-sources.test.mjs",

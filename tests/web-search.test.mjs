@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { WebSearch, formatWebSearchContext, takeKeenableKey } from '../apps/desktop/web-search.mjs';
+import { WebSearch, formatWebSearchContext } from '../apps/desktop/web-search.mjs';
+import { InternetMode } from '../apps/desktop/renderer/internet-mode.mjs';
+import { takeKeenableKey } from '../packages/runtime/src/host/environment.mjs';
 import { prepareInternetSearch } from '../packages/skills/src/web-search/index.mjs';
 
 const response = (html, options = {}) =>
@@ -557,6 +559,51 @@ test('Keenable engine honours the domain filter and title sort', async () => {
   );
 });
 
+test('Keenable discards private and duplicate links while redacting the key before evidence leaves search', async () => {
+  const key = 'fixture_keenable-key-canary';
+  const search = new WebSearch({
+    keenableKey: key,
+    fetchImpl: async () =>
+      json({
+        results: [
+          null,
+          { title: 'Private link', url: 'https://example.com/a?access_token=canary' },
+          { title: 'Key in link', url: 'https://example.com/' + key },
+          { title: 'Encoded key in link', url: 'https://example.com/' + key.replace('_', '%5f') },
+          { title: 'Keenable ' + key, url: 'https://example.com/news#anchor', snippet: key },
+          { title: 'Duplicate', url: 'https://example.com/news' },
+        ],
+      }),
+  });
+  const result = await search.search('public fixture question', {
+    settings: { engine: 'keenable' },
+  });
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.sources, [
+    { title: 'Keenable [SECRET]', url: 'https://example.com/news', snippet: '[SECRET]' },
+  ]);
+  assert.ok(!formatWebSearchContext(result).includes(key));
+});
+
+test('configured Keenable key is kept out of search queries even without the known prefix', async () => {
+  const key = 'fixture-opaque-key';
+  const search = new WebSearch({
+    keenableKey: key,
+    fetchImpl: () => assert.fail('Unexpected outbound request'),
+  });
+  for (const engine of ['duckduckgo', 'wikipedia', 'keenable']) {
+    const result = await search.search('public question ' + 'x'.repeat(520) + ' ' + key, {
+      settings: { engine },
+    });
+    assert.deepEqual(result, {
+      status: 'unavailable',
+      query: '',
+      sources: [],
+      reason: 'sensitive_query',
+    });
+  }
+});
+
 test('Keenable rate limits and key problems are reported with a reason, never as no results', async () => {
   for (const [status, reason] of [
     [429, 'rate_limited'],
@@ -638,7 +685,7 @@ test('DuckDuckGo still runs when a malformed Keenable key is present', async () 
 });
 
 test('KEENABLE_API_KEY is taken out of the environment before child processes start', () => {
-  const env = { PATH: '/bin', KEENABLE_API_KEY: 'keen_example' };
+  const env = { PATH: '/bin', KEENABLE_API_KEY: 'keen_example', Keenable_Api_Key: 'keen_other' };
   assert.equal(takeKeenableKey(env), 'keen_example');
   assert.deepEqual(env, { PATH: '/bin' });
   assert.equal(takeKeenableKey(env), undefined);
@@ -650,9 +697,18 @@ test('Keenable failure reasons give the owner something to do in the progress me
     query: 'q',
     signal: new AbortController().signal,
     search: async () => ({ status: 'unavailable', reason: 'rate_limited', sources: [] }),
-    emit: (event) => messages.push(event.message),
+    emit: (event) => messages.push(event),
   });
-  assert.match(messages.at(-1), /rate limit.*another search engine/u);
+  assert.match(messages.at(-1).message, /rate limit.*another search engine/u);
+  const mode = Object.assign(Object.create(InternetMode.prototype), {
+    turnId: 'fixture',
+    refresh() {},
+  });
+  const event = { type: 'turn.web-search', turnId: 'fixture', ...messages.at(-1) };
+  assert.equal(mode.event(event), true);
+  assert.equal(mode.message, event.message);
+  assert.equal(mode.event({ ...event, message: 'untrusted provider text' }), true);
+  assert.equal(mode.message, '');
 });
 
 test(

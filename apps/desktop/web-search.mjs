@@ -6,6 +6,7 @@ import {
   sourceUrl,
 } from '../../packages/skills/src/web-search/context.mjs';
 import { webSearchSettings } from '../../packages/skills/src/web-search/settings.mjs';
+import { publicWebSourceUrl } from '../../packages/skills/src/web-search/sources.mjs';
 export { formatWebSearchContext } from '../../packages/skills/src/web-search/context.mjs';
 import { withPagePassages } from './web-page-reader.mjs';
 
@@ -24,6 +25,7 @@ const PROVIDERS = [
 // Opt-in engine, chosen in Settings. DuckDuckGo stays the default.
 const KEENABLE_KEYED = 'https://api.keenable.ai/v1/search';
 const KEENABLE_PUBLIC = 'https://api.keenable.ai/v1/search/public';
+const KEENABLE_RESULT_LIMIT = 20;
 const KEENABLE_FAILURES = new Map([
   [429, 'rate_limited'],
   [401, 'key_rejected'],
@@ -85,34 +87,43 @@ function sensitiveQuery(value) {
   );
 }
 
-/**
- * Returns KEENABLE_API_KEY and removes it from `env`, so child processes started later
- * (gateway, voice, tools) do not inherit it. Only WebSearch keeps the value.
- */
-export function takeKeenableKey(env = process.env) {
-  const key = env.KEENABLE_API_KEY;
-  delete env.KEENABLE_API_KEY;
-  return key;
-}
-
-function keenableResults(body, accepts) {
-  const value = JSON.parse(body);
-  if (!Array.isArray(value?.results)) return null;
-  return value.results
-    .flatMap(({ title, url: href, snippet }) => {
-      const url = typeof href === 'string' ? sourceUrl(href) : null;
-      if (!url || typeof title !== 'string' || !accepts(url)) return [];
-      return [
-        {
-          title: referenceText(title, 180),
-          url,
-          // `description` is always empty in Keenable's response; the page text is `snippet`.
-          snippet: plainText(typeof snippet === 'string' ? snippet : '', 600),
-        },
-      ];
-    })
-    .filter((source) => source.title)
-    .slice(0, MAX_SOURCES);
+function keenableResults(body, accepts, key) {
+  const { results } = JSON.parse(body) ?? {};
+  if (!Array.isArray(results)) return null;
+  const cleanText = (value, limit) =>
+    key
+      ? plainText(value, MAX_RESPONSE).replaceAll(key, '[SECRET]').slice(0, limit)
+      : plainText(value, limit);
+  const sources = [];
+  const seen = new Set();
+  let remaining = MAX_SOURCE_CHARS;
+  for (const result of results.slice(0, KEENABLE_RESULT_LIMIT)) {
+    if (typeof result?.title !== 'string' || !publicWebSourceUrl(result.url)) continue;
+    const url = sourceUrl(result.url);
+    if (
+      !url ||
+      !publicWebSourceUrl(url) ||
+      seen.has(url) ||
+      (key &&
+        (url.includes(key) ||
+          url
+            .replace(/%([0-7][\da-f])/giu, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+            .includes(key))) ||
+      !accepts(url)
+    )
+      continue;
+    const title = cleanText(result.title, 180);
+    if (!title || title.length + url.length > remaining) continue;
+    const snippet =
+      typeof result.snippet === 'string'
+        ? cleanText(result.snippet, Math.min(600, remaining - title.length - url.length))
+        : '';
+    sources.push({ title, url, snippet });
+    seen.add(url);
+    remaining -= title.length + url.length + snippet.length;
+    if (sources.length === MAX_SOURCES) break;
+  }
+  return sources;
 }
 
 function attribute(attributes, name) {
@@ -252,6 +263,8 @@ async function responseText(response, signal) {
 
 /** Searches fixed HTTPS providers and optionally reads public result pages. */
 export class WebSearch {
+  #keenableKey;
+
   // With readPages the first few result pages are opened and the
   // passage matching the question replaces the search snippet.
   // `keenableKey` (KEENABLE_API_KEY, read once at startup) is only used when the owner chose the
@@ -276,24 +289,24 @@ export class WebSearch {
       timeoutMs,
       readPages: readPages === true,
       resolve,
-      keenableKey,
     });
+    this.#keenableKey = typeof keenableKey === 'string' ? keenableKey.trim() : keenableKey;
   }
 
   /**
    * Returns a usable key string, or null when the stored value is present but not a valid API key.
    * Undefined, omitted and whitespace-only values mean "no key" and use the public endpoint.
    */
-  resolvedKeenableKey() {
-    if (this.keenableKey === undefined) return '';
-    if (typeof this.keenableKey !== 'string') return null;
-    const key = this.keenableKey.trim();
+  #resolvedKeenableKey() {
+    if (this.#keenableKey === undefined) return '';
+    if (typeof this.#keenableKey !== 'string') return null;
+    const key = this.#keenableKey;
     if (key.length > 512 || /[^\x21-\x7e]/u.test(key)) return null;
     return key;
   }
 
-  async keenable(query, accepts, signal) {
-    const key = this.resolvedKeenableKey();
+  async #keenable(query, accepts, signal) {
+    const key = this.#resolvedKeenableKey();
     if (key === null) return { reason: 'key_rejected' };
     const response = await unlessAborted(
       this.fetchImpl(key ? KEENABLE_KEYED : KEENABLE_PUBLIC, {
@@ -310,7 +323,11 @@ export class WebSearch {
           'x-keenable-title': 'CapriCore',
           ...(key ? { 'x-api-key': key } : {}),
         },
-        body: JSON.stringify({ query, max_results: 20, snippet_max_length: 600 }),
+        body: JSON.stringify({
+          query,
+          max_results: KEENABLE_RESULT_LIMIT,
+          snippet_max_length: 600,
+        }),
       }),
       signal,
     );
@@ -325,13 +342,14 @@ export class WebSearch {
       void response.body?.cancel().catch(() => {});
       return { reason: 'unavailable' };
     }
-    return { sources: keenableResults(await responseText(response, signal), accepts) };
+    return { sources: keenableResults(await responseText(response, signal), accepts, key) };
   }
 
   async search(value, { signal, language, settings } = {}) {
     if (typeof value !== 'string')
       return { status: 'unavailable', query: '', sources: [], reason: 'invalid_query' };
-    if (sensitiveQuery(value))
+    const key = this.#resolvedKeenableKey();
+    if (sensitiveQuery(value) || (key && value.includes(key)))
       return { status: 'unavailable', query: '', sources: [], reason: 'sensitive_query' };
     const query = value
       .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu, ' ')
@@ -367,7 +385,7 @@ export class WebSearch {
       if (combined.aborted) return unavailable();
       if (config.engine === 'keenable') {
         try {
-          const { sources, reason } = await this.keenable(query, accepts, combined);
+          const { sources, reason } = await this.#keenable(query, accepts, combined);
           if (sources) {
             if (config.sort === 'title')
               sources.sort((left, right) => left.title.localeCompare(right.title));
@@ -378,7 +396,7 @@ export class WebSearch {
               searchedAt: new Date().toISOString(),
             };
           }
-          return { ...unavailable(), reason };
+          return reason ? { ...unavailable(), reason } : unavailable();
         } catch {
           return unavailable();
         }

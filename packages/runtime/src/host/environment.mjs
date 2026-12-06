@@ -5,11 +5,18 @@ import { nodePath } from './executables.mjs';
 import { settings } from '../config/settings.mjs';
 import { runtime, headers } from '../context.mjs';
 
+export function takeKeenableKey(env = process.env) {
+  const key = env.KEENABLE_API_KEY;
+  for (const name of Object.keys(env))
+    if (name.toUpperCase() === 'KEENABLE_API_KEY') delete env[name];
+  return key;
+}
+
 export function environment(rt = runtime()) {
   const directories = [nodePath].filter(Boolean).map((file) => path.dirname(file));
   // The Keenable key belongs to the desktop web search client only; services never need it.
   const inherited = { ...process.env };
-  delete inherited.KEENABLE_API_KEY;
+  takeKeenableKey(inherited);
   return {
     ...inherited,
     PATH: [...directories, process.env.PATH ?? process.env.Path ?? ''].join(path.delimiter),

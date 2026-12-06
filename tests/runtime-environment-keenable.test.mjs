@@ -11,10 +11,14 @@ test('runtime services do not inherit KEENABLE_API_KEY', (t) => {
   const tokenPath = path.join(directory, 'gateway-token');
   writeFileSync(tokenPath, 'gateway-token-value');
   const previous = process.env.KEENABLE_API_KEY;
-  process.env.KEENABLE_API_KEY = 'keen_example';
+  const mixedName = 'Keenable_Api_Key';
+  const previousMixed = process.env[mixedName];
+  process.env[mixedName] = 'keen_example';
   t.after(() => {
     if (previous === undefined) delete process.env.KEENABLE_API_KEY;
     else process.env.KEENABLE_API_KEY = previous;
+    if (previousMixed === undefined) delete process.env[mixedName];
+    else process.env[mixedName] = previousMixed;
   });
   const env = environment({
     stateDir: path.join(directory, 'state'),
@@ -23,7 +27,10 @@ test('runtime services do not inherit KEENABLE_API_KEY', (t) => {
     gatewayPort: 18789,
     tokenPath,
   });
-  assert.equal(Object.hasOwn(env, 'KEENABLE_API_KEY'), false);
+  assert.equal(
+    Object.keys(env).some((name) => name.toUpperCase() === 'KEENABLE_API_KEY'),
+    false,
+  );
   assert.equal(env.OPENCLAW_GATEWAY_TOKEN, 'gateway-token-value');
-  assert.equal(process.env.KEENABLE_API_KEY, 'keen_example');
+  assert.equal(process.env[mixedName], 'keen_example');
 });

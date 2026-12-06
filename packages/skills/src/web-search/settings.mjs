@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
+export const WEB_SEARCH_NOTICES = Object.freeze({
+  empty: 'Web search found no results.',
+  sensitive_query: 'Web search was skipped because the request may contain private credentials.',
+  rate_limited:
+    'Web search is unavailable: Keenable’s rate limit was reached. Try again later or choose another search engine in Settings.',
+  key_rejected:
+    'Web search is unavailable: Keenable rejected the API key in KEENABLE_API_KEY. Check or remove it.',
+  credits_exhausted:
+    'Web search is unavailable: the Keenable account is out of credits. Add credits or choose another search engine in Settings.',
+});
+
 export function webSearchSettings(value) {
-  const engine = ['wikipedia', 'duckduckgo'].includes(value?.engine) ? value.engine : 'duckduckgo';
+  const engine = ['wikipedia', 'duckduckgo', 'keenable'].includes(value?.engine)
+    ? value.engine
+    : 'duckduckgo';
   const sort = value?.sort === 'title' ? 'title' : 'relevance';
   const domains = typeof value?.domains === 'string' ? value.domains : '';
   const list = [

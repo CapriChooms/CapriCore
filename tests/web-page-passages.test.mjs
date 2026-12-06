@@ -280,6 +280,48 @@ test('search with page reading puts the passage into the model context', async (
   assert.ok(context.length <= 6000);
 });
 
+test('DuckDuckGo page reading still works when a Keenable key is configured', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(new URL(url).origin);
+    return url.startsWith('https://html.duckduckgo.com/') ? page(results) : page(article);
+  };
+  const search = new WebSearch({
+    fetchImpl,
+    readPages: true,
+    resolve: publicLookup,
+    keenableKey: 'keen_example',
+  });
+  const result = await search.search('is Jensen Huang still Nvidia CEO');
+  assert.equal(result.status, 'ok');
+  assert.match(result.sources[0].snippet, /Jensen Huang remains chief executive/);
+  assert.ok(!asked.includes('https://api.keenable.ai'));
+});
+
+test('the Keenable engine returns its page text without opening result pages', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(url);
+    return new Response(
+      JSON.stringify({
+        results: [
+          {
+            title: 'Nvidia leadership',
+            url: 'https://news.example.com/nvidia',
+            snippet: 'Jensen Huang remains chief executive of Nvidia.',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const search = new WebSearch({ fetchImpl, readPages: true, resolve: publicLookup });
+  const result = await search.search('nvidia ceo', { settings: { engine: 'keenable' } });
+  assert.equal(result.status, 'ok');
+  assert.match(result.sources[0].snippet, /Jensen Huang remains chief executive/);
+  assert.deepEqual(asked, ['https://api.keenable.ai/v1/search/public']);
+});
+
 test('search without page reading still never opens result pages', async () => {
   const asked = [];
   const fetchImpl = async (url) => {

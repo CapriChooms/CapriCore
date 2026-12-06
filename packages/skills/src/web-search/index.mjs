@@ -4,6 +4,7 @@ import { enabledSetting, turnModeCommands, withTurnMode } from '../turn-mode.mjs
 import { formatWebSearchContext } from './context.mjs';
 import { webSources, publicWebSourceUrl } from './sources.mjs';
 import { searchQuery } from './query.mjs';
+import { WEB_SEARCH_NOTICES } from './settings.mjs';
 
 export const WEB_SEARCH_SKILL_ID = 'capri.web-search';
 
@@ -58,10 +59,10 @@ export async function prepareInternetSearch({ query, language, signal, search, e
     ...(!sources.length
       ? {
           message:
-            result.reason === 'sensitive_query'
-              ? 'Web search was skipped because the request may contain private credentials.'
-              : status === 'empty'
-                ? 'Web search found no results.'
+            status === 'empty'
+              ? WEB_SEARCH_NOTICES.empty
+              : Object.hasOwn(WEB_SEARCH_NOTICES, result.reason)
+                ? WEB_SEARCH_NOTICES[result.reason]
                 : 'Web search is unavailable.',
         }
       : {}),

@@ -307,7 +307,7 @@
   "Low, Medium and High set how much effort a supported model spends thinking. Higher effort may take longer and use more API tokens.": "낮음, 중간, 높음은 지원 모델이 사고에 얼마나 많은 노력을 기울이는지 설정합니다. 더 높은 노력은 시간이 더 걸리고 더 많은 API 토큰을 사용할 수 있습니다.",
   "The switch beside the tab name turns the skill on or off. “Show button in Capri’s toolbar” controls its shortcut at the top of the main window. Hiding the shortcut leaves the skill enabled. Show button in the message bar independently controls the shortcut beside the field where you type.": "탭 이름 옆의 스위치는 스킬을 켜거나 끕니다. “Capri의 도구 모음에 버튼 표시”는 메인 창 상단의 단축키를 제어합니다. 단축키를 숨겨도 스킬은 활성 상태로 유지됩니다. 메시지 입력창 옆 버튼 표시 옵션은 해당 필드 옆의 단축키를 독립적으로 제어합니다.",
   "Choose the search engine": "검색 엔진 선택",
-  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. The search service receives the query.": "DuckDuckGo는 더 넓은 웹을 검색합니다. Wikipedia는 백과사전 글을 검색합니다. 검색 서비스가 쿼리를 받습니다.",
+  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. Keenable is optional and searches the web through its own service. The search service receives the query. Keenable logs queries under its default data policy, with or without an API key; only an Enterprise zero-data-retention agreement differs.": "DuckDuckGo는 더 넓은 웹을 검색합니다. Wikipedia는 백과사전 기사를 검색합니다. Keenable은 선택 사항이며 자체 서비스를 통해 웹을 검색합니다. 검색 서비스가 쿼리를 받습니다. Keenable은 API 키 유무에 관계없이 기본 데이터 정책에 따라 쿼리를 기록합니다. 엔터프라이즈 제로 데이터 보존 계약만 다릅니다.",
   "Choose the result order": "결과 순서 선택",
   "Relevance puts likely matches first. Title (A–Z) sorts result titles alphabetically.": "관련성은 가능성이 높은 일치를 먼저 보여줍니다. 제목 (A–Z)은 결과 제목을 알파벳순으로 정렬합니다.",
   "Filter the sites in search results": "검색 결과의 사이트 필터링",

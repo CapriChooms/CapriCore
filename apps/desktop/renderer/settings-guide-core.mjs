@@ -1787,11 +1787,11 @@ export const coreGuides = {
       '#web-search-engine',
       [
         'Choose the search engine',
-        'DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. The search service receives the query.',
+        'DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. Keenable is optional and searches the web through its own service. The search service receives the query. Keenable logs queries under its default data policy, with or without an API key; only an Enterprise zero-data-retention agreement differs.',
       ],
       [
         'Выбери поисковик',
-        'DuckDuckGo ищет по разным сайтам, Wikipedia — по энциклопедическим статьям. Поисковая служба получает текст запроса.',
+        'DuckDuckGo ищет по разным сайтам, Wikipedia — по энциклопедическим статьям. Keenable — дополнительный вариант, который ищет в интернете через собственный сервис. Поисковая служба получает текст запроса. Keenable сохраняет запросы в журнале по своей стандартной политике данных — с ключом API и без него; иначе только по корпоративному соглашению о нулевом хранении данных.',
       ],
     ],
     [

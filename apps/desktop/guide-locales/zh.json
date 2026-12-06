@@ -307,7 +307,7 @@
   "Low, Medium and High set how much effort a supported model spends thinking. Higher effort may take longer and use more API tokens.": "低、中、高设定受支持模型思考的投入程度。投入越高可能耗时越长并使用更多API代币。",
   "The switch beside the tab name turns the skill on or off. “Show button in Capri’s toolbar” controls its shortcut at the top of the main window. Hiding the shortcut leaves the skill enabled. Show button in the message bar independently controls the shortcut beside the field where you type.": "标签名称旁的开关用于开启或关闭技能。“在Capri工具栏中显示按钮”控制其在主窗口顶部的快捷方式。隐藏快捷方式不会关闭技能。在消息栏中显示按钮独立控制文本输入栏旁的快捷方式。",
   "Choose the search engine": "选择搜索引擎",
-  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. The search service receives the query.": "DuckDuckGo 在更广泛的网络中搜索。Wikipedia 搜索百科全书文章。搜索服务接收查询。",
+  "DuckDuckGo searches the broader web. Wikipedia searches encyclopedia articles. Keenable is optional and searches the web through its own service. The search service receives the query. Keenable logs queries under its default data policy, with or without an API key; only an Enterprise zero-data-retention agreement differs.": "DuckDuckGo 搜索更广泛的网络。维基百科搜索百科全书文章。 Keenable 是可选的，并通过其自己的服务搜索网络。搜索服务接收查询。 Keenable 在其默认数据策略下记录查询，无论有或没有 API 键；只有企业零数据保留协议有所不同。",
   "Choose the result order": "选择结果排序方式",
   "Relevance puts likely matches first. Title (A–Z) sorts result titles alphabetically.": "相关性将可能匹配放在最前。标题 (A–Z) 按字母顺序排序结果标题。",
   "Filter the sites in search results": "筛选搜索结果中的网站",

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { WEB_SEARCH_NOTICES } from '../../../packages/skills/src/web-search/settings.mjs';
+
 const hint =
   'Search the web for the current request only. Chat history, screenshots and files are not sent automatically.';
 const phases = {
@@ -6,10 +8,7 @@ const phases = {
   ready: 'Web sources ready.',
   unavailable: 'Web search is unavailable.',
 };
-const notices = new Set([
-  'Web search found no results.',
-  'Web search was skipped because the request may contain private credentials.',
-]);
+const notices = new Set(Object.values(WEB_SEARCH_NOTICES));
 
 /** Tracks the saved mode. Only the host may perform an explicitly enabled search. */
 export class InternetMode {

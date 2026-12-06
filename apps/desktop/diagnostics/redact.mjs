@@ -42,7 +42,7 @@ export function redactor({ root, home, secrets = [] } = {}) {
           .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/i, '$1[SECRET]@')
           .replace(/[?#].*$/, '?[REDACTED]'),
       )
-      .replace(/\b(?:sk|gh[pousr]|github_pat|hf)_[A-Za-z0-9_-]{12,}\b/g, '[SECRET]')
+      .replace(/\b(?:sk|gh[pousr]|github_pat|hf|keen)_[A-Za-z0-9_-]{12,}\b/g, '[SECRET]')
       .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[SECRET]')
       .replace(/\b[A-Z]:[\\/]Users[\\/][^\\/\r\n"<>]+/gi, '<USER>')
       .replace(/(?:\/(?:home|Users)\/)[^/\s"<>]+/g, '<USER>')

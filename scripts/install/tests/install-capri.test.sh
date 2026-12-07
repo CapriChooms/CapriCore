@@ -175,6 +175,8 @@ if command -v node >/dev/null && command -v tar >/dev/null; then
   (
     CAPRI_HOME="$home/capri" BIN_DIR="$home/bin" APPS_DIR="$home/apps" HOME="$home"
     SYSTEM_PACKAGES=0 LLAMA=0 LAUNCH=0 ARCHIVE="$e/Capri-9.9.9-linux-x86_64.tar.gz"
+    UNIT_DIR="$e/units" TTY=/nonexistent
+    systemctl() { echo "systemctl $*" >>"$e/systemctl.log"; }
     # Stubs: this machine, a node with npm, no network.
     check_machine() { :; }
     os_release() { FAMILY=debian; }
@@ -212,6 +214,39 @@ if command -v node >/dev/null && command -v tar >/dev/null; then
   check "launcher chat goes to core.mjs" "core.mjs chat hello there" "$(bash "$e/home/bin/capri" chat hello there 2>&1)"
   check "PATH added to .profile once" 1 "$(grep -c 'added by install-capri.sh' "$e/home/.profile" 2>/dev/null)"
   check "desktop entry WM class" "StartupWMClass=electron" "$(grep ^StartupWMClass= "$e/home/apps/capri.desktop")"
+  # Update settings, the saved installer and Capri's updater.json.
+  conf="$e/home/capri/update.conf"
+  check "installed version recorded" v9.9.9 "$(conf_get "$conf" installed)"
+  check "channel recorded" stable "$(conf_get "$conf" channel)"
+  check "llama choice recorded" 0 "$(conf_get "$conf" llama)"
+  check "no terminal: auto-update off" 0 "$(conf_get "$conf" auto)"
+  check "installer saved for updates" yes "$(cmp -s "$ROOT/install-capri.sh" "$e/home/capri/installer/install-capri.sh" && echo yes || echo no)"
+  check "saved installer executable" yes "$([[ -x "$e/home/capri/installer/install-capri.sh" ]] && echo yes || echo no)"
+  check "updater.json for Capri" "$e/home/bin/capri update --from-app|$e/home/bin/capri auto-update|false" \
+    "$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.update.join(" ")+"|"+j.autoUpdate.join(" ")+"|"+j.automatic)' "$e/home/capri/updater.json" 2>&1)"
+  check "launcher auto-update status runs the saved installer" off "$(bash "$e/home/bin/capri" auto-update status 2>&1)"
+  cp "$e/home/capri/installer/install-capri.sh" "$e/saved-installer"
+  printf 'echo "$* $CAPRI_HOME $CAPRI_BIN_DIR"\n' >"$e/home/capri/installer/install-capri.sh"
+  check "launcher update goes to the saved installer" "--update --background $e/home/capri $e/home/bin" "$(bash "$e/home/bin/capri" update --background 2>&1)"
+  check "launcher auto-update passes on/off" "--set-auto-update on $e/home/capri $e/home/bin" "$(bash "$e/home/bin/capri" auto-update on 2>&1)"
+  cp "$e/saved-installer" "$e/home/capri/installer/install-capri.sh"
+  # An update finds the release it already has and stops before touching anything.
+  (
+    CAPRI_HOME="$home/capri" BIN_DIR="$home/bin" APPS_DIR="$home/apps" HOME="$home" UNIT_DIR="$e/units"
+    check_machine() { :; }
+    os_release() { FAMILY=debian; }
+    install_node() { NODE="$(command -v node)"; }
+    resolve_release() { echo "v9.9.9 https://x/t https://x/s -"; }
+    download() { echo "network used: $1" >&2; return 1; }
+    stage_release() { echo "staged" >&2; }
+    systemctl() { echo "systemctl $*" >>"$e/systemctl.log"; }
+    UPDATE_MODE=background
+    pids_under() { :; }
+    do_update
+  ) >"$e/out3" 2>&1
+  ok "update with nothing new exits 0" $?
+  check "update with nothing new says so" yes "$(grep -q 'already the newest' "$e/out3" && echo yes || echo no)"
+  check "update with nothing new downloads nothing" no "$(grep -q 'network used' "$e/out3" && echo yes || echo no)"
   # Corrupt archive is refused before anything changes.
   echo tampered >>"$e/Capri-9.9.9-linux-x86_64.tar.gz"
   (
@@ -325,7 +360,16 @@ if [[ -r /proc/$$/cwd && "$(uname -s)" == Linux ]]; then
   (cd "$u/real/app" && exec sleep 302) &
   s2=$!
   sleep 0.5
-  (CAPRI_HOME="$u/link" BIN_DIR="$u/bin" APPS_DIR="$u/apps" HOME="$u" ASSUME_YES=1 NODE=/nonexistent; do_uninstall) >/dev/null 2>&1
+  mkdir -p "$u/units"
+  : >"$u/units/capri-update.timer"
+  : >"$u/units/capri-update.service"
+  (
+    CAPRI_HOME="$u/link" BIN_DIR="$u/bin" APPS_DIR="$u/apps" HOME="$u" ASSUME_YES=1 NODE=/nonexistent UNIT_DIR="$u/units"
+    systemctl() { echo "$*" >>"$u/systemctl.log"; }
+    do_uninstall
+  ) >/dev/null 2>&1
+  check "uninstall turns automatic updates off" yes "$(grep -qx -- '--user disable --now capri-update.timer' "$u/systemctl.log" && echo yes || echo no)"
+  check "uninstall removes the update units" no "$([[ -e "$u/units/capri-update.timer" || -e "$u/units/capri-update.service" ]] && echo yes || echo no)"
   sleep 0.5
   check "uninstall stopped running Capri" no "$(kill -0 "$s2" 2>/dev/null && echo yes || echo no)"
   check "uninstall removed the real folder" no "$([[ -e "$u/real" ]] && echo yes || echo no)"
@@ -334,6 +378,156 @@ if [[ -r /proc/$$/cwd && "$(uname -s)" == Linux ]]; then
 else
   echo "SKIP pids_under/stop_capri (no /proc cwd links here)"
 fi
+
+
+# --- automatic updates: settings file, updater.json, systemd units, the choice and `capri update`
+au="$(tmp)"
+check "conf_get on a missing file" "" "$(conf_get "$au/none.conf" auto)"
+conf_set "$au/u.conf" auto 1
+conf_set "$au/u.conf" channel stable
+conf_set "$au/u.conf" auto 0
+check "conf_set overwrites" 0 "$(conf_get "$au/u.conf" auto)"
+check "conf_set keeps other keys" stable "$(conf_get "$au/u.conf" channel)"
+check "conf_set one line per key" 2 "$(wc -l <"$au/u.conf" | tr -d ' ')"
+check "conf_set leaves no temp files" 1 "$(ls "$au" | wc -l | tr -d ' ')"
+check "conf_get exact key" "" "$(conf_set "$au/u.conf" autoX 5; conf_get "$au/u.conf" auto_)"
+if command -v node >/dev/null; then
+  updater_json '/home/a "b"\c/bin/capri' 1 >"$au/u.json"
+  check "updater.json parses, odd path survives" '/home/a "b"\c/bin/capri|update,--from-app|auto-update|true|1' \
+    "$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log([j.update[0],j.update.slice(1),j.autoUpdate[1],j.automatic,j.version].join("|"))' "$au/u.json" 2>&1)"
+  check "updater.json automatic false" false "$(updater_json /x/capri 0 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).automatic))')"
+  check "updater.json empty choice is false" false "$(updater_json /x/capri '' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).automatic))')"
+fi
+check "service runs capri update in the background" 'ExecStart="/x y/capri" update --background' "$(update_service '/x y/capri' | grep ^ExecStart=)"
+check "service is oneshot" Type=oneshot "$(update_service /x | grep ^Type=)"
+check "timer daily" OnCalendar=daily "$(update_timer | grep ^OnCalendar=)"
+check "timer catches up after sleep" Persistent=true "$(update_timer | grep ^Persistent=)"
+check "timer installs under timers.target" WantedBy=timers.target "$(update_timer | grep ^WantedBy=)"
+
+# Options.
+check "--auto-update" "1 install" "$(parse_args --auto-update; echo "$AUTO $ACTION")"
+check "--no-auto-update" "0 install" "$(parse_args --no-auto-update; echo "$AUTO $ACTION")"
+check "--update --background" "update background" "$(parse_args --update --background; echo "$ACTION $UPDATE_MODE")"
+check "--update --from-app" "update app" "$(parse_args --update --from-app; echo "$ACTION $UPDATE_MODE")"
+check "--set-auto-update off" "set-auto off" "$(parse_args --set-auto-update off; echo "$ACTION $SET_AUTO")"
+(parse_args --set-auto-update) 2>/dev/null; notok "--set-auto-update needs a value" $?
+check "usage mentions capri update" yes "$(usage | grep -q 'capri update' && echo yes || echo no)"
+
+# set_auto_update with systemctl stubbed. SYSTEMD_OK=0 makes the user session look absent.
+fake_install() {
+  rm -rf -- "$1"
+  mkdir -p "$1/home/app" "$1/bin"
+  printf '#!/usr/bin/env bash\n' >"$1/bin/capri"
+  chmod 755 "$1/bin/capri"
+}
+auto_env() {
+  CAPRI_HOME="$1/home" BIN_DIR="$1/bin" UNIT_DIR="$1/units" HOME="$1"
+  SYSTEMD_OK="${SYSTEMD_OK:-1}"
+  systemctl() {
+    echo "$*" >>"$CAPRI_HOME/../systemctl.log"
+    [[ "$*" == "--user show-environment" ]] && ((!SYSTEMD_OK)) && return 1
+    return 0
+  }
+}
+s="$(tmp)"
+fake_install "$s"
+check "status with no settings" off "$(auto_env "$s"; set_auto_update status)"
+(auto_env "$s"; set_auto_update bogus) >/dev/null 2>&1; notok "unknown auto-update word" $?
+(auto_env "$s"; set_auto_update on) >"$s/on.out" 2>&1
+ok "turn on" $?
+check "service unit written" yes "$(grep -q 'update --background' "$s/units/capri-update.service" 2>/dev/null && echo yes || echo no)"
+check "timer unit written" yes "$(grep -q OnCalendar=daily "$s/units/capri-update.timer" 2>/dev/null && echo yes || echo no)"
+check "timer enabled" yes "$(grep -qx -- '--user enable --now capri-update.timer' "$s/systemctl.log" && echo yes || echo no)"
+check "daemon reloaded before enable" "--user daemon-reload" "$(grep -B1 -- 'enable --now' "$s/systemctl.log" | head -n1)"
+check "choice saved on" 1 "$(conf_get "$s/home/update.conf" auto)"
+check "status on" on "$(auto_env "$s"; set_auto_update status)"
+check "updater.json says automatic" yes "$(grep -q '"automatic": true' "$s/home/updater.json" && echo yes || echo no)"
+check "updater.json not writable by others" 644 "$(stat -c %a "$s/home/updater.json" 2>/dev/null || stat -f %Lp "$s/home/updater.json")"
+(auto_env "$s"; set_auto_update off) >/dev/null 2>&1
+ok "turn off" $?
+check "units removed" no "$([[ -e "$s/units/capri-update.service" || -e "$s/units/capri-update.timer" ]] && echo yes || echo no)"
+check "timer disabled" yes "$(grep -qx -- '--user disable --now capri-update.timer' "$s/systemctl.log" && echo yes || echo no)"
+check "choice saved off" 0 "$(conf_get "$s/home/update.conf" auto)"
+check "updater.json says not automatic" yes "$(grep -q '"automatic": false' "$s/home/updater.json" && echo yes || echo no)"
+n="$(tmp)"
+fake_install "$n"
+(SYSTEMD_OK=0; auto_env "$n"; set_auto_update on) >"$n/out" 2>&1
+notok "on without a systemd user session" $?
+check "no-systemd message" yes "$(grep -q 'systemd user session' "$n/out" && echo yes || echo no)"
+check "no units without systemd" no "$([[ -e "$n/units/capri-update.timer" ]] && echo yes || echo no)"
+check "choice not saved without systemd" "" "$(conf_get "$n/home/update.conf" auto)"
+m="$(tmp)"
+(auto_env "$m"; set_auto_update on) >"$m/out" 2>&1
+notok "on when Capri is not installed" $?
+check "off when Capri is not installed" 0 "$( (auto_env "$m"; set_auto_update off) >/dev/null 2>&1; echo $?)"
+check "off when not installed writes no settings" no "$([[ -e "$m/home/update.conf" ]] && echo yes || echo no)"
+
+# choose_auto_update: flag, saved answer, --yes, the question, and a failed turn-on.
+c="$(tmp)"
+ans="$(tmp)"
+choose() { # dir, then variable assignments
+  local dir="$1"
+  shift
+  (
+    auto_env "$dir"
+    ASSUME_YES=0 AUTO="" TTY=/nonexistent
+    local kv
+    for kv in "$@"; do eval "$kv"; done
+    choose_auto_update
+    set_auto_update status
+  ) 2>&1 | tail -n 1
+}
+fake_install "$c"; check "--auto-update turns it on" on "$(choose "$c" AUTO=1)"
+fake_install "$c"; check "--no-auto-update keeps it off" off "$(choose "$c" AUTO=0)"
+fake_install "$c"; check "--yes without a flag means off" off "$(choose "$c" ASSUME_YES=1 TTY="$ans/answer-yes")"
+fake_install "$c"; check "no terminal means off" off "$(choose "$c")"
+fake_install "$c"; conf_set "$c/home/update.conf" auto 1; check "update keeps the saved yes" on "$(choose "$c")"
+fake_install "$c"; conf_set "$c/home/update.conf" auto 0; check "update keeps the saved no" off "$(choose "$c" TTY="$ans/answer-yes")"
+fake_install "$c"; conf_set "$c/home/update.conf" auto 0; check "flag beats the saved answer" on "$(choose "$c" AUTO=1)"
+echo y >"$ans/answer-yes"
+fake_install "$c"; check "answer y" on "$(choose "$c" TTY="$ans/answer-yes")"
+check "question was asked" yes "$(grep -q 'Keep Capri up to date automatically' "$ans/answer-yes" && echo yes || echo no)"
+echo n >"$ans/answer-no"
+fake_install "$c"; check "answer n" off "$(choose "$c" TTY="$ans/answer-no")"
+: >"$ans/answer-empty"
+fake_install "$c"; check "empty answer means no" off "$(choose "$c" TTY="$ans/answer-empty")"
+fake_install "$c"; check "systemd missing falls back to off" off "$(choose "$c" AUTO=1 SYSTEMD_OK=0)"
+fake_install "$c"; check "fallback records off" 0 "$( (choose "$c" AUTO=1 SYSTEMD_OK=0) >/dev/null; conf_get "$c/home/update.conf" auto)"
+
+# do_update: the settings it reuses, the running-Capri skip and Capri's own button.
+du="$(tmp)"
+(CAPRI_HOME="$du/none"; do_update) >"$du/out" 2>&1
+notok "update when not installed" $?
+check "not-installed message" yes "$(grep -q 'not installed' "$du/out" && echo yes || echo no)"
+fake_install "$du"
+printf 'installed=v1\nchannel=prerelease\nllama=0\nauto=1\n' >"$du/home/update.conf"
+upd() {
+  (
+    auto_env "$du"
+    PRERELEASE=0 LLAMA=1 LAUNCH=1 ASSUME_YES=0 SYSTEM_PACKAGES=1 UPDATE_ONLY=0 AUTO=""
+    UPDATE_MODE="$1"
+    pids_under() { [[ -n "${RUNNING:-}" ]] && echo 4242; }
+    do_install() { echo "install $PRERELEASE $LLAMA $AUTO $ASSUME_YES $SYSTEM_PACKAGES $UPDATE_ONLY $LAUNCH $PWD"; }
+    do_update
+  ) 2>&1 | tail -n 1
+}
+check "manual update reuses settings" "install 1 0 1 1 0 1 1 $du" "$(upd "")"
+check "background update does not open Capri" "install 1 0 1 1 0 1 0 $du" "$(upd background)"
+check "background update waits while Capri runs" yes "$(RUNNING=1 upd background | grep -q 'Capri is running' && echo yes || echo no)"
+printf 'installed=v1\n' >"$du/home/update.conf"
+check "stable channel, llama kept on" "install 0 1  1 0 1 1 $du" "$(upd "")"
+(
+  auto_env "$du"
+  UPDATE_MODE=app
+  unset CAPRI_UPDATE_DETACHED
+  setsid() { echo "${CAPRI_UPDATE_DETACHED:-} $PWD $*" >"$du/setsid"; }
+  do_update
+) >"$du/app.out" 2>&1
+ok "Install-button update returns at once" $?
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$du/setsid" ]] && break; sleep 0.2; done
+check "Install-button update detaches into its own session" "1 / bash $ROOT/install-capri.sh --update --from-app" "$(cat "$du/setsid" 2>/dev/null)"
+check "Install-button update says where the log is" yes "$(grep -q 'update.log' "$du/app.out" && echo yes || echo no)"
+check "detached run continues the update" "install 0 1  1 0 1 1 $du" "$(CAPRI_UPDATE_DETACHED=1 upd app)"
 
 # --- macOS installer: parsing helpers that run anywhere (skipped if the file is not alongside)
 if [[ -f "$ROOT/install-capri-macos.sh" ]]; then
@@ -351,6 +545,99 @@ if [[ -f "$ROOT/install-capri-macos.sh" ]]; then
 check "mac options" "1 0 install" "$(sed -n 1p "$d/macout")"
 check "mac sha lowercased" "abc$(printf '%061d' 0)" "$(sed -n 2p "$d/macout")"
 check "mac installer refuses linux" "linux-refused=1" "$(sed -n 3p "$d/macout")"
+
+# macOS automatic updates, with launchctl stubbed (runs on any system).
+mu="$(tmp)"
+macauto() { # dir, then commands to run after sourcing
+  local dir="$1"
+  shift
+  (
+    source "$ROOT/install-capri-macos.sh"
+    set +e
+    HOME="$dir" APPS="$dir/Applications" SUPPORT="$dir/Support/CapriCore" INSTALLER_DIR="$dir/Support/CapriCore/installer"
+    AGENTS_DIR="$dir/LaunchAgents" TTY=/nonexistent
+    LAUNCHCTL_OK="${LAUNCHCTL_OK:-1}"
+    launchctl() { echo "$*" >>"$dir/launchctl.log"; [[ "$1" == bootstrap ]] && ((!LAUNCHCTL_OK)) && return 1; return 0; }
+    id() { echo 501; }
+    eval "$*"
+  ) 2>&1
+}
+mac_fake_install() {
+  rm -rf -- "$1"
+  mkdir -p "$1/Applications/CapriCore.app/Contents/MacOS" "$1/Support/CapriCore/installer"
+  macauto "$1" 'update_wrapper >"$INSTALLER_DIR/capri-update"; chmod 755 "$INSTALLER_DIR/capri-update"' >/dev/null
+}
+check "mac options auto" "1 update background" "$(macauto "$mu" 'parse_args --auto-update --update --background; echo "$AUTO $ACTION $UPDATE_MODE"')"
+check "mac set-auto option" "set-auto status 1" "$(macauto "$mu" 'parse_args --set-auto-update status --yes; echo "$ACTION $SET_AUTO $ASSUME_YES"')"
+macauto "$mu" 'update_agent_plist "/U/a b/Support & Co/capri-update" "/U/log<1>" >"'"$mu"'/agent.plist"' >/dev/null
+check "agent runs the wrapper in the background" yes "$(grep -q '<string>/U/a b/Support &amp; Co/capri-update</string>' "$mu/agent.plist" && grep -q '<string>--background</string>' "$mu/agent.plist" && echo yes || echo no)"
+check "agent runs daily" yes "$(grep -A1 StartInterval "$mu/agent.plist" | grep -q '<integer>86400</integer>' && echo yes || echo no)"
+check "agent log path escaped" yes "$(grep -q '/U/log&lt;1&gt;' "$mu/agent.plist" && echo yes || echo no)"
+if [[ "$(uname -s)" == Darwin ]]; then # Linux "plutil" (GNUstep) rejects valid files
+  plutil -lint "$mu/agent.plist" >/dev/null 2>&1; ok "agent plist is valid" $?
+fi
+if command -v node >/dev/null; then
+  check "mac updater.json parses" '/U/Application Support/CapriCore/installer/capri-update|update,--from-app|true' \
+    "$(macauto "$mu" 'updater_json "/U/Application Support/CapriCore/installer/capri-update" 1' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log([j.update[0],j.update.slice(1),j.automatic].join("|"))})')"
+fi
+# The wrapper passes its words on to the saved installer next to it.
+w="$(tmp)"
+macauto "$w" 'update_wrapper' >"$w/capri-update"
+printf 'echo "$*"\n' >"$w/install-capri-macos.sh"
+check "wrapper keeps the install folders" "export CAPRI_APPLICATIONS=$w/Applications CAPRI_SUPPORT_DIR=$w/Support/CapriCore" "$(grep '^export' "$w/capri-update")"
+check "wrapper is a bash script" '#!/bin/bash' "$(head -n 1 "$w/capri-update")"
+check "wrapper update" "--update --from-app" "$(bash "$w/capri-update" update --from-app)"
+check "wrapper auto-update" "--set-auto-update off" "$(bash "$w/capri-update" auto-update off)"
+check "wrapper auto-update defaults to status" "--set-auto-update status" "$(bash "$w/capri-update" auto-update)"
+bash "$w/capri-update" bogus >/dev/null 2>&1; notok "wrapper rejects other words" $?
+
+mac_fake_install "$mu"
+check "mac status with no settings" off "$(macauto "$mu" 'set_auto_update status')"
+macauto "$mu" 'set_auto_update on' >/dev/null; ok "mac turn on" $?
+check "mac agent written" yes "$(grep -q org.caprichooms.capri-update "$mu/LaunchAgents/org.caprichooms.capri-update.plist" 2>/dev/null && echo yes || echo no)"
+check "mac agent loaded for this user" yes "$(grep -qx "bootstrap gui/501 $mu/LaunchAgents/org.caprichooms.capri-update.plist" "$mu/launchctl.log" && echo yes || echo no)"
+check "mac choice saved on" on "$(macauto "$mu" 'set_auto_update status')"
+check "mac updater.json in the profile folder" yes "$(grep -q '"automatic": true' "$mu/Support/CapriCore/updater.json" && grep -q "installer/capri-update" "$mu/Support/CapriCore/updater.json" && echo yes || echo no)"
+macauto "$mu" 'set_auto_update on' >/dev/null
+check "mac turning on twice unloads first" 2 "$(grep -c "^bootout gui/501/org.caprichooms.capri-update" "$mu/launchctl.log")"
+macauto "$mu" 'set_auto_update off' >/dev/null; ok "mac turn off" $?
+check "mac agent removed" no "$([[ -e "$mu/LaunchAgents/org.caprichooms.capri-update.plist" ]] && echo yes || echo no)"
+check "mac choice saved off" off "$(macauto "$mu" 'set_auto_update status')"
+check "mac updater.json not automatic" yes "$(grep -q '"automatic": false' "$mu/Support/CapriCore/updater.json" && echo yes || echo no)"
+mac_fake_install "$mu"
+LAUNCHCTL_OK=0 macauto "$mu" 'set_auto_update on' >"$mu/fail.out"; notok "mac launchctl failure reported" $?
+check "mac launchctl failure keeps it off" off "$(macauto "$mu" 'set_auto_update status')"
+check "mac choose: flag on" on "$(mac_fake_install "$mu"; macauto "$mu" 'AUTO=1; choose_auto_update >/dev/null; set_auto_update status')"
+check "mac choose: --yes means off" off "$(mac_fake_install "$mu"; macauto "$mu" 'ASSUME_YES=1; choose_auto_update >/dev/null; set_auto_update status')"
+echo y >"$ans/mac-yes"
+check "mac choose: answer y" on "$(mac_fake_install "$mu"; macauto "$mu" 'TTY="'"$ans"'/mac-yes"; choose_auto_update >/dev/null; set_auto_update status')"
+check "mac choose: launchctl failure falls back to off" off "$(mac_fake_install "$mu"; LAUNCHCTL_OK=0 macauto "$mu" 'AUTO=1; choose_auto_update >/dev/null 2>&1; set_auto_update status')"
+# do_update
+nm="$(tmp)"
+macauto "$nm" 'do_update' >"$nm/out"; notok "mac update when not installed" $?
+mac_fake_install "$mu"
+printf 'installed=v1\nchannel=prerelease\nauto=1\n' >"$mu/Support/CapriCore/installer/update.conf"
+macupd() { macauto "$mu" "UPDATE_MODE=$1; capri_running() { [[ -n \"\${RUNNING:-}\" ]]; }; do_install() { echo \"install \$PRERELEASE \$AUTO \$ASSUME_YES \$UPDATE_ONLY \$LAUNCH\"; }; do_update" | tail -n 1; }
+check "mac manual update reuses settings" "install 1 1 1 1 1" "$(macupd '""')"
+check "mac background update does not open Capri" "install 1 1 1 1 0" "$(macupd background)"
+check "mac background update waits while Capri runs" yes "$(RUNNING=1 macupd background | grep -q 'Capri is running' && echo yes || echo no)"
+macauto "$mu" 'UPDATE_MODE=app; unset CAPRI_UPDATE_DETACHED; nohup() { echo "${CAPRI_UPDATE_DETACHED:-} $PWD $*" >"'"$mu"'/nohup"; }; do_update' >"$mu/app.out"
+ok "mac Install-button update returns at once" $?
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$mu/nohup" ]] && break; sleep 0.2; done
+check "mac Install-button update detaches" "1 / /bin/bash $ROOT/install-capri-macos.sh --update --from-app" "$(cat "$mu/nohup" 2>/dev/null)"
+# Already the newest release: nothing downloaded.
+check "mac update with nothing new" yes "$(macauto "$mu" 'check_machine() { :; }; curl() { [[ "$*" == *api.github.com* ]] && echo "{}" || echo "network used $*" >&2; return 0; }; pick_release() { echo "v1 https://x/z.zip https://x/z.sha256 -"; }; download() { echo "network used $1"; }; UPDATE_ONLY=1; do_install' | grep -q 'already the newest' && echo yes || echo no)"
+# Uninstall turns the agent off and removes the saved installer, keeps the profile.
+mac_fake_install "$mu"
+macauto "$mu" 'set_auto_update on' >/dev/null
+mkdir -p "$mu/Support/CapriCore/data"
+echo mem >"$mu/Support/CapriCore/data/memory.json"
+macauto "$mu" 'do_uninstall' >/dev/null
+check "mac uninstall removes the agent" no "$([[ -e "$mu/LaunchAgents/org.caprichooms.capri-update.plist" ]] && echo yes || echo no)"
+check "mac uninstall removes the saved installer" no "$([[ -e "$mu/Support/CapriCore/installer" ]] && echo yes || echo no)"
+check "mac uninstall removes updater.json" no "$([[ -e "$mu/Support/CapriCore/updater.json" ]] && echo yes || echo no)"
+check "mac uninstall keeps the profile" mem "$(cat "$mu/Support/CapriCore/data/memory.json" 2>/dev/null)"
+check "mac uninstall removes the app" no "$([[ -e "$mu/Applications/CapriCore.app" ]] && echo yes || echo no)"
 else
   echo "SKIP macOS installer checks (install-capri-macos.sh not next to install-capri.sh)"
 fi

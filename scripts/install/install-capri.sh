@@ -39,6 +39,13 @@ MODELS=0
 LAUNCH=1
 ASSUME_YES=0
 ACTION=install
+AUTO=""         # 1 or 0 from --auto-update / --no-auto-update; empty = ask
+UPDATE_MODE=""  # "", background (timer) or app (Capri's Install button)
+UPDATE_ONLY=0
+SET_AUTO=""
+TTY="${CAPRI_TTY:-/dev/tty}"  # where the auto-update question is asked
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+SCRIPT_URL_BASE="https://raw.githubusercontent.com/$CAPRI_REPO"
 
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -63,7 +70,13 @@ Options:
   --with-models            also download the local chat and memory models (several GB)
   --no-launch              do not start Capri at the end
   --yes                    answer yes to questions (for scripts)
+  --auto-update            keep Capri up to date automatically (daily, only while it is closed)
+  --no-auto-update         do not update automatically (the default without a terminal)
   --uninstall              remove Capri
+
+After installing:
+  capri update             update now (also what Capri's "Install update" button runs)
+  capri auto-update on|off|status
   -h, --help               show this help
 
 Environment: CAPRI_HOME (install folder, default ~/.local/share/capri),
@@ -82,6 +95,12 @@ parse_args() {
       --with-models) MODELS=1 ;;
       --no-launch) LAUNCH=0 ;;
       --yes | -y) ASSUME_YES=1 ;;
+      --auto-update) AUTO=1 ;;
+      --no-auto-update) AUTO=0 ;;
+      --update) ACTION=update ;;
+      --background) UPDATE_MODE=background ;;
+      --from-app) UPDATE_MODE=app ;;
+      --set-auto-update) ACTION=set-auto; SET_AUTO="${2:?--set-auto-update needs on, off or status}"; shift ;;
       --uninstall) ACTION=uninstall ;;
       -h | --help) ACTION=help ;;
       *) die "Unknown option: $1 (see --help)" ;;
@@ -95,6 +114,65 @@ parse_args() {
 
 # Lowercase without bash 4 syntax, so the test suite also runs under macOS's bash 3.2.
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+
+# Read KEY from a key=value settings file; prints nothing when it is absent.
+conf_get() {
+  [[ -f "$1" ]] || return 0
+  sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+# Set KEY=VALUE in a key=value settings file, keeping the other keys.
+conf_set() {
+  local file="$1" key="$2" value="$3" tmp
+  tmp="$(mktemp "$file.XXXXXX")"
+  {
+    [[ -f "$file" ]] && grep -v "^$key=" "$file" || true
+    printf '%s=%s\n' "$key" "$value"
+  } >"$tmp"
+  mv -f -- "$tmp" "$file"
+}
+
+json_str() {
+  local v="${1//\\/\\\\}"
+  v="${v//\"/\\\"}"
+  printf '"%s"' "$v"
+}
+
+# The file Capri reads to install updates from its Updates panel.
+updater_json() {
+  local launcher automatic=false
+  launcher="$(json_str "$1")"
+  [[ "$2" == 1 ]] && automatic=true
+  printf '{\n  "version": 1,\n  "update": [%s, "update", "--from-app"],\n  "autoUpdate": [%s, "auto-update"],\n  "automatic": %s\n}\n' \
+    "$launcher" "$launcher" "$automatic"
+}
+
+update_service() {
+  cat <<EOF
+[Unit]
+Description=Update Capri while it is closed
+
+[Service]
+Type=oneshot
+ExecStart="$1" update --background
+Nice=10
+EOF
+}
+
+update_timer() {
+  cat <<'EOF'
+[Unit]
+Description=Check for Capri updates once a day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+}
 
 # Map /etc/os-release ID and ID_LIKE to a package-manager family.
 # Prints: debian | fedora | arch | steamos | immutable | unknown
@@ -575,8 +653,15 @@ write_launcher() {
       printf 'export LD_LIBRARY_PATH=%q${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\n' "$(dirname -- "$LLAMA_SERVER")"
     fi
     printf 'app=%q\n' "$app"
+    printf 'home=%q\n' "$CAPRI_HOME"
+    printf 'bin=%q\n' "$BIN_DIR"
     cat <<'EOF'
 case "${1:-}" in
+  update)
+    shift
+    CAPRI_HOME="$home" CAPRI_BIN_DIR="$bin" exec bash "$home/installer/install-capri.sh" --update "$@" ;;
+  auto-update)
+    CAPRI_HOME="$home" CAPRI_BIN_DIR="$bin" exec bash "$home/installer/install-capri.sh" --set-auto-update "${2:-status}" ;;
   stop | status | doctor | models | setup)
     cd -- "$app" && exec "$CAPRI_NODE_PATH" packages/runtime/bin/capri.mjs "$@" ;;
   chat)
@@ -626,6 +711,121 @@ remove_from_path() {
   done
 }
 
+write_updater_json() {
+  updater_json "$BIN_DIR/capri" "$(conf_get "$CAPRI_HOME/update.conf" auto)" >"$CAPRI_HOME/updater.json"
+  chmod 644 "$CAPRI_HOME/updater.json"
+}
+
+# Keep a copy of this installer for `capri update`. A copy that is already the
+# saved one refreshes itself only from the release tag it just installed.
+save_installer() {
+  local tag="$1" dest="$CAPRI_HOME/installer/install-capri.sh" src="${BASH_SOURCE[0]:-}" tmp
+  mkdir -p -- "$CAPRI_HOME/installer"
+  tmp="$dest.new"
+  rm -f -- "$tmp"
+  if [[ -n "$src" && -f "$src" && "$(readlink -f -- "$src")" != "$(readlink -f -- "$dest" 2>/dev/null)" ]]; then
+    cp -- "$src" "$tmp"
+  elif fetch_text "$SCRIPT_URL_BASE/$tag/scripts/install/install-capri.sh" >"$tmp" 2>/dev/null; then
+    :
+  elif [[ -f "$dest" ]]; then
+    rm -f -- "$tmp"
+    return 0
+  elif ! fetch_text "$SCRIPT_URL_BASE/main/scripts/install/install-capri.sh" >"$tmp" 2>/dev/null; then
+    rm -f -- "$tmp"
+    warn "Could not save a copy of the installer; 'capri update' needs the install command again."
+    return 0
+  fi
+  if bash -n "$tmp" 2>/dev/null; then
+    mv -f -- "$tmp" "$dest"
+    chmod 755 "$dest"
+  else
+    rm -f -- "$tmp"
+  fi
+}
+
+set_auto_update() {
+  local conf="$CAPRI_HOME/update.conf"
+  case "$1" in
+    status)
+      if [[ "$(conf_get "$conf" auto)" == 1 ]]; then echo on; else echo off; fi
+      ;;
+    on)
+      [[ -x "$BIN_DIR/capri" && -d "$CAPRI_HOME/app" ]] || die "Capri is not installed in $CAPRI_HOME."
+      { need_cmd systemctl && systemctl --user show-environment >/dev/null 2>&1; } ||
+        die "Automatic updates need a systemd user session. Run 'capri update' to update instead."
+      mkdir -p -- "$UNIT_DIR"
+      update_service "$BIN_DIR/capri" >"$UNIT_DIR/capri-update.service"
+      update_timer >"$UNIT_DIR/capri-update.timer"
+      { systemctl --user daemon-reload && systemctl --user enable --now capri-update.timer; } >/dev/null 2>&1 ||
+        die "Could not start the update timer (systemctl --user enable capri-update.timer)."
+      conf_set "$conf" auto 1
+      write_updater_json
+      echo "Automatic updates are on: Capri checks once a day and updates only while it is closed."
+      ;;
+    off)
+      if need_cmd systemctl; then
+        systemctl --user disable --now capri-update.timer >/dev/null 2>&1 || true
+      fi
+      rm -f -- "$UNIT_DIR/capri-update.service" "$UNIT_DIR/capri-update.timer"
+      if need_cmd systemctl; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+      if [[ -d "$CAPRI_HOME/app" ]]; then
+        conf_set "$conf" auto 0
+        write_updater_json
+      fi
+      echo "Automatic updates are off."
+      ;;
+    *) die "Use: capri auto-update on|off|status" ;;
+  esac
+}
+
+# Ask once at install time (or use --auto-update / --no-auto-update); updates keep the answer.
+choose_auto_update() {
+  local want="$AUTO" answer=""
+  [[ -n "$want" ]] || want="$(conf_get "$CAPRI_HOME/update.conf" auto)"
+  if [[ -z "$want" ]]; then
+    want=0
+    if ((!ASSUME_YES)) && [[ -r "$TTY" ]]; then
+      printf '%s [y/N] ' "Keep Capri up to date automatically? It checks once a day and updates only while Capri is closed." >>"$TTY" 2>/dev/null || true
+      read -r answer <"$TTY" 2>/dev/null || answer=""
+      [[ "$answer" =~ ^[Yy] ]] && want=1
+    fi
+  fi
+  if [[ "$want" == 1 ]]; then
+    if ! (set_auto_update on); then
+      warn "Automatic updates could not be turned on; use 'capri update' to update."
+      (set_auto_update off) >/dev/null
+    fi
+  else
+    (set_auto_update off) >/dev/null
+    say "Automatic updates are off. Turn them on any time with: capri auto-update on"
+  fi
+}
+
+do_update() {
+  local conf="$CAPRI_HOME/update.conf" self="${BASH_SOURCE[0]:-}"
+  [[ -f "$conf" && -d "$CAPRI_HOME/app" ]] || die "Capri is not installed in $CAPRI_HOME. Run the install command first."
+  if [[ "$UPDATE_MODE" == app && -z "${CAPRI_UPDATE_DETACHED:-}" ]]; then
+    # Capri started this and is about to be closed by it, so continue in a session of our own.
+    [[ -f "$self" ]] || die "The update needs the saved installer in $CAPRI_HOME/installer."
+    (cd / && CAPRI_UPDATE_DETACHED=1 setsid bash "$self" --update --from-app >>"$CAPRI_HOME/update.log" 2>&1 </dev/null &)
+    say "Updating in the background; Capri will close and reopen. Log: $CAPRI_HOME/update.log"
+    return 0
+  fi
+  if [[ "$UPDATE_MODE" == background && -n "$(pids_under "$CAPRI_HOME/app")" ]]; then
+    say "Capri is running; the update will be tried again later."
+    return 0
+  fi
+  [[ "$(conf_get "$conf" channel)" == prerelease ]] && PRERELEASE=1
+  [[ "$(conf_get "$conf" llama)" == 0 ]] && LLAMA=0
+  [[ -n "$AUTO" ]] || AUTO="$(conf_get "$conf" auto)"
+  ASSUME_YES=1
+  SYSTEM_PACKAGES=0
+  UPDATE_ONLY=1
+  [[ "$UPDATE_MODE" == background ]] && LAUNCH=0
+  cd -- "$HOME"
+  do_install
+}
+
 do_install() {
   check_machine
   os_release
@@ -653,6 +853,10 @@ do_install() {
   else
     read -r tag tarball sumurl manifest_url <<<"$(resolve_release)" || die "Could not read Capri releases from GitHub."
     [[ "$sumurl" != - ]] || die "Release $tag has no checksum file; refusing to install it."
+    if ((UPDATE_ONLY)) && [[ "$tag" == "$(conf_get "$CAPRI_HOME/update.conf" installed)" ]]; then
+      say "Capri $tag is already the newest release."
+      return 0
+    fi
     archive="$WORK/$(basename -- "$tarball")"
     version="$(archive_version "$archive")" || die "Unexpected archive name in $tag."
     say "Downloading Capri $version ($tag)"
@@ -689,6 +893,14 @@ do_install() {
   apparmor_profile "$app/node_modules/electron/dist/electron"
   install_llama
   write_launcher
+  local installed="$tag"
+  [[ -n "$ARCHIVE" ]] && installed="v$version"
+  conf_set "$CAPRI_HOME/update.conf" installed "$installed"
+  if ((PRERELEASE)); then conf_set "$CAPRI_HOME/update.conf" channel prerelease; else conf_set "$CAPRI_HOME/update.conf" channel stable; fi
+  conf_set "$CAPRI_HOME/update.conf" llama "$LLAMA"
+  save_installer "$installed"
+  choose_auto_update
+  write_updater_json
 
   if ((MODELS)); then
     if [[ -n "${LLAMA_SERVER:-}" ]]; then
@@ -714,6 +926,7 @@ do_uninstall() {
   stop_capri "$home/app"
   stop_capri "$home/app.previous"
   desktop="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+  (set_auto_update off) >/dev/null 2>&1 || true
   rm -f -- "$BIN_DIR/capri" "$APPS_DIR/capri.desktop" "$desktop/capri.desktop"
   remove_from_path
   if [[ -f "$APPARMOR_PROFILE" ]] && can_sudo; then
@@ -737,6 +950,8 @@ main() {
     help) usage ;;
     uninstall) do_uninstall ;;
     install) do_install ;;
+    update) do_update ;;
+    set-auto) set_auto_update "$SET_AUTO" ;;
   esac
 }
 

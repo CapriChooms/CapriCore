@@ -61,6 +61,16 @@ def placed_instrument(base, prop, instrument_axes):
     return position, GUITAR_CENTER - position @ base[prop].mean(0)
 
 
+def sway_and_nod(key, phase, stroke, lateral, forward, waist, neck, torso_weight, neck_weight):
+    # One nod per stroke cycle, with a gentler side-to-side sway over two beats.
+    nod = rotate(lateral, -math.radians(2.0625) * stroke)
+    key += ((key - neck) @ nod.T + neck - key) * neck_weight
+
+    sway = math.sin(math.tau * phase)
+    torso = rotate(forward, math.radians(.6375) * sway) @ rotate(lateral, -math.radians(.3) * stroke)
+    key += ((key - waist) @ torso.T + waist - key) * torso_weight
+
+
 def performance(data, seated, bind, fret_bind):
     _, _, attrs, _, start, at = data
     base = at(start) / 10000.
@@ -72,6 +82,23 @@ def performance(data, seated, bind, fret_bind):
 
     instrument = skeletal['grip_tools']['string_field'](data)[0]
     prop = attrs[:, 6] == 6
+    glasses = (attrs[:, 6] >= 4) & (attrs[:, 6] < 6)
+    zones = attrs[:, 7]
+    height = rest[:, 2]
+    lateral, forward = rotation[:, :2].T
+    waist = rotation @ np.array([0., 0., 1.02]) + torso_offset
+    neck = rotation @ np.array([0., 0., 1.435]) + torso_offset
+
+    # Fade the sway in through the spine above the pelvis. Both arms and the
+    # instrument inherit the same rigid transform to retain string contact.
+    smooth = skeletal['stage_tools']['smooth']
+    torso_weight = smooth((height - 1.02) / .16)
+    torso_weight[prop | np.isin(zones, (5, 6, 7, 8))] = 1.
+    neck_weight = smooth((height - 1.365) / .115) * (zones == 1)
+    neck_weight[(zones == 2) | glasses] = 1.
+    torso_weight = torso_weight[:, None]
+    neck_weight = neck_weight[:, None]
+
     prop_rotation, prop_offset = placed_instrument(base, prop, instrument)
     along, front, across = (prop_rotation @ instrument).T
     fret = FretHand(data, fret_bind, rotation.T @ prop_rotation, rotation.T @ (prop_offset - torso_offset))
@@ -133,6 +160,7 @@ def performance(data, seated, bind, fret_bind):
             key[prop] = base[prop] @ prop_rotation.T + prop_offset
             key[fret.affected] = fret.pose(phase) @ rotation.T + torso_offset + fret_body
             key[affected] = skeletal['apply_dual_quaternions'](seated_rest[affected], skin, matrices, shifts) + arm_body
+            sway_and_nod(key, phase, stroke, lateral, forward, waist, neck, torso_weight, neck_weight)
             clip.append(np.rint(key * 10000).astype('<i2'))
         frames.extend([*clip, clip[0]])
     return np.stack(frames)

@@ -3314,18 +3314,18 @@
     },
     {
       "path": "assets/default/johnny-floor-guitar/high.meshbin",
-      "bytes": 715846,
-      "sha256": "5284608ca03dc3c1ecbf52dcbc8c5ce54fbf5d2b47f617e97a116e08a0ea999c"
+      "bytes": 1841633,
+      "sha256": "d1b1cff3b36efb84bd7eed7043802e3f16b506ceeb57470d942bfffe41c18bc2"
     },
     {
       "path": "assets/default/johnny-floor-guitar/low.meshbin",
-      "bytes": 151952,
-      "sha256": "19af9a135a801c24346fa7f311b6027f4742e129794a3b3312a778e8fbfe4411"
+      "bytes": 626460,
+      "sha256": "0fa8af9c967d33b35195823970835bb9fc396a34d21cd218beb2cda3a1c1ff39"
     },
     {
       "path": "assets/default/johnny-floor-guitar/medium.meshbin",
-      "bytes": 309899,
-      "sha256": "76843557705a79f36f45a7abd04449f1e36094ff7c7747930c48635e4410b961"
+      "bytes": 1055638,
+      "sha256": "cf8fa99d6d3795f7f897e37b8fb945d5feb78fa7f204323a465c99f65cdf83cc"
     },
     {
       "path": "assets/default/johnny-seated/high.meshbin",
@@ -8944,8 +8944,8 @@
     },
     {
       "path": "tools/character-studio/bake-floor-guitar.py",
-      "bytes": 8102,
-      "sha256": "d0db2166e22dbc4ef3ff48afee9d2c2302f4205c7feee2fdf376bb7220998a8e"
+      "bytes": 9478,
+      "sha256": "50e83ec69d583fdc64a43d635a25f6d1740d0b6beb48b902e1fa29bc948d0a4b"
     },
     {
       "path": "tools/character-studio/bake-fretting-guitar.py",

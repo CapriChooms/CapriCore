@@ -1,6 +1,6 @@
 # Windows installation wizard
 
-CapriCore Setup is a per-user source bootstrapper for Windows 10 22H2 and Windows 11 x64. Download `CapriSetup-1.4.0.exe` from the 1.4.0 release, or start **Install Capri.cmd** from an extracted source distribution with the matching character packs. The wizard runs with built-in Windows PowerShell and Windows Forms. On updates, it prefills saved choices and walks through the same configuration pages before asking for installation consent. [Windows downloads](https://github.com/CapriChooms/CapriCore/releases/latest)
+The Capri 1.0.1 wizard is a per-user source bootstrapper for Windows 10 22H2/11 x64. Download [CapriSetup-1.0.1.exe](https://github.com/CapriChooms/CapriCore/releases/download/v1.0.1/CapriSetup-1.0.1.exe), or start **Install Capri.cmd** from a complete extracted source distribution. Public downloads require no GitHub account or token. The cyberpunk-styled wizard runs with built-in Windows PowerShell and Windows Forms, before Node, npm or Python are installed. The application owns its runtimes; global PATH, drivers and system Python are not modified by the normal installation.
 
 ## User journey
 

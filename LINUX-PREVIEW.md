@@ -2,6 +2,28 @@
 
 The Linux build uses the shared Capri release source and the [1.1.2 community port by Frkn97](https://github.com/CapriChooms/CapriCore/issues/64). It uses Electron's X11 backend with an X11 or XWayland desktop session. Release archives are built for x86-64. On arm64, run the release source with an arm64 Node.js and an arm64 `llama-server`.
 
+## Install with the script
+
+Run the installer as your regular user from the CapriCore source checkout.
+
+```bash
+bash scripts/install/install-capri.sh
+```
+
+The installer checks the release archive, installs the runtime and registers the `capri` command. Rerun it to update. Use `--archive /path/to/Capri-1.4.0-linux-x86_64.tar.gz` to supply a downloaded archive and keep its `.sha256` file beside it. With `--no-system-packages`, install required system libraries separately. `--no-llama` skips the optional local model server for API use.
+
+### Import an existing installation
+
+To move an existing profile from an extracted CapriCore folder into the scripted installation, pass its folder explicitly. Quit CapriCore before importing. The original folder remains available.
+
+```bash
+bash scripts/install/install-capri.sh --migrate-from /path/to/current/CapriCore
+```
+
+`--rollback` restores the previous scripted app version while keeping the current profile. `--uninstall` removes the scripted installation and launchers while retaining profile data. Add `--purge-data` if you also want to remove the profile and models.
+
+## Manual installation
+
 Extract the archive to a writable directory. Install Node.js 24.22.3 or a newer 24.x release, npm, and the Linux libraries required by Electron. Run these commands from the directory containing `package.json`.
 
 ```sh
@@ -66,6 +88,8 @@ The system voice uses the CPU and the language data installed on your machine. I
 
 Voice input is not available on Linux. Microphone recognition and the wake phrase need the Windows speech components.
 
-Capri checks for Linux x86-64 releases on startup and every 30 minutes. In **Settings → Updates**, choose **Open on GitHub** to download the archive. Public Linux archives are available without a GitHub account. Enable experimental updates in Settings to see previews as well as stable releases.
+CapriCore checks for Linux x86-64 releases on startup and every 30 minutes. Starting with 1.4.1, choose **Download update** and then **Restart and update** in **Settings → Updates**. Installations made with the script and extracted release archives both update in their existing folder. Local conversations, memory, models and character files are kept. If installation fails, CapriCore reopens the previous version and records the reason in `logs/linux-update.log`.
+
+CapriCore 1.4.0 opens the release page. To move from that version to 1.4.1, use the [installer](#install-with-the-script) once. Pass `--migrate-from` for an existing manually extracted folder. The 1.4.1 installation then handles later updates from Settings. Linux release downloads are public. Enable experimental updates in Settings to see previews as well as stable releases.
 
 Release assets use `Capri-<version>-linux-x86_64.tar.gz`. Each release has its own version tag. Keep the package name and include a SHA-256 digest so Capri can recognize the Linux asset. Windows native desktop actions and Windows speech setup tools require the Windows build.

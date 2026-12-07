@@ -5,6 +5,12 @@ import { mkdirSync, unlinkSync, existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from './storage.mjs';
 
+const fileFailureCodes = new Set([
+  'CAPRI_FILE_SCOPE_MISSING', 'CAPRI_FILE_SCOPE_CHANGED', 'CAPRI_FILE_READ_ONLY',
+  'CAPRI_FILE_RELATIVE_PATH_REQUIRED', 'CAPRI_FILE_INVALID_PATH', 'CAPRI_FILE_PROTECTED_PATH',
+  'CAPRI_FILE_LINKED_PATH', 'ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EEXIST', 'ENOSPC', 'ENOTDIR', 'EISDIR',
+]);
+
 /** Fixed local tools only. Endpoint credentials never enter model or renderer data. */
 export class ActionBroker {
   constructor({ root, execute }) {
@@ -101,7 +107,7 @@ export class ActionBroker {
         'inspection_expired',
         'missing_control_id',
         'action_failed',
-      ].includes(value?.error?.code)
+      ].includes(value?.error?.code) || (input.tool === 'filesystem_control' && fileFailureCodes.has(value?.error?.code))
         ? { errorCode: value.error.code }
         : {}),
       outcome: failed

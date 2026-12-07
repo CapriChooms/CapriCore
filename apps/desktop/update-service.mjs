@@ -24,6 +24,12 @@ import {
   runtimeUpgradeRequired,
 } from '../../packages/updater/src/transaction.mjs';
 import { listReleases, listUpdateReleases } from '../../packages/updater/src/github.mjs';
+import { listLinuxReleases } from '../../packages/updater/src/linux-release.mjs';
+import {
+  launchLinuxUpdate,
+  linuxUpdateFailed,
+  linuxUpdateInstallation,
+} from '../../packages/updater/src/linux.mjs';
 import { gitlabReleaseUrl } from '../../packages/updater/src/gitlab.mjs';
 import {
   EXPERIMENTAL_REPOSITORY,
@@ -90,7 +96,13 @@ export class UpdateService {
       node,
       emit,
       credential,
-      releases: releases ?? (archive ? listReleases : listUpdateReleases),
+      releases:
+        releases ??
+        (this.archiveKind === 'linux-x64'
+          ? listLinuxReleases
+          : archive
+            ? listReleases
+            : listUpdateReleases),
       download,
       stage,
       launch,
@@ -106,6 +118,10 @@ export class UpdateService {
     );
     this.current = archive ? metadata.tag : installedUpdateVersion(root, metadata.tag);
     this.mode = archive ? 'archive' : installSupported ? 'installer' : 'manual';
+    this.linuxInstallation =
+      this.archiveKind === 'linux-x64' && linuxUpdateInstallation(root, metadata.tag);
+    if (this.linuxInstallation) this.mode = 'linux';
+    const failed = this.mode === 'linux' && linuxUpdateFailed(root);
     let previous;
     if (installSupported) {
       try {
@@ -117,7 +133,10 @@ export class UpdateService {
     }
     this.patchNotes = new PatchNotes({ root, state, current: this.current, previous });
     this.value = {
-      phase: this.mode === 'manual' ? 'manual' : 'idle',
+      phase: this.mode === 'manual' ? 'manual' : failed ? 'error' : 'idle',
+      ...(failed && {
+        error: 'The Linux update could not be completed. See logs/linux-update.log.',
+      }),
       current: this.current,
       mode: this.mode,
       ...this.preferences.snapshot(),
@@ -150,7 +169,7 @@ export class UpdateService {
   }
   async fetchCurrentPatchNotes() {
     const signal = AbortSignal.timeout(5500);
-    const preview = this.mode !== 'archive' && parseVersion(this.current).pre.length > 0;
+    const preview = !this.archiveKind && parseVersion(this.current).pre.length > 0;
     const token = preview ? await this.optionalCredential() : null;
     signal.throwIfAborted();
     const repositories = token ? [EXPERIMENTAL_REPOSITORY, REPOSITORY] : [REPOSITORY];
@@ -174,7 +193,7 @@ export class UpdateService {
     return '';
   }
   get assetKind() {
-    if (this.mode === 'archive') return this.archiveKind;
+    if (this.archiveKind) return this.archiveKind;
     return this.mode === 'managed' ? 'source' : 'installer';
   }
   publish(patch) {
@@ -221,7 +240,7 @@ export class UpdateService {
     }
   }
   async findRelease(experimental, signal, { reportPrivateFailure = false } = {}) {
-    const token = this.mode === 'archive' ? null : await this.optionalCredential();
+    const token = this.archiveKind ? null : await this.optionalCredential();
     signal.throwIfAborted();
     const selection = {
       current: this.current,
@@ -235,7 +254,7 @@ export class UpdateService {
     };
     if (!experimental || !token) {
       const release = selectPublic(await publicReleases);
-      if (experimental && !token && !release && reportPrivateFailure && this.mode !== 'archive')
+      if (experimental && !token && !release && reportPrivateFailure && !this.archiveKind)
         throw Object.assign(new Error(privateAccessMessage), { code: 'GITHUB_ACCESS_REQUIRED' });
       return release;
     }
@@ -347,7 +366,7 @@ export class UpdateService {
   }
   async history(experimental = false) {
     if (typeof experimental !== 'boolean') throw new Error('Invalid update channel.');
-    const token = this.mode === 'archive' ? null : await this.optionalCredential();
+    const token = this.archiveKind ? null : await this.optionalCredential();
     const signal = AbortSignal.timeout(20000);
     const publicRequest = this.releases({ token, signal, allowAnonymousFallback: true });
     const previewRequest =
@@ -364,7 +383,7 @@ export class UpdateService {
           if (release.draft || (repository === EXPERIMENTAL_REPOSITORY && !prerelease)) continue;
           if (prerelease && !experimental) continue;
           const asset = releaseAsset(release, this.assetKind);
-          if (this.mode === 'archive' && !asset) continue;
+          if (this.archiveKind && !asset) continue;
           const id = repository + '@' + release.tag_name;
           entries.set(id, {
             release: { ...release, repository },
@@ -394,7 +413,7 @@ export class UpdateService {
         .sort((a, b) => compareVersions(releaseVersion(b.release), releaseVersion(a.release)))
         .map(({ view }) => view),
       previewUnavailable:
-        this.mode !== 'archive' &&
+        !this.archiveKind &&
         experimental &&
         (previewResult.status === 'rejected' || !previewResult.value),
     };
@@ -536,7 +555,9 @@ export class UpdateService {
     try {
       releaseStorage = installationLock(path.join(this.root, '.runtime/installer'));
       const token =
-        this.selected.downloadSource === 'gitlab' ? null : await this.optionalCredential();
+        this.archiveKind || this.selected.downloadSource === 'gitlab'
+          ? null
+          : await this.optionalCredential();
       this.controller.signal.throwIfAborted();
       const downloadOptions = {
         token,
@@ -583,6 +604,8 @@ export class UpdateService {
           this.prepared = { executable, asset: installer, archive };
           this.publish({ installerReason });
         } else this.prepared = { source, tag: this.selected.tag_name, asset, archive };
+      } else if (this.mode === 'linux') {
+        this.prepared = { asset, archive, tag: this.selected.tag_name };
       } else {
         const executable = path.join(path.dirname(archive), asset.sha256 + '.exe');
         noLinks(executable);
@@ -634,6 +657,20 @@ export class UpdateService {
     const prepared = this.prepared;
     if ((await fileHash(prepared.archive)) !== prepared.asset.sha256)
       throw new Error('Update checksum verification failed. Download it again.');
+    if (this.mode === 'linux') {
+      this.patchNotes.remember(this.selected);
+      await launchLinuxUpdate({
+        root: this.root,
+        installation: this.linuxInstallation,
+        node: this.node,
+        prepared,
+        parentPid,
+        launch: this.launch,
+        shutdown,
+      });
+      this.handoff = true;
+      return true;
+    }
     if (this.mode === 'managed') this.patchNotes.remember(this.selected);
     if (prepared.executable) {
       if ((await fileHash(prepared.executable)) !== prepared.asset.sha256)

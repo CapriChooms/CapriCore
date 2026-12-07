@@ -560,13 +560,22 @@ test('Johnny’s standard multilingual worker starts without binding either char
   assert.notEqual(characterVoiceBinding(root, { ...russian, modelId: german.model.id }).key, german.key);
 });
 
-test('public character transfers use the approved URL without credentials and reject unpinned private archives', async () => {
+test('private character transfers use the official pinned asset and never send credentials to the CDN', async () => {
   const { artifact } = characterCatalog.characters[0].revisions[0];
+  const tag = new URL(artifact.url).pathname.split('/').at(-2);
+  const token = 'fixture';
   const cdn = 'https://release-assets.githubusercontent.com/verified-character';
   const requests = [];
+  const matching = {
+    id: 123,
+    name: artifact.file,
+    size: artifact.bytes,
+    digest: 'sha256:' + artifact.sha256,
+    state: 'uploaded',
+  };
   const load = characterArchiveFetch({
-    credential: async () => assert.fail('Public archives do not need a GitHub credential'),
-    releases: async () => assert.fail('Public archives do not need a private release lookup'),
+    credential: async () => token,
+    releases: async () => [{ tag_name: tag, prerelease: true, assets: [matching] }],
     fetchImpl: async (url, options) => {
       requests.push({ url: String(url), ...options });
       return new Response(null, { status: 307, headers: { location: cdn } });
@@ -574,11 +583,14 @@ test('public character transfers use the approved URL without credentials and re
   });
   const response = await load(artifact.url, { headers: { range: 'bytes=10-' } });
   await load(response.headers.get('location'), { headers: { range: 'bytes=10-' } });
-  assert.equal(requests[0].url, artifact.url);
-  assert.equal(requests[0].headers.authorization, undefined);
+  assert.match(
+    requests[0].url,
+    /api\.github\.com\/repos\/CapriChooms\/Capri\/releases\/assets\/123$/,
+  );
+  assert.equal(requests[0].headers.authorization, 'Bearer ' + token);
   assert.equal(requests[0].headers.range, 'bytes=10-');
   assert.equal(requests[1].headers.authorization, undefined);
-  const privateUrl = 'https://github.com/CapriChooms/Capri/releases/download/v1.4.0-experimental.2/' + artifact.file;
-  await assert.rejects(load(privateUrl, {}), /no longer in the catalog/);
+  matching.size--;
+  await assert.rejects(load(artifact.url, {}), /verified character archive/);
   assert.equal(requests.length, 2);
 });

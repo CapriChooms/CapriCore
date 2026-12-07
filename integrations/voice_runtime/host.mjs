@@ -134,8 +134,11 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
   signal?.throwIfAborted();
   const startedAt = Date.now();
   let worker = managedProcess('companion-voice');
+  let workerExitCode;
   const diagnoseWorkerFailure = (error) => {
     signal?.throwIfAborted();
+    if (workerExitCode !== undefined && error.exitCode === undefined)
+      error.exitCode = workerExitCode;
     for (const record of ['voice-startup-status.json', 'voice-startup-error.json']) {
       try {
         const file = path.join(root, 'data/run', record);
@@ -172,6 +175,9 @@ export async function startCompanionVoice({ language = 'en', signal, modelId } =
       undefined,
       {
         cleanEnv: true,
+        onExit: (code) => {
+          if (Number.isInteger(code)) workerExitCode = code;
+        },
         env: {
           ...voiceWorkerEnvironment(),
           ...runtimeEnv,

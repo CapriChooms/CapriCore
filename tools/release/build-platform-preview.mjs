@@ -68,6 +68,7 @@ if (target === 'linux') {
     mkdirSync(path.dirname(dest), { recursive: true });
     copyFileSync(path.join(root, name), dest);
   }
+  writeFileSync(path.join(stage.path, folder, '.capri-linux-release'), tag + '\n');
   chmodSync(path.join(stage.path, folder, 'start-capri.sh'), 0o755);
   execFileSync('tar', ['-czf', archive, '-C', stage.path, folder], { stdio: 'inherit' });
 } else {

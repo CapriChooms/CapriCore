@@ -3212,9 +3212,13 @@ async function initializeDesktop() {
   }
   const screenFrames = new ScreenFrameWorker(root);
   const displayPixels = (display) => screen.dipToScreenRect(null, display.bounds);
+  let lastScreenSourceFailure = null;
   const capturePolicy = new ScreenCapturePolicy({
     sources: boundedScreenSources((options) => desktopCapturer.getSources(options), {
-      permission: () => systemPreferences.getMediaAccessStatus?.('screen') ?? 'granted',
+      permission: () => systemPreferences.getMediaAccessStatus?.('screen') ?? 'unknown',
+      onFailure: (failure) => {
+        lastScreenSourceFailure = { ...failure, at: Date.now() };
+      },
     }),
     displays: () => screen.getAllDisplays(),
     sampleMonitor: async (monitor, limit, signal) => {
@@ -9697,7 +9701,7 @@ async function initializeDesktop() {
         throw new Error('Wait for the current operation to finish.');
       if (verification) throw new Error('Installing updates is disabled in desktop verification.');
       if (updates.mode === 'manual') return false;
-      const managed = updates.mode === 'managed';
+      const managed = updates.mode === 'managed' || updates.mode === 'linux';
       const fullInstaller = Boolean(updates.prepared?.executable);
       if (
         !(await confirmations.request({
@@ -10108,7 +10112,10 @@ async function initializeDesktop() {
           },
         },
         chess: chess?.diagnosticState(),
-        screenCapture: capturePolicy.diagnostics(),
+        screenCapture: {
+          ...capturePolicy.diagnostics(),
+          lastSourceFailure: lastScreenSourceFailure,
+        },
         screenObservation: (() => {
           const { source, ...state } = screenObservation.snapshot();
           return { ...state, lastForegroundAttempt: lastScreenForegroundAttempt };

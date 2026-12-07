@@ -4054,6 +4054,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.querySelector('select:open')) return;
   if (event.key === 'Escape' && !modelsPanel.panel.hidden && !confirmDialog.dialog.open) {
     event.preventDefault();
     modelsPanel.open(false);

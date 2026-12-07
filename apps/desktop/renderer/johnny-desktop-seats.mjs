@@ -9,7 +9,7 @@ export const johnnyDesktopSeats = Object.freeze({
     pose: 'sit_floor',
     label: 'Sitting on the floor',
     anchor: { name: 'ground', x: 695, y: 1167 },
-    visibleBounds: { x: 447, y: 626, width: 496, height: 541 },
+    visibleBounds: { x: 431, y: 626, width: 551, height: 541 },
     head: { x: 727, y: 728, crown: 626 },
   },
   'pose-sit-edge': {

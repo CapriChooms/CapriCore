@@ -132,19 +132,28 @@ test('macOS without screen recording permission explains where to allow it', asy
   assert.equal(called, false);
 });
 
-test('a macOS listing failure is reported as the permission problem it usually is', async () => {
+test('a macOS listing failure distinguishes confirmed permission denial from a capture error', async () => {
   const cause = new Error('Failed to get sources.');
+  const recorded = [];
+  let status = 'granted';
   const sources = boundedScreenSources(
     async () => {
       throw cause;
     },
-    { platform: 'darwin', permission: () => 'not-determined' },
+    { platform: 'darwin', permission: () => status, onFailure: (failure) => recorded.push(failure) },
   );
   await assert.rejects(sources({}), (error) => {
-    assert.equal(error.message, SCREEN_PERMISSION_MESSAGE);
+    assert.equal(error.message, 'Screen sources could not be listed.');
+    assert.equal(error.code, 'CAPRI_SCREEN_SOURCE_LIST_FAILED');
     assert.equal(error.cause, cause);
     return true;
   });
+  assert.deepEqual(recorded, [{ code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED', screenPermission: 'granted' }]);
+  const rejectedAfterPrompt = boundedScreenSources(async () => {
+    status = 'denied';
+    throw cause;
+  }, { platform: 'darwin', permission: () => status });
+  await assert.rejects(rejectedAfterPrompt({}), { code: 'CAPRI_SCREEN_PERMISSION' });
   const slow = boundedScreenSources(() => new Promise(() => {}), {
     platform: 'darwin',
     timeoutMs: 10,

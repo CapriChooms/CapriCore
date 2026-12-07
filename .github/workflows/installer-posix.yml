@@ -1,0 +1,41 @@
+name: POSIX installer checks
+on:
+  push:
+    paths:
+      - 'scripts/install/**'
+      - '.node-version'
+      - '.github/workflows/installer-posix.yml'
+      - 'tests/install-scripts.test.mjs'
+  pull_request:
+    paths:
+      - 'scripts/install/**'
+      - '.node-version'
+      - '.github/workflows/installer-posix.yml'
+      - 'tests/install-scripts.test.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bash-installer:
+    name: Bash installer (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Test with the system Bash
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          /bin/bash --version
+          node --test tests/install-scripts.test.mjs

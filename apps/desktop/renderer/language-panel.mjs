@@ -15,10 +15,10 @@ import { prepareInterfaceLocale } from './interface-translations.mjs';
 export class LanguagePanel {
   constructor({ api, ui, onChange, onOpen, onError, confirm, cpuVoice, openCpuVoice, openVoiceModels }) {
     Object.assign(this, { api, ui, onChange, onOpen, onError, confirm, cpuVoice, openCpuVoice, openVoiceModels });
-    this.platform = 'win32';
     this.characterId = 'capri';
     this.value = { ...LANGUAGE_DEFAULTS };
     this.panel = document.getElementById('language-panel');
+    this.platform = 'win32';
     this.populate = (id, choices) =>
       document.getElementById(`language-${id}`).replaceChildren(
         ...choices.map(([value, label]) => {
@@ -440,6 +440,12 @@ export class LanguagePanel {
     ]);
     document.getElementById('language-conversation').value = conversation;
     document.getElementById('language-recognition').value = recognition;
+  }
+  get platform() {
+    return this.panel.dataset.platform;
+  }
+  set platform(value) {
+    this.panel.dataset.platform = value;
   }
   refreshLocale() {
     const conversation = document.getElementById('language-conversation').value;

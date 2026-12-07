@@ -10,7 +10,7 @@ const cacheLimit = 1024 ** 3;
 const pendingFile = '.runtime/updates/prepared-artifacts.json';
 const staged = /^staged\/release-[a-zA-Z0-9]{6}$/u;
 const download =
-  /^downloads\/(?:gitlab\/)?[a-f0-9]{64}(?:\.exe|\.zip(?:\.part|\.source-[a-f0-9]{24}\.part)?)$/u;
+  /^downloads\/(?:(?:gitlab|github-release)\/)?[a-f0-9]{64}(?:\.exe|\.zip(?:\.part|\.source-[a-f0-9]{24}\.part)?)$/u;
 const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 
 /** Callers hold the installation lease through prepare, retention and cleanup. */
@@ -113,7 +113,7 @@ export function pruneUpdateCache(root, now = Date.now()) {
   }
   const base = path.join(root, '.runtime/updates');
   const candidates = [];
-  for (const relative of ['staged', 'downloads', 'downloads/gitlab']) {
+  for (const relative of ['staged', 'downloads', 'downloads/gitlab', 'downloads/github-release']) {
     const folder = path.join(base, relative);
     for (const entry of entries(folder)) {
       const name = relative + '/' + entry.name;

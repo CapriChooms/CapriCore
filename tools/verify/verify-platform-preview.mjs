@@ -189,6 +189,32 @@ try {
     return img?.complete && img.naturalWidth > 0;
   });
   console.log('PASS companion ready and avatar loaded');
+  if (!mac && !real) {
+    const languages = await settingsView(launched, 'languages');
+    for (const id of ['language-interface', 'language-conversation']) {
+      const language = languages.locator(`#${id}`);
+      const open = languages.locator(`#${id}:open`);
+      const initial = await language.inputValue();
+      const next = initial === 'fr' ? 'en' : 'fr';
+      const option = language.locator(`option[value="${next}"]`);
+      const size = await language.boundingBox();
+      const position = { x: 16, y: size.height / 2 };
+      await language.click({ position });
+      await open.waitFor();
+      await option.hover();
+      assert.equal(await language.inputValue(), initial, 'hover must not select a language');
+      await languages.keyboard.press('Escape');
+      await open.waitFor({ state: 'detached' });
+      assert.equal(await language.inputValue(), initial, 'Escape must keep the original language');
+      await language.click({ position });
+      await option.click();
+      await open.waitFor({ state: 'detached' });
+      assert.equal(await language.inputValue(), next);
+      await language.selectOption(initial);
+    }
+    await languages.locator('#settings-window-close').click();
+    console.log('PASS Linux language pickers open on click, ignore hover and respect Escape');
+  }
   if (await page.locator('#guide-close').isVisible()) await page.locator('#guide-close').click();
   await page.evaluate(() => {
     window.capri.onEvent((event) => {
@@ -301,7 +327,11 @@ try {
   }
   await page.screenshot({ path: path.join(home, 'companion.png'), omitBackground: true });
   const settings = await settingsView(launched, 'updates');
-  await settings.locator('#updates-archive').waitFor({ state: 'visible' });
+  await settings.locator('#updates-archive').waitFor({ state: mac ? 'visible' : 'hidden' });
+  assert.equal(
+    (await settings.evaluate(() => window.capri.updateStatus())).mode,
+    mac ? 'archive' : 'linux',
+  );
   assert.equal(await settings.locator('#updates-install').isVisible(), false);
   console.log('PASS native Settings, platform archive updates and isolated profile');
 

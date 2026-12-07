@@ -5,6 +5,7 @@ import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 
 export const INSTALLATION_SCOPE_ID = 'ca9f1000-0000-4000-8000-000000000001';
 const directoryIdentity = ({ dev, ino, birthtimeNs }) => [dev, ino, birthtimeNs].join(':');
+const accessError = (code, message) => Object.assign(new Error(message), { code });
 
 export const within = (root, target) => {
   const relative = path.relative(root, target);
@@ -268,13 +269,15 @@ export class FilePermissions {
   }
   scope(id, write = false) {
     const scope = this.all().find((s) => s.id === id);
-    if (!scope) throw new Error('Choose an allowed folder in Menu → File access first.');
-    if (write && this.isInstallation(scope)) throw new Error('The Capri installation is read-only.');
+    if (!scope)
+      throw accessError('CAPRI_FILE_SCOPE_MISSING', 'Choose an allowed folder in Menu → File access first.');
+    if (write && this.isInstallation(scope))
+      throw accessError('CAPRI_FILE_READ_ONLY', 'The Capri installation is read-only.');
     if (write && !scope.write)
-      throw new Error('This folder is read-only. The owner can allow file changes in File access.');
+      throw accessError('CAPRI_FILE_READ_ONLY', 'This folder is read-only. The owner can allow file changes in File access.');
     const root = this.allowedRoot(scope.root, scope.id);
     if (root.toLowerCase() !== scope.root.toLowerCase())
-      throw new Error('The approved folder target changed. Select it again.');
+      throw accessError('CAPRI_FILE_SCOPE_CHANGED', 'The approved folder target changed. Select it again.');
     return { ...scope, root };
   }
   target(id, relative = '', write = false) {
@@ -286,7 +289,7 @@ export class FilePermissions {
       path.win32.isAbsolute(relative) ||
       /[\x00-\x1f<>:"|?*]/.test(relative)
     )
-      throw new Error('Use a path relative to the approved folder.');
+      throw accessError('CAPRI_FILE_RELATIVE_PATH_REQUIRED', 'Use a path relative to the approved folder.');
     const parts = relative ? relative.split(/[\\/]/) : [];
     if (
       parts.some(
@@ -298,12 +301,12 @@ export class FilePermissions {
           /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part),
       )
     )
-      throw new Error('Invalid relative file path');
+      throw accessError('CAPRI_FILE_INVALID_PATH', 'Invalid relative file path');
     let target = scope.root;
     for (const part of parts) {
       target = path.join(target, part);
       if (this.privatePaths.some((privatePath) => within(privatePath, target)))
-        throw new Error(
+        throw accessError('CAPRI_FILE_PROTECTED_PATH',
           'Private application data is available only through its dedicated controls.',
         );
       if (
@@ -311,7 +314,7 @@ export class FilePermissions {
         !this.isInstallation(scope) &&
         this.protectedRoots.some((p) => within(p, target))
       )
-        throw new Error('Application and system data cannot be accessed by this tool.');
+        throw accessError('CAPRI_FILE_PROTECTED_PATH', 'Application and system data cannot be accessed by this tool.');
       if (existsSync(target)) {
         const stat = lstatSync(target);
         if (
@@ -319,13 +322,13 @@ export class FilePermissions {
           (stat.isFile() && stat.nlink > 1) ||
           !within(scope.root, realpathSync(target))
         )
-          throw new Error('Linked paths are not supported. Select the real folder.');
+          throw accessError('CAPRI_FILE_LINKED_PATH', 'Linked paths are not supported. Select the real folder.');
       }
     }
     if (this.privatePaths.some((privatePath) => within(privatePath, target)))
-      throw new Error('Private application data is available only through its dedicated controls.');
+      throw accessError('CAPRI_FILE_PROTECTED_PATH', 'Private application data is available only through its dedicated controls.');
     if (write && this.applicationRoot && within(this.applicationRoot, target))
-      throw new Error('The Capri installation is read-only.');
+      throw accessError('CAPRI_FILE_READ_ONLY', 'The Capri installation is read-only.');
     return { scope, path: target, relative: parts.join(path.sep) };
   }
 }

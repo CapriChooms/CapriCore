@@ -101,6 +101,8 @@ const characterArtifacts = await stageCharacterArtifacts(folder, release.tag, {
   requireVoices: true,
   packDirectory: characterDirectory && path.resolve(characterDirectory),
 });
+if (characterArtifacts.length === 0)
+  throw new Error('The character catalog has no packs compatible with this installer release.');
 let johnnyArchive;
 const johnnyVoiceFiles = [];
 if (includeJohnny) {

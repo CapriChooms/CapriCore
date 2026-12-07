@@ -20,36 +20,37 @@ def crosslegged_pose(rig, target_limb, body, graph):
     spine.matrix = matrix
     bpy.context.view_layer.update()
 
-    # Make the left shin cross in front of the right one. The difference in
-    # depth allows both knees to settle outwards without intersecting the boots.
+    # Turn the knees out and fold the ankles in under the opposite shins.
+    # Set the front and back shins at different depths to leave space to cross.
     limbs = (
-        ('Left', (.140, .565, .108), (-1., .0, .22), .98, (-.262, .354, .268)),
-        ('Right', (-.148, .365, .0881), (1., -.04, .20), -.92, (.274, .326, .250)),
+        ('Left', (.040, .400, .092), (-1., .0, .40), 1.52, -.53, (-.326, .295, .314)),
+        ('Right', (-.040, .235, .087), (1., .0, .31), -1.51, .49, (.345, .270, .308)),
     )
     up = Vector((0., 0., 1.))
-    for side, ankle, knee_pole, toe_yaw, wrist in limbs:
-        target_limb(rig, [side + part for part in ('UpLeg', 'Leg', 'Foot')], ankle, knee_pole, True)
+    shoes = next(obj for obj in body if obj.users_collection[0].name.startswith('s1_'))
+    for side, ankle, knee_pole, toe_yaw, boot_roll, wrist in limbs:
+        leg = [side + part for part in ('UpLeg', 'Leg', 'Foot')]
+        target_limb(rig, leg, ankle, knee_pole, True, hinge=True)
         boot = rig.pose.bones[side + 'Foot']
         toe = rig.pose.bones[side + 'ToeBase'].head - boot.head
         yaw = math.atan2(toe.x, toe.y) - toe_yaw
         outward = Vector((math.sin(toe_yaw), math.cos(toe_yaw), 0.))
-        pitch = Quaternion(outward.cross(up), math.radians(60))
-        matrix = (pitch @ Quaternion(up, yaw)).to_matrix().to_4x4() @ boot.matrix
+        bank = Quaternion(outward, boot_roll)
+        matrix = (bank @ Quaternion(up, yaw)).to_matrix().to_4x4() @ boot.matrix
         matrix.translation = boot.head
         boot.matrix = matrix
         bpy.context.view_layer.update()
 
+        # Set the outer edge of each boot on the floor using its skin weights.
+        boot_groups = {shoes.vertex_groups[side + part].index for part in ('Foot', 'ToeBase')}
+        posed_shoes = shoes.evaluated_get(graph).data.vertices
+        support = min(
+            vertex.co.z for vertex in posed_shoes
+            if any(weight.group in boot_groups and weight.weight > .5 for weight in vertex.groups)
+        )
+        planted = boot.head.copy()
+        planted.z += -.005 - support
+        target_limb(rig, leg, planted, knee_pole, True, hinge=True)
+
         elbow_pole = (-1. if side == 'Left' else 1., -.36, -.66)
         target_limb(rig, [side + part for part in ('Arm', 'ForeArm', 'Hand')], wrist, elbow_pole)
-
-    # After the cross, their positions on the X axis are reversed. Retarget
-    # each ankle vertically to plant the rounded heel on the hip's support
-    # plane while preserving the raised toe and the leg's bone lengths.
-    shoes = next(obj for obj in body if obj.users_collection[0].name.startswith('s1_'))
-    split = (rig.pose.bones['LeftFoot'].head.x + rig.pose.bones['RightFoot'].head.x) / 2
-    for side, _, knee_pole, _, _ in limbs:
-        ankle = rig.pose.bones[side + 'Foot'].head.copy()
-        heel = min(vertex.co.z for vertex in shoes.evaluated_get(graph).data.vertices
-                   if (vertex.co.x > split) == (side == 'Left'))
-        ankle.z += -.005 - heel
-        target_limb(rig, [side + part for part in ('UpLeg', 'Leg', 'Foot')], ankle, knee_pole, True)

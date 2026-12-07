@@ -215,6 +215,7 @@ export class UpdatesPanel {
     }
     this.value = value;
     const archive = value.mode === 'archive';
+    const linux = value.mode === 'linux';
     const busy = ['checking', 'downloading', 'verifying', 'installing'].includes(value.phase);
     this.get('current').textContent = value.current;
     const currentChannel =
@@ -234,26 +235,21 @@ export class UpdatesPanel {
     this.get('download').disabled = busy;
     this.get('download').textContent = this.ui.text(archive ? 'Open on GitHub' : 'Download update');
     this.get('archive').hidden = !archive;
-    for (const id of [
-      'verified',
-      'private-help',
-      'private-actions',
-      'stable-default',
-      'access-card',
-    ])
-      this.get(id).hidden = archive;
+    for (const id of ['private-help', 'private-actions', 'stable-default', 'access-card'])
+      this.get(id).hidden = archive || linux;
+    this.get('verified').hidden = archive;
     this.get('cancel').hidden = !['checking', 'downloading'].includes(value.phase);
     this.get('cancel').disabled = false;
     this.get('install').hidden = !currentChannel || value.phase !== 'ready';
     this.get('install').disabled = busy;
     this.get('install').textContent = this.ui.text(
-      value.mode === 'managed' && !value.installerRequired
+      (value.mode === 'managed' || linux) && !value.installerRequired
         ? 'Restart and update'
         : 'Open installer',
     );
     this.get('source').hidden = value.mode !== 'installer';
     this.get('full').hidden = value.mode !== 'managed' || !value.installerRequired;
-    this.get('preserve').hidden = value.mode !== 'managed';
+    this.get('preserve').hidden = value.mode !== 'managed' && !linux;
     const progress = this.get('progress');
     progress.hidden = !busy;
     if (value.progress?.total)
@@ -276,7 +272,7 @@ export class UpdatesPanel {
   }
   async refresh() {
     this.show(await this.api.updateStatus());
-    if (!['archive', 'manual'].includes(this.value?.mode) && this.api.githubStatus)
+    if (!['archive', 'linux', 'manual'].includes(this.value?.mode) && this.api.githubStatus)
       this.showAccess(await this.api.githubStatus());
   }
   showAccess(value) {

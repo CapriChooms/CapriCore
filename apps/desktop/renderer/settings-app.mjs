@@ -2945,7 +2945,7 @@ search.onkeydown = (event) => {
 window.addEventListener('capri-open-models', () => navigate('models'));
 window.addEventListener('capri-open-updates', () => navigate('updates'));
 window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (e.key !== 'Escape' || document.querySelector('dialog[open], select:open')) return;
   if (document.body.hasAttribute('data-settings-loading')) {
     void raw.closeSettings();
     return;

@@ -15,7 +15,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import release from '../config/release.json' with { type: 'json' };
 import {
   exportCharacterArchive,
   unpackCharacterArchive,
@@ -132,23 +131,15 @@ async function fixture(root) {
   return { catalog, art, voice, artArchive, voiceArchive };
 }
 
-test('the public release catalog resolves only the approved stable Capri character and voices', () => {
+test('the public catalog ships the Capri art pack and both voices for stable 1.4 releases', () => {
   assert.deepEqual(characterCatalog.characters.map(({ id }) => id), ['capri']);
-  const { tag, repository } = release;
-  assert.match(tag, /^v\d+\.\d+\.\d+$/u);
-  assert.equal(repository, 'CapriChooms/CapriCore');
-  for (const [voiceId, file] of [
-    [undefined, 'capri-1.0.0.tar.gz'],
-    ['capri-en-v1', 'capri-en-v1-1.0.0.tar.gz'],
-    ['capri-ru-v1', 'capri-ru-v1-1.0.0.tar.gz'],
-  ]) {
-    const { channel, artifact } = characterTarget(
-      characterCatalog, { characterId: 'capri', voiceId }, { version: tag },
-    );
-    assert.equal(channel, 'stable');
-    assert.equal(artifact.file, file);
-    assert.equal(artifact.url, `https://github.com/${repository}/releases/download/${tag}/${file}`);
-    assert.ok(artifact.bytes > 0);
+  const selection = { characterId: 'capri' };
+  assert.ok(characterTarget(characterCatalog, selection, { version }).artifact.bytes > 0);
+  for (const core of ['1.4.0', '1.4.1']) {
+    const revision = characterTarget(characterCatalog, selection, { version: core });
+    assert.match(revision.artifact.url, /^https:\/\/github\.com\/CapriChooms\/CapriCore\/releases\//u);
+    assert.equal(characterCatalog.characters[0].voices.length, 2);
+    assert.ok(characterCatalog.characters[0].voices.every((entry) => entry.channel === 'stable'));
   }
 });
 

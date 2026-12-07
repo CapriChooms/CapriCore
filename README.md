@@ -10,7 +10,7 @@ CapriCore is an AI desktop companion powered by OpenClaw. Run a bundled local mo
 
 The public repository and releases are **CapriChooms/CapriCore**. Downloads and update checks do not require a GitHub account, invitation or token.
 
-Preview builds are available on Linux x86-64 and Apple Silicon. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
+Experimental builds are also available on Linux x86-64 and Apple Silicon. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
 
 ## What's new in 1.4
 
@@ -34,6 +34,15 @@ Capabilities depend on the selected model, its tool/image support and your permi
 
 ## Quick installation
 
+On Linux x86-64 or Apple Silicon, run the matching installer from the source checkout. It downloads the public platform build and checks its SHA-256 before installing.
+
+```bash
+bash scripts/install/install-capri.sh        # Linux x86-64
+bash scripts/install/install-capri-macos.sh  # Apple Silicon
+```
+
+Rerun the same command to update. For an existing Linux installation from a manually extracted archive, see [Import an existing installation](LINUX-PREVIEW.md#import-an-existing-installation). See the [macOS guide](docs/macos.md) for first-launch approval and local archives.
+
 On Windows 10 22H2/11 x64, run the **CapriSetup** executable for your release, or extract the source package and double-click **Install Capri.cmd**. The wizard installs private runtimes, selected models and optional speech components. The CPU request classifier is included. Choose local LLMs, Hugging Face model selection, or API mode (BETA). API mode skips local conversation-model downloads and, by default, startup loading. No global Python/Node installation or terminal is required.
 
 In CapriCore 1.4, choose an available character near the beginning of Setup. The selected character downloads after you confirm the installation. For local or offline art installation, put the matching character and optional voice archives beside the installer. Setup verifies their sizes and checksums. The shared runtime and any missing language models still need their own downloads. After setup, **Settings → Characters** lets you install, switch, repair or remove downloaded characters and voices.
@@ -47,7 +56,7 @@ For voice replies on a supported GPU, choose your **Conversation language** and 
 
 Capri starts with the microphone and voice replies **off** on every launch. Their models stay unloaded until you enable the microphone or speaker button. Installing a speech pack does not turn it on automatically at startup; your selected languages and downloaded models are kept.
 
-The [wizard guide](docs/installation-wizard.md) covers license and download consent, hardware profiles, language choices, progress, cancellation, repair, and selective uninstall. The installer is unsigned. CapriCore has read-only access to its installation folder by default. Manage that grant and grants for other folders in **Settings → File access**. Microphone and screen access have separate controls.
+License/download consent, hardware profiles, language choices, progress, cancellation, repair and selective uninstall are explained in the [wizard guide](docs/installation-wizard.md). The installer is unsigned; publisher signing and broader clean-machine qualification remain release work. Capri has read/write access to its own installation folder by default, including code and configuration; revoke it in **Settings → File access**. Other folders, microphone and screen access require separate grants.
 
 ## Start from source
 
@@ -78,7 +87,7 @@ The source package includes the reviewed Capri sprites and animations, plus a pr
 
 ## 3D character studio
 
-The desktop app supports the optional **Johnny Silverhand · 3D** companion when a compatible local pack is available. The public download includes the Capri pack. In **Settings → Characters**, the Johnny card offers quality, frame rate, aviators, and guitar controls when his pack is installed. [Desktop model and performance check](docs/johnny-desktop-3d.md).
+The desktop app can also display the local **Johnny Silverhand · 3D** companion. Choose him in **Settings → Characters**. His card includes quality, frame rate, aviators, and guitar controls. [Desktop model and performance check](docs/johnny-desktop-3d.md).
 
 On Windows, open [Character Studio 3D](<Character Studio 3D.cmd>) to inspect a character model, combine body and facial animations, and edit poses in Blender 5. The studio opens Johnny Silverhand when his local scene is available. [Studio controls and supported files](tools/character-studio/README.md).
 

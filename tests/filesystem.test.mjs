@@ -8,6 +8,7 @@ import { FilePermissions, INSTALLATION_SCOPE_ID } from '../integrations/filesyst
 import { FileService } from '../integrations/filesystem/service.mjs';
 import plugin from '../integrations/filesystem/index.mjs';
 import { ActionBroker } from '../apps/desktop/action-broker.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 async function fixture(t) {
   const parent = path.join(root, '.runtime/test-data');
@@ -65,6 +66,30 @@ test('no implicit access; explicit folder grants start read-only and can be revo
     /allowed folder/,
   );
   assert.throws(() => f.permissions.grant(f.privateDir));
+});
+
+test('a rejected file action exports its bounded reason without the selected path or text', async (t) => {
+  const f = await fixture(t);
+  const [scope] = f.permissions.grant(f.work);
+  const broker = new ActionBroker({ root: f.dir, execute: ({ id, args, signal }) => f.service.execute(id, args, signal) });
+  await broker.start();
+  t.after(() => broker.close());
+  const { url, token } = JSON.parse(await fs.readFile(broker.file, 'utf8'));
+  for (const [action, file, expected] of [
+    ['write_text', 'PRIVATE-filename.txt', 'CAPRI_FILE_READ_ONLY'],
+    ['read_text', path.join(f.work, 'PRIVATE-filename.txt'), 'CAPRI_FILE_RELATIVE_PATH_REQUIRED'],
+  ]) {
+    const args = { action, scopeId: scope.id, path: file, ...(action === 'write_text' && { text: 'PRIVATE-contents' }) };
+    const response = await fetch(`${url}/action`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ tool: 'filesystem_control', id: 'a'.repeat(64), args }),
+    });
+    assert.equal(response.status, 400);
+    await response.body?.cancel();
+    const { tool, action: recorded, errorCode } = diagnosticState(broker.diagnostics()).at(-1);
+    assert.deepEqual({ tool, recorded, errorCode }, { tool: 'filesystem_control', recorded: action, errorCode: expected });
+  }
+  assert.doesNotMatch(JSON.stringify(diagnosticState(broker.diagnostics())), /PRIVATE-/);
 });
 
 test('a launch-only folder permits only its scoped executables and survives reopening the permission file', async (t) => {

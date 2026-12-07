@@ -2,6 +2,7 @@
 import { diagnosticModelId, privateLogRecord } from '../../../packages/runtime/src/privacy-log.mjs';
 import { isCallSetupFailure } from '../call-audio-setup.mjs';
 import { coreStartupSteps } from '../startup-progress.mjs';
+import { screenPermissionStates } from '../screen-sources.mjs';
 import {
   voiceStartupStages,
   voiceStartupErrorClasses,
@@ -199,6 +200,7 @@ const CONTROL_VALUES = {
     'truncate_tool_results_only',
   ]),
   startupStage: voiceStartupStages,
+  screenPermission: screenPermissionStates,
   workerErrorClass: voiceStartupErrorClasses,
   graphicsMode: new Set(['hardware', 'compatible', 'software']),
   processReason: new Set([
@@ -211,7 +213,7 @@ const CONTROL_VALUES = {
     'memory-eviction',
   ]),
   state: new Set(['running']),
-  tool: new Set(['application_control', 'desktop_control']),
+  tool: new Set(['application_control', 'desktop_control', 'filesystem_control']),
   code: new Set(['application_not_found', 'application_ambiguous']),
   errorCode: new Set([
     'DESKTOP_PERMISSION_REQUIRED',
@@ -248,6 +250,7 @@ const CONTROL_VALUES = {
     'steam_launch',
     'navigate',
     'join_voice',
+    'list', 'find', 'read_text', 'write_text', 'replace_text', 'create_directory', 'copy', 'move', 'trash', 'undo', 'journal',
     'leave_voice',
     'list_channels',
     'read_context',

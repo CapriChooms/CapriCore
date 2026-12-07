@@ -53,10 +53,10 @@ export function releaseAsset(release, kind = 'source') {
   }[kind];
   if (typeof name !== 'string') return null;
   const asset = release.assets?.find((item) => item.name === name && item.state === 'uploaded');
+  const directLinux = kind === 'linux-x64' && release.downloadSource === 'github-release';
   if (
     !asset ||
-    !Number.isSafeInteger(asset.id) ||
-    asset.id <= 0 ||
+    (!directLinux && (!Number.isSafeInteger(asset.id) || asset.id <= 0)) ||
     !Number.isSafeInteger(asset.size) ||
     asset.size <= 0 ||
     asset.size > (kind === 'macos-arm64' ? 1024 : 512) * 1024 ** 2 ||

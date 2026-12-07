@@ -2172,6 +2172,28 @@ html[dir='rtl'] select {
   width: 100%;
   min-width: 0;
 }
+/* Render the picker in Chromium's top layer instead of an X11 popup window. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  #language-panel[data-platform='linux'] select,
+  #language-panel[data-platform='linux'] select::picker(select) {
+    appearance: base-select;
+  }
+  #language-panel[data-platform='linux'] select::picker(select) {
+    max-block-size: min(320px, 55dvh);
+    overflow-y: auto;
+    color: var(--ui-text, #c7faf3);
+    background: var(--ui-surface, #10242c);
+    border: 1px solid var(--ui-accent, #65d5cf);
+    font: inherit;
+    scrollbar-color: var(--ui-accent, #65d5cf) transparent;
+  }
+  #language-panel[data-platform='linux'] option {
+    padding: 6px 8px;
+  }
+  #language-panel[data-platform='linux'] option:is(:hover, :focus-visible) {
+    background: var(--ui-line, #8ef5ed40);
+  }
+}
 .preferences-panel {
   z-index: 20;
 }

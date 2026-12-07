@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { UpdateService } from '../apps/desktop/update-service.mjs';
 import { REPOSITORY, releaseAsset, selectRelease } from '../packages/updater/src/releases.mjs';
+import { listLinuxReleases } from '../packages/updater/src/linux-release.mjs';
+import { downloadUpdate } from '../packages/updater/src/download.mjs';
 
 const previewTag = 'v1.3.0-experimental.1';
 const asset = (name, size = 123) => ({
@@ -77,3 +89,114 @@ for (const [platform, arch, current, matchingAsset, newerForeign] of [
     },
   );
 }
+
+test('a packaged Linux desktop only hands off an exact verified archive after confirmation', async () => {
+  using dir = mkdtempDisposableSync(path.join(realpathSync(tmpdir()), 'capri-linux-desktop-'));
+  const root = dir.path;
+  const current = 'v1.4.1';
+  const tag = 'v1.4.2';
+  const name = 'Capri-1.4.2-linux-x86_64.tar.gz';
+  const payload = 'verified archive fixture';
+  const sha256 = createHash('sha256').update(payload).digest('hex');
+  for (const [file, contents] of [
+    ['config/release.json', JSON.stringify({ tag: current })],
+    ['.capri-linux-release', current],
+    ['scripts/install/install-capri.sh', '# fixture'],
+    ['packages/updater/linux/handoff.sh', '# fixture'],
+    ['cache', payload],
+  ]) {
+    const target = path.join(root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, contents);
+  }
+  let job;
+  let shutdown = false;
+  const updates = new UpdateService({
+    root,
+    state: path.join(root, 'state'),
+    node: process.execPath,
+    platform: 'linux',
+    arch: 'x64',
+    installSupported: false,
+    credential: () => assert.fail('Public Linux downloads are anonymous'),
+    releases: async () => [
+      {
+        tag_name: tag,
+        assets: [{ ...asset(name, Buffer.byteLength(payload)), digest: `sha256:${sha256}` }],
+      },
+    ],
+    download: async () => path.join(root, 'cache'),
+    launch(executable, args, options) {
+      assert.equal(executable, '/bin/bash');
+      assert.deepEqual(args.slice(1), [String(process.pid), root, name]);
+      assert.equal(options.env.CAPRI_UPDATE_DIRECTORY, root);
+      job = options.cwd;
+      assert.equal(readFileSync(path.join(job, name), 'utf8'), payload);
+      assert.equal(readFileSync(path.join(job, name + '.sha256'), 'utf8'), `${sha256}  ${name}\n`);
+      const child = new EventEmitter();
+      child.unref = () => {};
+      queueMicrotask(() => child.emit('spawn'));
+      return child;
+    },
+  });
+  try {
+    assert.equal((await updates.check()).mode, 'linux');
+    assert.equal((await updates.prepare()).phase, 'ready');
+    assert.equal(job, undefined);
+    const install = () =>
+      updates.install({
+        parentPid: process.pid,
+        shutdown() {
+          assert.equal(existsSync(path.join(job, 'proceed')), false);
+          shutdown = true;
+        },
+      });
+    writeFileSync(path.join(root, 'cache'), 'tampered');
+    await assert.rejects(install, /checksum/);
+    assert.equal(job, undefined);
+    writeFileSync(path.join(root, 'cache'), payload);
+    assert.equal(await install(), true);
+    assert.equal(shutdown, true);
+    assert.equal(existsSync(path.join(job, 'proceed')), true);
+  } finally {
+    updates.close();
+    if (job) rmSync(job, { recursive: true, force: true });
+  }
+});
+
+test('Linux release metadata and downloads fall back to the public assets after HTTP 403', async () => {
+  using dir = mkdtempDisposableSync(path.join(realpathSync(tmpdir()), 'capri-linux-assets-'));
+  const tag = 'v1.4.2';
+  const name = 'Capri-1.4.2-linux-x86_64.tar.gz';
+  const payload = 'verified release fixture';
+  const sha256 = createHash('sha256').update(payload).digest('hex');
+  const release = `https://github.com/${REPOSITORY}/releases`;
+  const assetPage = `${release}/download/${tag}/${name}`;
+  const cdn = 'https://release-assets.githubusercontent.com/linux-fixture';
+  const fetchImpl = async (target, options) => {
+    const url = String(target);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers?.authorization, undefined);
+    if (url.startsWith('https://api.github.com/')) return new Response(null, { status: 403 });
+    if (url === release + '/latest')
+      return new Response(null, { status: 302, headers: { location: `${release}/tag/${tag}` } });
+    if (url === assetPage + '.sha256') return new Response(`${sha256}  ${name}\n`);
+    if (url === assetPage) return new Response(null, { status: 302, headers: { location: cdn } });
+    assert.equal(url, cdn);
+    return new Response(options.method === 'HEAD' ? null : payload, {
+      headers: { 'content-length': payload.length },
+    });
+  };
+  const [discovered] = await listLinuxReleases({ fetchImpl });
+  assert.equal(discovered.tag_name, tag);
+  const selected = releaseAsset(discovered, 'linux-x64');
+  assert.equal(selected.sha256, sha256);
+  const saved = await downloadUpdate(selected, dir.path, {
+    tag,
+    source: discovered.downloadSource,
+    fetchImpl,
+  });
+  assert.equal(readFileSync(saved, 'utf8'), payload);
+  const savedFromApi = await downloadUpdate({ ...selected, id: 2 }, dir.path, { tag, fetchImpl });
+  assert.equal(readFileSync(savedFromApi, 'utf8'), payload);
+});

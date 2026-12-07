@@ -12,7 +12,7 @@ import struct
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,14 +43,23 @@ def fingerprint(words):
     return value
 
 
-def orient(bone, before, after):
-    matrix = before.rotation_difference(after).to_matrix().to_4x4() @ bone.matrix
+def orient(bone, before, after, hinge_axes=None):
+    if hinge_axes:
+        def frame(segment, hinge):
+            direction = segment.normalized()
+            return Matrix((direction, hinge, direction.cross(hinge))).transposed()
+
+        old_hinge, new_hinge = hinge_axes
+        rotation = frame(after, new_hinge) @ frame(before, old_hinge).transposed()
+    else:
+        rotation = before.rotation_difference(after).to_matrix()
+    matrix = rotation.to_4x4() @ bone.matrix
     matrix.translation = bone.head
     bone.matrix = matrix
     bpy.context.view_layer.update()
 
 
-def target_limb(rig, names, target, bend, preserve_tip=False):
+def target_limb(rig, names, target, bend, preserve_tip=False, *, hinge=False):
     start, middle, end = [rig.pose.bones[name] for name in names]
     upper = middle.head - start.head
     lower = end.head - middle.head
@@ -63,7 +72,12 @@ def target_limb(rig, names, target, bend, preserve_tip=False):
     joint = start.head + axis * along + pole * (upper.length_squared - along ** 2) ** .5
     tip = end.matrix.copy()
     target = start.head + axis * distance
-    orient(start, upper, joint - start.head)
+    upper_target = joint - start.head
+    hinge_axes = None
+    if hinge:
+        # Align the thigh roll to the knee plane before flexing the shin.
+        hinge_axes = (upper.cross(lower).normalized(), upper_target.cross(target - joint).normalized())
+    orient(start, upper, upper_target, hinge_axes)
     orient(middle, end.head - middle.head, target - middle.head)
     if preserve_tip:
         tip.translation = end.head

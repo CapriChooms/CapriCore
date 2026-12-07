@@ -1660,11 +1660,7 @@ test('upgrade persists Russian conversation and interface selections while keepi
 test(
   'upgrading a non-Capri character retains the chosen spoken voice mode',
   { skip: process.platform !== 'win32' },
-  async (t) => {
-    if (!existsSync(path.join(root, 'assets/character-sources/johnny/Rig/character.meshbin'))) {
-      t.skip('Requires the private Johnny source fixture, excluded from public source archives.');
-      return;
-    }
+  async () => {
     for (const speech of ['follow', 'en', 'off']) {
       const previous = { ...englishSettings, speech };
       await transactionFixture({

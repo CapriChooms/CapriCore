@@ -4,6 +4,14 @@ import {
   SCREEN_PORTAL_MESSAGE,
 } from './renderer/screen-source-errors.mjs';
 
+export const screenPermissionStates = new Set([
+  'not-determined',
+  'granted',
+  'denied',
+  'restricted',
+  'unknown',
+]);
+
 /**
  * Bounds desktop source discovery. On a Wayland session Chromium waits for the
  * screen sharing portal, which never answers if its dialog is dismissed or hidden.
@@ -11,19 +19,45 @@ import {
  */
 export function boundedScreenSources(
   getSources,
-  { platform = process.platform, permission = () => 'granted', timeoutMs = 20000 } = {},
+  {
+    platform = process.platform,
+    permission = () => 'granted',
+    timeoutMs = 20000,
+    onFailure = () => {},
+  } = {},
 ) {
   let pending = null;
+  const permissionStatus = () => {
+    try {
+      const state = permission();
+      return screenPermissionStates.has(state) ? state : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  };
+  const macFailure = (status, cause) => {
+    const denied = status === 'denied' || status === 'restricted';
+    const code = denied
+      ? 'CAPRI_SCREEN_PERMISSION'
+      : cause?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT'
+        ? 'CAPRI_SCREEN_SOURCES_TIMEOUT'
+        : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+    onFailure({ code, screenPermission: status });
+    return Object.assign(
+      new Error(denied ? SCREEN_PERMISSION_MESSAGE : 'Screen sources could not be listed.', { cause }),
+      { code },
+    );
+  };
   const sourceTimeout = () =>
     Object.assign(
       new Error(platform === 'linux' ? SCREEN_PORTAL_MESSAGE : 'Screen sources could not be listed.'),
       { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' },
     );
   return async (options) => {
-    if (platform === 'darwin' && ['denied', 'restricted'].includes(permission()))
-      throw Object.assign(new Error(SCREEN_PERMISSION_MESSAGE), {
-        code: 'CAPRI_SCREEN_PERMISSION',
-      });
+    if (platform === 'darwin') {
+      const status = permissionStatus();
+      if (status === 'denied' || status === 'restricted') throw macFailure(status);
+    }
     // Keep incompatible source types and previews out of a shared portal response.
     const key = platform === 'linux' ? JSON.stringify(options) : null;
     if (pending && pending.key !== key) throw sourceTimeout();
@@ -57,10 +91,7 @@ export function boundedScreenSources(
         }),
       ]);
     } catch (error) {
-      if (platform === 'darwin' && error?.code !== 'CAPRI_SCREEN_SOURCES_TIMEOUT')
-        throw Object.assign(new Error(SCREEN_PERMISSION_MESSAGE, { cause: error }), {
-          code: 'CAPRI_SCREEN_PERMISSION',
-        });
+      if (platform === 'darwin') throw macFailure(permissionStatus(), error);
       throw error;
     } finally {
       clearTimeout(timer);

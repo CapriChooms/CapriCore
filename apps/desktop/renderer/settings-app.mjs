@@ -24,6 +24,7 @@ import { FileAccessPanel } from './file-access-panel.mjs';
 import { ApplicationsPanel } from './applications-panel.mjs';
 import { InitiativePanel } from './initiative-panel.mjs';
 import { SpeechPanel } from './speech-panel.mjs';
+import { AsrModelPanel } from './asr-model-panel.mjs';
 import { microphoneConstraints } from './microphone.mjs';
 import { screenObservationText, screenSourceLabel } from './screen-panel.mjs';
 import { TimePanel } from './time-panel.mjs';
@@ -344,6 +345,7 @@ raw.onEvent((event) => {
 });
 const initiative = new InitiativePanel({ ...shared, companion }),
   speech = new SpeechPanel(shared),
+  asrModels = new AsrModelPanel({ ...shared, panel: $('asr-model-controls') }),
   time = new TimePanel(shared);
 
 function skillPanel(section, ...controls) {
@@ -1718,7 +1720,10 @@ function applyLanguage(locale) {
   showMemoryReadiness(latest.coreCapabilities);
   settingsGuide.refresh();
   audioRouting.render();
-  if (changed) speech.renderValue();
+  if (changed) {
+    speech.renderValue();
+    asrModels.render();
+  }
   if (changed) {
     avatarGallery?.translate();
     charactersPanel?.translate();
@@ -2170,7 +2175,7 @@ const sectionLoaders = {
     captureDrafts('personality-text');
     captureDrafts('communication-style');
   },
-  microphone: () => devices(),
+  microphone: () => Promise.all([devices(), asrModels.refresh()]),
   voice: async () => {
     void spokenDevices.refresh();
     await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
@@ -2860,6 +2865,7 @@ function event(value) {
     language.installStatus(value.settings ?? value);
     models.voices.speechStatus(value.settings ?? value);
   }
+  if (value.type === 'asr-models.status') asrModels.show(value.settings);
   if (value.type === 'speech-components') {
     language.installed(value.recognitionAvailability, value.speechAvailability);
     language.details();

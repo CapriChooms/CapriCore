@@ -13,16 +13,69 @@ import {
   unlink,
   rmdir,
   mkdtemp,
+  copyFile,
 } from 'node:fs/promises';
-import { existsSync, readFileSync, lstatSync } from 'node:fs';
+import { constants, existsSync, readFileSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { toolManifest, validateToolArguments } from './tool-manifest.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { prepareNativeHelper } from './native-helper.mjs';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const idValid = (value) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(value);
+const icacls = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/icacls.exe');
+const exec = promisify(execFile);
 const secretPattern =
   /\b(?:sk-[a-z\d_-]{15,}|gh[pousr]_[a-z\d]{16,}|github_pat_[a-z\d_]{16,}|hf_[a-z\d]{16,})\b/gi;
+function windowsToolRunRoot() {
+  // The app can redirect TEMP/TMP to the installation's .runtime directory.
+  const localAppData = process.env.LOCALAPPDATA;
+  return localAppData && /^[a-z]:[\\/]/i.test(localAppData)
+    ? path.resolve(localAppData, 'Temp', 'CapriToolRuns')
+    : null;
+}
+async function regularFolder(folder) {
+  const info = await lstat(folder);
+  const actual = await realpath(folder),
+    expected = path.resolve(folder);
+  const same =
+    process.platform === 'win32'
+      ? actual.toLowerCase() === expected.toLowerCase()
+      : actual === expected;
+  if (!info.isDirectory() || info.isSymbolicLink() || !same)
+    throw new Error('Tool workspace and runtime must be in regular local folders.');
+}
+async function copyRuntimeFile(source, target) {
+  const info = await lstat(source);
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error('Invalid tool runtime file.');
+  await copyFile(source, target, constants.COPYFILE_EXCL);
+}
+async function copyPythonRuntime(source, target, signal) {
+  const files = [];
+  const gather = async (directory, destination) => {
+    signal.throwIfAborted();
+    await mkdir(destination);
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const from = path.join(directory, entry.name),
+        to = path.join(destination, entry.name);
+      if (entry.isDirectory()) await gather(from, to);
+      else if (entry.isFile()) files.push({ from, to });
+      else throw new Error('Linked runtime paths are not allowed.');
+    }
+  };
+  await gather(source, target);
+  // The portable Python distribution contains thousands of small, independent files.
+  // Wait for every in-flight copy before cleanup, including on failure or cancellation.
+  for (let index = 0; index < files.length; index += 32) {
+    signal.throwIfAborted();
+    const batch = await Promise.allSettled(
+      files
+        .slice(index, index + 32)
+        .map(({ from, to }) => copyFile(from, to, constants.COPYFILE_EXCL)),
+    );
+    const failure = batch.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+}
 async function abortable(promise, signal) {
   signal.throwIfAborted();
   let abort;
@@ -85,13 +138,24 @@ async function toolSnapshot(folder) {
 }
 async function removeRun(folder, boundary) {
   const relative = path.relative(boundary, folder);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative))
-    throw new Error('Invalid tool cleanup path.');
+  if (!/^run-[a-z0-9]{6}$/i.test(relative)) throw new Error('Invalid tool cleanup path.');
+  await regularFolder(boundary);
   // The process has exited. Unlink reparse points themselves, never traverse their targets.
   const remove = async (file) => {
     const info = await lstat(file);
     if (info.isSymbolicLink() || !info.isDirectory()) return unlink(file);
-    for (const name of await readdir(file)) await remove(path.join(file, name));
+    const entries = await readdir(file, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) await remove(path.join(file, entry.name));
+    }
+    const leaves = entries.filter((entry) => !entry.isDirectory());
+    for (let index = 0; index < leaves.length; index += 32) {
+      const batch = await Promise.allSettled(
+        leaves.slice(index, index + 32).map((entry) => unlink(path.join(file, entry.name))),
+      );
+      const failure = batch.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    }
     await rmdir(file);
   };
   await remove(folder);
@@ -138,7 +202,8 @@ export class UserTools {
     this.approvalFile = path.join(state, 'user-tools.json');
     this.secretFile = path.join(data, 'secrets/user-tool-settings.json');
     this.publicFile = path.join(data, 'user-tool-definitions.json');
-    this.runRoot = path.join(root, '.runtime/tool-runs');
+    this.native = !runner && process.platform === 'win32';
+    this.runRoot = this.native ? windowsToolRunRoot() : path.join(root, '.runtime/tool-runs');
     this.tools = [];
     this.active = new Set();
     this.cache = new Map();
@@ -431,12 +496,33 @@ export class UserTools {
     }
     const controller = new AbortController(),
       active = { id: row.id, controller };
+    const runSignal = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
+    runSignal.throwIfAborted();
     this.active.add(active);
     this.onRun(true);
     let runFolder;
     try {
-      await mkdir(this.runRoot, { recursive: true });
+      if (!this.runRoot)
+        throw new Error('Windows user temporary storage is unavailable for tools.');
+      if (this.native) await regularFolder(path.dirname(this.runRoot));
+      await mkdir(this.runRoot, { recursive: true, mode: 0o700 });
+      await regularFolder(this.runRoot);
       runFolder = await mkdtemp(path.join(this.runRoot, 'run-'));
+      let helper;
+      if (this.native) {
+        helper = await abortable(prepareNativeHelper(this.root, 'tool-sandbox'), runSignal);
+        try {
+          // Harden the fresh, user-owned directory before putting tool inputs in it.
+          await exec(helper, ['--prepare-workspace', runFolder], {
+            windowsHide: true,
+            timeout: 5000,
+            signal: runSignal,
+          });
+        } catch {
+          runSignal.throwIfAborted();
+          throw new Error('Could not secure the Windows tool workspace. The tool was not started.');
+        }
+      }
       const code = path.join(runFolder, 'code'),
         output = path.join(runFolder, 'output');
       await mkdir(code);
@@ -468,8 +554,9 @@ export class UserTools {
         parameters,
         settings: settings.values ?? {},
         inputFiles,
-        signal: AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]),
+        signal: runSignal,
         id: row.id,
+        helper,
       });
       if (
         this.closed ||
@@ -480,22 +567,27 @@ export class UserTools {
         throw new Error('The user tool was cancelled.');
       return redact(result, secrets);
     } finally {
+      if (runFolder) await removeRun(runFolder, this.runRoot).catch(() => {});
       this.active.delete(active);
       this.onRun(false);
-      if (runFolder) await removeRun(runFolder, this.runRoot).catch(() => {});
     }
   }
-  async isolated({ manifest, code, output, parameters, settings, inputFiles, signal, id }) {
+  async isolated({ manifest, code, output, parameters, settings, inputFiles, signal, id, helper }) {
     if (process.platform !== 'win32')
       throw new Error('Windows AppContainer isolation is required for user tools.');
-    const helper = await abortable(prepareNativeHelper(this.root, 'tool-sandbox'), signal);
-    const profile = 'Capri.Tool.' + digest(this.root + '\0' + id).slice(0, 24);
+    const runFolder = path.dirname(output);
+    const profile = 'Capri.Tool.' + digest(runFolder + '\0' + id).slice(0, 24);
     let executable, runtime, args;
     const entry = path.join(code, ...manifest.entry.split('/'));
     if (!existsSync(entry)) throw new Error('The tool entry file is missing.');
     if (manifest.runtime === 'node') {
-      executable = this.node;
-      runtime = path.dirname(executable);
+      if (!this.node || !path.isAbsolute(this.node))
+        throw new Error('Install Capri’s Node runtime to run this tool.');
+      await regularFolder(path.dirname(this.node));
+      runtime = path.join(runFolder, 'runtime');
+      executable = path.join(runtime, 'node.exe');
+      await mkdir(runtime);
+      await copyRuntimeFile(this.node, executable);
       args = ['--preserve-symlinks', '--preserve-symlinks-main', entry, ...manifest.arguments];
     } else if (manifest.runtime === 'python') {
       const parent = path.join(this.root, '.runtime/python');
@@ -504,8 +596,13 @@ export class UserTools {
         .sort()
         .at(-1);
       if (!candidate) throw new Error('Install Capri’s Python runtime to run this tool.');
-      runtime = path.join(parent, candidate);
+      const source = path.join(parent, candidate);
+      await regularFolder(source);
+      runtime = path.join(runFolder, 'runtime');
       executable = path.join(runtime, 'python.exe');
+      // The launcher grants access only to this copy. The installed runtime may
+      // be on a volume whose ACL permits use but forbids changing permissions.
+      await copyPythonRuntime(source, runtime, signal);
       args = ['-I', '-u', '-X', 'utf8', entry, ...manifest.arguments];
     } else {
       if (path.extname(entry).toLowerCase() !== '.exe')
@@ -514,18 +611,21 @@ export class UserTools {
       executable = entry;
       args = manifest.arguments;
     }
-    for (const folder of [runtime, code, output])
-      if (
-        (await lstat(folder)).isSymbolicLink() ||
-        (await realpath(folder)) !== path.resolve(folder)
-      )
-        throw new Error('Linked runtime paths are not allowed.');
+    for (const folder of [runtime, code, output]) await regularFolder(folder);
+    signal.throwIfAborted();
     const windows = process.env.SystemRoot ?? 'C:\\Windows';
-    await promisify(execFile)(
-      path.join(windows, 'System32/icacls.exe'),
-      [output, '/setintegritylevel', '(OI)(CI)L', '/q'],
-      { windowsHide: true, timeout: 5000, signal },
-    );
+    try {
+      await exec(icacls, [output, '/setintegritylevel', '(OI)(CI)L', '/q'], {
+        windowsHide: true,
+        timeout: 5000,
+        signal,
+      });
+    } catch {
+      signal.throwIfAborted();
+      throw new Error(
+        'Windows denied the tool workspace integrity label. The tool was not started.',
+      );
+    }
     signal.throwIfAborted();
     return new Promise((resolve, reject) => {
       // Windows resolves the AppContainer profile in the trusted launcher. The
@@ -540,8 +640,8 @@ export class UserTools {
           LOCALAPPDATA: process.env.LOCALAPPDATA,
           APPDATA: process.env.APPDATA,
           PATH: path.join(windows, 'System32'),
-          TEMP: runRootFor(output),
-          TMP: runRootFor(output),
+          TEMP: runFolder,
+          TMP: runFolder,
         },
       });
       let text = '',
@@ -570,7 +670,7 @@ export class UserTools {
         signal.removeEventListener('abort', abort);
         clearTimeout(killTimer);
         if (cancelled)
-          await promisify(execFile)(helper, ['--cleanup', profile], {
+          await exec(helper, ['--cleanup', profile], {
             windowsHide: true,
             timeout: 3000,
           }).catch(() => {});
@@ -692,4 +792,3 @@ export class UserTools {
     this.cache.clear();
   }
 }
-const runRootFor = (output) => path.dirname(output);

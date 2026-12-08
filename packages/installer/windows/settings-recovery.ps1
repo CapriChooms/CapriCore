@@ -19,7 +19,7 @@ function Reset-CapriDesktopPreferences([string]$Target,[string]$Source,[string]$
             }
         }
         $preferences=@('avatar','avatar-layout','companion','dimming','window','window-graphics','presence',
-            'skills','initiative','music-listening','chess','screen-observation','voice-effects','voice-volume','microphone','audio-routing')
+            'skills','initiative','music-listening','chess','screen-observation','voice-effects','voice-volume','microphone','audio-routing','asr-model')
         $desktop=Join-Path $root 'data/desktop'
         $backup=Join-Path $cache ('settings-backups/'+[Guid]::NewGuid().ToString('N'))
         Assert-CapriNoLinks $backup

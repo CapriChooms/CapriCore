@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdirSync,
-  mkdtempSync,
   writeFileSync,
   readFileSync,
   existsSync,
@@ -32,14 +31,65 @@ import {
   windowsVoiceGpuError,
 } from '../packages/runtime/src/hardware/voice-gpu.mjs';
 import { cacheBundledVoicePack } from '../packages/installer/src/voice-pack.mjs';
+import {
+  cohereAsrArtifactUrl,
+  cohereAsrStorage,
+  installCohereAsr,
+} from '../packages/installer/src/asr-models.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { listReleases } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
 import { REPOSITORY } from '../packages/updater/src/releases.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
+
+const scratch = temporaryFolders('capri-speech-install-unit-', path.join(root, '.runtime'));
+
+test('repairing Cohere adds the alignment package without downloading PyTorch again',
+  { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async () => {
+    const root = scratch();
+    const python = runtimePython(root, 'cohere-asr-venv');
+    const receipt = path.join(root, '.runtime/cohere-asr-venv/.capri-ready.json');
+    for (const file of [python, runtimePython(root, 'asr-venv'), path.join(root, '.runtime/uv/uv.exe')]) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, '');
+    }
+    writeFileSync(receipt, JSON.stringify({
+      schemaVersion: 1, transformers: '5.27.0', torch: '2.7.1', backend: 'windows-cuda',
+    }));
+    const id = 'cohere-transcribe-2.0-nano';
+    const before = cohereAsrStorage(root, id);
+    const stop = new Error('Weights would download next');
+    let verified = false;
+    await assert.rejects(installCohereAsr(id, {
+      root,
+      hardware: () => assert.fail('Repair must use the installed PyTorch backend'),
+      execute: async (_program, argv, options) => {
+        if (argv[0] === '-I') {
+          if (argv.at(-1).includes('sys.version_info')) return options.output('3.11');
+          assert.match(argv.at(-1), /from torchaudio\.functional import forced_align/);
+          verified = true;
+        } else {
+          assert.equal(argv[0], 'pip');
+          assert.match(argv.at(-1), /^torchaudio @ .*cu128.*#sha256=/);
+        }
+      },
+      download: async (artifact, cache) => {
+        if (artifact.url.startsWith('https://huggingface.co/')) throw stop;
+        assert.match(artifact.url, /\/cu128\/torchaudio-2\.7\.1/);
+        mkdirSync(cache, { recursive: true });
+        const file = path.join(cache, 'verified');
+        writeFileSync(file, 'fixture');
+        return file;
+      },
+    }), stop);
+    assert.ok(verified);
+    assert.equal(JSON.parse(readFileSync(receipt, 'utf8')).torchaudio, '2.7.1');
+    assert.equal(before.downloadBytes - cohereAsrStorage(root, id).downloadBytes, 4660477);
+  },
+);
 
 function fixture() {
-  const parent = path.join(root, '.runtime/speech-install-unit');
-  mkdirSync(parent, { recursive: true });
-  const folder = mkdtempSync(path.join(parent, 'fixture-'));
+  const folder = scratch();
   mkdirSync(path.join(folder, 'config'), { recursive: true });
   for (const file of [
     'companion-asr.json',
@@ -481,6 +531,28 @@ test('component repair releases its lock on invalid configuration and never inst
   await assert.rejects(installSpeechComponents({ speech: 'ru', recognition: 'off' }, options));
   assert.equal(existsSync(path.join(folder, '.runtime/installer/install.lock.json')), false);
 });
+test('optional recognition repair uses the existing base and installs only the selected Cohere model', async () => {
+  const root = fixture();
+  const id = 'cohere-transcribe-2.0-nano';
+  let ready = false;
+  const events = [];
+  await installSpeechComponents({ speech: 'off', recognition: 'en', recognitionModel: id }, {
+    root,
+    platform: 'linux',
+    recognitionReady: (_root, language) => language === 'en',
+    cohereReady: (_root, model) => ready && model === id,
+    installCohere: async (model, options) => {
+      assert.equal(model, id);
+      assert.equal(options.root, root);
+      options.emit({ progress: { received: 10, total: 10 } });
+      ready = true;
+    },
+    execute: () => assert.fail('Must not replace the base recognizer or install voice dependencies'),
+    emit: (event) => events.push(event),
+  });
+  assert.deepEqual(events.at(-1), { stage: 'recognition-model', progress: { received: 10, total: 10 } });
+});
+
 test('recognition-only installation downloads the necessary recognizer without voice dependencies', async (t) => {
   for (const [language, setup] of [
     ['en', 'setup-streaming-asr.ps1'],
@@ -798,6 +870,49 @@ test('voice download status shows the safe current filename and its aggregate pe
   assert.equal(events.find(({ progress }) => progress?.received === 25)?.transferState, null);
   assert.equal(events.find(({ progress }) => progress?.received === 100)?.currentFile, null);
   assert.doesNotMatch(JSON.stringify(events), /example\.invalid|test-only|synthetic_private_value/);
+});
+
+test('Cohere updates from PyTorch byte progress to weight progress without carrying a stale total', async () => {
+  const events = [];
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    emit: (event) => events.push(event),
+    install: async (_selection, { emit }) => {
+      const report = (event) => emit({ stage: 'recognition-model', ...event });
+      report({ recognitionStage: 'dependencies', message: '50% of unrelated uv output' });
+      report({ recognitionStage: 'runtime-download', currentFile: 'PyTorch', progress: {
+        received: 125 * 1024 ** 2, total: 500 * 1024 ** 2, unit: 'bytes',
+      } });
+      report({ message: 'Below the same download' });
+      report({ recognitionStage: 'runtime-install' });
+      report({ recognitionStage: 'weights-download', currentFile: 'model.safetensors', progress: {
+        received: 7, total: 9, unit: 'bytes',
+      } });
+      report({ recognitionStage: 'verify', currentFile: 'Z:/some/private/cache' });
+    },
+  });
+  service.start({ speech: 'off', recognition: 'en', recognitionModel: 'cohere-transcribe-2.0-nano' });
+  await service.task;
+  const at = (stage) => events.find(({ recognitionStage }) => recognitionStage === stage);
+  assert.equal(at('dependencies').progress, null);
+  assert.equal(at('runtime-download').currentFile, 'PyTorch');
+  assert.equal(at('runtime-download').progress.unit, 'bytes');
+  assert.equal(at('runtime-install').progress, null);
+  assert.equal(at('weights-download').progress.total, 9);
+  assert.equal(at('verify').progress, null);
+  assert.equal(at('verify').currentFile, null);
+  assert.equal(service.snapshot().phase, 'ready');
+});
+
+test('Cohere allows the official Xet weight redirect while rejecting unrelated destinations', () => {
+  const signedWeight = 'https://us.aws.cdn.hf.co/xet-bridge-us/model/weights?token=fixture';
+  assert.equal(cohereAsrArtifactUrl(signedWeight).href, signedWeight);
+  for (const url of [
+    'https://us.aws.cdn.hf.co/unrelated/weights',
+    'https://us.aws.cdn.hf.co.example.invalid/xet-bridge-us/model/weights',
+    'https://user@us.aws.cdn.hf.co/xet-bridge-us/model/weights',
+  ]) assert.throws(() => cohereAsrArtifactUrl(url), /Unapproved/);
 });
 
 test('an unsupported GPU is shown as a specific voice installation error', async () => {

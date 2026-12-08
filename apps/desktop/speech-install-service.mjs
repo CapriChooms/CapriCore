@@ -24,6 +24,15 @@ const unsupportedCodes = new Set([
   'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
   'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
 ]);
+const recognitionStages = new Set([
+  'checking',
+  'runtime',
+  'dependencies',
+  'runtime-download',
+  'runtime-install',
+  'weights-download',
+  'verify',
+]);
 
 /** Owns the installation lifetime; the renderer may close and reconnect without losing progress. */
 export class SpeechInstallService {
@@ -41,6 +50,7 @@ export class SpeechInstallService {
     this.value = {
       phase: 'idle',
       stage: null,
+      recognitionStage: null,
       selection: null,
       progress: null,
       error: null,
@@ -67,7 +77,7 @@ export class SpeechInstallService {
       (component === undefined || this.value.selection[component] !== 'off')
     );
   }
-  logMessage(message) {
+  logMessage(message, stage = this.value.recognitionStage ?? this.value.stage) {
     try {
       noLinks(this.log);
       mkdirSync(path.dirname(this.log), { recursive: true });
@@ -87,7 +97,7 @@ export class SpeechInstallService {
       appendFileSync(
         this.log,
         JSON.stringify({
-          ...privateLogRecord(message, { service: 'speech-install', stage: this.value.stage }),
+          ...privateLogRecord(message, { service: 'speech-install', stage }),
           time: new Date().toISOString(),
         }) + '\n',
       );
@@ -112,6 +122,7 @@ export class SpeechInstallService {
     this.publish({
       phase: 'installing',
       stage: 'checking',
+      recognitionStage: null,
       selection,
       progress: null,
       error: null,
@@ -132,19 +143,36 @@ export class SpeechInstallService {
           emit: (event) => {
             if (event.stage !== this.value.stage) this.logMessage('Stage: ' + event.stage);
             if (event.message) this.logMessage(event.message);
-            const percent = event.message?.match(/\b(\d{1,3})%/);
+            const recognitionStage =
+              event.stage !== 'recognition-model'
+                ? null
+                : recognitionStages.has(event.recognitionStage)
+                  ? event.recognitionStage
+                  : this.value.recognitionStage;
+            const changed =
+              event.stage !== this.value.stage || recognitionStage !== this.value.recognitionStage;
+            if (recognitionStage && changed)
+              this.logMessage(JSON.stringify({ event: 'stage' }), recognitionStage);
+            const percent = !recognitionStage && event.message?.match(/\b(\d{1,3})%/);
             const voiceFile =
               event.stage === 'voice-runtime'
                 ? /^Voice model file \d+\/\d+: ([A-Za-z0-9][A-Za-z0-9_.-]{0,79})$/.exec(
                     event.message ?? '',
                   )?.[1]
                 : null;
-            const currentFile = Object.hasOwn(voiceDownload.files, voiceFile)
-              ? voiceFile
-              : event.stage === this.value.stage &&
-                  event.message !== '100% overall | Voice model download verified.'
-                ? this.value.currentFile
+            const recognitionFile =
+              recognitionStage && /^[\w.-]{1,96}$/.test(event.currentFile ?? '')
+                ? event.currentFile
                 : null;
+            const currentFile =
+              recognitionFile ??
+              (Object.hasOwn(voiceDownload.files, voiceFile)
+                ? voiceFile
+                : !changed &&
+                    !Object.hasOwn(event, 'currentFile') &&
+                    event.message !== '100% overall | Voice model download verified.'
+                  ? this.value.currentFile
+                  : null);
             let transferState = currentFile ? this.value.transferState : null;
             if (currentFile) {
               if (event.message?.startsWith('Connecting: ' + currentFile + ' '))
@@ -155,13 +183,16 @@ export class SpeechInstallService {
             }
             this.publish({
               stage: event.stage,
+              recognitionStage,
               currentFile,
               transferState,
               progress: Object.hasOwn(event, 'progress')
                 ? event.progress
                 : percent && Number(percent[1]) <= 100
                   ? { received: Number(percent[1]), total: 100 }
-                  : this.value.progress,
+                  : changed
+                    ? null
+                    : this.value.progress,
             });
           },
         });
@@ -170,6 +201,7 @@ export class SpeechInstallService {
         this.publish({
           phase: 'ready',
           stage: null,
+          recognitionStage: null,
           progress: null,
           error: null,
           errorCode: null,
@@ -180,9 +212,15 @@ export class SpeechInstallService {
       .catch((error) => {
         const unsupported = unsupportedCodes.has(error.code) ? error.code : null;
         this.logMessage(
-          unsupported
-            ? JSON.stringify({ event: 'failure', code: unsupported })
-            : String(error.stack ?? error),
+          JSON.stringify({
+            event: controller.signal.aborted ? 'exited' : 'failure',
+            code: unsupported ?? error.code,
+            exitCode: error.exitCode,
+            status: error.httpStatus,
+            received: this.value.progress?.received,
+            total: this.value.progress?.total,
+            detail: unsupported ? undefined : String(error.stack ?? error).slice(-2000),
+          }),
         );
         const known =
           unsupported ||
@@ -193,6 +231,7 @@ export class SpeechInstallService {
           phase: controller.signal.aborted ? 'cancelled' : 'error',
           failedStage: this.value.stage,
           stage: null,
+          recognitionStage: null,
           progress: null,
           transferState: null,
           errorCode: controller.signal.aborted ? null : unsupported,
@@ -200,7 +239,9 @@ export class SpeechInstallService {
             ? null
             : known
               ? error.message
-              : 'Voice installation failed. Retry or save a diagnostic report.',
+              : selection.recognitionModel
+                ? 'Recognition model installation failed. Retry or save a diagnostic report.'
+                : 'Voice installation failed. Retry or save a diagnostic report.',
         });
       })
       .finally(() => {

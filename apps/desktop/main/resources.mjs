@@ -154,6 +154,7 @@ const rendererFiles = [
   'voice-effects-settings.mjs',
   'voice-effects-panel.mjs',
   'speech-panel.mjs',
+  'asr-model-panel.mjs',
   'speech-settings.mjs',
   'interface-translations.mjs',
   'language-settings.mjs',

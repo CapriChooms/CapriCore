@@ -7,6 +7,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { ASRWorker, asrPython, asrSitePackages } from '../apps/desktop/asr-worker.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { recognitionModelsInstalled } from '../apps/desktop/language-models.mjs';
 import settings from '../config/companion-asr.json' with { type: 'json' };
 import candidates from '../config/multilingual-candidates.json' with { type: 'json' };
@@ -91,6 +92,40 @@ test('Windows ASR retains the managed interpreter and unversioned site-packages 
   const { root } = fixture(t);
   assert.equal(asrPython(root), path.join(root, '.runtime/asr-venv/Scripts/python.exe'));
   assert.equal(asrSitePackages(root), path.join(root, '.runtime/asr-venv/Lib/site-packages'));
+});
+
+test('Cohere gets its own runtime and a supported language, and Russian keeps its usual runtime', async (t) => {
+  const { root, file, worker, child, children, environments, interpretersBySpawn } = fixture(t);
+  const id = 'cohere-transcribe-2.0-nano';
+  const optionalPython = runtimePython(root, 'cohere-asr-venv');
+  file(path.relative(root, optionalPython), 'fixture');
+  worker.modelId = id;
+  worker.language = 'pt-BR';
+  const announce = (process, language, engine, provider) =>
+    process.stdout.write(
+      JSON.stringify({
+        type: 'ready',
+        protocol: 1,
+        language,
+        sampleRate: 16000,
+        provider,
+        engine,
+        mode: 'utterance',
+        draft: false,
+      }) + '\n',
+    );
+  const first = worker.start();
+  announce(child, 'pt-BR', id, 'cuda');
+  assert.equal((await first).engine, id);
+  assert.equal(interpretersBySpawn[0], optionalPython);
+  assert.equal(environments[0].CAPRI_ASR_MODEL, id);
+  worker.close();
+  worker.language = 'ru';
+  const fallback = worker.start();
+  announce(children[1], 'ru', 'parakeet-tdt-0.6b-v3', 'cpu');
+  assert.equal((await fallback).engine, 'parakeet-tdt-0.6b-v3');
+  assert.equal(interpretersBySpawn[1], asrPython(root));
+  assert.equal(environments[1].CAPRI_ASR_MODEL, 'auto');
 });
 
 test('macOS ASR rejects an unknown venv version rather than loading stale site-packages', (t) => {

@@ -312,7 +312,11 @@ export function openCharacterStore(
             ...(voiceModes && { voiceModes }),
             availableRevision: head?.revision ?? null,
             artifact: head
-              ? { bytes: head.artifact.bytes, unpackedBytes: head.artifact.unpackedBytes }
+              ? {
+                  bytes: head.artifact.bytes,
+                  unpackedBytes: head.artifact.unpackedBytes,
+                  ...(head.artifact.localOnly && { localArchiveFile: head.artifact.file }),
+                }
               : null,
             installed: owned
               .filter((entry) => !entry.voiceId)
@@ -347,7 +351,7 @@ export function openCharacterStore(
       ...(target.voiceId && { voiceId: target.voiceId }),
       bytes,
       unpackedBytes,
-      ...(target.artifact.localOnly && { localOnly: true }),
+      ...(target.artifact.localOnly && { localOnly: true, localArchiveFile: target.artifact.file }),
       requiredFreeBytes: bytes + unpackedBytes + 4 * 1024 ** 2,
       installed: Boolean(current),
     };

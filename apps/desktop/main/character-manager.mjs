@@ -71,6 +71,10 @@ export class CharacterManager {
     disabled = false,
     sourceRoot,
     localArchive = () => undefined,
+    hasLocalSource = () => Boolean(sourceRoot),
+    pickLocalArchive = () => {
+      throw new Error('Local character files are missing.');
+    },
     notify = () => {},
     beforeActivate = async () => {},
     afterActivate = async () => {},
@@ -84,6 +88,8 @@ export class CharacterManager {
       disabled,
       sourceRoot,
       localArchive,
+      hasLocalSource,
+      pickLocalArchive,
       notify,
       beforeActivate,
       afterActivate,
@@ -110,6 +116,8 @@ export class CharacterManager {
           const installed = entry.installed?.find(
             (record) => (typeof record === 'string' ? record : record.revision) === revision,
           );
+          const localArchiveFile = entry.artifact?.localArchiveFile;
+          const target = { characterId: entry.id, revision };
           return {
             id: entry.id,
             name: entry.name ?? entry.label,
@@ -120,6 +128,9 @@ export class CharacterManager {
             installed: Boolean(installed),
             installedBytes: installed?.installedBytes ?? installed?.bytes ?? 0,
             archiveBytes: entry.artifact?.bytes ?? 0,
+            ...(localArchiveFile &&
+              !this.hasLocalSource(target) &&
+              !this.localArchive(target) && { localArchiveFile }),
             state: entry.state ?? (installed ? 'installed' : 'absent'),
             voices: (entry.voices ?? []).map((voice) => ({
               id: voice.id,
@@ -259,11 +270,23 @@ export class CharacterManager {
       if (['install', 'repair', 'voice-install'].includes(action)) {
         const controller = new AbortController();
         this.controller = controller;
+        const plan = this.store.prepare(target);
+        const sourceRoot =
+          voice || (plan.localOnly && !this.hasLocalSource(target)) ? undefined : this.sourceRoot;
+        let archive = this.localArchive(target);
+        if (plan.localOnly && !sourceRoot && !archive) {
+          archive = await this.pickLocalArchive(plan.localArchiveFile);
+          controller.signal.throwIfAborted();
+          if (!archive) {
+            this.publish({ phase: 'cancelled', stage: 'cancelled' });
+            return this.snapshot();
+          }
+        }
         await this.store.install(target, {
           acceptDownload: true,
           repair: action === 'repair',
-          sourceRoot: voice ? undefined : this.sourceRoot,
-          archive: this.localArchive(target),
+          sourceRoot,
+          archive,
           signal: controller.signal,
           onProgress: (progress) => {
             if (controller.signal.aborted) return;

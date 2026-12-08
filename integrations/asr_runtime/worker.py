@@ -55,7 +55,8 @@ def run():
         # Configuration and model exceptions can contain installation paths.
         emit(dict(type='startup-error', code=stage))
         return 1
-    emit(dict(type='ready', protocol=1, language=config['language'], sampleRate=16000, provider='cpu',
+    provider = getattr(getattr(queue, 'recognizer', None), 'provider', 'cpu')
+    emit(dict(type='ready', protocol=1, language=config['language'], sampleRate=16000, provider=provider,
               engine=config['engine'], mode='utterance', draft=False))
     session = None
     session_id = None

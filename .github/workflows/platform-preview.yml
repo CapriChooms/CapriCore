@@ -68,21 +68,23 @@ jobs:
             tests/music-detector-provision.test.mjs tests/diagnostic-report.test.mjs \
             tests/voice-installation.test.mjs tests/voice-library.test.mjs
       - name: Fetch published character packs for a source-only snapshot
-        if: github.repository == 'CapriChooms/Capri'
+        if: github.repository == 'CapriChooms/CapriCore' || github.repository == 'CapriChooms/Capri'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Character packs have their own revisions and can be reused before the core tag is published.
-          tag=$(node -p 'new URL(require("./packages/characters/catalog.json").characters[0].revisions[0].artifact.url).pathname.split("/").at(-2)')
+          read -r pack_repo tag < <(node -p 'const url = new URL(require("./packages/characters/catalog.json").characters[0].revisions[0].artifact.url); const [, owner, repo, , , tag] = url.pathname.split("/"); [owner + "/" + repo, tag].join(" ")')
           if [ ! -f assets/capri/sprites/v1/runtime-sprite-set.json ]; then
             mkdir -p "$RUNNER_TEMP/capri-character-packs"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            gh release download "$tag" --repo "$pack_repo" \
               --pattern 'capri-*.tar.gz' \
               --dir "$RUNNER_TEMP/capri-character-packs"
           fi
-          pack=$(node -p 'require("./packages/characters/local-johnny.json").revisions[0].artifact.file')
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$pack"; then
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$pack" --dir "$RUNNER_TEMP"
+          if [ "$GITHUB_REPOSITORY" = CapriChooms/Capri ]; then
+            pack=$(node -p 'require("./packages/characters/local-johnny.json").revisions[0].artifact.file')
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$pack"; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$pack" --dir "$RUNNER_TEMP"
+            fi
           fi
       - name: Build and verify the distribution
         id: distribution

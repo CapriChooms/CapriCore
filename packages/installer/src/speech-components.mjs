@@ -23,6 +23,7 @@ import { downloadUpdate } from '../../updater/src/download.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { processStartedAt } from '../../runtime/src/host/processes.mjs';
 import { johnnyVoiceModel, JOHNNY_STOCK_VOICE } from '../../characters/src/voice-binding.mjs';
+import { cohereAsrInstalled, cohereAsrModel, installCohereAsr, PARAKEET_ASR_MODEL } from './asr-models.mjs';
 
 export { SPEECH_GPU_UNSUPPORTED } from '../../runtime/src/hardware/voice-gpu.mjs';
 export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
@@ -31,7 +32,7 @@ export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
 export function speechComponentSelection(value) {
   if (
     !value ||
-    Object.keys(value).some((key) => !['speech', 'recognition', 'modelId'].includes(key)) ||
+    Object.keys(value).some((key) => !['speech', 'recognition', 'modelId', 'recognitionModel'].includes(key)) ||
     !['off', ...LANGUAGE_PACKS.filter((p) => p.speechReady).map((p) => p.id)].includes(
       value.speech,
     ) ||
@@ -39,10 +40,17 @@ export function speechComponentSelection(value) {
       value.recognition,
     ) ||
     (value.speech === 'off' && value.recognition === 'off') ||
+    (value.recognitionModel !== undefined &&
+      (value.recognition !== 'en' ||
+        (value.recognitionModel !== PARAKEET_ASR_MODEL && !cohereAsrModel(value.recognitionModel)))) ||
     (value.modelId !== undefined && johnnyVoiceModel(value.speech, value.modelId)?.id !== value.modelId)
   )
     throw new Error('Choose a supported voice or recognition language.');
-  return { speech: value.speech, recognition: value.recognition, ...(value.modelId && { modelId: value.modelId }) };
+  return {
+    speech: value.speech, recognition: value.recognition,
+    ...(value.modelId && { modelId: value.modelId }),
+    ...(value.recognitionModel && { recognitionModel: value.recognitionModel }),
+  };
 }
 
 /** Only the named voice attachment from an actual stable Capri release is accepted. */
@@ -93,6 +101,8 @@ export async function installSpeechComponents(
     downloadPack = downloadUpdate,
     voiceReady = speechModelsInstalled,
     recognitionReady = recognitionModelsInstalled,
+    cohereReady = cohereAsrInstalled,
+    installCohere = installCohereAsr,
     ownerStamp = () => processStartedAt(process.pid),
     platform = process.platform,
     voiceCharacter = 'capri',
@@ -125,11 +135,23 @@ export async function installSpeechComponents(
     const johnnyRussian = needVoice && !stockVoice && voiceCharacter === 'johnny' && selection.speech === 'ru';
     const needAsr =
       selection.recognition !== 'off' && !recognitionReady(root, selection.recognition, config);
-    if (!needVoice && !needAsr) return;
-    if (platform !== 'win32')
+    const needCohere = cohereAsrModel(selection.recognitionModel) &&
+      !cohereReady(root, selection.recognitionModel);
+    if (!needVoice && !needAsr && !needCohere) return;
+    if (platform !== 'win32' && (needVoice || needAsr))
       throw Object.assign(new Error(SPEECH_INSTALL_PLATFORM_UNSUPPORTED), {
         code: 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
       });
+    const downloadCohere = async () => {
+      stage = 'recognition-model';
+      report({ progress: null, message: null });
+      const env = { ...process.env };
+      delete env.CAPRI_INSTALL_PAUSE_FILE;
+      await installCohere(selection.recognitionModel, { root, signal, emit: report, env });
+      if (!cohereReady(root, selection.recognitionModel))
+        throw new Error('Recognition files are still incomplete. Retry installation or save a diagnostic report.');
+    };
+    if (!needVoice && !needAsr) return await downloadCohere();
     let rocmVoice = false;
     if (needVoice && !johnnyRussian) {
       const detected = await hardware();
@@ -267,6 +289,7 @@ export async function installSpeechComponents(
                 : 'setup-multilingual-asr.ps1'),
         ),
       );
+    if (needCohere) await downloadCohere();
     if (needVoice && !prepareCharacterVoice && !stockVoice) {
       await step('voice-pack', async () => {
         const settings = readJson(path.join(root, 'config/companion-voice.json'));

@@ -83,6 +83,29 @@ class ToolSandbox {
  [DllImport("advapi32.dll",SetLastError=true)]static extern bool GetTokenInformation(IntPtr token,int type,out int info,int size,out int length);
  static volatile bool tooLarge,cancelled;
  static void Check(bool success){if(!success)throw new InvalidOperationException("Sandbox operation failed: "+Marshal.GetLastWin32Error());}
+ static bool SamePath(string first,string second){return String.Equals(first,second,StringComparison.OrdinalIgnoreCase);}
+ static string Workspace(string directory){
+  string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+  if(String.IsNullOrEmpty(local))throw new InvalidOperationException();
+  string root=Path.Combine(local,"Temp","CapriToolRuns"),full=Path.GetFullPath(directory);
+  if(!SamePath(Path.GetDirectoryName(full),root)||!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(full),@"^run-[a-zA-Z0-9]{6}$"))throw new InvalidOperationException();
+  for(DirectoryInfo cursor=new DirectoryInfo(full);cursor!=null;cursor=cursor.Parent){
+   if((cursor.Attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)throw new InvalidOperationException();
+  }
+  return full;
+ }
+ static void PrepareWorkspace(string directory){
+  string full=Workspace(directory);
+  using(WindowsIdentity identity=WindowsIdentity.GetCurrent()){
+   var owner=Directory.GetAccessControl(full,AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+   if(!identity.User.Equals(owner)&&!identity.Owner.Equals(owner))throw new InvalidOperationException();
+   var security=new DirectorySecurity();
+   security.SetAccessRuleProtection(true,false);
+   if(!identity.User.Equals(owner))security.SetOwner(identity.User);
+   security.AddAccessRule(new FileSystemAccessRule(identity.User,FileSystemRights.FullControl,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+   Directory.SetAccessControl(full,security);
+  }
+ }
  static void Grant(string directory,SecurityIdentifier sid,bool write){
   var security=Directory.GetAccessControl(directory);
   security.AddAccessRule(new FileSystemAccessRule(sid,write?FileSystemRights.Modify:FileSystemRights.ReadAndExecute,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
@@ -102,6 +125,9 @@ class ToolSandbox {
  static int Main(string[] args){
   Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
   if(args.Length==2&&args[0]=="--cleanup"&&System.Text.RegularExpressions.Regex.IsMatch(args[1],@"^Capri\.Tool\.[a-f0-9]{24}$")){DeleteAppContainerProfile(args[1]);return 0;}
+  if(args.Length==2&&args[0]=="--prepare-workspace"){
+   try{PrepareWorkspace(args[1]);return 0;}catch{return 1;}
+  }
   IntPtr sid=IntPtr.Zero,network=IntPtr.Zero,list=IntPtr.Zero,capsPtr=IntPtr.Zero,capEntry=IntPtr.Zero,job=IntPtr.Zero,environment=IntPtr.Zero,handles=IntPtr.Zero,networkEngine=IntPtr.Zero;
   string profile=null,stage="request";
   ProcessInfo process=new ProcessInfo();
@@ -110,6 +136,9 @@ class ToolSandbox {
    string request=Console.ReadLine();if(request==null||request.Length>524288)throw new InvalidOperationException();
    var q=json.Deserialize<Dictionary<string,object>>(request);
    string name=profile=(string)q["profile"],code=Path.GetFullPath((string)q["code"]),output=Path.GetFullPath((string)q["output"]),runtime=Path.GetFullPath((string)q["runtime"]),exe=Path.GetFullPath((string)q["executable"]);
+   string folder=Workspace(Path.GetDirectoryName(output));
+   if(!SamePath(code,Path.Combine(folder,"code"))||!SamePath(output,Path.Combine(folder,"output"))||(!SamePath(runtime,code)&&!SamePath(runtime,Path.Combine(folder,"runtime"))))throw new InvalidOperationException();
+   foreach(string directory in new[]{code,output,runtime})if((File.GetAttributes(directory)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)throw new InvalidOperationException();
    int timeout=Convert.ToInt32(q["timeoutMs"]);if(timeout<100||timeout>60000||!exe.StartsWith(runtime+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
    stage="profile";if(CreateAppContainerProfile(name,name,"Capri explicitly approved user tool",IntPtr.Zero,0,out sid)<0){if(DeriveAppContainerSidFromAppContainerName(name,out sid)<0)throw new InvalidOperationException();}
    stage="permissions";var identity=new SecurityIdentifier(sid);Grant(code,identity,false);Grant(runtime,identity,false);Grant(output,identity,true);

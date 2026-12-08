@@ -222,7 +222,7 @@ class RecognitionSession:
 
 
 class RecognitionQueue:
-    """One CPU decode at a time; finals supersede pending wake probes."""
+    """One decode at a time; finals supersede pending wake probes."""
     def __init__(self, recognizer, emit, *, reload_recognizer=None, idle_seconds=45):
         self.recognizer, self.emit = recognizer, emit
         self.reload_recognizer = reload_recognizer
@@ -250,7 +250,10 @@ class RecognitionQueue:
             with self.lock:
                 if self.idle_timer is timer and not self.futures and not self.closed:
                     self.idle_timer = None
+                    close = getattr(self.recognizer, 'close', None)
                     self.recognizer = None
+                    if close:
+                        close()
 
         timer = self.idle_timer = threading.Timer(self.idle_seconds, release)
         timer.daemon = True

@@ -22,6 +22,7 @@ $script:catalogProfiles=@($manifest.profiles)
 $script:currentModelProfile=$null
 $script:installedModelNames=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $storageCatalog=Read-CapriStorageCatalog $sourceRoot
+$script:asrChoiceIds=@('auto','parakeet-tdt-0.6b-v2')+@($storageCatalog.asrModels | ForEach-Object {$_.id})
 $memoryEstimates=Read-CapriJson (Join-Path $sourceRoot 'config/memory-estimates.json')
 $modelComparison=Read-CapriJson (Join-Path $sourceRoot 'config/installer-model-comparison.json')
 $modelBenchmark=$null
@@ -101,6 +102,7 @@ $options=@{schemaVersion=2;
     interfaceLanguage=$installerLanguage;
     conversationLanguage='en';
     recognition=$true;
+    asrModel='auto';
     router=$true;
     downloadModels=$true;
     desktopShortcut=$true;
@@ -502,7 +504,18 @@ function Add-CapriCombo([string]$Key,[int]$Y,$Items,[string]$Selected){$c=New-Ob
     return $c}
 function Selected-Capri([string]$Key){
     if($Key -eq 'profile'){return $options.profile}
+    if($Key -eq 'asrModel'){
+        $index=$script:fields.asrModel.SelectedIndex
+        if($index -ge 0 -and $index -lt $script:asrChoiceIds.Count){return $script:asrChoiceIds[$index]}
+        return 'auto'
+    }
     return ($script:fields[$Key].SelectedItem -split '\|')[0].Trim()
+}
+function Get-CapriAsrModelLabel([string]$Id){
+    if($Id -eq 'parakeet-tdt-0.6b-v2'){return 'Parakeet v2'}
+    $model=$storageCatalog.asrModels | Where-Object id -CEQ $Id | Select-Object -First 1
+    if($model){return $model.name}
+    return (Survey-Capri 'asrAutomatic')
 }
 function Get-CapriConversationChoices {
     $catalog|ForEach-Object{$_.id+' | '+$_.label}
@@ -529,7 +542,7 @@ function Get-CapriNavigationStorageEstimate($Selection){
     $profile=if($Selection.inferenceMode -eq 'api' -or $Selection.modelSource -eq 'huggingface'){'deferred'}else{$Selection.profile}
     $downloadModel=$profile -ne 'deferred' -and $Selection.downloadModels
     $key=@($Selection.target,$Selection.inferenceMode,$Selection.modelSource,$profile,$downloadModel,
-        $Selection.conversationLanguage,$Selection.recognition,$Selection.voiceMode,[bool]$Selection.voicePack,$Selection.characterId,$Selection.repair,$Selection.reuseDependencies) -join '|'
+        $Selection.conversationLanguage,$Selection.recognition,$Selection.asrModel,$Selection.voiceMode,[bool]$Selection.voicePack,$Selection.characterId,$Selection.repair,$Selection.reuseDependencies) -join '|'
     if(-not $script:navigationStorageEstimate -or $script:navigationStorageEstimate.key -cne $key){
         $estimate=Get-CapriStorageEstimate $Selection $manifest $storageCatalog $rocmVoice $hardware
         $script:navigationStorageEstimate=@{key=$key;value=$estimate}
@@ -610,6 +623,7 @@ function Save-CapriPage{
         }
         'components'{
             $options.recognition=$script:fields.recognition.Checked
+            $options.asrModel=Selected-Capri 'asrModel'
             $options.camera=$script:fields.camera.Checked
             $options.reuseDependencies=$options.repair -and -not $script:fields.rebuildDependencies.Checked
             if($script:fields.models.Enabled){$options.downloadModels=$script:fields.models.Checked}
@@ -648,6 +662,7 @@ function Load-CapriRepairSettings([switch]$ExactModel) {
     $options['repair']=$false
     $options.reuseDependencies=$false
     $options.recognition=$true
+    $options.asrModel='auto'
     $options.camera=$true
     $options.downloadModels=$true
     $options.desktopShortcut=$true
@@ -682,6 +697,9 @@ function Load-CapriRepairSettings([switch]$ExactModel) {
         if($previous.plan.PSObject.Properties['modelSource']){$options.modelSource=$previous.plan.modelSource}
         if(-not $script:interfaceLanguageChosen){$options.interfaceLanguage=$previous.plan.languages.interface}
         $options.conversationLanguage=$previous.plan.languages.conversation
+        if($previous.plan.PSObject.Properties['asrModel'] -and $previous.plan.asrModel -cin $script:asrChoiceIds){
+            $options.asrModel=$previous.plan.asrModel
+        }
         if($previous.plan.PSObject.Properties['languageDevice']){$options.languageDevice=[string]$previous.plan.languageDevice}
     }
     if(Test-Path -LiteralPath $local){Assert-CapriNoLinks $local;
@@ -714,6 +732,16 @@ function Load-CapriRepairSettings([switch]$ExactModel) {
             $options.voiceMode='bundled'
             $options.voicePack=$options.bundledVoicePack
         }}
+    $asrSelection=Join-Path $options.target 'data/desktop/asr-model.json'
+    try{
+        Assert-CapriNoLinks $asrSelection
+        if(Test-Path -LiteralPath $asrSelection -PathType Leaf){
+            $savedAsr=Read-CapriJson $asrSelection
+            if($savedAsr.schemaVersion -eq 1 -and $savedAsr.modelId -cin $script:asrChoiceIds){
+                $options.asrModel=$savedAsr.modelId
+            }
+        }
+    }catch{}
     $voiceSelections=Join-Path $options.target 'data/speech/voice-selections.json'
     if($options.characterId -eq 'capri' -and (Test-Path -LiteralPath $voiceSelections)){
         Assert-CapriNoLinks $voiceSelections
@@ -1253,23 +1281,37 @@ function Build-CapriPageControls([string]$PageKey) {
         'components'{
             $null=Add-CapriCheck 'recognition' 84 $false
             $null=Add-CapriInfo 'recognition' 84
-            $null=Add-CapriCheck 'models' 128 $false
-            $null=Add-CapriInfo 'models' 128
-            $null=Add-CapriCheck 'desktop' 172 $false
-            $null=Add-CapriInfo 'desktop' 172
-            $null=Add-CapriCheck 'startMenu' 216 $false
-            $null=Add-CapriInfo 'startMenu' 216
-            $camera=Add-CapriCheck 'camera' 260 $false
+            $asrLabel=Survey-Capri 'asrModel'
+            $asrHelp=Survey-Capri 'asrHelp'
+            $null=Add-CapriLabel $asrLabel 122 22
+            $choices=@($script:asrChoiceIds | ForEach-Object {Get-CapriAsrModelLabel $_})
+            $asr=Add-CapriCombo 'asrModel' 151 $choices (Get-CapriAsrModelLabel $options.asrModel)
+            $asr.AccessibleName=$asrLabel
+            $asr.AccessibleDescription=$asrHelp
+            $null=Add-CapriInfo 'asrModel' 151 -Description $asrHelp
+            $null=Add-CapriCheck 'models' 194 $false
+            $null=Add-CapriInfo 'models' 194
+            $null=Add-CapriCheck 'desktop' 238 $false
+            $null=Add-CapriInfo 'desktop' 238
+            $null=Add-CapriCheck 'startMenu' 282 $false
+            $null=Add-CapriInfo 'startMenu' 282
+            $camera=Add-CapriCheck 'camera' 326 $false
             $camera.Text=Survey-Capri 'cameraComponent'
-            $rebuild=Add-CapriCheck 'rebuildDependencies' 304 $false
+            $rebuild=Add-CapriCheck 'rebuildDependencies' 370 $false
             $rebuild.Text=Survey-Capri 'rebuildDependencies'
-            $script:fields.storageEstimate=Add-CapriLabel '' 348 56
-            $script:fields.storageInfo=Add-CapriInfo 'storage' 348
-            foreach($key in @('recognition','models')){
-                $script:fields[$key].Add_CheckedChanged({
-                    if(-not $script:syncingPage -and $script:page -eq 'components'){Update-CapriMemoryBudgetView}
-                })
-            }
+            $script:fields.storageEstimate=Add-CapriLabel '' 414 56
+            $script:fields.storageInfo=Add-CapriInfo 'storage' 414
+            $script:fields.recognition.Add_CheckedChanged({
+                if($script:syncingPage -or $script:page -ne 'components'){return}
+                $script:fields.asrModel.Enabled=$script:fields.recognition.Checked
+                Update-CapriMemoryBudgetView
+            })
+            $asr.Add_SelectedIndexChanged({
+                if(-not $script:syncingPage -and $script:page -eq 'components'){Update-CapriMemoryBudgetView}
+            })
+            $script:fields.models.Add_CheckedChanged({
+                if(-not $script:syncingPage -and $script:page -eq 'components'){Update-CapriMemoryBudgetView}
+            })
         }
         'review'{
             # Compact minimum rows. Fit-CapriPageRows grows each block to its
@@ -1382,6 +1424,8 @@ function Sync-CapriLatePageControls {
         'components'{
             $catalogMode=$options.inferenceMode -eq 'local' -and $options.modelSource -eq 'catalog'
             $script:fields.recognition.Checked=$options.recognition
+            Set-CapriPageCombo $script:fields.asrModel (Get-CapriAsrModelLabel $options.asrModel)
+            $script:fields.asrModel.Enabled=$options.recognition
             $script:fields.models.Checked=$catalogMode -and $options.downloadModels
             $script:fields.models.Enabled=$catalogMode
             $script:fields.desktop.Checked=$options.desktopShortcut
@@ -1390,7 +1434,7 @@ function Sync-CapriLatePageControls {
             $script:fields.rebuildDependencies.Checked=$options.repair -and -not $options.reuseDependencies
             $script:fields.rebuildDependencies.Enabled=$options.repair
             Set-CapriPageRowVisible $script:fields.rebuildDependencies $options.repair
-            $storageTop=if($options.repair){D 348}else{D 304}
+            $storageTop=if($options.repair){D 414}else{D 370}
             $script:fields.storageEstimate.Tag.top=$storageTop
             $script:fields.storageInfo.Tag.top=$storageTop
         }
@@ -1409,7 +1453,8 @@ function Sync-CapriLatePageControls {
                 $choice=Get-CapriVoiceChoices | Where-Object {$_.StartsWith($options.voiceMode+' | ')} | Select-Object -First 1
                 if($choice){$voiceSummary=($choice -split ' \| ',2)[1]}
             }
-            $summary=$options.target+"`n"+(Get-CapriSetupCharacterLabel $options.characterId)+"`n"+$modelSummary+"`n"+(Text-Capri 'uiLanguage')+': '+$options.interfaceLanguage+'  |  '+(Text-Capri 'conversationLanguage')+': '+$options.conversationLanguage+"`n"+(Text-Capri 'recognition')+': '+$(if($options.recognition){Text-Capri 'on'}else{Text-Capri 'off'})+'  |  '+(Text-Capri 'classifierIncluded')+"`n"+(Text-Capri 'voiceChoice')+': '+$voiceSummary
+            $asrSummary=if($options.recognition){Get-CapriAsrModelLabel $options.asrModel}else{Text-Capri 'off'}
+            $summary=$options.target+"`n"+(Get-CapriSetupCharacterLabel $options.characterId)+"`n"+$modelSummary+"`n"+(Text-Capri 'uiLanguage')+': '+$options.interfaceLanguage+'  |  '+(Text-Capri 'conversationLanguage')+': '+$options.conversationLanguage+"`n"+(Survey-Capri 'asrModel')+': '+$asrSummary+'  |  '+(Text-Capri 'classifierIncluded')+"`n"+(Text-Capri 'voiceChoice')+': '+$voiceSummary
             $shortcuts=@(
                 if($options.desktopShortcut){Text-Capri 'desktop'}
                 if($options.startMenuShortcut){Text-Capri 'startMenu'}
@@ -2573,6 +2618,29 @@ public static class CapriTitleGlowVerification {
                 }
                 foreach($key in @('recognition','models','desktop','startMenu')){
                     if(-not $script:fields[$key].Checked){throw ('An installation component is not selected by default: '+$key)}
+                }
+                if($installerLanguage -eq 'en'){
+                    $savedAsr=$options.asrModel
+                    $standard=$script:fields.storageEstimate.Text
+                    foreach($id in @('cohere-transcribe-2.0','cohere-transcribe-2.0-nano')){
+                        $index=[Array]::IndexOf($script:asrChoiceIds,$id)
+                        if($index -lt 0){throw ('The offline recognition list is missing '+$id)}
+                        $script:fields.asrModel.SelectedIndex=$index
+                        if((Selected-Capri 'asrModel') -cne $id -or $script:fields.storageEstimate.Text -ceq $standard){
+                            throw ('Selecting '+$id+' did not recalculate the visible disk estimate.')
+                        }
+                        Save-CapriPage
+                        $script:page='review';Render-CapriPage
+                        $name=Get-CapriAsrModelLabel $id
+                        if($options.asrModel -cne $id -or -not $script:reviewSummary.Contains($name)){
+                            throw ('Recognition choice was not carried to Review: '+$id)
+                        }
+                        $options.asrModel=$savedAsr
+                        $script:page='components';Render-CapriPage
+                    }
+                    $script:fields.recognition.Checked=$false
+                    if($script:fields.asrModel.Enabled){throw 'The recognition picker remained enabled when microphone recognition was disabled.'}
+                    $script:fields.recognition.Checked=$true
                 }
                 $initialBudget=$script:memoryBudget|ConvertTo-Json -Depth 8 -Compress
                 foreach($key in @('recognition','models')){

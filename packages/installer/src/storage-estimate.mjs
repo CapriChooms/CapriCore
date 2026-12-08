@@ -20,6 +20,7 @@ import {
   setupSpeechPackages,
 } from './installed-speech.mjs';
 import { LLAMA_VULKAN_FILES } from '../../runtime/src/host/llama-bundle.mjs';
+import { cohereAsrStorage } from './asr-models.mjs';
 
 const MiB = 2 ** 20;
 const { artifacts, storage } = manifest;
@@ -267,6 +268,9 @@ export function estimateInstallStorage(selection, options = {}) {
     },
     { ...options, target, packages },
   );
+  const asrBudget = recognition
+    ? cohereAsrStorage(target, selection.asrModel)
+    : { downloadBytes: 0, requiredBytes: 0 };
   let downloadBytes = ['node', 'electron', 'llama'].reduce(
     (sum, name) => sum + runtimeDownloadBytes(target, name),
     0,
@@ -287,12 +291,16 @@ export function estimateInstallStorage(selection, options = {}) {
   }
   return {
     downloadBytes:
-      downloadBytes + speechBudget.downloadBytes + (selection.characterDownloadBytes ?? 0),
+      downloadBytes +
+      speechBudget.downloadBytes +
+      asrBudget.downloadBytes +
+      (selection.characterDownloadBytes ?? 0),
     requiredBytes:
       downloadBytes +
       artifacts.llama.expandedBytes +
       (storage.coreExpandedMiB + storage.nodeExpandedMiB) * MiB +
       speechBudget.requiredBytes +
+      asrBudget.requiredBytes +
       (selection.characterBytes ?? 0),
     speechPackages: packages,
   };

@@ -88,6 +88,7 @@ function Update-CapriMemoryBudgetView([switch]$DeferLayout) {
     if($script:fields.ContainsKey('huggingface')){$selection.modelSource=if($script:fields.huggingface.Checked){'huggingface'}else{'catalog'}}
     if($script:fields.ContainsKey('models')){$selection.downloadModels=$script:fields.models.Checked}
     if($script:fields.ContainsKey('recognition')){$selection.recognition=$script:fields.recognition.Checked}
+    if($script:fields.ContainsKey('asrModel')){$selection.asrModel=Selected-Capri 'asrModel'}
     if($script:fields.ContainsKey('voiceMode') -and $script:fields.voiceMode.SelectedIndex -ge 0){
         $selection.voiceMode=Selected-Capri 'voiceMode'
         $selection.voicePack=$selection.voiceMode -in @('bundled','custom')

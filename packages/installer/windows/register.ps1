@@ -2,6 +2,13 @@ param([Parameter(Mandatory=$true)][string]$InstallRoot,[switch]$DesktopShortcut,
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'localization.ps1')
+function Invoke-CapriRegistrationCompiler([scriptblock]$Compile) {
+    $libraryPath=$env:LIB
+    try {
+        $env:LIB=$null
+        & $Compile
+    } finally { $env:LIB=$libraryPath }
+}
 $root=[IO.Path]::GetFullPath($InstallRoot).TrimEnd('\');
 Assert-CapriNoLinks $root
 $identity=Read-CapriJson (Join-Path $root '.capri-install.json')
@@ -20,8 +27,10 @@ Assert-CapriNoLinks $shellCatalog
 $shellMessages=Read-CapriJson $shellCatalog
 $language=Get-CapriInstalledLanguage $root $shellMessages
 $capriLauncherTemporary=Join-Path $root ('.runtime/installer/Capri-'+[Guid]::NewGuid().ToString('N')+'.exe')
-& $csc /nologo /target:winexe /platform:x64 /optimize+ ('/win32icon:'+(Join-Path $root 'assets/default/app.ico')) ('/out:'+$capriLauncherTemporary) /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll ('/resource:'+$shellCatalog+',CapriSetupTranslations') (Join-Path $PSScriptRoot 'app-launcher.cs') $localeSource $generated
-if($LASTEXITCODE -ne 0){throw 'Could not create the application launcher.'}
+Invoke-CapriRegistrationCompiler {
+    & $csc /nologo /target:winexe /platform:x64 /optimize+ ('/win32icon:'+(Join-Path $root 'assets/default/app.ico')) ('/out:'+$capriLauncherTemporary) /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll ('/resource:'+$shellCatalog+',CapriSetupTranslations') (Join-Path $PSScriptRoot 'app-launcher.cs') $localeSource $generated
+    if($LASTEXITCODE -ne 0){throw 'Could not create the application launcher.'}
+}
 try {
     $capriLauncherDeadline=[DateTime]::UtcNow.AddSeconds(5)
     while($true){
@@ -78,7 +87,9 @@ if(Test-Path -LiteralPath $previousRegistration -PathType Leaf){
         }
     }
 }
-if(-not ('Capri.Setup.Shortcuts' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'shell-link.cs')}
+if(-not ('Capri.Setup.Shortcuts' -as [type])){
+    Invoke-CapriRegistrationCompiler { Add-Type -Path (Join-Path $PSScriptRoot 'shell-link.cs') }
+}
 foreach($choice in @(@{enabled=$DesktopShortcut;
     folder=$desktop},@{enabled=$StartMenuShortcut;
     folder=$menu})){
@@ -173,8 +184,10 @@ if($hasUninstallLauncher){
     Assert-CapriNoLinks $uninstallLauncher
     Assert-CapriNoLinks $recoveryLauncher
     try {
-        & $csc /nologo /target:winexe /platform:x64 /optimize+ ('/win32icon:'+(Join-Path $root 'assets/default/app.ico')) ('/win32manifest:'+(Join-Path $PSScriptRoot 'launcher.manifest')) ('/out:'+$pendingUninstall) /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:Microsoft.CSharp.dll ('/resource:'+$uninstallCatalog+',CapriSetupTranslations') $launcherSource $localeSource (Join-Path $PSScriptRoot 'uninstall-window.cs') (Join-Path $PSScriptRoot 'cyberpunk-theme.cs') $generatedUninstall
-        if($LASTEXITCODE -ne 0){throw 'Could not create the Capri uninstaller.'}
+        Invoke-CapriRegistrationCompiler {
+            & $csc /nologo /target:winexe /platform:x64 /optimize+ ('/win32icon:'+(Join-Path $root 'assets/default/app.ico')) ('/win32manifest:'+(Join-Path $PSScriptRoot 'launcher.manifest')) ('/out:'+$pendingUninstall) /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:Microsoft.CSharp.dll ('/resource:'+$uninstallCatalog+',CapriSetupTranslations') $launcherSource $localeSource (Join-Path $PSScriptRoot 'uninstall-window.cs') (Join-Path $PSScriptRoot 'cyberpunk-theme.cs') $generatedUninstall
+            if($LASTEXITCODE -ne 0){throw 'Could not create the Capri uninstaller.'}
+        }
         [IO.File]::Copy($pendingUninstall,$pendingRecovery)
         Move-Item -LiteralPath $pendingUninstall -Destination $uninstallLauncher -Force
         Move-Item -LiteralPath $pendingRecovery -Destination $recoveryLauncher -Force

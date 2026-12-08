@@ -4,6 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
 import { runtimePython } from './python-venv.mjs';
+import {
+  asrModelSupports,
+  COHERE_ASR_ENV,
+  cohereAsrModel,
+} from '../../packages/installer/src/asr-models.mjs';
 
 const reportedStartupCodes = new Set([
   'ASR_START_DEPENDENCIES',
@@ -63,12 +68,21 @@ export class ASRWorker extends EventEmitter {
     root,
     spawnImpl = spawn,
     language = 'en',
+    modelId = 'auto',
     deferModel = false,
     unloadIdle = false,
     idleSeconds = 300,
   }) {
     super();
-    Object.assign(this, { root, spawnImpl, language, deferModel, unloadIdle, idleSeconds });
+    Object.assign(this, {
+      root,
+      spawnImpl,
+      language,
+      modelId,
+      deferModel,
+      unloadIdle,
+      idleSeconds,
+    });
     this.child = null;
     this.pending = new Map();
     this.requestId = 0;
@@ -100,7 +114,9 @@ export class ASRWorker extends EventEmitter {
   }
   async startAttempt(safeStartup = false) {
     if (this.ready) return this.ready;
-    const python = asrPython(this.root);
+    const modelId = asrModelSupports(this.modelId, this.language) ? this.modelId : 'auto';
+    const cohere = cohereAsrModel(modelId);
+    const python = cohere ? runtimePython(this.root, COHERE_ASR_ENV) : asrPython(this.root);
     if (!existsSync(python)) throw asrError('ASR_START_PYTHON');
     const env = Object.fromEntries(
       ['SystemRoot', 'WINDIR', 'PATH', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']
@@ -121,6 +137,7 @@ export class ASRWorker extends EventEmitter {
       throw asrError('ASR_START_CONFIG');
     Object.assign(env, { HF_HUB_OFFLINE: '1', TOKENIZERS_PARALLELISM: 'false' });
     env.CAPRI_ASR_LANGUAGE = this.language;
+    env.CAPRI_ASR_MODEL = modelId;
     if (this.deferModel) env.CAPRI_ASR_DEFER_MODEL = '1';
     if (this.unloadIdle) {
       env.CAPRI_ASR_UNLOAD_IDLE = '1';
@@ -233,7 +250,8 @@ export class ASRWorker extends EventEmitter {
             event.protocol !== 1 ||
             event.language !== this.language ||
             event.sampleRate !== 16000 ||
-            event.provider !== 'cpu' ||
+            (cohere && event.engine !== modelId) ||
+            (event.provider !== 'cpu' && !(cohere && event.provider === 'cuda')) ||
             event.mode !== 'utterance' ||
             event.draft !== false
           ) {

@@ -1566,6 +1566,14 @@ export const coreGuides = {
         help: '#language-install-details > summary, #language-install-cancel, #language-install-report',
       },
     ],
+    localizedStep(
+      '#asr-model-choice',
+      'Speech recognition model',
+      'Pick Parakeet v2, Cohere Transcribe 2 or Nano, then apply the choice. CapriCore uses the default model for any language outside the chosen model’s supported languages.',
+      'Модель распознавания речи',
+      'Выбери Parakeet v2, Cohere Transcribe 2 или Nano и примени настройку. Для остальных языков CapriCore использует штатную модель.',
+      { help: '#asr-model-apply, #asr-model-cancel' },
+    ),
     [
       '#speech-pause',
       [

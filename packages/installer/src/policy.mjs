@@ -11,6 +11,7 @@ import {
 import { deviceSettingsFile, readModelDevices } from '../../runtime/src/model-device-settings.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { estimateInstallStorage } from './storage-estimate.mjs';
+import { validAsrModel } from './asr-models.mjs';
 import voiceCatalog from '../../../config/tts-catalog.json' with { type: 'json' };
 import { installerModelProfile } from './model-selection.mjs';
 import {
@@ -143,6 +144,8 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
   );
   for (const key of ['recognition', 'downloadModels', 'desktopShortcut', 'startMenuShortcut'])
     if (typeof input[key] !== 'boolean') throw new Error('Invalid installer option: ' + key);
+  if (input.asrModel !== undefined && !validAsrModel(input.asrModel))
+    throw new Error('Invalid installer recognition model');
   if (input.router !== undefined && typeof input.router !== 'boolean')
     throw new Error('Invalid installer option: router');
   for (const key of ['camera', 'repair', 'reuseDependencies'])
@@ -267,6 +270,7 @@ export function validateRequest(input, { sourceRoot, version, hardware, freeByte
     voicePack,
     bundledVoicePack,
     recognition: input.recognition,
+    ...(input.recognition && input.asrModel !== undefined && { asrModel: input.asrModel }),
     camera: input.camera ?? true,
     reuseDependencies: input.reuseDependencies === true,
     router: true,

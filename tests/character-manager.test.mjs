@@ -14,7 +14,6 @@ import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
 import { COMPANION_DEFAULTS, validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { characterVoiceBinding } from '../packages/characters/src/voice-binding.mjs';
-import { characterCatalog } from '../packages/characters/src/catalog.mjs';
 import { initialize, personaPrompt, runtime } from '../packages/runtime/src/context.mjs';
 import { environment } from '../packages/runtime/src/host/environment.mjs';
 import {
@@ -561,8 +560,13 @@ test('Johnny’s standard multilingual worker starts without binding either char
 });
 
 test('private character transfers use the official pinned asset and never send credentials to the CDN', async () => {
-  const { artifact } = characterCatalog.characters[0].revisions[0];
-  const tag = new URL(artifact.url).pathname.split('/').at(-2);
+  const tag = 'v1.4.2-test';
+  const artifact = {
+    url: `https://github.com/CapriChooms/Capri/releases/download/${tag}/fixture.tar.gz`,
+    file: 'fixture.tar.gz',
+    bytes: 42,
+    sha256: 'a'.repeat(64),
+  };
   const token = 'fixture';
   const cdn = 'https://release-assets.githubusercontent.com/verified-character';
   const requests = [];
@@ -574,6 +578,7 @@ test('private character transfers use the official pinned asset and never send c
     state: 'uploaded',
   };
   const load = characterArchiveFetch({
+    catalog: { characters: [{ revisions: [{ artifact }], voices: [] }] },
     credential: async () => token,
     releases: async () => [{ tag_name: tag, prerelease: true, assets: [matching] }],
     fetchImpl: async (url, options) => {

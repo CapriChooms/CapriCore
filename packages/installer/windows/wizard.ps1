@@ -6,7 +6,10 @@ Remove-Item Env:CAPRI_SETUP_UPDATE_TARGET -ErrorAction SilentlyContinue
 $sourceRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $script:uiDiagnostics=$null;$script:uiLease=$null;$script:session=$null;$script:worker=$null
 $script:lastDiagnosticSession=$null;$script:lastDiagnosticReport=$null
+$savedCompilerLibraryPath=$env:LIB
 try {
+    # Also handle direct script invocation from a developer's PowerShell session.
+    $env:LIB=$null
     . (Join-Path $PSScriptRoot 'sessions.ps1')
     if($VerificationDirectory){
         $VerificationDirectory=[IO.Path]::GetFullPath($VerificationDirectory)
@@ -66,6 +69,7 @@ try {
     }
     throw
 }finally{
+    $env:LIB=$savedCompilerLibraryPath
     if($script:session -and $script:uiLease -and $script:uiLease.IsOwner() -and (Test-CapriWorker $script:session)){
         [Capri.Setup.SessionIO]::Pause($script:session,'ui-ended-with-active-worker')
     }

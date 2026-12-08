@@ -4,6 +4,7 @@ import {
   LANGUAGE_DEFAULTS,
   LANGUAGE_PACKS,
   resolveLanguages,
+  speechInstallProgress,
   validateLanguages,
 } from '../apps/desktop/renderer/language-settings.mjs';
 import { uiText } from '../apps/desktop/interface-translations.mjs';
@@ -13,6 +14,92 @@ import { SentenceBuffer, VoiceService } from '../apps/desktop/voice-service.mjs'
 import { setTimeout as delay } from 'node:timers/promises';
 import { sentenceSubtitleCues, subtitleSpeechRanges } from '../apps/desktop/renderer/subtitles.mjs';
 import { LanguagePanel } from '../apps/desktop/renderer/language-panel.mjs';
+import { AsrModelPanel } from '../apps/desktop/renderer/asr-model-panel.mjs';
+
+test('speech installation formats measured bytes and percentages separately from unknown progress', () => {
+  assert.deepEqual(speechInstallProgress({ received: 25, total: 100 }, 'en'), {
+    value: 0.25,
+    text: '25%',
+  });
+  assert.equal(speechInstallProgress({ received: 29, total: 100 }, 'en').text, '29%');
+  assert.deepEqual(speechInstallProgress({ received: 64 * 1024 ** 2, total: 1024 ** 3, unit: 'bytes' }, 'en'), {
+    value: 0.0625,
+    text: '6% · 64 MiB / 1 GiB',
+  });
+  assert.equal(speechInstallProgress({ received: 0, total: 0 }, 'en'), null);
+});
+
+test('recognition-only installation renders its stage and progress in both settings panels', (t) => {
+  const controls = new Map();
+  const control = (id) => {
+    if (!controls.has(id))
+      controls.set(id, {
+        addEventListener() {},
+        replaceChildren() {},
+        removeAttribute(name) {
+          delete this[name];
+        },
+        selectedOptions: [],
+      });
+    return controls.get(id);
+  };
+  const keys = ['document', 'Option'];
+  const descriptors = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+  Object.defineProperties(globalThis, {
+    document: { configurable: true, value: { getElementById: control } },
+    Option: { configurable: true, value: class {} },
+  });
+  t.after(() => {
+    for (const [index, key] of keys.entries()) {
+      if (descriptors[index]) Object.defineProperty(globalThis, key, descriptors[index]);
+      else delete globalThis[key];
+    }
+  });
+  const ui = { language: 'en', text: (message) => message };
+  const shared = { ui, platform: 'win32', onChange() {}, cpuVoiceLanguage: () => null };
+  const asr = new AsrModelPanel({
+    panel: { querySelector: (selector) => control(selector.slice(1)) },
+    ui,
+  });
+  const selection = { speech: 'off', recognition: 'en', recognitionModel: 'cohere-transcribe-2.0-nano' };
+  const update = (operation) => {
+    const installation = { ...operation, phase: 'installing', stage: 'recognition-model', selection };
+    LanguagePanel.prototype.renderInstallation.call({ ...shared, installation });
+    asr.show({
+      selected: selection.recognitionModel,
+      language: 'en',
+      models: [{ id: selection.recognitionModel, name: 'Cohere Transcribe 2 Nano' }],
+      operation: { ...installation, id: selection.recognitionModel },
+    });
+  };
+  update({ recognitionStage: 'runtime-install', progress: null });
+  for (const id of ['language-install-state', 'asr-model-transfer'])
+    assert.equal(control(id).textContent, 'Installing… · PyTorch');
+  for (const id of ['language-install-bar', 'asr-model-progress'])
+    assert.equal(control(id).value, undefined);
+
+  update({
+    recognitionStage: 'weights-download',
+    progress: { received: 256 * 1024 ** 2, total: 1024 ** 3, unit: 'bytes' },
+    currentFile: 'model.safetensors',
+  });
+  for (const id of ['language-install-state', 'asr-model-transfer'])
+    assert.equal(control(id).textContent, 'Downloading model… · Cohere Transcribe 2 Nano · model.safetensors · 25% · 256 MiB / 1 GiB');
+  for (const id of ['language-install-bar', 'asr-model-progress'])
+    assert.equal(control(id).value, 0.25);
+
+  LanguagePanel.prototype.renderInstallation.call({
+    ...shared,
+    installation: {
+      phase: 'installing',
+      stage: 'voice-runtime',
+      selection: { speech: 'en', recognition: 'off' },
+      progress: { received: 30, total: 100 },
+    },
+  });
+  assert.equal(control('language-install-state').textContent, 'Installing voice dependencies… · 30%');
+  assert.equal(control('language-install-bar').value, 0.3);
+});
 
 test('missing spoken language requires an explicit install or text-only choice before saving', async () => {
   for (const speech of ['en', 'pt'])

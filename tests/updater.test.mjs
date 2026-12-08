@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  mkdtempSync,
   mkdirSync,
   writeFileSync,
   readFileSync,
@@ -27,16 +26,16 @@ import {
 } from '../packages/updater/src/releases.mjs';
 import { githubFetch, listReleases, approvedUrl } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
+import { prepareUpdateHost } from '../packages/updater/src/launcher.mjs';
 import {
   applyUpdate,
   verifyPayload,
   managedInstallation,
 } from '../packages/updater/src/transaction.mjs';
 import { UpdateService } from '../apps/desktop/update-service.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
 
-const parent = path.join(root, '.runtime/update-unit');
-mkdirSync(parent, { recursive: true });
-const folder = () => mkdtempSync(path.join(parent, 'case-'));
+const folder = temporaryFolders('capri-update-unit-');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 function put(base, name, bytes) {
@@ -708,7 +707,25 @@ test('an interrupted source transaction recovers before retrying the update', as
 });
 
 test(
-  'real Windows registration can overwrite its metadata and shortcuts twice',
+  'real Windows update host compiles with an inherited invalid LIB path',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const target = folder();
+    const originalLibrary = process.env.LIB;
+    const invalidLibrary = path.join(target, 'missing wxWidgets', 'lib');
+    process.env.LIB = invalidLibrary;
+    try {
+      assert.ok(existsSync(await prepareUpdateHost(target)));
+      assert.equal(process.env.LIB, invalidLibrary);
+    } finally {
+      if (originalLibrary === undefined) delete process.env.LIB;
+      else process.env.LIB = originalLibrary;
+    }
+  },
+);
+
+test(
+  'real Windows registration can overwrite its metadata and shortcuts twice with invalid LIB',
   { skip: process.platform !== 'win32' },
   () => {
     const plan = fixture(),
@@ -721,6 +738,7 @@ test(
       'packages/installer/windows/uninstall.ps1',
       'packages/installer/windows/uninstall-window.cs',
       'packages/installer/windows/cyberpunk-theme.cs',
+      'packages/installer/windows/cyberpunk-theme.ps1',
       'packages/installer/windows/uninstall-launcher.cs',
       'packages/installer/windows/launcher.manifest',
       'packages/installer/windows/setup-localization.cs',
@@ -751,7 +769,12 @@ test(
       `param([string]$InstallRoot,[string]$VerificationRoot)
 $ErrorActionPreference='Stop'
 try {
+    $originalLibrary=$env:LIB
+    . (Join-Path $InstallRoot 'packages/installer/windows/cyberpunk-theme.ps1')
+    if(-not ('Capri.Setup.Cyberpunk.Theme' -as [type])){throw 'The update theme was not compiled.'}
+    if($env:LIB -cne $originalLibrary){throw 'Theme compilation modified the caller environment.'}
     & (Join-Path $InstallRoot 'packages/installer/windows/register.ps1') -InstallRoot $InstallRoot -VerificationRoot $VerificationRoot -DesktopShortcut -StartMenuShortcut
+    if($env:LIB -cne $originalLibrary){throw 'Registration modified the caller environment.'}
     $registration=Get-Content -LiteralPath (Join-Path $InstallRoot '.runtime/installer/registration.json') -Raw -Encoding UTF8|ConvertFrom-Json
     $shell=Get-Content -LiteralPath (Join-Path $InstallRoot 'config/installer-shell-text.json') -Raw -Encoding UTF8|ConvertFrom-Json
     foreach($file in $registration.shortcuts){
@@ -784,7 +807,11 @@ try {
             '-VerificationRoot',
             verification,
           ],
-          { encoding: 'utf8', windowsHide: true },
+          {
+            encoding: 'utf8',
+            env: { ...process.env, LIB: path.join(target, 'missing wxWidgets', 'lib') },
+            windowsHide: true,
+          },
         );
         assert.equal(
           result.status,

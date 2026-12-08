@@ -30,6 +30,9 @@ internal static class CapriSetup {
     private static string L(string key) { return CapriSetupLocale.Text(key); }
 
     internal static void RunWizard(ProcessStartInfo start,string uiLog) {
+        // Setup uses explicit framework references. A stale toolchain LIB path
+        // makes Windows PowerShell treat its compiler warning as a startup error.
+        start.EnvironmentVariables.Remove("LIB");
         using(Process wizard=Process.Start(start)) {
             Log("ui-process-start","PID "+wizard.Id+"; log="+uiLog);
             StringBuilder error=new StringBuilder();

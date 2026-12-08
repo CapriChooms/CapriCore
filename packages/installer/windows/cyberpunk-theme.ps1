@@ -6,7 +6,12 @@ if(-not ('Capri.Setup.Cyberpunk.Theme' -as [type])){
     $capriThemeSources=@(Join-Path $PSScriptRoot 'cyberpunk-theme.cs')
     $capriComparisonControl=Join-Path $PSScriptRoot 'model-comparison.cs'
     if(Test-Path -LiteralPath $capriComparisonControl){$capriThemeSources+=$capriComparisonControl}
-    Add-Type -Path $capriThemeSources -ReferencedAssemblies 'System.Windows.Forms','System.Drawing'
+    # The source updater can load the theme without going through Setup.
+    $capriThemeLibraryPath=$env:LIB
+    try {
+        $env:LIB=$null
+        Add-Type -Path $capriThemeSources -ReferencedAssemblies 'System.Windows.Forms','System.Drawing'
+    } finally { $env:LIB=$capriThemeLibraryPath }
 }
 function Initialize-CapriCyberpunkTheme($Form,$Sidebar,$Body,$Footer,$Brand,$ReleaseLabel,$Steps,$Back,$Next,$Cancel,$Pause){
     [Capri.Setup.Cyberpunk.Theme]::Attach($Form,$Sidebar,$Body,$Footer,$Brand,$ReleaseLabel,[Windows.Forms.Label[]]$Steps,$Back,$Next,$Cancel,$Pause,$false)

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import {
@@ -12,6 +12,9 @@ import {
   installerCulture,
 } from '../tools/localization/installer-catalog.mjs';
 import { validateLocaleTranslation } from '../tools/localization/interface-locale-validation.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
+
+const scratch = temporaryFolders('capri-installer-locale-unit-', path.join(root, '.runtime'));
 const catalogFile = path.join(root, 'config/installer-text.json');
 const catalog = JSON.parse(readFileSync(catalogFile, 'utf8'));
 const progressCatalog = JSON.parse(
@@ -120,9 +123,7 @@ test(
   'native setup, Capri and uninstall launchers read all embedded languages before launching scripts',
   { skip: process.platform !== 'win32' },
   () => {
-    const parent = path.join(root, '.runtime/installer-locale-unit');
-    mkdirSync(parent, { recursive: true });
-    const folder = mkdtempSync(path.join(parent, 'fixture-'));
+    const folder = scratch();
     const harness = path.join(folder, 'harness.cs'),
       executable = path.join(folder, 'harness.exe');
     const settings = path.join(folder, 'data/desktop');

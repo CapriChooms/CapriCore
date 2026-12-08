@@ -6,18 +6,18 @@ import {
 import { assetUrl, githubFetch, listReleases } from '../../../packages/updater/src/github.mjs';
 import { EXPERIMENTAL_REPOSITORY } from '../../../packages/updater/src/releases.mjs';
 
-const publishedArtifacts = new Map(
-  characterCatalog.characters.flatMap(({ revisions, voices }) =>
-    [...revisions, ...voices].map(({ artifact }) => [artifact.url, artifact]),
-  ),
-);
-
 /** Use saved experimental-update access only for an exact pinned release asset. */
 export function characterArchiveFetch({
+  catalog = characterCatalog,
   credential,
   releases = listReleases,
   fetchImpl = fetch,
 } = {}) {
+  const publishedArtifacts = new Map(
+    catalog.characters.flatMap(({ revisions, voices }) =>
+      [...revisions, ...voices].map(({ artifact }) => [artifact.url, artifact]),
+    ),
+  );
   return async (input, options) => {
     const url = characterArtifactUrl(input);
     const [owner, repo, , , tag, file] = url.pathname.split('/').slice(1);

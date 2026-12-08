@@ -31,6 +31,7 @@ const settings = new Set([
   'config/voice-training.json',
   'config/request-router.json',
   'data/characters.json',
+  'data/desktop/asr-model.json',
   'data/desktop/inference-api.json',
   'data/desktop/languages.json',
   'data/desktop/model-devices.json',

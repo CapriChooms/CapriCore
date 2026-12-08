@@ -35,7 +35,7 @@ function nativeCategory(image) {
   if (name === 'openclaw') return 'gateway';
   if (name.startsWith('stockfish')) return 'chess';
   if (/(?:^|\/)npu-openvino\//.test(normalized)) return 'llm';
-  if (/(?:^|\/)asr-venv\//.test(normalized)) return 'asr';
+  if (/(?:^|\/)(?:cohere-)?asr-venv\//.test(normalized)) return 'asr';
   if (/(?:^|\/)(?:voice-[^/]*venv|qwen[^/]*venv|breeze[^/]*venv)\//.test(normalized)) return 'tts';
   if (/(?:^|\/)(?:router[^/]*venv|wake[^/]*venv)\//.test(normalized)) return 'speech-utils';
   if (/^capri(?:[. -])(?:gpu|processload|audiocapture|loopback)/.test(name)) return 'helpers';

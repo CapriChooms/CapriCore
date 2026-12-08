@@ -56,6 +56,8 @@ For voice replies on a supported GPU, choose your **Conversation language** and 
 
 Capri starts with the microphone and voice replies **off** on every launch. Their models stay unloaded until you enable the microphone or speaker button. Installing a speech pack does not turn it on automatically at startup; your selected languages and downloaded models are kept.
 
+Windows Setup and **Settings → Voice input** let you choose the speech recognizer. **Automatic** uses the existing language-specific defaults, including Parakeet TDT 0.6B v2 for English. Cohere Transcribe 2 and Nano download separately and run offline. CapriCore uses its automatic recognizer for microphone languages outside Cohere’s supported languages, including Russian.
+
 License/download consent, hardware profiles, language choices, progress, cancellation, repair and selective uninstall are explained in the [wizard guide](docs/installation-wizard.md). The installer is unsigned; publisher signing and broader clean-machine qualification remain release work. Capri has read/write access to its own installation folder by default, including code and configuration; revoke it in **Settings → File access**. Other folders, microphone and screen access require separate grants.
 
 ## Start from source
@@ -87,7 +89,7 @@ The source package includes the reviewed Capri sprites and animations, plus a pr
 
 ## 3D character studio
 
-The desktop app can also display the local **Johnny Silverhand · 3D** companion. Choose him in **Settings → Characters**. His card includes quality, frame rate, aviators, and guitar controls. [Desktop model and performance check](docs/johnny-desktop-3d.md).
+The desktop app can also display the local **Johnny Silverhand · 3D** companion. Select him in **Settings → Characters** and choose the matching local character archive when prompted. The public download supplies the Capri character pack. After installation, Johnny’s card includes quality, frame rate, aviators, and guitar controls. [Desktop model and performance check](docs/johnny-desktop-3d.md).
 
 On Windows, open [Character Studio 3D](<Character Studio 3D.cmd>) to inspect a character model, combine body and facial animations, and edit poses in Blender 5. The studio opens Johnny Silverhand when his local scene is available. [Studio controls and supported files](tools/character-studio/README.md).
 

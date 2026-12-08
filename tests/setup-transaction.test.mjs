@@ -38,6 +38,9 @@ test('an interrupted Setup restores source, settings and dependencies before sta
   put(root, 'apps/desktop/main.mjs', 'old application');
   put(root, 'node_modules/package/inventory', 'old dependency');
   put(root, 'data/desktop/languages.json', 'old preference');
+  const asr = 'data/desktop/asr-model.json';
+  const oldAsr = JSON.stringify({ schemaVersion: 1, modelId: 'auto' });
+  put(root, asr, oldAsr);
   put(root, 'data/openclaw/character-scope', 'legacy');
   put(root, 'data/openclaw/openclaw.json', 'old gateway config');
   put(root, 'data/characters/johnny/openclaw/openclaw.json', 'old scoped gateway config');
@@ -58,6 +61,7 @@ test('an interrupted Setup restores source, settings and dependencies before sta
   put(root, 'apps/desktop/new.mjs', 'new file');
   put(root, 'node_modules/package/inventory', 'new dependency');
   put(root, 'data/desktop/languages.json', 'new preference');
+  put(root, asr, JSON.stringify({ schemaVersion: 1, modelId: 'cohere-transcribe-2.0' }));
   put(root, 'data/openclaw/character-scope', 'isolated');
   put(root, 'data/openclaw/openclaw.json', 'new gateway config');
   put(root, 'data/characters/johnny/openclaw/openclaw.json', 'new scoped gateway config');
@@ -70,6 +74,7 @@ test('an interrupted Setup restores source, settings and dependencies before sta
   assert.equal(contents(root, 'apps/desktop/main.mjs'), 'old application');
   assert.equal(contents(root, 'node_modules/package/inventory'), 'old dependency');
   assert.equal(contents(root, 'data/desktop/languages.json'), 'old preference');
+  assert.equal(contents(root, asr), oldAsr);
   assert.equal(contents(root, 'data/openclaw/character-scope'), 'legacy');
   assert.equal(contents(root, 'data/openclaw/openclaw.json'), 'old gateway config');
   assert.equal(

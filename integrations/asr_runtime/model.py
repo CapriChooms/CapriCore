@@ -1,4 +1,4 @@
-"""Pinned, offline CPU Parakeet recognition and Silero speech detection."""
+"""Pinned offline recognition and Silero speech detection."""
 import hashlib
 import json
 import math
@@ -8,6 +8,7 @@ from pathlib import Path
 import sherpa_onnx
 from integrations.multilingual import LANGUAGES, verified_model
 from .alignment import word_boundaries
+from .cohere import COHERE_MODELS, cohere_spec
 from .vocabulary import bpe_vocabulary, contextual_phrases
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,7 +46,18 @@ def settings():
         value['decodingMethod'] = 'greedy_search'
     elif language != 'en':
         value['engine'] = 'whisper-large-v3-turbo'
-    if os.environ.get('CAPRI_ASR_SAFE_STARTUP') == '1':
+    selected = os.environ.get('CAPRI_ASR_MODEL', 'auto')
+    if selected not in {'auto', 'parakeet-tdt-0.6b-v2'} | COHERE_MODELS:
+        raise ValueError('Unsupported recognition model')
+    safe_startup = os.environ.get('CAPRI_ASR_SAFE_STARTUP') == '1'
+    if selected in COHERE_MODELS:
+        spec = cohere_spec(ROOT, selected)
+        language_code = LANGUAGES.get(language, {}).get('modelLanguage', language)
+        if language == 'auto' or language_code in spec['languages']:
+            value.update(engine=selected, cohereModel=spec,
+                         cohereLanguage=None if language == 'auto' else language_code,
+                         safeStartup=safe_startup)
+    if safe_startup:
         # Reduce native initialization work for the one-shot crash recovery;
         # keep the selected language and verified model files unchanged.
         value['cpuThreads'] = 1
@@ -119,6 +131,15 @@ class ParakeetRecognizer:
         return self.recognize(pcm)['text']
 
 
+def english_wake_model(config):
+    baseline = json.loads((ROOT / 'config/companion-asr.json').read_text(encoding='utf-8'))
+    english = dict(config, language='en', engine='parakeet-tdt-0.6b-v2')
+    english['folder'] = ROOT / baseline['modelDir']
+    if os.environ.get('CAPRI_ASR_SAFE_STARTUP') != '1':
+        english.update(decodingMethod=baseline['decodingMethod'], maxActivePaths=baseline['maxActivePaths'])
+    return ParakeetRecognizer(english)
+
+
 class WhisperRecognizer:
     """Full utterances in RAM; fast English Parakeet is used only for the wake gate."""
     def __init__(self, config):
@@ -127,9 +148,7 @@ class WhisperRecognizer:
         self.language = None if language == 'auto' else LANGUAGES.get(language, {}).get('modelLanguage', language)
         self.engine = SharedEncoderWhisper(str(verified_model('whisper')), device='cpu', compute_type='int8',
                                    cpu_threads=config['cpuThreads'], num_workers=1, local_files_only=True)
-        english = dict(config, language='en', engine='parakeet-tdt-0.6b-v2')
-        english['folder'] = ROOT / json.loads((ROOT / 'config/companion-asr.json').read_text(encoding='utf-8'))['modelDir']
-        self.wake_engine = ParakeetRecognizer(english)
+        self.wake_engine = english_wake_model(config)
 
     def recognize(self, pcm, *, wake=False, addressed=False, wake_character='capri'):
         if wake:
@@ -175,6 +194,9 @@ class WhisperRecognizer:
 
 
 def Recognizer(config):
+    if config['engine'] in COHERE_MODELS:
+        from .cohere import CohereRecognizer
+        return CohereRecognizer(config, ROOT, lambda: english_wake_model(config))
     return WhisperRecognizer(config) if config['engine'] == 'whisper-large-v3-turbo' else ParakeetRecognizer(config)
 
 

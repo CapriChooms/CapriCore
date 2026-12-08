@@ -37,6 +37,7 @@ class RecognitionTests(unittest.TestCase):
         delivered = threading.Event()
         decoding = threading.Event()
         finish = threading.Event()
+        released = threading.Event()
         reloads = []
 
         def recognize(*_args, **_kwargs):
@@ -49,13 +50,14 @@ class RecognitionTests(unittest.TestCase):
             reloads.append(True)
             return SimpleNamespace(recognize=recognize)
 
-        queue = RecognitionQueue(SimpleNamespace(recognize=recognize), self.fail,
+        queue = RecognitionQueue(SimpleNamespace(recognize=recognize, close=released.set), self.fail,
                                  reload_recognizer=reload, idle_seconds=.02)
         self.addCleanup(queue.close)
         until = time.monotonic() + 1
         while queue.recognizer is not None and time.monotonic() < until:
             threading.Event().wait(.01)
         self.assertIsNone(queue.recognizer)
+        self.assertTrue(released.wait(1))
         session = SimpleNamespace(lock=threading.Lock(), alive=True, utterance=1, revision=0,
                                   attention=True, wake_character='capri',
                                   deliver=lambda *_: delivered.set(), stop=lambda: None)

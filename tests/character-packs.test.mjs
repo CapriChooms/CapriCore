@@ -33,6 +33,7 @@ import {
 import { hasLegacyCapriProfile, migrateLegacyCapri } from '../packages/characters/src/migrate.mjs';
 import { openCharacterStore } from '../packages/characters/src/store.mjs';
 import { makeArtSource } from '../packages/characters/src/sources.mjs';
+import { CharacterManager } from '../apps/desktop/main/character-manager.mjs';
 
 const revision = '1.0.0';
 const version = '1.4.0-experimental.1';
@@ -135,12 +136,53 @@ test('the public catalog ships the Capri art pack and both voices for stable 1.4
   assert.deepEqual(characterCatalog.characters.map(({ id }) => id), ['capri']);
   const selection = { characterId: 'capri' };
   assert.ok(characterTarget(characterCatalog, selection, { version }).artifact.bytes > 0);
-  for (const core of ['1.4.0', '1.4.1']) {
+  for (const core of ['1.4.0', '1.4.1', '1.4.2']) {
     const revision = characterTarget(characterCatalog, selection, { version: core });
     assert.match(revision.artifact.url, /^https:\/\/github\.com\/CapriChooms\/CapriCore\/releases\//u);
     assert.equal(characterCatalog.characters[0].voices.length, 2);
     assert.ok(characterCatalog.characters[0].voices.every((entry) => entry.channel === 'stable'));
   }
+});
+
+test('a local-only character can be selected before its archive is available', async () => {
+  using temporary = scratch();
+  const { catalog, art, artArchive } = await fixture(temporary.path);
+  delete artArchive.artifact.url;
+  artArchive.artifact.localOnly = true;
+  const store = openCharacterStore(temporary.path, {
+    catalog,
+    version,
+    fetchImpl: () => assert.fail('A local package must never trigger a download'),
+  });
+  let selected;
+  let pickerCalls = 0;
+  const manager = new CharacterManager({
+    store,
+    pickLocalArchive(filename) {
+      pickerCalls++;
+      assert.equal(filename, artArchive.artifact.file);
+      return selected;
+    },
+  });
+  assert.equal(manager.snapshot().entries[0].localArchiveFile, artArchive.artifact.file);
+  assert.equal((await manager.request({ action: 'plan', ...art })).downloadBytes, 0);
+  const request = { ...art, action: 'install', activate: true };
+  await assert.rejects(manager.request(request), /Confirm/);
+  assert.equal(pickerCalls, 0);
+  await manager.request({ ...request, confirmed: true, archive: artArchive.disk });
+  assert.equal(pickerCalls, 1);
+  assert.equal(manager.snapshot().operation.phase, 'cancelled');
+  assert.equal(store.resolveActive(), null);
+  selected = path.join(temporary.path, 'wrong.tar.gz');
+  const corrupt = readFileSync(artArchive.disk);
+  corrupt[0] ^= 0xff;
+  writeFileSync(selected, corrupt);
+  await assert.rejects(manager.request({ ...request, confirmed: true }), /checksum/);
+  assert.equal(store.resolveActive(), null);
+  selected = artArchive.disk;
+  await manager.request({ ...request, confirmed: true });
+  assert.equal(manager.snapshot().active.characterId, art.characterId);
+  assert.equal(manager.snapshot().entries[0].installed, true);
 });
 
 test('inventory rejects traversal, disabled file types, case aliases and reserved names', () => {

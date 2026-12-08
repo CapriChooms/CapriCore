@@ -117,6 +117,22 @@ internal static class InstallerLauncherHarness {
     }
 
     private static int Main(string[] args) {
+        if(args[0]=="compiler-environment") {
+            try {
+                string library=Environment.GetEnvironmentVariable("LIB");
+                Check(!String.IsNullOrEmpty(library)&&!Directory.Exists(library),"Expected a missing compiler library path.");
+                var start=Start("compiler-environment-child");
+                start.RedirectStandardError=start.RedirectStandardOutput=true;
+                CapriSetup.RunWizard(start,Path.Combine(args[1],"ui.jsonl"));
+                Check(Environment.GetEnvironmentVariable("LIB")==library,"The launcher changed its own environment.");
+                return 0;
+            }catch(Exception error){Console.Error.WriteLine(error);return 1;}
+        }
+        if(args[0]=="compiler-environment-child") {
+            if(Environment.GetEnvironmentVariable("LIB")==null)return 0;
+            Console.Error.WriteLine("The wizard inherited the compiler library path.");
+            return 1;
+        }
         if(args[0]=="payload-cleanup") {
             try {return CheckPayloadCleanup(args[1]);}
             catch(Exception error){Console.Error.WriteLine(error);return 1;}

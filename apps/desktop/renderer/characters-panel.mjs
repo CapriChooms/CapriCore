@@ -274,6 +274,7 @@ export class CharactersPanel {
       state,
       installedBytes,
       archiveBytes,
+      localArchiveFile,
       voices = [],
     } = entry;
     const header = element('header', 'character-package-header');
@@ -287,7 +288,12 @@ export class CharactersPanel {
       this.bytes(installed ? installedBytes : archiveBytes),
     ].join(' · ');
     const description = element('p', 'settings-help');
-    description.textContent = this.ui.text(isActive && entry.placeholder ? 'Mannequin' : '');
+    description.textContent =
+      localArchiveFile && (!installed || state === 'damaged')
+        ? this.ui.text('Select the compatible local character archive {file}.', {
+            file: localArchiveFile,
+          })
+        : this.ui.text(isActive && entry.placeholder ? 'Mannequin' : '');
     const actions = element('div', 'settings-actions');
     const available =
       state !== 'incompatible' && entry.access !== 'needsAccount' && entry.access !== 'notOwned';
@@ -306,7 +312,12 @@ export class CharactersPanel {
       return control;
     };
     if (state === 'damaged') actions.append(button('Repair character', 'repair', { disabled }));
-    else if (!installed) actions.append(button('Install and enable', 'install', { disabled }));
+    else if (!installed)
+      actions.append(
+        button(localArchiveFile ? 'Choose a local character package' : 'Install and enable', 'install', {
+          disabled,
+        }),
+      );
     else if (!isActive) actions.append(button('Use character', 'activate', { disabled }));
     if (isActive && installed) actions.append(button('Avatar gallery', 'gallery'));
     if (isActive && installed)
@@ -317,7 +328,7 @@ export class CharactersPanel {
     const children = [header];
     if (description.textContent) children.push(description);
     children.push(actions);
-    if (characterId === 'johnny') {
+    if (characterId === 'johnny' && installed) {
       const preview = installed && isActive ? element('div', 'character-light-preview') : null;
       const form = meshControls(this.ui, preview);
       children.push(form);
@@ -422,7 +433,17 @@ export class CharactersPanel {
             .join(' ')
         : bytes &&
           [
-            this.ui.text('Approximate download: {size}', { size: this.bytes(bytes.downloadBytes) }),
+            ...(bytes.localArchiveFile && entry.localArchiveFile
+              ? [
+                  this.ui.text('Select the compatible local character archive {file}.', {
+                    file: bytes.localArchiveFile,
+                  }),
+                ]
+              : [
+                  this.ui.text('Approximate download: {size}', {
+                    size: this.bytes(bytes.downloadBytes),
+                  }),
+                ]),
             this.ui.text('Required free space') + ' · ' + this.bytes(bytes.peakBytes),
           ].join('\n');
       const choice = await this.confirm.ask({

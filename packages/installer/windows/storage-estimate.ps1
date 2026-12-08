@@ -20,7 +20,7 @@ function Get-CapriEstimateDirectory([string]$Target,[string]$ConfigName,[string]
     }catch{}
     return ''
 }
-function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[string]$FallbackDirectory='') {
+function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[string]$FallbackDirectory='', [switch]$IgnorePartial) {
     [long]$remaining=0
     foreach($item in $Files){
         [long]$bytes=$item.bytes
@@ -32,8 +32,10 @@ function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[st
                 $cached=Get-CapriEstimateFile (Join-Path $Target (Join-Path $FallbackDirectory $item.file))
                 if($cached -and $cached.Length -eq $bytes){continue}
             }
-            $partial=Get-CapriEstimateFile ($path+'.partial')
-            if($partial -and $partial.Length -lt $bytes){$bytes-=$partial.Length}
+            if(-not $IgnorePartial){
+                $partial=Get-CapriEstimateFile ($path+'.partial')
+                if($partial -and $partial.Length -lt $bytes){$bytes-=$partial.Length}
+            }
         }
         $remaining+=$bytes
     }
@@ -63,6 +65,7 @@ function Get-CapriRegistryDownloadBytes([string]$Target,$Spec,[long]$CleanBytes)
 function Read-CapriStorageCatalog([string]$Source) {
     $config=Join-Path $Source 'config'
     $asr=Read-CapriJson (Join-Path $config 'asr-model-upstream.json')
+    $asrCatalog=Read-CapriJson (Join-Path $config 'asr-model-catalog.json')
     $vad=Read-CapriJson (Join-Path $config 'asr-vad-upstream.json')
     $router=Read-CapriJson (Join-Path $config 'request-router-upstream.json')
     $candidates=Read-CapriJson (Join-Path $config 'multilingual-candidates.json')
@@ -82,6 +85,8 @@ function Read-CapriStorageCatalog([string]$Source) {
         models=(Read-CapriJson (Join-Path $config 'qwen-download-sizes.json')).models
         registry=Read-CapriJson (Join-Path $config 'llama-models.json')
         recognition=@($asr.files.PSObject.Properties.Value)
+        asrModels=@($asrCatalog.models)
+        asrRuntime=$asrCatalog.runtime
         vad=@($vad.files.PSObject.Properties.Value)
         parakeetV3=$candidates.asr
         whisper=$speech.whisper
@@ -190,6 +195,19 @@ function Test-CapriInstalledPythonPackages([string]$Target,[string]$Environment,
         return $pins -gt 0
     }catch{return $false}
 }
+function Get-CapriCohereRuntimeReceipt([string]$Target) {
+    if(-not $Target){return $null}
+    $venv=Join-Path $Target '.runtime/cohere-asr-venv'
+    $stamp=Get-CapriEstimateFile (Join-Path $venv '.capri-ready.json')
+    if(-not $stamp -or $stamp.Length -gt 8KB){return $null}
+    try {
+        $receipt=Read-CapriJson $stamp.FullName
+        if($receipt.schemaVersion -eq 1 -and $receipt.transformers -eq '5.27.0' -and
+            $receipt.torch -eq '2.7.1' -and $receipt.backend -cin @('windows-cpu','windows-cuda') -and
+            (Get-CapriEstimateFile (Join-Path $venv 'Scripts/python.exe'))){return $receipt}
+    }catch{}
+    return $null
+}
 function Test-CapriInstalledChatterbox([string]$Target,$Catalog,[string]$Profile) {
     if(-not $Target){return $false}
     try {
@@ -258,6 +276,20 @@ function Get-CapriStorageEstimate($Selection,$Manifest,$Catalog,[bool]$RocmVoice
             $models=if($Selection.conversationLanguage -eq 'pt-BR'){@($Catalog.parakeetV3)}else{@($Catalog.parakeetV3,$Catalog.whisper)}
             foreach($model in $models){
                 $download+=Get-CapriMissingFileBytes $target $model.directory $model.files
+            }
+        }
+        $asrId=if($Selection -is [Collections.IDictionary]){$Selection['asrModel']}
+            elseif($Selection.PSObject.Properties['asrModel']){$Selection.asrModel}
+        $cohere=$Catalog.asrModels | Where-Object id -CEQ $asrId | Select-Object -First 1
+        if($cohere){
+            $download+=Get-CapriMissingFileBytes $target $cohere.directory $cohere.files -IgnorePartial
+            $runtime=Get-CapriCohereRuntimeReceipt $target
+            if(-not $runtime){
+                $download+=$Catalog.asrRuntime.downloadBytes
+                $extra+=$Catalog.asrRuntime.requiredBytes-$Catalog.asrRuntime.downloadBytes
+            }elseif(-not $runtime.PSObject.Properties['torchaudio'] -or $runtime.torchaudio -ne '2.7.1'){
+                $download+=$Catalog.asrRuntime.alignmentDownloadBytes
+                $extra+=$Catalog.asrRuntime.alignmentRequiredBytes-$Catalog.asrRuntime.alignmentDownloadBytes
             }
         }
     }

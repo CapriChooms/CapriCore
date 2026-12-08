@@ -7,7 +7,9 @@ import {
   NON_WINDOWS_SPEECH_SETUP,
   canRecoverVoiceOnCpu,
   languageBehaviorChanged,
+  recognitionInstallStatus,
   resolveLanguages,
+  speechInstallProgress,
   validateLanguages,
 } from './language-settings.mjs';
 import { prepareInterfaceLocale } from './interface-translations.mjs';
@@ -210,16 +212,9 @@ export class LanguagePanel {
       recognition: document.getElementById('language-recognition').value,
       speech: document.getElementById('language-speech').value,
     });
-    const pack = LANGUAGE_PACKS.find((p) => p.id === resolved.recognition);
     const automaticPack = LANGUAGE_PACKS.find((p) => p.id === conversation);
-    const automaticRecognizer = automaticPack?.recognizer.startsWith('parakeet')
-      ? 'Parakeet'
-      : 'Whisper';
     document.getElementById('language-recognition').options[0].textContent =
-      this.ui.text('Automatic') +
-      ' · ' +
-      (automaticPack ? this.ui.languageName(conversation) + ' / ' : '') +
-      automaticRecognizer;
+      this.ui.text('Automatic') + (automaticPack ? ' · ' + this.ui.languageName(conversation) : '');
     const unavailable =
       this.availability &&
       resolved.recognition !== 'off' &&
@@ -273,9 +268,9 @@ export class LanguagePanel {
               : 'Recognition is not installed. Use Install and enable below.'
           : resolved.recognition === 'auto-europe'
             ? 'Fast automatic recognition of 25 European languages. Language is detected per utterance; switching languages inside one phrase may lose words. Other languages need Auto-detect / Whisper. No draft transcription is used.'
-            : pack?.recognizer.startsWith('parakeet')
-              ? 'Parakeet runs locally on CPU. Changing language stops the microphone.'
-              : 'Whisper runs locally on CPU. Auto-detection and some languages take longer. Changing language stops the microphone.',
+            : resolved.recognition === 'auto'
+              ? 'Whisper runs locally on CPU. Auto-detection and some languages take longer. Changing language stops the microphone.'
+              : 'Speech recognition runs locally. Changing language stops the microphone.',
     );
     document.getElementById('language-install-help').hidden = !offerVoice && !offerRecognition;
     document.getElementById('language-install-details').hidden = !offerVoice && !offerRecognition;
@@ -367,6 +362,9 @@ export class LanguagePanel {
   renderInstallation() {
     const value = this.installation ?? { phase: 'idle' };
     const busy = value.phase === 'installing';
+    const recognitionOnly =
+      value.selection?.speech === 'off' && value.selection.recognition !== 'off';
+    const recognitionBusy = busy && recognitionOnly;
     for (const key of ['interface', 'conversation', 'recognition', 'speech', 'custom', 'apply'])
       document.getElementById('language-' + key).disabled = busy;
     const box = document.getElementById('language-install-progress');
@@ -392,22 +390,27 @@ export class LanguagePanel {
           ? 'Installing voice…'
           : labels[value.stage] ?? 'Installing voice…')
       : {
-          ready: 'Voice components are installed and ready to use.',
+          ready: recognitionOnly ? 'Installed' : 'Voice components are installed and ready to use.',
           cancelled:
             'Installation cancelled. Downloaded files are retained; use Install and enable to continue.',
           interrupted:
             'The previous installation was interrupted. Use Install and enable to continue.',
           error: value.error,
         }[value.phase];
-    document.getElementById('language-install-state').textContent =
-      this.ui.text(message ?? '') +
-      ((busy || value.phase === 'error') && value.currentFile ? ` · ${value.currentFile}` : '');
+    const progress = busy ? speechInstallProgress(value.progress, this.ui.language) : null;
+    const state = document.getElementById('language-install-state');
+    const status = [
+      recognitionBusy ? recognitionInstallStatus(value, this.ui) : this.ui.text(message ?? ''),
+      (busy || value.phase === 'error') && !recognitionBusy ? value.currentFile : null,
+      progress?.text,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (state.textContent !== status) state.textContent = status;
     const bar = document.getElementById('language-install-bar');
-    if (busy) {
-      const progress = value.progress;
-      if (progress?.total > 0) bar.value = Math.min(1, progress.received / progress.total);
-      else bar.removeAttribute('value');
-    } else bar.value = value.phase === 'ready' ? 1 : 0;
+    if (progress) bar.value = progress.value;
+    else if (busy) bar.removeAttribute('value');
+    else bar.value = value.phase === 'ready' ? 1 : 0;
     document.getElementById('language-install-keep-open').hidden = !busy;
     document.getElementById('language-install-keep-open').textContent = this.ui.text(
       'Keep Capri open during installation. You can close this panel and return to view progress.',
@@ -415,8 +418,9 @@ export class LanguagePanel {
     document.getElementById('language-install-speech').disabled = busy;
     if (busy) {
       document.getElementById('language-install-speech').hidden = false;
-      document.getElementById('language-install-speech').textContent =
-        this.ui.text('Installing voice…');
+      document.getElementById('language-install-speech').textContent = this.ui.text(
+        recognitionOnly ? 'Installing the speech recognition model…' : 'Installing voice…',
+      );
     }
     this.onChange();
   }
@@ -433,10 +437,7 @@ export class LanguagePanel {
       ['auto', this.ui.text('Auto-detect / Whisper')],
       ['auto-europe', this.ui.text('Fast auto / English, Russian and European languages')],
       ['off', this.ui.text('Microphone unavailable')],
-      ...LANGUAGE_PACKS.map((p) => [
-        p.id,
-        `${this.ui.languageName(p.id)} / ${p.recognizer.startsWith('parakeet') ? 'Parakeet' : 'Whisper'}`,
-      ]),
+      ...LANGUAGE_PACKS.map((p) => [p.id, this.ui.languageName(p.id)]),
     ]);
     document.getElementById('language-conversation').value = conversation;
     document.getElementById('language-recognition').value = recognition;

@@ -217,6 +217,78 @@ test(
   },
 );
 test(
+  'example_echo runs when the installation denies changes to its ACL',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const installRoot = mkdtempSync(path.join(root, 'modify-only-'));
+    const runtime = path.join(installRoot, '.runtime/node');
+    const legacy = path.join(installRoot, '.runtime/tool-runs');
+    const data = path.join(installRoot, 'data'),
+      state = path.join(data, 'state');
+    const native = path.join(installRoot, 'apps/desktop/native');
+    for (const directory of [runtime, legacy, state, native])
+      mkdirSync(directory, { recursive: true });
+    const executable = path.join(runtime, 'node.exe');
+    copyFileSync(node, executable);
+    copyFileSync(
+      path.join(root, 'apps/desktop/native/tool-sandbox.cs'),
+      path.join(native, 'tool-sandbox.cs'),
+    );
+    const system = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+    const sid = execFileSync(path.join(system, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    }).match(/S-1-5-[\d-]+/u)?.[0];
+    assert.ok(sid);
+    const acl = path.join(system, 'icacls.exe');
+    for (const directory of [legacy, runtime])
+      execFileSync(
+        acl,
+        [directory, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)M`, '*S-1-3-4:(OI)(CI)RX', '/q'],
+        { windowsHide: true },
+      );
+    const output = path.join(legacy, 'output');
+    mkdirSync(output);
+    // Reproduce the old path before invoking the real packaged tool and sandbox.
+    assert.throws(() =>
+      execFileSync(acl, [output, '/setintegritylevel', '(OI)(CI)L', '/q'], {
+        stdio: 'pipe',
+        windowsHide: true,
+      }),
+    );
+    assert.throws(() =>
+      execFileSync(acl, [runtime, '/grant', `*${sid}:(OI)(CI)RX`, '/q'], {
+        stdio: 'pipe',
+        windowsHide: true,
+      }),
+    );
+    const tools = new UserTools({ root: installRoot, data, state, node: executable, storage });
+    try {
+      const readACL = () => execFileSync(acl, [runtime], { encoding: 'utf8', windowsHide: true });
+      const before = readACL();
+      assert.equal(tools.runRoot, path.join(process.env.LOCALAPPDATA, 'Temp', 'CapriToolRuns'));
+      await tools.example();
+      await tools.enable('example-echo', true);
+      const launch = tools.runner;
+      let runFolder;
+      tools.runner = (request) => {
+        runFolder = path.dirname(request.output);
+        assert.equal(path.dirname(runFolder), tools.runRoot);
+        return launch(request);
+      };
+      assert.deepEqual(await tools.run('example-echo', { text: 'Привет из AppContainer' }), {
+        text: 'Привет из AppContainer',
+      });
+      assert.ok(runFolder);
+      assert.equal(existsSync(runFolder), false);
+      assert.equal(readACL(), before);
+      assert.deepEqual(readdirSync(legacy), ['output']);
+    } finally {
+      tools.close();
+    }
+  },
+);
+test(
   'Python and native executable tools run inside the same guarded Windows path',
   { skip: process.platform !== 'win32' },
   async () => {

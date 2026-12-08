@@ -1851,6 +1851,25 @@ test('CPU model requirements apply even with VRAM or a saved CPU selection', () 
   );
 });
 
+test('Setup retains known recognition model choices and keeps legacy requests automatic', () => {
+  const input = { ...request(folder()), recognition: true };
+  const context = { sourceRoot: root, version: '1.4.2', hardware };
+  const legacy = validateRequest(input, context);
+  assert.equal(legacy.asrModel, undefined);
+  const parakeet = validateRequest({ ...input, asrModel: 'parakeet-tdt-0.6b-v2' }, context);
+  assert.equal(parakeet.requiredBytes, legacy.requiredBytes);
+  assert.equal(parakeet.asrModel, 'parakeet-tdt-0.6b-v2');
+  const nano = validateRequest({ ...input, asrModel: 'cohere-transcribe-2.0-nano' }, context);
+  const full = validateRequest({ ...input, asrModel: 'cohere-transcribe-2.0' }, context);
+  assert.equal(nano.asrModel, 'cohere-transcribe-2.0-nano');
+  assert.equal(full.asrModel, 'cohere-transcribe-2.0');
+  assert.ok(full.requiredBytes > nano.requiredBytes && nano.requiredBytes > legacy.requiredBytes);
+  const skipped = { ...input, recognition: false, asrModel: nano.asrModel };
+  assert.equal(validateRequest(skipped, context).asrModel, undefined);
+  assert.deepEqual(estimateInstallStorage(skipped), estimateInstallStorage({ ...skipped, asrModel: 'auto' }));
+  assert.throws(() => validateRequest({ ...input, asrModel: '../other' }, context), /recognition model/);
+});
+
 test('download totals sum selected components independently of the disk-space reserve', () => {
   const base = { inferenceMode: 'api', profile: 'quality', conversationLanguage: 'ru' };
   const text = estimateInstallStorage(base);

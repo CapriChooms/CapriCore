@@ -14,7 +14,9 @@ function Publish-CapriEvent($Event) {
     $Event.timestamp=[DateTime]::UtcNow.ToString('o')
     [IO.File]::AppendAllText($EventsFile,($Event|ConvertTo-Json -Compress -Depth 8)+[Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
 }
+$savedCompilerLibraryPath=$env:LIB
 try {
+    $env:LIB=$null
     if($SessionDirectory){
         . (Join-Path $PSScriptRoot 'sessions.ps1')
         $SessionDirectory=[IO.Path]::GetFullPath($SessionDirectory)
@@ -197,6 +199,7 @@ try {
         message=$_.Exception.Message}
     exit 1
 } finally {
+    $env:LIB=$savedCompilerLibraryPath
     if($sessionGuard){$sessionGuard.Dispose();Write-CapriJson (Join-Path $SessionDirectory 'worker.done.json') @{exitCode=$workerExit;endedAt=[DateTime]::UtcNow.ToString('o')}}
     if($installLease){Remove-CapriInstallLease $installLease.directory $installLease.owner}
 }

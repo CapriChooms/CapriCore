@@ -1,0 +1,70 @@
+{
+  "windows-cuda": {
+    "3.11": {
+      "url": "https://download-r2.pytorch.org/whl/cu128/torchaudio-2.7.1%2Bcu128-cp311-cp311-win_amd64.whl",
+      "bytes": 4660477,
+      "sha256": "37a42de8c0f601dc0bc7dcccc4049644ef5adcf45920dd5813c339121e5b5a8c"
+    },
+    "3.12": {
+      "url": "https://download-r2.pytorch.org/whl/cu128/torchaudio-2.7.1%2Bcu128-cp312-cp312-win_amd64.whl",
+      "bytes": 4655660,
+      "sha256": "4586e3106701b06a4f9377f5c1da9e1d8555e16bd58fd7d810aa3f6cf50bd713"
+    },
+    "3.13": {
+      "url": "https://download-r2.pytorch.org/whl/cu128/torchaudio-2.7.1%2Bcu128-cp313-cp313-win_amd64.whl",
+      "bytes": 4655874,
+      "sha256": "170ca262fad47188ce35010fd34d5b3661c46a2c053383fd72ef653f713329ce"
+    }
+  },
+  "windows-cpu": {
+    "3.11": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp311-cp311-win_amd64.whl",
+      "bytes": 2484808,
+      "sha256": "c6b82f209797d0b6e46c33a76facb39987141c453f85d9d0fa849363d47c2f42"
+    },
+    "3.12": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp312-cp312-win_amd64.whl",
+      "bytes": 2480099,
+      "sha256": "a71ef774991658188721f53ebf05c8858b2baf0abb17b65bf447b294f3e63e2e"
+    },
+    "3.13": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp313-cp313-win_amd64.whl",
+      "bytes": 2480338,
+      "sha256": "6d4855a0d40d700b6a20b5d2691cfc9ea2296419e3ab0442ee2a1e8d0b73242a"
+    }
+  },
+  "linux-cpu": {
+    "3.11": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl",
+      "bytes": 1796697,
+      "sha256": "79b75d9f8dadad5da128fd6677fe717669ce580c0d54c8407792854ac8b97349"
+    },
+    "3.12": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "bytes": 1796388,
+      "sha256": "65bf843345ae05629b7f71609bab0808004dabfce6cf48ea508a5d4f5419ca74"
+    },
+    "3.13": {
+      "url": "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.7.1%2Bcpu-cp313-cp313-manylinux_2_28_x86_64.whl",
+      "bytes": 1796615,
+      "sha256": "e169a2b62e55342f2f30e17640054707c8e339045a1ccc2db33517e9debb2767"
+    }
+  },
+  "macos-cpu": {
+    "3.11": {
+      "url": "https://files.pythonhosted.org/packages/85/a2/52e6760d352584ae1ab139d97647bdc51d1eb7d480b688fe69c72616c956/torchaudio-2.7.1-cp311-cp311-macosx_11_0_arm64.whl",
+      "bytes": 1849254,
+      "sha256": "d5a62f88c629035913f506df03f710c48fc8bb9637191933f27c67088d5ca136"
+    },
+    "3.12": {
+      "url": "https://files.pythonhosted.org/packages/0b/d1/eb8bc3b3502dddb1b789567b7b19668b1d32817266887b9f381494cfe463/torchaudio-2.7.1-cp312-cp312-macosx_11_0_arm64.whl",
+      "bytes": 1846897,
+      "sha256": "9306dcfc4586cebd7647a93fe9a448e791c4f83934da616b9433b75597a1f978"
+    },
+    "3.13": {
+      "url": "https://files.pythonhosted.org/packages/b6/ee/6e308868b9467e1b51da9d781cb73dd5aadca7c8b6256f88ce5d18a7fb77/torchaudio-2.7.1-cp313-cp313-macosx_11_0_arm64.whl",
+      "bytes": 1847208,
+      "sha256": "e5f0599a507f4683546878ed9667e1b32d7ca3c8a957e4c15c6b302378ef4dee"
+    }
+  }
+}

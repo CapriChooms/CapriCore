@@ -57,12 +57,13 @@ function child(file, args) {
 const kill = (value) => {
   if (value?.exitCode === null) value.kill();
 };
-const ps = (args) =>
+const ps = (args, env = process.env) =>
   spawnSync('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', ...args], {
     cwd: root,
     encoding: 'utf8',
     windowsHide: true,
     timeout: 45000,
+    env,
   });
 
 function launcherHarness(fixture) {
@@ -114,6 +115,31 @@ test(
     assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   },
 );
+
+test('Windows Setup isolates its compiler from a stale inherited LIB', { skip: !windows }, () => {
+  const fixture = folder();
+  const env = { ...process.env, LIB: path.join(fixture, 'missing wxWidgets', 'lib') };
+  const launcher = spawnSync(launcherHarness(fixture), ['compiler-environment', fixture], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 8000,
+    env,
+  });
+  assert.equal(launcher.status, 0, launcher.error?.message ?? launcher.stdout + launcher.stderr);
+
+  const wizard = ps(
+    [
+      '-Command',
+      `$ErrorActionPreference = 'Stop'
+       $originalLibrary = $env:LIB
+       & './packages/installer/windows/wizard.ps1' -VerificationDirectory $env:CAPRI_LIB_TEST_OUTPUT -VerificationLanguages en -VerificationDpi 96
+       if ($env:LIB -cne $originalLibrary) { throw 'The wizard changed the caller compiler environment.' }`,
+    ],
+    { ...env, CAPRI_LIB_TEST_OUTPUT: fixture },
+  );
+  assert.equal(wizard.status, 0, wizard.error?.message ?? wizard.stdout + wizard.stderr);
+  assert.ok(existsSync(path.join(fixture, 'en-interface.png')));
+});
 
 test(
   'launcher removes extracted setup files only after the last launcher and active session release them',

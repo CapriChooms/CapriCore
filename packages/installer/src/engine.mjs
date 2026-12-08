@@ -35,6 +35,7 @@ import { fetchArtifact, fileHash } from './download.mjs';
 import { bundledUvArchive } from './uv-runtime.mjs';
 import { runCommand } from './commands.mjs';
 import { installNpmDependencies } from './npm-install.mjs';
+import { cohereAsrModel, installCohereAsr, writeAsrModel } from './asr-models.mjs';
 import { replaceSourceFile } from './replace-source-file.mjs';
 import {
   readJson,
@@ -833,6 +834,27 @@ export async function install(
                 : 'setup-multilingual-asr.ps1'),
           plan.speechPackages.asr ? ['-ReusePackages'] : [],
         );
+        if (cohereAsrModel(plan.asrModel)) {
+          await waitWhilePaused(pauseFile, { signal, emit });
+          await installCohereAsr(plan.asrModel, {
+            root,
+            signal,
+            env,
+            execute,
+            hardware: () => hardware,
+            emit: ({ message, progress, recognitionStage }) => {
+              if (message) emit({ type: 'log', step: 'recognition', message });
+              if (progress)
+                emit({ type: 'download', step: 'recognition',
+                  file: recognitionStage === 'runtime-download' ? 'PyTorch' : plan.asrModel,
+                  ...progress,
+                  stageFraction: recognitionStage === 'runtime-download'
+                    ? 0.35 * progress.received / progress.total
+                    : 0.35 + 0.65 * progress.received / progress.total,
+                });
+            },
+          });
+        }
       });
     if (plan.router)
       await step('router', async () => {
@@ -988,6 +1010,7 @@ export async function install(
     if (nextTag) identity.releaseTag = nextTag;
     writeJsonAtomic(identityFile(root), identity);
     await step('finalize', async () => {
+      if (plan.asrModel) writeAsrModel(root, plan.asrModel);
       const languageFile = path.join(root, 'data/desktop/languages.json');
       noLinks(languageFile);
       const savedLanguages = existsSync(languageFile) ? readJson(languageFile) : null;

@@ -294,6 +294,9 @@ test(
         voicePack: true,
       },
       { ...base, inferenceMode: 'api', recognition: true },
+      { ...base, inferenceMode: 'api', recognition: true, asrModel: 'cohere-transcribe-2.0' },
+      { ...base, recognition: true, asrModel: 'cohere-transcribe-2.0-nano', conversationLanguage: 'ru' },
+      { ...base, recognition: false, asrModel: 'cohere-transcribe-2.0-nano' },
       {
         ...base,
         inferenceMode: 'api',

@@ -199,6 +199,19 @@ import { UpdateService } from './update-service.mjs';
 import { GitHubAccess, githubTokenUrl, credentialStorage } from './github-access.mjs';
 import { installSpeechComponents } from '../../packages/installer/src/speech-components.mjs';
 import { SpeechInstallService } from './speech-install-service.mjs';
+import {
+  asrModelSupports,
+  cohereAsrInstalled,
+  cohereAsrModel,
+  cohereAsrModels,
+  cohereAsrStorage,
+  cohereAsrSupported,
+  DEFAULT_ASR_MODEL,
+  PARAKEET_ASR_MODEL,
+  readAsrModel,
+  validAsrModel,
+  writeAsrModel,
+} from '../../packages/installer/src/asr-models.mjs';
 import { ModelService } from './model-service.mjs';
 import {
   HuggingFaceHub,
@@ -600,23 +613,22 @@ async function initializeDesktop() {
   if (existsSync(johnnyCatalogFile)) {
     const entry = JSON.parse(readFileSync(johnnyCatalogFile, 'utf8'));
     const sourceRevision = entry.revisions[0].revision;
-    entry.revisions = entry.revisions.filter(
+    const availableRevisions = entry.revisions.filter(
       ({ revision, artifact }) =>
         (hasJohnnySource && revision === sourceRevision) ||
         findLocalArchive(artifact.file) ||
         existsSync(path.join(characterRoot, 'Characters/Johnny/revisions', revision, 'pack.json')),
     );
-    if (entry.revisions.length) {
+    if (availableRevisions.length) {
+      entry.revisions = availableRevisions;
       johnnyArchive = findLocalArchive(entry.revisions[0].artifact.file);
-      entry.voices = entry.voices.filter(
-        ({ id, revision, artifact }) =>
-          findLocalArchive(artifact.file) ||
-          existsSync(
-            path.join(characterRoot, 'Characters/Johnny/Voices', id, revision, 'pack.json'),
-          ),
-      );
-      localCatalog.characters.push(entry);
     }
+    entry.voices = entry.voices.filter(
+      ({ id, revision, artifact }) =>
+        findLocalArchive(artifact.file) ||
+        existsSync(path.join(characterRoot, 'Characters/Johnny/Voices', id, revision, 'pack.json')),
+    );
+    localCatalog.characters.push(entry);
   }
   const characterStore = openCharacterStore(characterRoot, {
     catalog: localCatalog,
@@ -674,6 +686,18 @@ async function initializeDesktop() {
     localArchive(target) {
       const { artifact } = characterTarget(localCatalog, target);
       return findLocalArchive(artifact.file);
+    },
+    hasLocalSource: ({ characterId }) => characterId === 'johnny' && hasJohnnySource,
+    async pickLocalArchive(filename) {
+      const owner = settingsHost?.window;
+      if (!owner || owner.isDestroyed()) return null;
+      const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
+        title: uiText('Choose a local character package', languages.value.interface),
+        defaultPath: path.join(app.getPath('downloads'), filename),
+        properties: ['openFile', 'dontAddToRecent'],
+        filters: [{ name: 'TAR.GZ', extensions: ['gz'] }],
+      });
+      return canceled ? null : filePaths[0];
     },
     notify(event) {
       emit(event);
@@ -1347,7 +1371,10 @@ async function initializeDesktop() {
   const speechInstaller = new SpeechInstallService({
     root: verification ? verificationFolder : root,
     node: nodePath,
-    emit,
+    emit: (event) => {
+      emit(event);
+      if (event.selection?.recognitionModel) publishAsrModels();
+    },
     install: (selection, options) =>
       installSpeechComponents(selection, {
         ...options,
@@ -1358,6 +1385,7 @@ async function initializeDesktop() {
         microphone.stop();
         microphone.worker.close();
       }
+      if (selection.recognitionModel) return;
       voiceStartController?.abort();
       voice.close();
       voice.setReady(false);
@@ -1365,7 +1393,11 @@ async function initializeDesktop() {
       signal.throwIfAborted();
       if (!verification) await stopManaged('companion-voice');
     },
-    ready: async () => {
+    ready: async (selection) => {
+      if (selection.recognitionModel) {
+        useAsrModel(selection.recognitionModel);
+        return;
+      }
       refreshVoiceAvailability();
       if (profile.characterId === 'johnny' && voiceAvailable)
         voice.setLanguage(resolveLanguages(languages.value).speech);
@@ -1632,6 +1664,7 @@ async function initializeDesktop() {
       userTools.publicFile,
       path.join(root, '.runtime/native-helpers'),
       path.join(root, '.runtime/tool-runs'),
+      ...(userTools.runRoot ? [userTools.runRoot] : []),
     ],
     applicationRoot: verification ? verificationFolder : root,
     computerScopes: () => fullComputerAccess.scopes(),
@@ -2222,19 +2255,106 @@ async function initializeDesktop() {
     asrConfig.wakeWord = { ...asrConfig.wakeWord, enabled: false };
   asrConfig.language = resolveLanguages(languages.value).recognition;
   const asrAllowed = !verification || process.env.CAPRI_DESKTOP_VERIFICATION_ASR === '1';
-  const recognitionInstalled = (language) => {
+  let asrModelId = verification ? DEFAULT_ASR_MODEL : readAsrModel(root);
+  const baselineRecognitionInstalled = (language) => {
     if (verification && ['0', '1'].includes(process.env.CAPRI_DESKTOP_VERIFICATION_MOCK_PACKS))
       return process.env.CAPRI_DESKTOP_VERIFICATION_MOCK_PACKS === '1' && language !== 'off';
     return recognitionModelsInstalled(root, language, asrConfig);
   };
-  const recognitionAvailability = () =>
-    Object.fromEntries(
+  const optionalAsrReady = (id) => !verification && cohereAsrInstalled(root, id) &&
+    baselineRecognitionInstalled('en');
+  const effectiveAsrModel = (language, optionalReady = optionalAsrReady(asrModelId)) => {
+    if (!asrModelSupports(asrModelId, language)) return DEFAULT_ASR_MODEL;
+    return cohereAsrModel(asrModelId) && !optionalReady ? DEFAULT_ASR_MODEL : asrModelId;
+  };
+  const recognitionInstalled = (language, optionalReady) =>
+    Boolean(cohereAsrModel(effectiveAsrModel(language, optionalReady))) ||
+    baselineRecognitionInstalled(language);
+  const recognitionAvailability = () => {
+    const optionalReady = optionalAsrReady(asrModelId);
+    return Object.fromEntries(
       [...LANGUAGE_PACKS.map((p) => p.id), 'auto', 'auto-europe'].map((id) => [
         id,
-        recognitionInstalled(id),
+        recognitionInstalled(id, optionalReady),
       ]),
     );
+  };
   let asrInstalled = recognitionInstalled(asrConfig.language);
+  function asrModelsSnapshot() {
+    const language = asrConfig.language;
+    const baseId = language === 'off'
+      ? 'off'
+      : language === 'en'
+        ? PARAKEET_ASR_MODEL
+        : language === 'auto-europe' || LANGUAGE_PACKS.find(({ id }) => id === language)?.recognizer === 'parakeet-v3'
+          ? 'parakeet-tdt-0.6b-v3'
+          : 'whisper-large-v3-turbo';
+    const model = effectiveAsrModel(language);
+    const active = model === DEFAULT_ASR_MODEL ? baseId : model;
+    const names = {
+      off: 'Off',
+      [PARAKEET_ASR_MODEL]: 'Parakeet TDT 0.6B v2',
+      'parakeet-tdt-0.6b-v3': 'Parakeet TDT 0.6B v3',
+      'whisper-large-v3-turbo': 'Whisper large-v3-turbo',
+    };
+    const { phase, selection, stage, recognitionStage, currentFile, progress, error } = speechInstaller.snapshot();
+    const installingId = selection?.recognitionModel;
+    const baseInstalled = baselineRecognitionInstalled('en');
+    return {
+      selected: asrModelId,
+      active,
+      activeName: cohereAsrModel(active)?.name ?? names[active],
+      language,
+      models: [
+        { id: DEFAULT_ASR_MODEL, name: 'Automatic', installed: true, compatible: language !== 'off', installable: false, bytes: 0 },
+        { id: PARAKEET_ASR_MODEL, name: names[PARAKEET_ASR_MODEL], installed: baseInstalled,
+          compatible: asrModelSupports(PARAKEET_ASR_MODEL, language),
+          installable: !verification && process.platform === 'win32', bytes: 0 },
+        ...cohereAsrModels.map(({ id, name }) => ({
+          id, name, installed: baseInstalled && !verification && cohereAsrInstalled(root, id),
+          compatible: asrModelSupports(id, language),
+          installable: !verification && cohereAsrSupported(root) && (baseInstalled || process.platform === 'win32'),
+          bytes: cohereAsrStorage(root, id).downloadBytes,
+        })),
+      ],
+      operation: installingId && phase !== 'idle' ? {
+        id: installingId,
+        phase: phase === 'interrupted' ? 'error' : phase,
+        stage,
+        recognitionStage,
+        currentFile,
+        progress,
+        received: progress?.received ?? 0,
+        total: progress?.total ?? 0,
+        error,
+      } : null,
+    };
+  }
+  function publishAsrModels() {
+    emit({ type: 'asr-models.status', settings: asrModelsSnapshot() });
+  }
+  function refreshAsrWorker() {
+    const effective = effectiveAsrModel(asrConfig.language);
+    if (microphone.worker.language !== asrConfig.language || microphone.worker.modelId !== effective) {
+      microphone.stop();
+      microphone.worker.close();
+      microphone.worker.language = asrConfig.language;
+      microphone.worker.modelId = effective;
+    }
+    asrInstalled = recognitionInstalled(asrConfig.language);
+    microphone.publish({ available: asrAllowed && asrInstalled });
+  }
+  function useAsrModel(id) {
+    if (!verification) writeAsrModel(root, id);
+    asrModelId = id;
+    refreshAsrWorker();
+    emit({
+      type: 'speech-components',
+      speechAvailability: Object.fromEntries(LANGUAGE_PACKS.map((p) => [p.id, speechInstalled(p.id)])),
+      recognitionAvailability: recognitionAvailability(),
+    });
+    publishAsrModels();
+  }
   let currentChatTask = null,
     visualTurn = null;
   let visualResponse = { active: false, lastFailure: null };
@@ -2643,6 +2763,7 @@ async function initializeDesktop() {
     worker: new ASRWorker({
       root,
       language: asrConfig.language,
+      modelId: effectiveAsrModel(asrConfig.language),
       deferModel: true,
       unloadIdle: modelIdlePolicy.unloadIdle,
       idleSeconds: modelIdleSeconds(),
@@ -10413,6 +10534,28 @@ async function initializeDesktop() {
     );
     handle('capri:speech-install-status', () => speechInstaller.snapshot());
     handle('capri:speech-install-cancel', () => speechInstaller.cancel());
+    handle('capri:asr-models', (_value, { role }) => {
+      if (role !== 'settings') throw new Error('Settings frame required');
+      return asrModelsSnapshot();
+    });
+    handle('capri:asr-model-set', (id, { role }) => {
+      if (role !== 'settings' || sessionLocked) throw new Error('Settings frame required');
+      if (!validAsrModel(id)) throw new Error('Choose a supported recognition model.');
+      if (shuttingDown || updates.busy() || speechInstaller.busy() || models.busy() ||
+          voiceTraining.busy() || voiceCatalog.busy() || huggingface.busy())
+        throw new Error('Wait for the current reply or operation to finish.');
+      const state = asrModelsSnapshot().models.find((model) => model.id === id);
+      if (state.installed) useAsrModel(id);
+      else if (state.installable)
+        speechInstaller.start({ speech: 'off', recognition: 'en', recognitionModel: id });
+      else throw new Error('This recognition model cannot be installed on this device.');
+      return asrModelsSnapshot();
+    });
+    handle('capri:asr-model-install-cancel', (_value, { role }) => {
+      if (role !== 'settings') throw new Error('Settings frame required');
+      if (speechInstaller.snapshot().selection?.recognitionModel) speechInstaller.cancel();
+      return asrModelsSnapshot();
+    });
     handle('capri:speech-install', (selection) => {
       if (verification) throw new Error('Speech downloads are disabled in desktop verification.');
       if (
@@ -11145,12 +11288,9 @@ async function initializeDesktop() {
       refreshVoiceAvailability();
       if (window?.isVisible()) showDesktopTeleportMenu();
       if (language !== asrConfig.language) {
-        microphone.stop();
-        microphone.worker.close();
-        microphone.worker.language = language;
         asrConfig.language = language;
-        asrInstalled = recognitionInstalled(language);
-        microphone.publish({ available: asrAllowed && asrInstalled });
+        refreshAsrWorker();
+        publishAsrModels();
       }
       if (resolved.speech !== oldSpeech || (!voice.ready && voice.enabled)) {
         voice.setLanguage(voiceAvailable ? resolved.speech : 'off');

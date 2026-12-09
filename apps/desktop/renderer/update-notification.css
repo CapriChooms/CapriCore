@@ -179,3 +179,10 @@
     transition: none;
   }
 }
+
+@media (max-height: 360px) {
+  body[data-window-layout='horizontal'] .update-notification {
+    padding-block: 6px;
+    row-gap: 4px;
+  }
+}

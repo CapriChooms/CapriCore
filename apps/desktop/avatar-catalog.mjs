@@ -12,6 +12,7 @@ export const AVATAR_REPAIR_MESSAGE =
   'Capri artwork is missing or damaged. Run Capri Setup again and select this installation folder to restore the avatar. Your history and settings will be preserved.';
 export const AVATAR_SOURCE_REPAIR_MESSAGE =
   'The setup source is incomplete or damaged: Capri artwork is missing or damaged. Download CapriSetup from the GitHub Releases page, or extract a complete source archive with the Capri artwork manifests and PNG files. Your existing installation data is preserved.';
+const CHARACTER_ART_REPAIR_MESSAGE = 'Character artwork is unavailable. Open Characters to repair it.';
 
 /** The release artwork is a required component, independent of voice/model options. */
 export function requireCapriAvatar(root, { source = false, spriteUrl } = {}) {
@@ -34,9 +35,10 @@ export function requireCapriAvatar(root, { source = false, spriteUrl } = {}) {
 
 /** Start a validated pack or the small text-only portrait. Pack files never
  * fall through to another character's artist assets when a revision is damaged. */
-export function loadCharacterAvatar(active, resourceRoot) {
+export function loadCharacterAvatar(active, resourceRoot, { failure: startupFailure } = {}) {
   const fallback = (failure) => {
     const catalog = loadAvatarCatalog(path.join(resourceRoot, FALLBACK_AVATAR_CATALOG));
+    const reason = failure?.cause?.code ?? failure?.code;
     return {
       catalog,
       characterId: null,
@@ -48,12 +50,18 @@ export function loadCharacterAvatar(active, resourceRoot) {
         manifest: FALLBACK_AVATAR_CATALOG,
         animated: catalog.animated,
         frames: catalog.frames.length,
-        ...(failure ? { failure: { code: 'INVALID_CHARACTER_ART', message: failure.message } } : {}),
+        ...(failure && {
+          failure: {
+            code: 'INVALID_CHARACTER_ART',
+            message: CHARACTER_ART_REPAIR_MESSAGE,
+            ...(typeof reason === 'string' && /^[A-Z][A-Z_0-9]{1,63}$/.test(reason) && { reason }),
+          },
+        }),
       },
-      warning: failure ? 'Character artwork is unavailable. Open Characters to repair it.' : null,
+      warning: failure ? CHARACTER_ART_REPAIR_MESSAGE : null,
     };
   };
-  if (!active) return fallback();
+  if (!active) return fallback(startupFailure);
   const { characterId, revision: packRevision, root: artRoot, manifest } = active;
   try {
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(characterId) || !/^[a-z0-9_.-]{1,64}$/i.test(packRevision))

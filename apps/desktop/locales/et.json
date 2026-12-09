@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Võti krüpteeritakse sinu Windowsi konto jaoks. Salvestatud võtme säilitamiseks jäta väli tühjaks. Võtit ei kuvata uuesti ega lisata diagnostikaaruannetesse.",
     "This API model supports images": "See API mudel toetab pilte",
     "Provider context limit (tokens)": "Pakkuja kontekstipiir (tokenites)",
+    "Maximum output tokens": "Väljundtokenite ülempiir",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Vaikeväärtus on 2048 tokenit. Kontekstiaken ja teenusepakkuja võivad kehtestada madalama piiri.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Vali mudel, mis toetab tööriistakutseid. Ekraani kohta küsimiseks on vaja pildituge. Konteksti maht ei tohi ületada pakkuja mudelipiiri. Allalaaditud kohalikud mudelid säilivad ja nende juurde naasmine ei kustuta mälu.",
     "Save and restart": "Salvesta ja käivita uuesti",
     "Remove API key and return to local": "Eemalda API võti ja naase kohaliku mudeli juurde",

@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Anahtar Windows hesabınız için şifrelenmiştir. Kaydedilen anahtarı korumak için alanı boş bırakın. Anahtar bir daha gösterilmez veya tanı raporlarına dahil edilmez.",
     "This API model supports images": "Bu API modeli görselleri destekler",
     "Provider context limit (tokens)": "Sağlayıcı bağlam sınırı (token)",
+    "Maximum output tokens": "Azami çıktı jetonu sayısı",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Varsayılan değer 2048 jetondur. Bağlam penceresi ve sağlayıcı daha düşük bir sınır uygulayabilir.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Araç çağırma özelliğine sahip bir model seçin. Ekran soruları için görsel desteği gereklidir. Bağlam, sağlayıcının model sınırını aşmamalıdır. Yerel modeller indirilmiş olarak kalır; geri dönüldüğünde hafıza silinmez.",
     "Save and restart": "Kaydet ve yeniden başlat",
     "Remove API key and return to local": "API anahtarını kaldır ve yereli kullan",

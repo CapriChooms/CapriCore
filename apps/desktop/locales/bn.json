@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "চাবিটি আপনার Windows অ্যাকাউন্টের জন্য এনক্রিপ্ট করা হয়েছে। সংরক্ষিত চাবিটি রাখতে ক্ষেত্রটি খালি রাখুন। এটি আর কখনো দেখানো হবে না বা ডায়াগনস্টিক রিপোর্টে অন্তর্ভুক্ত করা হবে না।",
     "This API model supports images": "এই API মডেলটি ছবি সমর্থন করে",
     "Provider context limit (tokens)": "প্রদানকারী কনটেক্সট সীমা (টোকেন)",
+    "Maximum output tokens": "আউটপুট টোকেনের সর্বোচ্চ সংখ্যা",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "ডিফল্ট সীমা 2048 টোকেন। কনটেক্সট উইন্ডো ও প্রদানকারী আরও কম সীমা নির্ধারণ করতে পারে।",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "টুল কলিং সহ একটি মডেল নির্বাচন করুন। স্ক্রিন প্রশ্নের জন্য ছবি সমর্থন প্রয়োজন। কনটেক্সট প্রদানকারীর মডেল সীমার বেশি হওয়া উচিত নয়। স্থানীয় মডেলগুলো ডাউনলোড করা অবস্থায় থাকবে; আবার স্থানীয় মডেলে ফিরে আসলে স্মৃতি মুছে যাবে না।",
     "Save and restart": "সংরক্ষণ এবং পুনরায় শুরু করুন",
     "Remove API key and return to local": "API চাবি মুছে স্থানীয় মডেলে ফিরে যান",

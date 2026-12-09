@@ -72,6 +72,7 @@ import {
   setupCharacterCatalog,
 } from './character-selection.mjs';
 import { openCharacterStore } from '../../characters/src/store.mjs';
+import { hasCharacterArtSource } from '../../characters/src/sources.mjs';
 import { migrateLegacyCapri } from '../../characters/src/migrate.mjs';
 
 export async function install(
@@ -630,7 +631,8 @@ export async function install(
           file: character.file,
           sourceRoot,
           target: root,
-          ...(existsSync(path.join(sourceRoot, '.git')) && { legacyRoot: sourceRoot }),
+          ...(existsSync(path.join(sourceRoot, '.git')) &&
+            hasCharacterArtSource(sourceRoot, character.characterId) && { legacyRoot: sourceRoot }),
           signal,
           pauseFile,
           onProgress: report(character.file),

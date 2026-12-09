@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { TimeService, reminderInstant } from '../packages/runtime/src/time/service.mjs';
+import { TimeConversation } from '../apps/desktop/time-conversation.mjs';
 import { confirmedReceiptRetentionMs } from '../packages/runtime/src/operation-receipts.mjs';
 import {
   standaloneTimeRequest,
@@ -287,4 +288,32 @@ test('standalone timer parsing handles natural numeric units and does not invent
     'Напомни мне про экзамен завтра утром',
   ])
     assert.equal(standaloneTimeRequest(text), null, text);
+});
+
+test('timer chat reads the local clock in Russian and English and sets a colloquial reminder', async () => {
+  const f = fixture();
+  const service = new TimeService(f.opts);
+  try {
+    let language = 'ru';
+    const chat = new TimeConversation({ service: () => service, language: () => language });
+    const remaining = 'Сколько осталось времени по таймеру?';
+    assert.equal(chat.read(remaining), 'Нет активных таймеров.');
+    const timer = await service.execute('example', { action: 'timer', seconds: 300 });
+    assert.equal(chat.read(remaining), 'Осталось времени: 00:05:00.');
+    f.advance(1000);
+    assert.equal(chat.read('А сейчас?'), 'Осталось времени: 00:04:59.');
+    assert.match(chat.read('Покажи список активных таймеров'), /Активные таймеры:\n- .+ · 00:04:59/u);
+    language = 'en';
+    assert.equal(chat.read('How much time is left on the timer?'), 'Time remaining: 00:04:59.');
+    await service.execute('pause-example', { action: 'pause', id: timer.id });
+    assert.match(chat.read('Show me the list of active timers'), /00:04:59 · Paused/u);
+    assert.equal(chat.read('What kinds of timers are used in electronics?'), null);
+    const request = standaloneTimeRequest('Поставь напоминалку через 2 минуты: тест');
+    assert.deepEqual(request, { action: 'remind', seconds: 120, title: 'тест' });
+    const reminder = await service.execute('example-reminder', request);
+    assert.equal(reminder.object?.title ?? reminder.title, 'тест');
+    assert.doesNotMatch(chat.read('List active timers'), /тест/u);
+  } finally {
+    service.close();
+  }
 });

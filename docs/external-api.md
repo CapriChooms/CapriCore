@@ -13,6 +13,13 @@ the connection times out before HTTPS starts, check how the VPN or proxy routes
 
 Enable tool calls and images only if the selected model supports them.
 
+Set **Maximum output tokens** in an API connection to control the length of
+ordinary replies. Existing connections default to 2,048 tokens. Choose 4,096,
+8,192, or enter a custom value up to 32,768. CapriCore reserves at least half the
+configured context window for the prompt, so the effective limit is at most
+half that window. The provider can enforce a lower limit. Deep Thinking has its
+own budgets.
+
 ### KoboldCpp on the same PC
 
 In **Custom**, use KoboldCpp's loopback address with the `/v1` suffix, such as

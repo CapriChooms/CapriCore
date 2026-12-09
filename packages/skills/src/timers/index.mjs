@@ -7,7 +7,7 @@ export const timerSkill = {
     id: 'capri.timers',
     version: '1.0.0',
     apiVersion: 1,
-    requires: ['createTimeService', 'formatElapsed'],
+    requires: ['createTimeService', 'formatElapsed', 'formatClock'],
     commands: {
       start: { input: noInput, output: noInput, sources: ['host'] },
       suspend: { input: noInput, output: noInput, sources: ['host'] },
@@ -31,6 +31,7 @@ export const timerSkill = {
     const conversation = new TimeConversation({
       service: () => service,
       formatElapsed: ports.formatElapsed,
+      formatClock: ports.formatClock,
     });
     return {
       invoke(command, input, { requestId }) {

@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Naka-encrypt ang key para sa iyong Windows account. Iwang blangko ang field upang panatilihin ang naka-save na key. Hindi na ito ipapakita o isasama sa mga ulat ng diagnostics.",
     "This API model supports images": "Sinusuportahan ng modelong ito ang mga larawan",
     "Provider context limit (tokens)": "Limitasyon ng konteksto sa provider (mga token)",
+    "Maximum output tokens": "Pinakamaraming output token",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Ang default ay 2048 token. Maaaring magtakda ang context window at provider ng mas mababang limitasyon.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Pumili ng modelong kayang gumamit ng mga tool. Kailangan ang suporta sa larawan para sa mga tanong tungkol sa screen. Hindi dapat lumampas ang konteksto sa limitasyon ng modelo ng provider. Nananatili ang mga na-download na lokal na modelo. Hindi mabubura ang memorya kapag bumalik ka sa lokal na modelo.",
     "Save and restart": "I-save at i-restart",
     "Remove API key and return to local": "Alisin ang API key at bumalik sa lokal na modelo",

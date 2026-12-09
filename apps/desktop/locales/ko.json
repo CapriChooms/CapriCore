@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "키는 사용 중인 Windows 계정용으로 암호화됩니다. 저장된 키를 유지하려면 입력란을 비워 두세요. 키는 다시 표시되지 않으며 진단 보고서에도 포함되지 않습니다.",
     "This API model supports images": "이 API 모델은 이미지를 지원합니다",
     "Provider context limit (tokens)": "제공업체 컨텍스트 제한 (토큰)",
+    "Maximum output tokens": "최대 출력 토큰 수",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "기본값은 2048토큰입니다. 컨텍스트 창과 제공업체에서 더 낮은 한도를 적용할 수 있습니다.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "도구 호출이 가능한 모델을 선택하세요. 화면 질문에는 이미지 지원이 필요합니다. 컨텍스트는 제공업체 모델 제한을 초과하지 않아야 합니다. 로컬 모델은 계속 다운로드되어 있으며, 다시 전환해도 기억이 지워지지 않습니다.",
     "Save and restart": "저장 및 재시작",
     "Remove API key and return to local": "API 키 제거 및 로컬로 복귀",

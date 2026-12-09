@@ -13,6 +13,8 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { ChatService, sseData, validateInput } from '../apps/desktop/chat-service.mjs';
+import { AvatarClickReactions } from '../apps/desktop/avatar-click-reactions.mjs';
+import { CAPRI_HEADPAT_GUIDANCE, CAPRI_MUSIC_HEARTS_GUIDANCE } from '../apps/desktop/avatar-tap-dialogue.mjs';
 import { AVATAR_REPLY_INSTRUCTION, describeOwnAvatar } from '../apps/desktop/avatar-awareness.mjs';
 import { CompanionActions } from '../apps/desktop/companion-actions.mjs';
 import { createOwnerMemory } from '../apps/desktop/main/conversation-skills.mjs';
@@ -140,6 +142,50 @@ test('desktop replies see the avatar at submission through the gateway and direc
         .map(({ text }) => text),
       [first.text, next.text],
     );
+  }
+});
+
+test('Capri head pats reach the next conversational reply once without persisting the cue', async () => {
+  for (const direct of [false, true]) {
+    let characterId = 'capri', now = 0, fail = false;
+    const requests = [];
+    const reactions = new AvatarClickReactions({ character: () => characterId, now: () => now });
+    const reply = async (body) => {
+      requests.push(body);
+      return fail ? new Response(null, { status: 503 }) : response('Good to see you, choom.');
+    };
+    const service = client({
+      avatarReplyCue: () => reactions.replyCue(),
+      interfaceState: () => ({ characterId, languages: { conversation: 'en' } }),
+      ...(direct
+        ? { directLocalDialogue: reply, fetchImpl: () => assert.fail('Expected direct dialogue') }
+        : { fetchImpl: (_url, options) => reply(JSON.parse(options.body)) }),
+    });
+    const mood = (body) => direct ? body.messages[0].content : (body.capriTurnContext ?? '');
+    const send = async (text = 'Hey!') => {
+      await service.send({ id: randomUUID(), text }, () => {});
+      assert.equal(requests.at(-1).messages.at(-1).content, text);
+      return mood(requests.at(-1));
+    };
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'head' });
+    fail = true;
+    assert.ok((await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    fail = false;
+    assert.ok((await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'head' });
+    now = 20_001;
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'torso', musicHearts: true });
+    const musicMood = await send();
+    assert.ok(musicMood.includes(CAPRI_MUSIC_HEARTS_GUIDANCE));
+    assert.ok(!musicMood.includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!(await send()).includes(CAPRI_MUSIC_HEARTS_GUIDANCE));
+    characterId = 'johnny';
+    reactions.press({ part: 'head' });
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!JSON.stringify(service.store.snapshot()).includes(CAPRI_HEADPAT_GUIDANCE));
   }
 });
 

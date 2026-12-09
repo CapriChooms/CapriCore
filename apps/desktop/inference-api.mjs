@@ -12,6 +12,11 @@ import { chatGPTFastEffort, chatGPTModelCapabilities } from './chatgpt-plan-mode
 import { writeJsonAtomic } from './storage.mjs';
 import { normalizeApiKey, validApiKey as validKey, apiKeyProblem } from './renderer/api-key.mjs';
 import {
+  apiOutputTokenBudget,
+  DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+  MAX_API_OUTPUT_TOKEN_LIMIT,
+} from '../../packages/runtime/src/config/api-output-tokens.mjs';
+import {
   inferenceEndpoint,
   isLemonadeNpuEndpoint,
   isLemonadePhiEndpoint,
@@ -26,6 +31,7 @@ const DEFAULT = {
   model: '',
   vision: false,
   contextTokens: 32768,
+  outputTokenLimit: DEFAULT_API_OUTPUT_TOKEN_LIMIT,
 };
 const LEGACY_PROFILE = 'legacy';
 const MAX_PROFILES = 20;
@@ -108,10 +114,23 @@ function conversationReasoning(payload, config) {
       request.reasoning_effort = effort;
     if (config.authMode === 'chatgpt') request.reasoning = { effort };
   } else {
-    if (request.max_tokens > 2048) request.max_tokens = 2048;
-    if (request.max_completion_tokens > 2048) request.max_completion_tokens = 2048;
-    if (config.authMode === 'chatgpt')
+    if (config.authMode === 'chatgpt') {
+      if (request.max_tokens > DEFAULT_API_OUTPUT_TOKEN_LIMIT)
+        request.max_tokens = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
+      if (request.max_completion_tokens > DEFAULT_API_OUTPUT_TOKEN_LIMIT)
+        request.max_completion_tokens = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
       request.reasoning = { effort: chatGPTFastEffort(config.model) };
+    } else {
+      const limit = apiOutputTokenBudget(config);
+      for (const field of ['max_tokens', 'max_completion_tokens']) {
+        const requested = request[field];
+        if (requested === undefined) continue;
+        request[field] =
+          Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, limit) : limit;
+      }
+      if (request.max_tokens === undefined && request.max_completion_tokens === undefined)
+        request.max_tokens = limit;
+    }
   }
   return { request, selected };
 }
@@ -291,6 +310,12 @@ export function apiSettings(value = DEFAULT) {
   )
     throw new Error('Invalid API model settings.');
   if (
+    !Number.isSafeInteger(result.outputTokenLimit) ||
+    result.outputTokenLimit < 1 ||
+    result.outputTokenLimit > MAX_API_OUTPUT_TOKEN_LIMIT
+  )
+    throw new Error('Invalid API output token limit.');
+  if (
     url.href.length > 512 ||
     (url.protocol !== 'https:' && !local) ||
     url.username ||
@@ -412,7 +437,11 @@ function latestTextTurn(payload) {
   return compact.length < messages.length ? { ...payload, messages: compact } : null;
 }
 
-function lemonadeNpuRequest({ messages, stop, stream, max_tokens, temperature }, vision) {
+function lemonadeNpuRequest(
+  { messages, stop, stream, max_tokens, max_completion_tokens, temperature },
+  vision,
+) {
+  const maxTokens = max_completion_tokens ?? max_tokens;
   // Keep the RyzenAI request independent of OpenClaw SDK metadata and null
   // content/tool entries. Phi consumes strings; the Gemma user turn can carry images.
   const textMessages = messages.flatMap(({ role, content }) => {
@@ -442,8 +471,8 @@ function lemonadeNpuRequest({ messages, stop, stream, max_tokens, temperature },
   return {
     messages: textMessages,
     stream: stream === true,
-    ...(Number.isInteger(max_tokens) && max_tokens > 0
-      ? { max_tokens: Math.min(4096, max_tokens) }
+    ...(Number.isInteger(maxTokens) && maxTokens > 0
+      ? { max_tokens: Math.min(4096, maxTokens) }
       : {}),
     ...(Number.isFinite(temperature) ? { temperature } : {}),
     ...(sequences.length ? { stop: sequences } : {}),

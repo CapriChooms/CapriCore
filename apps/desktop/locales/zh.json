@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "该密钥已加密至您的 Windows 账户。保留空白以保存已存储的密钥。密钥将不再显示或包含在诊断报告中。",
     "This API model supports images": "此 API 模型支持图像",
     "Provider context limit (tokens)": "提供商上下文限制（tokens）",
+    "Maximum output tokens": "最大输出令牌数",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "默认值为 2048 个令牌。上下文窗口和提供商可能规定更低的上限。",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "选择支持工具调用的模型。屏幕问题需要图像支持。上下文不得超过提供商的模型限制。本地模型保持下载状态；切换回本地不会清除记忆。",
     "Save and restart": "保存并重启",
     "Remove API key and return to local": "移除 API 密钥并返回本地",

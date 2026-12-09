@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "यह कुंजी आपके Windows खाते के लिए एन्क्रिप्ट की गई है। बचाव की कुंजी को बनाए रखने के लिए खाली छोड़ दें। यह कभी फिर दिखाया नहीं जाता या निदान रिपोर्टों में शामिल नहीं किया जाता है।",
     "This API model supports images": "यह API मॉडल तस्वीरों का समर्थन करता है",
     "Provider context limit (tokens)": "प्रदाता संदर्भ सीमा (टोकन)",
+    "Maximum output tokens": "आउटपुट टोकन की अधिकतम संख्या",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "डिफ़ॉल्ट सीमा 2048 टोकन है। संदर्भ विंडो और प्रदाता इससे कम सीमा लागू कर सकते हैं।",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "ऐसा मॉडल चुनें जो टूल का उपयोग कर सके। स्क्रीन से जुड़े सवालों के लिए चित्रों का समर्थन ज़रूरी है। संदर्भ प्रदाता के मॉडल की सीमा से अधिक नहीं होना चाहिए। डाउनलोड किए गए स्थानीय मॉडल बने रहते हैं। वापस स्विच करने से स्मृति नहीं मिटती।",
     "Save and restart": "सहेजें और पुनः शुरू करें",
     "Remove API key and return to local": "API कुंजी हटाएं और स्थानीय वापस जाएं",

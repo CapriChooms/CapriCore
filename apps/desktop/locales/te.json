@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "ఈ కీ Windows ఖాతా కోసం ఎన్క్రిప్ట్ చేయబడింది. సేవించిన కీని నిలుపుకోవడానికి ఈ క్షేత్రాన్ని ఖాళీగా ఉంచండి. ఇది ఎప్పుడూ మళ్లీ చూపించబడదు లేదా డయాగ్నోస్టిక్ నివేదికలలో చేర్చబడదు.",
     "This API model supports images": "ఈ API మోడల్ చిత్రాలను సపోర్ట్ చేస్తుంది",
     "Provider context limit (tokens)": "అందించేదారు సందర్భ పరిమితి (టోకెన్లు)",
+    "Maximum output tokens": "అవుట్‌పుట్ టోకెన్ల గరిష్ఠ సంఖ్య",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "డిఫాల్ట్ పరిమితి 2048 టోకెన్లు. సందర్భ విండో, సేవా ప్రదాత ఇంతకంటే తక్కువ పరిమితిని విధించవచ్చు.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "సాధనాలను ఉపయోగించగల మోడల్‌ను ఎంచుకోండి. స్క్రీన్ గురించి ప్రశ్నలకు చిత్రాల మద్దతు అవసరం. సందర్భ పరిమాణం ప్రొవైడర్ మోడల్ పరిమితిని మించకూడదు. డౌన్‌లోడ్ చేసిన స్థానిక మోడల్‌లు అలాగే ఉంటాయి. తిరిగి వాటికి మారితే మెమరీ తొలగిపోదు.",
     "Save and restart": "సేవించి మళ్లీ ప్రారంభించండి",
     "Remove API key and return to local": "API కీని తొలగించి స్థానికకు తిరగండి",

@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "يتم تشفير المفتاح لحسابك Windows. اترك الحقل فارغًا للحفاظ على المفتاح المحفوظ. لن يُظهر مرة أخرى أو يُدرج في تقارير التشخيص.",
     "This API model supports images": "يدعم هذا نموذج واجهة برمجة التطبيقات الصور",
     "Provider context limit (tokens)": "حد سياق الموفر (رموز)",
+    "Maximum output tokens": "الحد الأقصى لرموز الإخراج",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "القيمة الافتراضية هي 2048 رمزًا. قد تفرض نافذة السياق ومزوّد الخدمة حدًا أقل.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "اختر نموذجًا يدعم استدعاء الأدوات. يتطلب دعم الصور لأسئلة الشاشة. يجب ألا يتجاوز السياق حد نموذج الموفر. تظل النماذج المحلية محملة؛ والعودة إليها لا تمسح الذاكرة.",
     "Save and restart": "احفظ وأعد التشغيل",
     "Remove API key and return to local": "احذف مفتاح واجهة برمجة التطبيقات والعودة إلى المحلي",

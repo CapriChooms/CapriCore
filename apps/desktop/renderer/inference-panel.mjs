@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+  MAX_API_OUTPUT_TOKEN_LIMIT,
+} from '../../../packages/runtime/src/config/api-output-tokens.mjs';
+import {
   inferenceEndpoint,
   isLemonadeNpuEndpoint,
   isLemonadePhiEndpoint,
@@ -96,6 +100,11 @@ export class InferencePanel {
       <label><input id="api-vision" type="checkbox" disabled> This API model supports images</label>
       <label for="api-context">Provider context limit (tokens)</label><input id="api-context" type="number" min="32768" max="262144" step="1024" data-untranslated disabled>
       <p class="settings-help">Image support is required for screen questions. Set the same context limit as the server. Leave tool calls off for chat-only models.</p>
+      <div id="api-output-token-setting">
+      <label for="api-output-token-limit">Maximum output tokens</label><input id="api-output-token-limit" type="number" min="1" max="${MAX_API_OUTPUT_TOKEN_LIMIT}" step="1" required list="api-output-token-presets" aria-describedby="api-output-token-help" data-untranslated disabled>
+      <datalist id="api-output-token-presets"><option value="${DEFAULT_API_OUTPUT_TOKEN_LIMIT}"></option><option value="4096"></option><option value="8192"></option></datalist>
+      <p class="settings-help" id="api-output-token-help">The default is 2048 tokens. The context window and provider may enforce a lower limit.</p>
+      </div>
       <div class="settings-actions"><button id="api-save" type="button" disabled>Save connection</button><button id="api-cancel" type="button">Cancel</button></div>
       </div></div>
       <div class="settings-card">
@@ -188,6 +197,9 @@ export class InferencePanel {
     });
     this.get('save').onclick = async () => {
       if (this.get('form').hidden || this.saving) return;
+      const outputLimit = this.get('output-token-limit');
+      const configurableOutput = this.editingProfile?.authMode !== 'chatgpt';
+      if (configurableOutput && !outputLimit.reportValidity()) return;
       const key = normalizeApiKey(this.get('key').value);
       const problem = this.keyProblem(key);
       if (problem) {
@@ -218,6 +230,7 @@ export class InferencePanel {
             vision: this.get('vision').checked,
             tools: this.get('tools').checked,
             contextTokens: Number(this.get('context').value),
+            ...(configurableOutput && { outputTokenLimit: outputLimit.valueAsNumber }),
           },
         });
         if (saved === false) return;
@@ -473,6 +486,7 @@ export class InferencePanel {
     this.get('url').value = PROVIDER_URLS.get('openrouter');
     this.get('model').value = '';
     this.get('context').value = 32768;
+    this.get('output-token-limit').value = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
     this.get('tools').checked = true;
     this.get('vision').checked = false;
     this.clear();
@@ -493,6 +507,8 @@ export class InferencePanel {
     this.get('tools').checked = profile.tools !== false;
     this.get('vision').checked = profile.vision === true;
     this.get('context').value = profile.contextTokens;
+    this.get('output-token-limit').value =
+      profile.outputTokenLimit ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT;
     this.get('form-title').textContent = this.ui.text('Edit');
     this.get('editing-name').textContent =
       profile.name || providerDisplayName(new URL(profile.baseUrl).hostname);
@@ -590,10 +606,12 @@ export class InferencePanel {
   }
   syncEnabled() {
     const enabled = !this.get('form').hidden && !this.saving;
+    const chatgpt = this.editingProfile?.authMode === 'chatgpt';
     for (const id of ['name', 'provider', 'url', 'model', 'key', 'context'])
       this.get(id).disabled = !enabled;
-    if (this.editingProfile?.authMode === 'chatgpt')
-      for (const id of ['provider', 'url', 'key']) this.get(id).disabled = true;
+    if (chatgpt) for (const id of ['provider', 'url', 'key']) this.get(id).disabled = true;
+    this.get('output-token-setting').hidden = chatgpt;
+    this.get('output-token-limit').disabled = !enabled || chatgpt;
     const model = this.get('model').value.trim();
     const endpoint = inferenceEndpoint(this.get('url').value.trim(), model);
     const textOnly = isLemonadePhiEndpoint(endpoint, model);

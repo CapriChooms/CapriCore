@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Lykillinn er dulkóðaður fyrir Windows-reikninginn þinn. Skildu reitinn eftir auðan til að halda vistaða lyklinum. Lykillinn er aldrei birtur aftur eða tekinn með í greiningarskýrslum.",
     "This API model supports images": "Þetta API-líkan styður myndir",
     "Provider context limit (tokens)": "Samhengismörk veitunnar (tókar)",
+    "Maximum output tokens": "Hámarksfjöldi úttakstókna",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Sjálfgefið gildi er 2048 tókn. Samhengisglugginn og þjónustuveitan geta sett lægri mörk.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Veldu líkan sem styður verkfæraköll. Myndastuðningur er nauðsynlegur fyrir spurningar um skjáinn. Samhengið má ekki vera stærra en mörk líkansins hjá veitunni. Sótt staðbundin líkön haldast og það að skipta aftur eyðir ekki minni.",
     "Save and restart": "Vista og endurræsa",
     "Remove API key and return to local": "Fjarlægja API-lykil og snúa aftur í staðbundið líkan",

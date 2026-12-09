@@ -160,8 +160,24 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
         parsed.exitCode <= 4294967295 && { exitCode: parsed.exitCode }),
     };
   }
+  if (parsed?.schemaVersion === 1 && parsed.event === 'tool-network-blocked') {
+    return {
+      ...record,
+      event: parsed.event,
+      ...(['FwpmEngineOpen0', 'FwpmSubLayerAdd0', 'FwpmFilterAdd0'].includes(parsed.networkOperation) &&
+        { networkOperation: parsed.networkOperation }),
+      ...(Number.isInteger(parsed.win32Code) && parsed.win32Code >= 0 && parsed.win32Code <= 0xffffffff &&
+        { win32Code: parsed.win32Code }),
+    };
+  }
   if (/^[a-z0-9-]{1,64}$/i.test(service ?? '')) record.service = service;
   if (['stdout', 'stderr'].includes(stream)) record.stream = stream;
+  if (record.service === undefined && parsed?.service === 'speech-install')
+    record.service = 'speech-install';
+  if (record.service === 'speech-install' && ['failure', 'exited'].includes(parsed?.event)) {
+    if (['preflight', 'install', 'activate'].includes(parsed.step)) record.step = parsed.step;
+    if (['recognition', 'voice', 'speech'].includes(parsed.component)) record.component = parsed.component;
+  }
   const selectedStage = stage ?? parsed?.stage;
   if (STAGES.has(selectedStage)) record.stage = selectedStage;
   record.event = EVENTS.has(parsed?.event)

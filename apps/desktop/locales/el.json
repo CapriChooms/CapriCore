@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Το κλειδί κρυπτογραφείται για τον λογαριασμό σας στα Windows. Αφήστε το πεδίο κενό για να διατηρήσετε το αποθηκευμένο κλειδί. Το κλειδί δεν εμφανίζεται ποτέ ξανά ούτε συμπεριλαμβάνεται σε διαγνωστικές αναφορές.",
     "This API model supports images": "Αυτό το μοντέλο API υποστηρίζει εικόνες",
     "Provider context limit (tokens)": "Όριο πλαισίου του παρόχου (tokens)",
+    "Maximum output tokens": "Μέγιστος αριθμός token εξόδου",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Η προεπιλογή είναι 2048 token. Το παράθυρο συμφραζομένων και ο πάροχος ενδέχεται να επιβάλλουν χαμηλότερο όριο.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Επιλέξτε ένα μοντέλο με πρόσκληση εργαλείων. Η υποστήριξη εικόνων απαιτείται για ερωτήσεις οθόνης. Το πλαίσιο δεν πρέπει να υπερβαίνει το όριο του μοντέλου του προμηθευτή. Τα τοπικά μοντέλα παραμένουν κατεβασμένα· η επιστροφή δεν διαγράφει τη μνήμη.",
     "Save and restart": "Αποθήκευση και επανεκκίνηση",
     "Remove API key and return to local": "Αφαίρεση κλειδιού API και επιστροφή στο τοπικό",

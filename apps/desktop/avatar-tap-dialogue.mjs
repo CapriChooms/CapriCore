@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+export const CAPRI_HEADPAT_GUIDANCE =
+  'You just enjoyed a gentle head pat. Let it add a touch of warmth or playful amusement to this reply. Stay on the user’s topic. Mention the pat briefly only if it fits, and respect their requested format.';
+export const CAPRI_MUSIC_HEARTS_GUIDANCE =
+  'You just reacted playfully to the user with little hearts during your music animation. Keep this reply on their topic. Let the mood show subtly if it fits without describing the animation or inventing a head pat.';
+
 const localLines = {
   en: {
     capri: [

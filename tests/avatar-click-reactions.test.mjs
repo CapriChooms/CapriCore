@@ -536,6 +536,46 @@ test('mixed sleeping taps preserve a queued wake across a briefly busy host', as
   reactions.cancel();
 });
 
+test('only an awake Capri head pat leaves a short cue and refreshes it without stacking', () => {
+  let now = 0, character = 'capri', sleeping = false;
+  const reactions = new AvatarClickReactions({
+    now: () => now,
+    character: () => character,
+    sleeping: () => sleeping,
+    generate: () => assert.fail('A single head pat must not start a model request'),
+  });
+  reactions.press({ part: 'torso' });
+  assert.equal(reactions.replyCue(), null);
+  reactions.press({ part: 'head' });
+  const old = reactions.replyCue();
+  assert.equal(typeof old.acknowledge, 'function');
+  now += 19_000;
+  reactions.press({ headpat: true });
+  old.acknowledge();
+  now += 2000;
+  reactions.cancel();
+  assert.match(reactions.replyCue().guidance, /enjoyed a gentle head pat/);
+  reactions.replyCue().acknowledge();
+  assert.equal(reactions.replyCue(), null);
+  reactions.press({ part: 'torso', musicHearts: true });
+  assert.match(reactions.replyCue().guidance, /little hearts during your music animation/);
+  reactions.press({ headpat: true });
+  now += 20_000;
+  assert.equal(reactions.replyCue(), null);
+
+  sleeping = true;
+  reactions.press({ headpat: true });
+  sleeping = false;
+  assert.equal(reactions.replyCue(), null);
+  character = 'johnny';
+  reactions.press({ headpat: true });
+  character = 'capri';
+  assert.equal(reactions.replyCue(), null);
+  reactions.press({ headpat: true });
+  reactions.clearRecent();
+  assert.equal(reactions.replyCue(), null);
+});
+
 test('reaction inference sends only a bounded, tool-free click cue and safe output', async () => {
   const calls = [];
   const signal = new AbortController().signal;
@@ -576,6 +616,8 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   );
 
   assert.equal(await generate({ ...cue, headpat: true }, { signal }), 'Эй, полегче.');
+  assert.match(calls.at(-1).body.messages[0].content, /especially enjoy gentle head pats/iu);
+  assert.doesNotMatch(calls.at(-1).body.messages[0].content, /would like some space/iu);
   assert.equal(
     calls.at(-1).body.messages[1].content,
     'Reply in Russian. The user patted your head many times in rapid succession.',
@@ -590,7 +632,7 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   assert.equal(awakened.messages.length, 2);
   assert.match(awakened.messages[0].content, /sleep|asleep/iu);
   assert.match(awakened.messages[0].content, /annoy|irritat|grump/iu);
-  assert.doesNotMatch(awakened.messages[0].content, /Favor an affectionate or playful response/iu);
+  assert.doesNotMatch(awakened.messages[0].content, /Favor an affectionate or playful response|enjoy gentle head pats/iu);
   assert.match(awakened.messages[1].content, /wok|wak|awaken/iu);
   assert.match(awakened.messages[1].content, /tap|click/iu);
 

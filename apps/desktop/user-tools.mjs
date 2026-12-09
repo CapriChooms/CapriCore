@@ -19,6 +19,8 @@ import { constants, existsSync, readFileSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { toolManifest, validateToolArguments } from './tool-manifest.mjs';
 import { writeJsonAtomic } from './storage.mjs';
+import { writePrivateBytesAtomic } from '../../packages/runtime/src/safe-file.mjs';
+import { privateLogRecord } from '../../packages/runtime/src/privacy-log.mjs';
 import { prepareNativeHelper } from './native-helper.mjs';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const idValid = (value) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(value);
@@ -703,6 +705,15 @@ export class UserTools {
             ? ' (' + result.stage + code + ')'
             : code;
           if (result?.stage === 'network') {
+            const record = privateLogRecord(JSON.stringify({
+              schemaVersion: 1, event: 'tool-network-blocked', time: new Date().toISOString(),
+              networkOperation: result.networkOperation, win32Code: result.code,
+            }));
+            try {
+              // Keep one bounded outcome even if every retry on this host fails.
+              writePrivateBytesAtomic(path.join(this.root, 'logs/user-tool-sandbox.jsonl'),
+                Buffer.from(JSON.stringify(record) + '\n'));
+            } catch {}
             reject(toolNetworkBlockError(result));
             return;
           }

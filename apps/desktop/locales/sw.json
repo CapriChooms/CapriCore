@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Amani imegawanywa kwa akaunti yako ya Windows.acha sehemu hii tupu ili kuhifadhi amani iliyohifadhiwa. Haijionekana tena au kuwemo ripoti za utafiti.",
     "This API model supports images": "Mfumo huu wa API unapendekeza picha",
     "Provider context limit (tokens)": "Kipenyo cha muktadha wa chakula (tokens)",
+    "Maximum output tokens": "Idadi ya juu ya tokeni za matokeo",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Thamani chaguomsingi ni tokeni 2048. Dirisha la muktadha na mtoa huduma wanaweza kuweka kikomo cha chini zaidi.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Chagua mfumo unaotumia vitu. Uwezo wa picha unahitajika kwa swali la skrini. Muktadha hawezi kupita kikomo cha mfumo wa chakula. Mifumo ya ndani bado imehifadhiwa; kubadilishwa nyuma hakitafuta kumbukumbu.",
     "Save and restart": "Hifadhi na kuanza tena",
     "Remove API key and return to local": "Toa amani ya API na kurudi kwenye ndani",

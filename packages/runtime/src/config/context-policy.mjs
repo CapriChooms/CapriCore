@@ -1,3 +1,5 @@
+import { DEFAULT_API_OUTPUT_TOKEN_LIMIT } from './api-output-tokens.mjs';
+
 /** Small local models need a recent tail that fits alongside tools/persona. */
 export const MIN_COMPANION_CONTEXT = 32768;
 export const EXPERIMENTAL_COMPANION_CONTEXT = 16384;
@@ -50,16 +52,23 @@ const isLoopbackApiModel = (model) =>
 export function localTurnOutputBudget(model, { agentId, thinkingLevel } = {}) {
   if (agentId !== 'capri') return undefined;
   const loopbackApi = isLoopbackApiModel(model);
-  if (!loopbackApi && (model?.provider !== 'ollama' || !localCompanionModel(model.id)))
+  const apiLimit =
+    model?.provider === 'capri-api'
+      ? positiveTokens(model.params?.capriApiOutputTokenLimit)
+      : undefined;
+  if (!loopbackApi && !apiLimit && (model?.provider !== 'ollama' || !localCompanionModel(model.id)))
     return undefined;
   const maximum = positiveTokens(model.maxTokens);
   if (!maximum) return undefined;
   const thinking = ['minimal', 'low', 'medium', 'high', 'xhigh', 'adaptive'].includes(
     thinkingLevel,
   );
-  if (loopbackApi) {
-    const requested = !thinking ? 2048 : ['minimal', 'low'].includes(thinkingLevel) ? 4096 : 8192;
-    return Math.min(requested, maximum);
+  if (loopbackApi || apiLimit) {
+    if (!thinking) return Math.min(apiLimit ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT, maximum);
+    if (!loopbackApi) return Math.min(8192, maximum);
+    const requested = ['minimal', 'low'].includes(thinkingLevel) ? 4096 : 8192;
+    const contextWindow = positiveTokens(model.contextWindow) ?? Infinity;
+    return Math.min(requested, maximum, Math.floor(contextWindow / 4));
   }
   const contextTokens = Math.min(
     positiveTokens(model.contextWindow) ?? Infinity,
@@ -76,7 +85,7 @@ export function localTurnOutputBudget(model, { agentId, thinkingLevel } = {}) {
 
 export function modelForLocalTurn(model, options) {
   const maxTokens = localTurnOutputBudget(model, options);
-  if (isLoopbackApiModel(model))
+  if (model?.provider === 'capri-api')
     return maxTokens !== undefined && maxTokens !== model.maxTokens
       ? { ...model, maxTokens }
       : model;

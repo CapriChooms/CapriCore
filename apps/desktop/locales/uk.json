@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Ключ зашифровано для вашого облікового запису Windows. Залиште поле порожнім, щоб зберегти ключ. Він ніколи не відображатиметься знову і не включатиметься до діагностичних звітів.",
     "This API model supports images": "Ця API-модель підтримує зображення",
     "Provider context limit (tokens)": "Ліміт контексту провайдера (токени)",
+    "Maximum output tokens": "Максимум токенів у відповіді",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Типове значення — 2048 токенів. Вікно контексту та обмеження постачальника можуть знизити ліміт.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Оберіть модель із викликом інструментів. Підтримка зображень необхідна для запитів екрана. Контекст не повинен перевищувати ліміт моделі провайдера. Локальні моделі залишаються завантаженими; повернення назад не видаляє пам'ять.",
     "Save and restart": "Зберегти та перезавантажити",
     "Remove API key and return to local": "Видалити API-ключ і повернутися до локального",

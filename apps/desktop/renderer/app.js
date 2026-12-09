@@ -54,6 +54,7 @@ import { HolidayDecor, HOLIDAY_MODE_LABELS, nextHolidayLightMode } from './holid
 import { SpeechPanel } from './speech-panel.mjs';
 import { dimmingFeatherRatio, validateDimming, shadeBounds } from './dimming-settings.mjs';
 import { DimmingMask } from './dimming-mask.mjs';
+import { dockScrollViewports } from './panel-frames.mjs';
 import { OverflowTicker } from './overflow-ticker.mjs';
 import { isClipCommand } from './clip-command.mjs';
 import { executableDraftIsLocal } from './computer-command.mjs';
@@ -258,7 +259,7 @@ let computerTaskLabel;
 new ButtonFeedback((button, sound) => {
   if (
     !button.matches(
-      '#settings-open, #support-author, #report-bug, #notice-report, [data-monitor-menu], [data-monitor-open]',
+      '#settings-open, #support-author, #report-bug, #notice-report, #notice-repair-character, [data-monitor-menu], [data-monitor-open]',
     ) &&
     !(button.id === 'inference-label' && button.getAttribute('aria-expanded') === 'false')
   )
@@ -306,6 +307,7 @@ let replyVisibility, subtitleController;
 let startupIntro;
 let inference;
 let noticeSource = '';
+let noticeCharacterRepair = false;
 let attachmentComposer,
   attachmentVision = false;
 const wakeFeedback = new WakeFeedback({
@@ -421,6 +423,7 @@ const inferencePicker = new InferencePicker({
   onMenuOpen: () => void interfaceSounds.play('menu-open-radial'),
 });
 document.getElementById('notice-report').onclick = () => api.openSettings('bug');
+document.getElementById('notice-repair-character').onclick = () => api.openSettings('characters');
 document.getElementById('notice-dismiss').onclick = () => notice();
 const characterGraphicsWarning = document.getElementById('character-graphics-warning');
 const characterGraphicsRestart = document.getElementById('character-graphics-restart');
@@ -2432,17 +2435,25 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
     });
 }
 
-function notice(text = '', severity = 'error') {
+function notice(text = '', severity = 'error', { repairCharacter = false } = {}) {
   noticeSource = String(text ?? '').replace(
     /^Error invoking remote method 'capri:[a-z-]+': (?:Error: )?/,
     '',
   );
   if (screenImageWarning(noticeSource)) severity = 'warning';
+  noticeCharacterRepair = repairCharacter;
   document.getElementById('notice-message').textContent = ui.text(noticeSource);
   elements.notice.dataset.severity = severity === 'warning' ? 'warning' : 'error';
   document.getElementById('notice-report').hidden = severity === 'warning';
+  document.getElementById('notice-repair-character').hidden = !noticeCharacterRepair;
   elements.notice.hidden = !noticeSource;
   scheduleRegions();
+}
+function showStartupWarning(snapshot) {
+  const repairCharacter = snapshot.characters?.entries?.some(
+    ({ id, state }) => id === snapshot.characters.active?.characterId && state === 'damaged',
+  );
+  notice(snapshot.warning, 'error', { repairCharacter });
 }
 function renderCharacterGraphicsWarning() {
   const software = !character3dEnabled;
@@ -2550,7 +2561,8 @@ function refreshInterface() {
   speechPanel.renderValue();
   refreshDimmingLabels();
   voiceEffectsPanel.refreshLocale();
-  if (noticeSource) notice(noticeSource, elements.notice.dataset.severity);
+  if (noticeSource)
+    notice(noticeSource, elements.notice.dataset.severity, { repairCharacter: noticeCharacterRepair });
   renderCharacterGraphicsWarning();
   if (microphoneClient?.state) renderMicrophoneLabel(microphoneClient.state);
   if (initiativePanel.currentStatus) initiativePanel.status(initiativePanel.currentStatus);
@@ -3825,12 +3837,12 @@ function publishRegions() {
   holidayDecor.layout(homePortrait && !modal, !replyHidden && !replyFade);
   const fitBackdrop = compact || replyHidden || windowLayout === 'horizontal';
   const viewport = { width: innerWidth, height: innerHeight };
+  const dockViewports = dockScrollViewports();
   const rectangle = (element) => {
     const rect = element.getBoundingClientRect();
-    const notifications =
-      mode === 'core' ? element.closest('.dock-notifications')?.getBoundingClientRect() : null;
     const clip =
-      element.closest('#reply-slot[data-resizing]')?.getBoundingClientRect() ?? notifications;
+      element.closest('#reply-slot[data-resizing]')?.getBoundingClientRect() ??
+      dockViewports.find((viewport) => viewport.element.contains(element))?.bounds;
     const x = Math.max(rect.left, clip?.left ?? rect.left);
     const y = Math.max(rect.top, clip?.top ?? rect.top);
     return {
@@ -4234,7 +4246,7 @@ for (const element of document.querySelectorAll(
 ))
   if (element !== elements['sprite-region']) regionObserver.observe(element);
 for (const scroller of document.querySelectorAll(
-  '.dock-notifications, #process-graphs-hud, #memory-hud',
+  '.dock-notifications, .dock-telemetry, #process-graphs-hud, #memory-hud',
 ))
   scroller.addEventListener('scroll', scheduleRegions, { passive: true });
 document.getElementById('clip-open').addEventListener('click', () => {
@@ -4566,7 +4578,7 @@ async function activateCharacterScene(epoch, attempt) {
     elements.sprite.dataset.expression = selected.expression;
     updateSleepBreathing();
     showCharacterConversation(snapshot.messages);
-    notice(snapshot.warning);
+    showStartupWarning(snapshot);
     catalogReady = true;
     if (!(await showAvatar(snapshot.avatar))) throw Error('The first frame could not be committed.');
     ready = true;
@@ -4663,7 +4675,7 @@ try {
   );
   queuedSelection = null;
   showCharacterConversation(snapshot.messages);
-  if (snapshot.warning) notice(snapshot.warning);
+  if (snapshot.warning) showStartupWarning(snapshot);
   ready = true;
   // Core readiness can arrive before avatar decoding and restored preferences.
   // Expose completion of renderer initialization independently of backend phase.

@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "המפתח מוצפן לחשבון ה-Windows שלך. השאר את השדה ריק כדי לשמור את המפתח השמור. הוא לעולם לא יוצג שוב או יכלול בדוחות אבחון.",
     "This API model supports images": "מודל API זה תומך בתמונות",
     "Provider context limit (tokens)": "גבול הקשר של הספק (טוקנים)",
+    "Maximum output tokens": "מספר מרבי של טוקני פלט",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "ברירת המחדל היא 2048 טוקנים. חלון ההקשר והספק עשויים להחיל מגבלה נמוכה יותר.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "בחר מודל עם קריאת כלים. תמיכה בתמונות נדרשת לשאלות מסך. הקשר לא יעלה על הגבול של מודל הספק. מודלים מקומיים נשארים מטענים; החזרה אליהם לא מחקה זיכרון.",
     "Save and restart": "שמור והפעל מחדש",
     "Remove API key and return to local": "הסר מפתח API וחזור למקומי",

@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "La clau s'ofega per al teu compte Windows. Deixa el camp buit per mantenir la clau guardada. Mai es mostra de nou ni s'inclou en els informes de diagnòstic.",
     "This API model supports images": "Aquest model d'API suporta imatges",
     "Provider context limit (tokens)": "Límit de context del proveïdor (tokens)",
+    "Maximum output tokens": "Màxim de tokens de sortida",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "El valor predeterminat és de 2048 tokens. La finestra de context i el proveïdor poden imposar un límit més baix.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Tria un model amb crides a eines. El suport d'imatges és necessari per a preguntes de pantalla. El context no ha de superar el límit del model del proveïdor. Els models locals romanen descarregats; canviar de nou no esborra la memòria.",
     "Save and restart": "Guarda i reinicia",
     "Remove API key and return to local": "Elimina la clau API i torna al local",

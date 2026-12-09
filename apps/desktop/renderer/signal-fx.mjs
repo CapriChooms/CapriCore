@@ -1,5 +1,5 @@
 import { SIGNAL_STATES, signalRandom, interfaceFloat } from './presence-model.mjs';
-import { PanelFrames, panelPath } from './panel-frames.mjs';
+import { PanelFrames, dockScrollViewports, panelPath } from './panel-frames.mjs';
 import { CRTScreen } from './crt-screen.mjs';
 import { GlitchSchedule } from './glitch-settings.mjs';
 import { validateMotionSettings, floatLimits } from './motion-settings.mjs';
@@ -435,6 +435,7 @@ export class SignalFX {
       (node) => !node.hidden,
     );
     const cover = popup?.getBoundingClientRect();
+    const dockViewports = dockScrollViewports();
     for (const host of document.querySelectorAll('[data-panel-cut]')) {
       if (detached && this.frame.contains(host)) continue;
       if (!host.getClientRects().length || getComputedStyle(host).visibility === 'hidden') continue;
@@ -451,11 +452,10 @@ export class SignalFX {
       )
         continue;
       ctx.save();
-      const notifications =
-        document.body.dataset.presence === 'core' ? host.closest('.dock-notifications') : null;
-      const clipping = host.closest('#reply-slot[data-resizing]') ?? notifications;
-      if (clipping) {
-        const clip = clipping.getBoundingClientRect();
+      const clip =
+        host.closest('#reply-slot[data-resizing]')?.getBoundingClientRect() ??
+        dockViewports.find((viewport) => viewport.element.contains(host))?.bounds;
+      if (clip) {
         ctx.beginPath();
         ctx.rect(clip.x, clip.y, clip.width, clip.height);
         ctx.clip();

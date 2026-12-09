@@ -399,6 +399,7 @@ export class ChatService {
     avatarSprites = [],
     defaultAvatarId = 'neutral',
     interfaceState = () => ({}),
+    avatarReplyCue = () => null,
     externalInference = false,
     freshContext = () => false,
     resetContext = null,
@@ -447,6 +448,7 @@ export class ChatService {
       avatarSprites,
       defaultAvatarId,
       interfaceState,
+      avatarReplyCue,
       externalInference,
       freshContext,
       resetContext,
@@ -697,6 +699,7 @@ export class ChatService {
   async sendTurn(value, emit) {
     const input = validateInput(value);
     const state = this.interfaceState();
+    const avatarCue = !input.mode && state.characterId === 'capri' ? this.avatarReplyCue() : null;
     const accessRequest = computerModeRequest(input.text, state);
     const executableLaunch = input.mode !== 'coding' && ownerExecutableLaunch(input.text);
     const explicitComputerRequest =
@@ -1770,6 +1773,19 @@ export class ChatService {
               ? this.directLocalDialogue
               : null));
       const gatewayToolScope = !tools || dialogueOnly ? 'dialogue' : domain;
+      const avatarMood =
+        avatarCue &&
+          (!domain || domain === 'conversation') &&
+          !localToolTurn &&
+          !memoryLookup &&
+          !explicitComputerRequest &&
+          !this.active.selectComputerTask &&
+          !desktopToolRequired &&
+          !screenRead &&
+          !codeReview &&
+          !webConversation
+          ? avatarCue.guidance
+          : '';
       // The decision to keep action tools can change after the reasoning prelude.
       // OpenClaw only accepts non-off one-shot reasoning on dialogue/conversation.
       const useConversationReasoning =
@@ -1888,7 +1904,8 @@ export class ChatService {
                 })) +
             observation +
             fitReferenceContext(referenceContext, 1800).join('') +
-            webContext;
+            webContext +
+            (avatarMood ? '\n\n' + avatarMood : '');
       const casual = smallTalk || localOpinion;
       if (
         casual &&
@@ -1916,6 +1933,7 @@ export class ChatService {
             languages: interfaceState.languages,
             lexiconInstruction: lexicon.instruction,
             avatarSelf,
+            avatarMood,
             standalone: Boolean(directSmallTalk),
             briefReply: briefLocalDialogue,
             casual,
@@ -2197,6 +2215,7 @@ export class ChatService {
                     `Speak as ${interfaceState.characterName ?? 'the active character'}.`,
                     'Reply to the user in one short, visible sentence. Output the spoken reply only.',
                     conversationInstruction(interfaceState.languages, { compact: true }),
+                    ...(avatarMood ? [avatarMood] : []),
                   ].join('\n'),
                 },
                 directPayload.messages.at(-1),
@@ -2212,6 +2231,7 @@ export class ChatService {
               languages: interfaceState.languages,
               lexiconInstruction: lexicon.instruction,
               avatarSelf,
+              avatarMood,
               observation,
               referenceContext: referenceContext.filter((value) => value !== userToolContext),
               screenIdentity,
@@ -2287,6 +2307,7 @@ export class ChatService {
       assistant.status = 'complete';
       if (directDialogue && !this.npuDialogue) assistant.localDialogue = true;
       await this.store.put(assistant);
+      if (avatarMood && !sawToolCall && !seenTools.size) avatarCue.acknowledge();
       if (this.npuDialogue && this.commitNpuDialogue)
         void this.commitNpuDialogue(user, assistant).catch(() => {});
       emit({ type: 'turn.completed', turnId: input.id, assistant, warning: this.store.warning });

@@ -14,7 +14,7 @@ const surfaces = [
 ].join(', ');
 // Scrolling a rail must not cast shade behind controls clipped by its viewport.
 const scrollSurfaces =
-  '.dock-notifications, #reply-slot[data-resizing], .skills-toolbar, #process-graphs-hud, #memory-hud';
+  '.dock-notifications, .dock-telemetry, #reply-slot[data-resizing], .skills-toolbar, #process-graphs-hud, #memory-hud';
 const snap = (value) => Math.round(value * 64) / 64;
 
 export function featherForSurface(softness, { width, height }) {

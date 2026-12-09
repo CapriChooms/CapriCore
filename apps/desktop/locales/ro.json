@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Cheia este criptată pentru contul Windows. Lăsați câmpul gol pentru a păstra cheia salvată. Nu este afișată niciodată din nou sau inclusă în rapoartele de diagnostic.",
     "This API model supports images": "Acest model API suportă imagini",
     "Provider context limit (tokens)": "Limita de context a furnizorului (tokeni)",
+    "Maximum output tokens": "Număr maxim de tokenuri de ieșire",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Valoarea implicită este de 2048 de tokenuri. Fereastra de context și furnizorul pot impune o limită mai mică.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Alegeți un model cu apelare de instrumente. Suportul pentru imagini este necesar pentru întrebările despre ecran. Contextul nu trebuie să depășească limita modelului furnizor. Modelele locale rămân descărcate; revenirea la ele nu șterge memoria.",
     "Save and restart": "Salvează și repornește",
     "Remove API key and return to local": "Elimină cheia API și revine la local",

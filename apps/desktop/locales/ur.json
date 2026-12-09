@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "کلید آپ کے Windows اکاؤنٹ کے لیے مشفر کی گئی ہے۔ محفوظ کی گئی کلید کو برقرار رکھنے کے لیے اس خانے کو خالی چھوڑیں۔ یہ کبھی دوبارہ نہیں دکھائی جائے گی یا تشخیصی رپورٹس میں شامل نہیں کی جائے گی۔",
     "This API model supports images": "اس API ماڈل میں تصاویر کی سپورٹ موجود ہے",
     "Provider context limit (tokens)": "فراہم کنندہ کی سیاق و سباق کی حد (ٹوکنز)",
+    "Maximum output tokens": "زیادہ سے زیادہ آؤٹ پٹ ٹوکن",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "طے شدہ حد 2048 ٹوکن ہے۔ سیاق کی ونڈو اور فراہم کنندہ اس سے کم حد لگا سکتے ہیں۔",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "ٹول کالنگ والے ماڈل کا انتخاب کریں۔ اسکرین کے سوالات کے لیے تصاویر کی سپورٹ ضروری ہے۔ سیاق و سباق فراہم کنندہ کے ماڈل کی حد سے زیادہ نہیں ہونا چاہیے۔ مقامی ماڈل ڈاؤن لوڈ شدہ رہتے ہیں؛ واپس تبدیل کرنے سے یادداشت مٹتی نہیں ہے۔",
     "Save and restart": "محفوظ کریں اور دوبارہ شروع کریں",
     "Remove API key and return to local": "API کی کلید ہٹا کر مقامی ماڈل پر واپس جائیں",

@@ -106,6 +106,13 @@ function capriSourceFiles(root) {
   ];
 }
 
+export function hasCharacterArtSource(root, characterId) {
+  if (!isCharacterId(characterId)) return false;
+  if (characterId === 'capri') return existsSync(path.join(root, ACTIVE_AVATAR_CATALOG));
+  const marker = characterId === 'johnny' ? 'Rig/character.meshbin' : 'Rig/rig.json';
+  return existsSync(path.join(root, 'assets', 'character-sources', characterId, marker));
+}
+
 export function makeArtSource(target, sourceRoot = project) {
   const name = target.characterId;
   if (!isCharacterId(name))

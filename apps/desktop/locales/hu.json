@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "A kulcs titkosítva a(z) Windows fiókhoz. Hagyja üresen a mezőt, hogy a mentett kulcs megmaradjon. A kulcs soha nem jelenik meg újra, és nem szerepel a diagnosztikai jelentésekben.",
     "This API model supports images": "Ez az API modell támogatja a képeket",
     "Provider context limit (tokens)": "Szolgáltató kontextus korlát (token)",
+    "Maximum output tokens": "Kimeneti tokenek maximális száma",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Az alapértelmezett érték 2048 token. A kontextusablak és a szolgáltató alacsonyabb korlátot is megszabhat.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Válasszon egy eszközhívást támogató modellt. A képernyőkérdésekhez képtámogatás szükséges. A kontextus nem haladhatja meg a szolgáltató modell korlátját. A helyi modellek továbbra is letöltve maradnak; a visszaállításkor a memória nem törlődik.",
     "Save and restart": "Mentés és újraindítás",
     "Remove API key and return to local": "API kulcs eltávolítása és visszatérés a helyi modellhez",

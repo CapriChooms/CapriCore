@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { applyLocalContextPolicy } from './context-policy.mjs';
+import { apiOutputTokenBudget, DEFAULT_API_OUTPUT_TOKEN_LIMIT } from './api-output-tokens.mjs';
 /** Only Capri's managed provider changes; embeddings stay on the local CPU. */
 export function applyInferenceProfile(config, rt, local) {
   // Launcher and status helpers do not load the desktop's provider selection.
@@ -21,6 +22,13 @@ export function applyInferenceProfile(config, rt, local) {
   const loopback =
     endpoint?.protocol === 'http:' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+  const outputTokenLimit =
+    rt.remote.authMode === 'chatgpt'
+      ? DEFAULT_API_OUTPUT_TOKEN_LIMIT
+      : apiOutputTokenBudget(rt.remote);
+  const reasoningReserve = loopback
+    ? Math.min(8192, Math.floor(rt.remote.contextTokens / 4))
+    : 8192;
   providers['capri-api'] = {
     baseUrl: rt.inferenceUrl + '/v1',
     api: 'openai-completions',
@@ -38,9 +46,17 @@ export function applyInferenceProfile(config, rt, local) {
           ...(rt.remote.tools === false ? { supportsTools: false } : {}),
         },
         contextWindow: rt.remote.contextTokens,
-        // Match the largest reply the native token-pressure check can reserve.
-        maxTokens: loopback ? Math.min(8192, Math.floor(rt.remote.contextTokens / 4)) : 8192,
-        ...(loopback ? { params: { capriLoopbackContext: true } } : {}),
+        // The gateway's model ceiling must fit both ordinary and thinking turns.
+        maxTokens: Math.max(reasoningReserve, outputTokenLimit),
+        // Hosted connections within the existing ceiling are capped by the proxy.
+        ...(loopback || outputTokenLimit > reasoningReserve
+          ? {
+              params: {
+                capriApiOutputTokenLimit: outputTokenLimit,
+                ...(loopback && { capriLoopbackContext: true }),
+              },
+            }
+          : {}),
       },
     ],
   };

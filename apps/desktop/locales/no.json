@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Nøkkelen er kryptert for kontoen din Windows. La feltet stå tomt for å beholde den lagrede nøkkelen. Den vises aldri igjen eller inkluderes i diagnostiske rapporter.",
     "This API model supports images": "Denne API-modellen støtter bilder",
     "Provider context limit (tokens)": "Leverandørens kontekstgrense (tokens)",
+    "Maximum output tokens": "Maksimalt antall utdatatokener",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Standardverdien er 2048 tokener. Kontekstvinduet og leverandøren kan sette en lavere grense.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Velg en modell med verktøykall. Bildeunderstøttelse er nødvendig for skjerm spørsmål. Kontekst må ikke overstige leverandørens modellgrense. Lokale modeller forblir lastet ned; å bytte tilbake sletter ikke minnet.",
     "Save and restart": "Lagre og start på nytt",
     "Remove API key and return to local": "Fjern API-nøkkel og gå tilbake til lokal",

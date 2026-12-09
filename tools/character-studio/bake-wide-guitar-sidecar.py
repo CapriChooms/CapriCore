@@ -4,7 +4,7 @@
 python bake-wide-guitar-sidecar.py <input Rig> <right arm bind .npz> <left arm bind .npz> <sidecar directory>
 
 The bind archive is the same one used by bake-skeletal-guitar.py. The sidecar
-replaces only the existing 17 guitarWide keys in a matching rig. All other
+provides an eight-stroke guitarWide loop for a matching rig. All other
 poses, including the wrist-led performance, stay in the base rig.
 """
 import argparse
@@ -19,11 +19,13 @@ import numpy as np
 
 
 skeletal = runpy.run_path(str(Path(__file__).with_name('bake-skeletal-guitar.py')))
-FretHand = runpy.run_path(str(Path(__file__).with_name('bake-fretting-guitar.py')))['FretHand']
+fretting = runpy.run_path(str(Path(__file__).with_name('bake-fretting-guitar.py')))
+FretHand = fretting['FretHand']
 stage = skeletal['stage_tools']
 unit = skeletal['unit']
-POSES = 17
 RATE = 8
+STROKE_CYCLE_FRAMES = 2 * RATE
+FRETTING_FRAMES = (len(fretting['CHORD_SLIDES']) - 1) * RATE + 1
 FOREARM_FLEXION = .20  # radians to either side of the neutral position
 ELBOW_POLE = .32  # outward bend in the plane perpendicular to the reach
 GUITAR_TILT = math.radians(-8.)
@@ -84,8 +86,9 @@ def wide_poses(data, binding, fret_binding):
     cuff_rest = (base[cuff] - nominal_wrist) @ fitted_hand + hand.T @ cuff_clearance
 
     frames = []
-    for i in range(POSES):
-        phase = i / (POSES - 1)
+    for i in range(FRETTING_FRAMES - 1):
+        phase = (i % STROKE_CYCLE_FRAMES) / STROKE_CYCLE_FRAMES
+        fret_phase = i / (FRETTING_FRAMES - 1)
         stroke = math.sin(2. * math.tau * phase) * (1. if phase < .5 else .9)
         flex = skeletal['rotate'](front, FOREARM_FLEXION * stroke)
         lower_rotation = flex @ forearm_rotation
@@ -100,12 +103,11 @@ def wide_poses(data, binding, fret_binding):
         sample = (len(standard) - 1) * phase
         frame = stage['mesh_sample'](standard, int(sample), sample % 1., True).copy()
         frame[prop] = skeletal['stage_transform'](phase, base[prop] @ prop_rotation.T + prop_offset)
-        frame[fret_hand.affected] = skeletal['stage_transform'](phase, fret_hand.pose(phase))
+        frame[fret_hand.affected] = skeletal['stage_transform'](phase, fret_hand.pose(fret_phase))
         frame[restore] = skeletal['stage_transform'](phase, bent)
         frame[cuff] = skeletal['stage_transform'](phase, cuff_rest @ hand_rotation.T + posed_wrist)
         frames.append(np.rint(frame * 10000.).astype('<i2'))
-    frames[-1] = frames[0]
-    return np.stack(frames)
+    return np.stack([*frames, frames[0]])
 
 
 def fingerprint(frame):
@@ -115,19 +117,28 @@ def fingerprint(frame):
     return value
 
 
-def write_level(filename, data, poses):
-    meta, _, _, _, start, position_at = data
-    clip = meta['clips'].get('guitarWide', {})
-    if (clip.get('frames'), clip.get('rate')) != (POSES, RATE):
-        raise ValueError('The base mesh must contain the matching wide clip layout')
-    first = position_at(start).astype('<i2', copy=False)
-    header = struct.pack('<IIHH', meta['vertices'], fingerprint(first), POSES, RATE)
-    shifts = poses - first
+def write_strum_overlay(filename, reference, poses):
+    header = struct.pack('<IIHH', len(reference), fingerprint(reference), FRETTING_FRAMES, RATE)
+    # Predict repeated picking/body motion from the previous two-beat cycle.
+    # Only the fretting movement remains in those deltas.
+    clips = poses.reshape((-1, FRETTING_FRAMES, *poses.shape[1:]))
+    shifts = clips.copy()
+    shifts[:, 1:STROKE_CYCLE_FRAMES] -= clips[:, :STROKE_CYCLE_FRAMES - 1]
+    shifts[:, STROKE_CYCLE_FRAMES:] -= clips[:, :-STROKE_CYCLE_FRAMES]
+    shifts = shifts.reshape(poses.shape)
     code = ((shifts << 1) ^ (shifts >> 15)).view(np.uint16)
     encoded = np.stack((code.astype(np.uint8), (code >> 8).astype(np.uint8)), axis=1)
     payload = gzip.compress(header + encoded.tobytes(), compresslevel=7, mtime=0)
     filename.write_bytes(payload)
     print(filename.name, len(payload), 'bytes')
+
+
+def write_level(filename, data, poses):
+    meta, _, _, _, start, position_at = data
+    clip = meta['clips'].get('guitarWide', {})
+    if (clip.get('frames'), clip.get('rate')) != (STROKE_CYCLE_FRAMES + 1, RATE):
+        raise ValueError('The base mesh must contain the matching wide clip layout')
+    write_strum_overlay(filename, position_at(start), poses)
 
 
 def main():

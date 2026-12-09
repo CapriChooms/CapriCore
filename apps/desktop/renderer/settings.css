@@ -952,16 +952,13 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
   overflow: visible;
   box-sizing: border-box;
   margin: 0;
+  clip-path: none;
+  box-shadow: none;
 }
 #settings-forms > .preferences-panel,
 #companion > .preferences-panel {
-  --frame-color: var(--settings-frame-ink);
   background: var(--settings-panel-surface);
   color: var(--settings-copy);
-  box-shadow: inset 0 0 40px color-mix(in srgb, var(--settings-frame-ink) 5%, transparent);
-}
-:is(#settings-forms, #companion) > .preferences-panel > .panel-frame > .panel-accent {
-  stroke: color-mix(in srgb, var(--settings-frame-ink) 78%, var(--settings-copy));
 }
 .settings-window :is(.preferences-content, .settings-stack, [data-companion-tab='settings']) {
   display: grid;
@@ -983,7 +980,6 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 .settings-window #dimming-panel {
   padding: 0;
   background: none;
-  clip-path: none;
 }
 .settings-window [hidden] {
   display: none !important;

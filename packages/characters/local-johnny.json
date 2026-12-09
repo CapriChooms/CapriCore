@@ -55,7 +55,7 @@
       "beforeCore": "2.0.0",
       "artifact": {
         "file": "johnny-3d-1.0.12.tar.gz",
-        "localOnly": true,
+        "url": "https://github.com/CapriChooms/CapriCore/releases/download/v1.4.2/johnny-3d-1.0.12.tar.gz",
         "bytes": 31488901,
         "unpackedBytes": 31604419,
         "sha256": "380fca5945a070e2c3d4b013783a83c05c85664553110aad5e96af5d282ef8ae",

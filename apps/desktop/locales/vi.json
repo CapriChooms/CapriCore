@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Khóa này được mã hóa cho tài khoản Windows của bạn. Để trống trường này để giữ lại khóa đã lưu. Khóa sẽ không bao giờ được hiển thị lại hoặc bao gồm trong báo cáo chẩn đoán.",
     "This API model supports images": "Mô hình API này hỗ trợ hình ảnh",
     "Provider context limit (tokens)": "Giới hạn ngữ cảnh của nhà cung cấp (tokens)",
+    "Maximum output tokens": "Số token đầu ra tối đa",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Mặc định là 2048 token. Cửa sổ ngữ cảnh và nhà cung cấp có thể áp dụng giới hạn thấp hơn.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Chọn một mô hình có khả năng gọi công cụ. Hỗ trợ hình ảnh là bắt buộc cho các câu hỏi về màn hình. Ngữ cảnh không được vượt quá giới hạn mô hình của nhà cung cấp. Các mô hình cục bộ vẫn được tải xuống; chuyển lại không xóa bộ nhớ.",
     "Save and restart": "Lưu và khởi động lại",
     "Remove API key and return to local": "Xóa khóa API và quay lại cục bộ",

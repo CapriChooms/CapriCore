@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { prepareCharacterMesh } from '../apps/desktop/renderer/character-mesh-payload.mjs';
 import { decodeFloorGuitar, decodeSeatedPoses } from '../apps/desktop/renderer/character-seated-poses.mjs';
-import { alignStandingGuitarNods, applyWideStrum } from '../apps/desktop/renderer/character-wide-strum.mjs';
+import { alignStandingGuitarNods, loadWideStrum } from '../apps/desktop/renderer/character-wide-strum.mjs';
 import { CharacterMesh } from '../apps/desktop/renderer/character-mesh.mjs';
 import { meshOptions, resolutions } from '../apps/desktop/renderer/character-mesh-options.mjs';
 import { lightingPresets, normalizeLighting } from '../apps/desktop/renderer/character-mesh-lighting.mjs';
@@ -312,19 +312,66 @@ test('the forearm strum replaces only the compatible repeating wide clip', async
   const response = (bytes) => new Response(gzipSync(bytes));
   const wrongTopology = Buffer.from(block);
   wrongTopology.writeUInt32LE(0, 4);
-  assert.equal(await applyWideStrum(response(wrongTopology), mesh), false);
-  await assert.rejects(applyWideStrum(response(block.subarray(0, -1)), mesh), /Incomplete/u);
+  assert.equal(await loadWideStrum(response(wrongTopology), mesh), null);
+  await assert.rejects(loadWideStrum(response(block.subarray(0, -1)), mesh), /Incomplete/u);
   assert.deepEqual(data, original);
-  assert.equal(mesh.clips.guitarWide.source, undefined);
-  assert.equal(await applyWideStrum(response(block), mesh), true);
-  assert.equal(mesh.clips.guitarWide.source, 'forearm');
-  assert.deepEqual(data.subarray(0, 36), original.subarray(0, 36));
-  assert.deepEqual(data.subarray(19 * bytesPerFrame), original.subarray(19 * bytesPerFrame));
-  for (let frame = 2; frame <= 18; frame++)
+  const loaded = await loadWideStrum(response(block), mesh);
+  assert.equal(loaded.source, 'forearm');
+  assert.equal(loaded.strokes, 2);
+  assert.deepEqual(data, original);
+  const frames = new Int16Array(loaded.position.buffer, loaded.position.byteOffset, loaded.position.byteLength / 2);
+  for (let frame = 0; frame < 17; frame++)
     assert.deepEqual(
-      positions.slice(frame * 9, (frame + 1) * 9),
+      frames.slice(frame * 9, (frame + 1) * 9),
       Int16Array.of(42, 42, 42, 40, 170, 42, 42, 42, 42),
     );
+});
+
+test('eight-stroke overlays retain the two-stroke picking cycle and repeat cleanly', async () => {
+  const base = new Uint8Array(18);
+  const frames = 65;
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(3, 0);
+  header.writeUInt32LE(meshPositionFingerprint(base), 4);
+  header.writeUInt16LE(frames, 8);
+  header.writeUInt16LE(8, 10);
+  const makeClip = (lift) => {
+    const keys = Array.from({ length: frames }, (_, frame) => [
+      lift + (frame % 16), Math.floor((frame % 64) / 16) * 9,
+    ]);
+    const data = Buffer.alloc(frames * base.byteLength);
+    for (const [frame, components] of keys.entries()) {
+      const reference = keys[frame - (frame >= 16 ? 16 : 1)] ?? [0, 0];
+      for (const [i, value] of components.entries()) {
+        const delta = value - reference[i];
+        data[frame * base.byteLength + i] = ((delta << 1) ^ (delta >> 15)) & 255;
+      }
+    }
+    return data;
+  };
+  const encoded = (data) => gzipSync(Buffer.concat([header, ...data]));
+  const [floor, floorWide] = await decodeFloorGuitar(
+    new Blob([encoded([makeClip(20), makeClip(50)])]).stream(), base,
+  );
+  const wide = await loadWideStrum(new Response(encoded([makeClip(60)])), {
+    data: base, animationOffset: 0, bytesPerFrame: base.byteLength,
+    clips: { guitar: { offset: 0 }, guitarWide: { frames: 17, rate: 8, repeat: true } },
+  });
+  for (const [clip, lift] of [[floor, 20], [floorWide, 50], [wide, 60]]) {
+    assert.equal(clip.strokes, 8);
+    assert.equal(clip.duration, 8000);
+    const values = new DataView(clip.position.buffer, clip.position.byteOffset);
+    for (let frame = 0; frame < frames; frame++) {
+      const at = frame * base.byteLength;
+      assert.equal(values.getInt16(at, true), lift + frame % 16);
+      assert.equal(values.getInt16(at + 2, true), Math.floor((frame % 64) / 16) * 9);
+    }
+    const clips = { [clip.name]: clip };
+    const playback = new MeshMotionPlayback();
+    assert.equal(playback.sample(clip.name, 0, { clips, beats: 1 }).elapsed, 1000);
+    assert.equal(playback.sample(clip.name, 500, { clips, beats: 2 }).elapsed, 2000);
+    assert.deepEqual(meshFrameWindow(clip, 8000), meshFrameWindow(clip, 0));
+  }
 });
 
 test('new 3D settings default to the full atlas; saved LOD and an explicit off switch persist', () => {
@@ -605,4 +652,17 @@ test('1.0.3 absolute frames are retained, malformed or unknown compressed frames
     [3, 0, 2561],
   ])
     assert.throws(() => decodeMeshFrames(bytes, { ...header, vertices }, offset, frames));
+});
+
+test('a seated Johnny never draws the dock pose at a standing teleport destination', () => {
+  for (const pose of ['sit-floor', 'sit-edge', 'guitarFloor', 'guitarFloorWide']) {
+    const playback = new MeshMotionPlayback();
+    playback.sample('idle', 0);
+    playback.sample(pose, 200, { snap: true });
+    const arrival = playback.sample('idle', 500);
+    assert.equal(arrival.current, 'idle', pose);
+    assert.equal(arrival.previous, 'idle', pose);
+    assert.equal(arrival.blend, 1, pose);
+    assert.equal(playback.sample('idle', 533).previous, 'idle', pose);
+  }
 });

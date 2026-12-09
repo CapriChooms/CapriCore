@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Die sleutel is versleutel vir jou Windows-rekening. Laat die veld leeg om die opgeslote sleutel te behou. Dit word nooit weer getoon of in diagnostiese verslae opgeneem nie.",
     "This API model supports images": "Hierdie API-model ondersteun beelde",
     "Provider context limit (tokens)": "Leveransier konteksbeperking (tokene)",
+    "Maximum output tokens": "Maksimum uitvoertokene",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Die verstek is 2048 tokene. Die konteksvenster en verskaffer kan ’n laer limiet toepas.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Kies 'n model met gereedskapoproep. Beeldondersteuning is vereis vir skermvrae. Konteks mag die leveransier se modelbeperking nie oorskry nie. Plaaslike modelle bly laai; terugkeer na plaaslike modelle wis nie geheue nie.",
     "Save and restart": "Opslaai en herbegin",
     "Remove API key and return to local": "Verwyder API-sleutel en keer terug na plaaslik",

@@ -40,8 +40,9 @@ const units = new Map([
 ]);
 const duration = String.raw`(?<amount>\d{1,8}(?:[.,]\d{1,3})?|${Object.keys(amounts).join('|')})(?:\s*[-‐‑–]\s*|\s*)(?<unit>${[...units.values()].join('|')})`;
 const absolute = String.raw`(?<at>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)`;
+const russianReminder = 'напоминани[ея]|напоминалк[ауи]';
 const anotherClockAction = new RegExp(
-  String.raw`\s(?:in|через)\s+${duration}[, ]+(?:and|и)\s+(?:(?:set|start|run|cancel|stop|create|schedule)(?:\s+\S+){0,5}\s+(?:timer|countdown|stopwatch|reminder)\b|remind\s+me\b|(?:поставь|включи|запусти|установи|отмени|останови)(?:\s+мне)?\s+(?:таймер|секундомер|напоминание)(?=\s|$)|напомни(?=\s|$))`,
+  String.raw`\s(?:in|через)\s+${duration}[, ]+(?:and|и)\s+(?:(?:set|start|run|cancel|stop|create|schedule)(?:\s+\S+){0,5}\s+(?:timer|countdown|stopwatch|reminder)\b|remind\s+me\b|(?:поставь|включи|запусти|установи|отмени|останови)(?:\s+мне)?\s+(?:таймер|секундомер|${russianReminder})(?=\s|$)|напомни(?=\s|$))`,
   'iu',
 );
 const request = (source) => new RegExp(`^${source}$`, 'iu');
@@ -57,6 +58,7 @@ const reminders = [
   request(`remind me (?:to |about )(?<title>.+?) at ${absolute}`),
   request(`напомни(?: мне)? через ${duration}[, ]+(?<title>.+)`),
   request(`напомни(?: мне)?[, ]+(?<title>.+?) через ${duration}`),
+  request(`(?:поставь|создай|установи)(?: мне)? (?:${russianReminder}) через ${duration}[,: ]+(?<title>.+)`),
 ];
 const timers = [
   request(`(?:set|start|run) (?:me )?(?:(?:a|the) )?(?:countdown|timer)(?: for)? ${duration}`),
@@ -74,10 +76,9 @@ const durationSeconds = ({ amount, unit }) =>
   (amounts[amount.toLowerCase()] ?? Number(amount.replace(',', '.'))) *
   [...units].find(([, expression]) => request(expression).test(unit))[0];
 
-/** Match only a complete, explicitly requested local clock action. */
-export function standaloneTimeRequest(text) {
+export function normalizeTimeRequest(text) {
   if (typeof text !== 'string' || text.length > 1100 || /[\r\n]/u.test(text)) return null;
-  const phrase = text
+  return text
     .normalize('NFKC')
     .trim()
     .replace(
@@ -91,6 +92,12 @@ export function standaloneTimeRequest(text) {
     .replace(/[.!?]+$/u, '')
     .replace(/\s+/gu, ' ')
     .trim();
+}
+
+/** Match only a complete, explicitly requested local clock action. */
+export function standaloneTimeRequest(text) {
+  const phrase = normalizeTimeRequest(text);
+  if (!phrase) return null;
   if (stopwatch.test(phrase)) return { action: 'stopwatch' };
   const cancelled = cancellation.exec(phrase)?.groups;
   if (cancelled)

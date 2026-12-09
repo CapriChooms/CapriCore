@@ -131,10 +131,12 @@ export class SpeechInstallService {
       transferState: null,
       failedStage: null,
     });
+    let step = 'preflight';
     this.task = Promise.resolve()
       .then(async () => {
         await this.before(controller.signal, selection);
         controller.signal.throwIfAborted();
+        step = 'install';
         await this.install(selection, {
           ...options,
           root: this.root,
@@ -197,6 +199,7 @@ export class SpeechInstallService {
           },
         });
         controller.signal.throwIfAborted();
+        step = 'activate';
         await this.ready(selection);
         this.publish({
           phase: 'ready',
@@ -214,6 +217,10 @@ export class SpeechInstallService {
         this.logMessage(
           JSON.stringify({
             event: controller.signal.aborted ? 'exited' : 'failure',
+            step,
+            component: selection.recognition !== 'off'
+              ? (selection.speech !== 'off' ? 'speech' : 'recognition')
+              : 'voice',
             code: unsupported ?? error.code,
             exitCode: error.exitCode,
             status: error.httpStatus,

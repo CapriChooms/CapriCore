@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "คีย์นี้จะถูกเข้ารหัสสำหรับบัญชี Windows ของคุณ ทิ้งว่างไว้เพื่อเก็บคีย์ที่บันทึกไว้ คีย์จะไม่ถูกแสดงอีกครั้งหรือรวมอยู่ในรายงานการวินิจฉัย",
     "This API model supports images": "โมเดล API ตัวนี้รองรับรูปภาพ",
     "Provider context limit (tokens)": "ขีดจำกัดบริบทของผู้ให้บริการ (tokens)",
+    "Maximum output tokens": "จำนวนโทเค็นขาออกสูงสุด",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "ค่าเริ่มต้นคือ 2048 โทเค็น หน้าต่างบริบทและผู้ให้บริการอาจกำหนดขีดจำกัดที่ต่ำกว่านี้",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "เลือกโมเดลที่รองรับการเรียกใช้เครื่องมือ การรองรับรูปภาพจำเป็นสำหรับคำถามเกี่ยวกับหน้าจอ บริบทต้องไม่เกินขีดจำกัดของโมเดลผู้ให้บริการ โมเดลในเครื่องยังคงถูกดาวน์โหลดไว้ การสลับกลับจะไม่ลบความจำ",
     "Save and restart": "บันทึกและเริ่มใหม่",
     "Remove API key and return to local": "ลบคีย์ API และกลับสู่โหมดในเครื่อง",

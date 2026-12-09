@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "La chiave è criptata per il tuo account Windows. Lascia vuoto il campo per mantenere la chiave salvata. Non verrà mai mostrata di nuovo o inclusa nei rapporti diagnostici.",
     "This API model supports images": "Questo modello API supporta le immagini",
     "Provider context limit (tokens)": "Limite di contesto del fornitore (token)",
+    "Maximum output tokens": "Numero massimo di token in uscita",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Il valore predefinito è 2048 token. La finestra di contesto e il fornitore possono imporre un limite inferiore.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Scegli un modello con chiamata degli strumenti. Il supporto alle immagini è richiesto per le domande sullo schermo. Il contesto non deve superare il limite del modello del fornitore. I modelli locali rimangono scaricati; il ritorno indietro non cancella la memoria.",
     "Save and restart": "Salva e riavvia",
     "Remove API key and return to local": "Rimuovi la chiave API e torna al locale",

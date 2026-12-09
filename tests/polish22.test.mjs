@@ -171,6 +171,7 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
       webContents: { mainFrame: { url: 'capri://desktop/settings.html' } },
     };
   let state = { value: 1 };
+  let epoch = 0;
   const handle = createIpcHandler(
     { handle: (name, fn) => handlers.set(name, fn) },
     {
@@ -180,6 +181,7 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
       settingsUrl: settings.webContents.mainFrame.url,
       settingsChannels: ['capri:edit'],
       revisionReaders: { 'capri:edit': () => state },
+      epoch: () => epoch,
     },
   );
   handle('capri:edit', async (value) => {
@@ -194,6 +196,12 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
     second = invoke(event, { payload: { value: 3 }, expectedRevision });
   assert.deepEqual((await first).settings, { value: 2 });
   await assert.rejects(second, /changed elsewhere/);
+  const previousRevision = settingsVersion(state, epoch);
+  epoch++;
+  await assert.rejects(
+    invoke(event, { payload: { value: 3 }, expectedRevision: previousRevision }),
+    /changed elsewhere/,
+  );
   assert.equal(state.value, 2);
 });
 test('spontaneous initiative needs no Windows event and reports why a candidate cannot run', async (t) => {

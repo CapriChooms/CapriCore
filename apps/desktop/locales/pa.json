@@ -1376,6 +1376,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "ਕੁੰਜੀ ਤੁਹਾਡੇ Windows ਖਾਤੇ ਲਈ ਇਨਕ੍ਰਿਪਟ ਕੀਤੀ ਜਾਂਦੀ ਹੈ। ਸੰਭਾਲੀ ਕੁੰਜੀ ਬਰਕਰਾਰ ਰੱਖਣ ਲਈ ਖਾਨਾ ਖਾਲੀ ਛੱਡੋ। ਕੁੰਜੀ ਕਦੇ ਦੁਬਾਰਾ ਨਹੀਂ ਦਿਖਾਈ ਜਾਂਦੀ ਅਤੇ ਜਾਂਚ ਰਿਪੋਰਟਾਂ ਵਿੱਚ ਵੀ ਸ਼ਾਮਲ ਨਹੀਂ ਹੁੰਦੀ।",
     "This API model supports images": "ਇਹ API ਮਾਡਲ ਤਸਵੀਰਾਂ ਪੜ੍ਹ ਸਕਦਾ ਹੈ",
     "Provider context limit (tokens)": "ਪ੍ਰਦਾਤਾ ਦੀ ਸੰਦਰਭ ਸੀਮਾ (ਟੋਕਨ)",
+    "Maximum output tokens": "ਆਉਟਪੁੱਟ ਟੋਕਨਾਂ ਦੀ ਵੱਧ ਤੋਂ ਵੱਧ ਗਿਣਤੀ",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "ਡਿਫਾਲਟ ਸੀਮਾ 2048 ਟੋਕਨ ਹੈ। ਸੰਦਰਭ ਵਿੰਡੋ ਅਤੇ ਸੇਵਾ ਪ੍ਰਦਾਤਾ ਇਸ ਤੋਂ ਘੱਟ ਸੀਮਾ ਲਾ ਸਕਦੇ ਹਨ।",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "ਅਜਿਹਾ ਮਾਡਲ ਚੁਣੋ ਜੋ ਟੂਲਾਂ ਨੂੰ ਚਲਾ ਸਕੇ। ਸਕ੍ਰੀਨ ਬਾਰੇ ਸਵਾਲਾਂ ਲਈ ਮਾਡਲ ਨੂੰ ਤਸਵੀਰਾਂ ਪੜ੍ਹਨ ਦੇ ਯੋਗ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ। ਸੰਦਰਭ ਦਾ ਆਕਾਰ ਪ੍ਰਦਾਤਾ ਵੱਲੋਂ ਮਾਡਲ ਲਈ ਤੈਅ ਕੀਤੀ ਸੀਮਾ ਤੋਂ ਵੱਧ ਨਹੀਂ ਹੋ ਸਕਦਾ। ਡਾਊਨਲੋਡ ਕੀਤੇ ਸਥਾਨਕ ਮਾਡਲ ਬਰਕਰਾਰ ਰਹਿੰਦੇ ਹਨ। ਉਨ੍ਹਾਂ ’ਤੇ ਵਾਪਸ ਜਾਣ ਨਾਲ ਯਾਦਾਂ ਨਹੀਂ ਮਿਟਦੀਆਂ।",
     "Save and restart": "ਸੁਰੱਖਿਅਤ ਕਰੋ ਅਤੇ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕਰੋ",
     "Remove API key and return to local": "API ਕੁੰਜੀ ਹਟਾਓ ਅਤੇ ਸਥਾਨਕ ਮਾਡਲ ’ਤੇ ਵਾਪਸ ਜਾਓ",

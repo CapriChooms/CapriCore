@@ -138,6 +138,7 @@ import {
 import { publishLaunchReceipt } from '../../packages/runtime/src/host/launch-receipt.mjs';
 import { CompanionActions } from './companion-actions.mjs';
 import { factualActionReply } from './action-replies.mjs';
+import { clockReadRequest } from '../../packages/skills/src/timers/conversation.mjs';
 import {
   standaloneTimeRequest,
   resolveTimeRequest,
@@ -278,7 +279,7 @@ import {
   monitorDisplayChange,
   validateCompanionSettings,
 } from './companion-settings.mjs';
-import { teleportLightningSettings } from './renderer/teleport-effects.mjs';
+import { defaultTeleportSound, teleportLightningSettings } from './renderer/teleport-effects.mjs';
 import { clearSavedMemory } from './memory-controls.mjs';
 import {
   automaticFactCandidate,
@@ -367,6 +368,7 @@ import {
   visibleWindowBounds,
 } from './geometry.mjs';
 import { loadCharacterAvatar, loadInstalledAvatar } from './avatar-catalog.mjs';
+import { hasCharacterArtSource } from '../../packages/characters/src/sources.mjs';
 import { matchCharacterPortrait } from './character-portraits.mjs';
 import { AvatarState } from './avatar-state.mjs';
 import {
@@ -598,9 +600,7 @@ async function initializeDesktop() {
   const characterRoot = verification ? verificationFolder : root;
   const localCatalog = structuredClone(characterCatalog);
   const johnnyCatalogFile = path.join(resourceRoot, 'packages/characters/local-johnny.json');
-  const hasJohnnySource = existsSync(
-    path.join(resourceRoot, 'assets/character-sources/johnny/Rig/character.meshbin'),
-  );
+  const hasJohnnySource = hasCharacterArtSource(resourceRoot, 'johnny');
   const archiveFolders = [
     path.join(resourceRoot, '.runtime/character-artifacts'),
     path.join(root, 'character-artifacts'),
@@ -609,13 +609,14 @@ async function initializeDesktop() {
   ];
   const findLocalArchive = (filename) =>
     archiveFolders.map((folder) => path.join(folder, path.basename(filename))).find(existsSync);
-  let johnnyArchive;
+  let johnnyArchive, johnnySourceRevision;
   if (existsSync(johnnyCatalogFile)) {
     const entry = JSON.parse(readFileSync(johnnyCatalogFile, 'utf8'));
-    const sourceRevision = entry.revisions[0].revision;
+    johnnySourceRevision = entry.revisions[0].revision;
     const availableRevisions = entry.revisions.filter(
       ({ revision, artifact }) =>
-        (hasJohnnySource && revision === sourceRevision) ||
+        artifact.url ||
+        (hasJohnnySource && revision === johnnySourceRevision) ||
         findLocalArchive(artifact.file) ||
         existsSync(path.join(characterRoot, 'Characters/Johnny/revisions', revision, 'pack.json')),
     );
@@ -657,10 +658,12 @@ async function initializeDesktop() {
         ),
     });
   }
-  let activeCharacter;
+  let activeCharacter, artworkError;
+  const savedCharacter = characterStore.snapshot().active;
   try {
     activeCharacter = characterStore.resolveActive();
-  } catch {
+  } catch (error) {
+    artworkError = error;
     console.warn('CapriCore character verification failed. Repair the package in Characters.');
   }
   const sessionBase =
@@ -668,7 +671,7 @@ async function initializeDesktop() {
   let profile = characterProfile(
     characterRoot,
     state,
-    activeCharacter ?? characterStore.snapshot().active,
+    activeCharacter ?? savedCharacter,
     sessionBase,
     {
       legacy: legacyVerification,
@@ -677,17 +680,19 @@ async function initializeDesktop() {
   let characterChanging = false;
   let deferredRendererReveal = null;
   let preparedCharacter = null;
+  const hasCapriSource = hasCharacterArtSource(resourceRoot, 'capri');
   const characterManager = new CharacterManager({
     store: characterStore,
     disabled: legacyVerification,
-    sourceRoot: existsSync(path.join(resourceRoot, 'assets/character-sources'))
-      ? resourceRoot
-      : undefined,
+    sourceRoot: hasCapriSource || hasJohnnySource ? resourceRoot : undefined,
     localArchive(target) {
       const { artifact } = characterTarget(localCatalog, target);
       return findLocalArchive(artifact.file);
     },
-    hasLocalSource: ({ characterId }) => characterId === 'johnny' && hasJohnnySource,
+    hasLocalSource: ({ characterId, revision }) =>
+      characterId === 'capri'
+        ? hasCapriSource
+        : characterId === 'johnny' && hasJohnnySource && revision === johnnySourceRevision,
     async pickLocalArchive(filename) {
       const owner = settingsHost?.window;
       if (!owner || owner.isDestroyed()) return null;
@@ -728,11 +733,15 @@ async function initializeDesktop() {
       )
         throw new Error('Wait for voice, camera or dragging to finish.');
       const art = loadCharacterAvatar(candidate, resourceRoot);
-      if (candidate && (art.warning || !art.catalog.sprites.length))
+      if (candidate && (art.warning || !art.catalog.sprites.length)) {
+        characterManager.markDamaged(candidate);
         throw new Error('The character art needs repair.');
+      }
       const first = art.catalog.sprites.find((item) => item.id === art.catalog.defaultId);
-      if (!first || nativeImage.createFromPath(first.file).isEmpty())
+      if (!first || nativeImage.createFromPath(first.file).isEmpty()) {
+        if (candidate) characterManager.markDamaged(candidate);
         throw new Error('The first character frame could not be prepared.');
+      }
       preparedCharacter = { candidate, art };
       characterChanging = true;
       try {
@@ -956,7 +965,11 @@ async function initializeDesktop() {
       : null;
   let installedAvatar = legacyVerification
     ? { ...loadInstalledAvatar(resourceRoot), artRoot: resourceRoot, rigKind: 'capri' }
-    : loadCharacterAvatar(activeCharacter, resourceRoot);
+    : loadCharacterAvatar(activeCharacter, resourceRoot, {
+        failure: artworkError ?? Boolean(savedCharacter && !activeCharacter),
+      });
+  if (!legacyVerification && savedCharacter && installedAvatar.warning)
+    characterManager.markDamaged(savedCharacter);
   let { catalog } = installedAvatar;
   let startupIntroPack =
     installedAvatar.rigKind === 'capri' && catalog.animated
@@ -1092,6 +1105,7 @@ async function initializeDesktop() {
       characterRig: installedAvatar.rigKind,
       characterGeometry: installedAvatar.geometry ?? null,
       ...(['reviewed_pose', 'reviewed_music'].includes(artwork.kind) && { poseId: id }),
+      ...(artwork.kind === 'reviewed_music' && { music: true }),
     };
     masks.set(id, value);
     while (masks.size > 20) masks.delete(masks.keys().next().value);
@@ -1810,7 +1824,7 @@ async function initializeDesktop() {
   });
   skills.register(reasoningSkill, { prepareThinking: () => null });
   skills.register(avatarSkill, {
-    react: (part) => avatarClickReactions.press({ part }),
+    react: (tap) => avatarClickReactions.press(typeof tap === 'string' ? { part: tap } : tap),
   });
   skills.subscribe({ skillId: 'capri.reasoning', event: 'settings' }, ({ data: settings }) =>
     emit({ type: 'thinking.settings', settings }),
@@ -1868,8 +1882,11 @@ async function initializeDesktop() {
         console.warn('Fresh context: the conversation could not be reset.');
       },
     });
+  const avatarReplyCue = () =>
+    skillEnabled('capri.avatar-interaction') ? avatarClickReactions?.replyCue() : null;
   const chat = new ChatService({
     skills,
+    avatarReplyCue,
     codingTask: (goal, { signal } = {}) =>
       callSkill('capri.coding', 'run', goal, { source: 'chat', signal }),
     externalInference: rt.remote.enabled,
@@ -2432,6 +2449,8 @@ async function initializeDesktop() {
     const input = thinkingInput(value);
     const executableLaunch = input.mode !== 'coding' && ownerExecutableLaunch(input.text);
     const timeRequest = !input.mode && standaloneTimeRequest(input.text);
+    const clockRead = !input.mode && clockReadRequest(input.text);
+    const explicitClockRead = clockRead && clockRead !== 'follow';
     const memoryRequest = !input.mode && explicitOwnerMemory(input.text, profile.characterId);
     const tappingBoundary =
       avatarClickReactions.level &&
@@ -2457,6 +2476,7 @@ async function initializeDesktop() {
       );
     if (
       !timeRequest &&
+      !explicitClockRead &&
       !memoryRequest &&
       !executableLaunch &&
       !tappingBoundary &&
@@ -2513,15 +2533,18 @@ async function initializeDesktop() {
       emit({ type: 'turn.completed', turnId: input.id, assistant });
       return { ok: true };
     }
-    let timeReply = skillEnabled('capri.timers') && !currentChatTask && temporal?.read(input.text);
-    if (timeRequest) {
+    const timeSettingsPath = (language) =>
+      [uiText('Open Settings', language), uiText('Timers and reminders', language)].join(' → ');
+    if (timeRequest || explicitClockRead) {
       if (currentChatTask || chat.active)
         throw new SubmissionError('busy', 'A reply is already in progress.');
-      const timeSettingsPath = (language) =>
-        [uiText('Open Settings', language), uiText('Timers and reminders', language)].join(' → ');
       if (!skillEnabled('capri.timers'))
         throw new SubmissionError('skill_disabled', timeSettingsPath(languages.value.interface));
       markResponseTiming('chat_started');
+    }
+    let timeReply = !input.mode && skillEnabled('capri.timers') && !currentChatTask &&
+      !chat.active && temporal?.read(input.text);
+    if (timeRequest) {
       const { time } = companionActions;
       const command =
         timeRequest.action === 'cancel'
@@ -2570,10 +2593,11 @@ async function initializeDesktop() {
         user,
         assistant: { ...assistant, text: '' },
       });
-      if (timeRequest) markResponseTiming('first_delta');
+      if (timeRequest || explicitClockRead) markResponseTiming('first_delta');
       emitChat({ type: 'turn.delta', turnId: input.id, text: timeReply });
       emitChat({ type: 'turn.completed', turnId: input.id, assistant });
-      if (timeRequest) markResponseTiming('completed', { outputCharacters: timeReply.length });
+      if (timeRequest || explicitClockRead)
+        markResponseTiming('completed', { outputCharacters: timeReply.length });
       if (backendState.phase === 'ready')
         void metadataRpc
           .call('chat.inject', {
@@ -2697,6 +2721,7 @@ async function initializeDesktop() {
     if (!input.mode && explicitOwnerMemory(input.text, profile.characterId))
       return submitMessage(input, 'microphone');
     if (avatarClickReactions.level) return respondToAvatarBoundary(input);
+    const avatarCue = avatarReplyCue();
     const controller = new AbortController();
     const pending = { id: input.id, controller, kind: 'hands-free' };
     visualTurn = pending;
@@ -2711,6 +2736,7 @@ async function initializeDesktop() {
         languages: liveLanguages(),
         conversationAbbreviations: liveCompanionSettings().conversationAbbreviations,
         avatarSelf: currentAvatarContext(),
+        avatarMood: avatarCue?.guidance,
         model: rt.nativeNpu
           ? nativeNpu.model
           : rt.remote.enabled
@@ -2739,6 +2765,7 @@ async function initializeDesktop() {
       const assistant = { ...base, id: randomUUID(), role: 'assistant', text: reply };
       store.put(user);
       store.put(assistant);
+      avatarCue?.acknowledge();
       emitChat({
         type: 'turn.started',
         turnId: input.id,
@@ -4056,11 +4083,11 @@ async function initializeDesktop() {
     },
   });
 
-  function recordAvatarClick(kind = 'body') {
+  function recordAvatarClick(kind = 'body', musicHearts = false) {
     initiative.activity();
     chessReactions?.cancel();
     if (!skillEnabled('capri.avatar-interaction')) return false;
-    callSkill('capri.avatar-interaction', 'react', kind);
+    callSkill('capri.avatar-interaction', 'react', musicHearts ? { part: kind, musicHearts } : kind);
     return true;
   }
 
@@ -4557,6 +4584,7 @@ async function initializeDesktop() {
       case 'capri.avatar-interaction':
         if (!enabled) {
           avatarClickReactions.cancel();
+          avatarClickReactions.clearReplyCue();
           avatarClickReactions.forgive({ all: true });
         }
         break;
@@ -4992,6 +5020,7 @@ async function initializeDesktop() {
       workflows?.cancel();
       privateMemory.lock();
       avatarClickReactions?.cancel();
+      avatarClickReactions?.clearReplyCue();
       resetCallAudio();
       setBackend('sleeping', 'Freeing model memory…');
       modelWarmupController?.abort();
@@ -5866,12 +5895,13 @@ async function initializeDesktop() {
     }
     if (screenDock) return perchAtEdge(screenDock);
     if (!johnny || !grab) return false;
-    // The pointer can be above the bottom edge while the released boots already
-    // touch it. Test that projected contact after scanning for window seats.
+    // Project the contact of the artwork grabbed at lift-off. A window-edge
+    // rest has a different baseline from the standing sprite.
+    const sourceFrame = perch?.seated ? avatarDockFrame(dockFrames, perch.dock) : undefined;
     const feet = avatarFloorDropPoint(
       point,
       grab,
-      frameIds.get('neutral'),
+      sourceFrame ?? frameIds.get('neutral'),
       catalog.canvas,
       detachedAvatarScale(display.workArea, liveDesktopAvatarSize(settings)),
       display.workArea,
@@ -6690,7 +6720,7 @@ async function initializeDesktop() {
       throw new Error('Invalid settings preview.');
     const { characterEpoch, ...preview } = value;
     if (
-      (Object.hasOwn(preview, 'personality') || Object.hasOwn(preview, 'style')) &&
+      ['companion', 'personality', 'style'].some((key) => Object.hasOwn(preview, key)) &&
       characterEpoch !== characterManager.epoch
     )
       return false;
@@ -6928,6 +6958,7 @@ async function initializeDesktop() {
     pendingMemoryDecision?.abort();
     memoryWarmup?.abort();
     avatarClickReactions.cancel();
+    avatarClickReactions.clearReplyCue();
     discardScreens('character-switch');
     attachmentViewer.close();
     attachmentDrafts.clear();
@@ -7505,11 +7536,12 @@ async function initializeDesktop() {
     },
   });
   function settingsVersions() {
+    const epoch = characterManager.epoch;
     return {
-      companion: settingsVersion(companionPreferences.snapshot()),
-      languages: settingsVersion(languages.snapshot()),
-      speech: settingsVersion(speechPreferences.snapshot()),
-      initiative: settingsVersion(initiativeSettings.snapshot()),
+      companion: settingsVersion(companionPreferences.snapshot(), epoch),
+      languages: settingsVersion(languages.snapshot(), epoch),
+      speech: settingsVersion(speechPreferences.snapshot(), epoch),
+      initiative: settingsVersion(initiativeSettings.snapshot(), epoch),
     };
   }
 
@@ -7979,6 +8011,7 @@ async function initializeDesktop() {
     deliver: (object) => reminders.enqueue(object),
     formatElapsed: (time) =>
       uiText('Elapsed time: {time}.', languages.value.conversation, { time }),
+    formatClock: (text, values) => uiText(text, languages.value.conversation, values),
   });
 
   temporal = companionActions.time.conversation;
@@ -8383,7 +8416,10 @@ async function initializeDesktop() {
       const previousSkills = skillSettings.snapshot();
       const previousLoginStartup = startAtLogin.snapshot();
       const changes = [
-        [companionPreferences, COMPANION_DEFAULTS],
+        [companionPreferences, {
+          ...COMPANION_DEFAULTS,
+          teleportSound: defaultTeleportSound(profile.characterId),
+        }],
         [inferenceStartup, INFERENCE_STARTUP_DEFAULTS],
         [voiceEffects, VOICE_EFFECT_DEFAULTS],
         [voiceVolume, voiceVolumeDefaults],
@@ -11621,7 +11657,7 @@ async function initializeDesktop() {
         !pointer.endAvatar(click ? value.point : undefined, (kind, point) => {
           if (kind === 'head' && skillEnabled('capri.avatar-interaction') && !avatarSleeping())
             emit({ type: 'avatar.headpat', point });
-          recordAvatarClick(kind);
+          recordAvatarClick(kind, press?.mask?.music === true);
         })
       )
         return false;
@@ -11756,7 +11792,7 @@ async function initializeDesktop() {
         emit({ type: 'avatar.layout', layout: avatarLayout });
       },
       verification,
-      onClick: recordAvatarClick,
+      onClick: (kind) => recordAvatarClick(kind, avatarDetach.session?.mask?.music === true),
       onReplyReplay: (id) =>
         replaySpokenReply(id).catch((error) =>
           emit({ type: 'voice.warning', message: error.message }),
@@ -12417,6 +12453,7 @@ async function initializeDesktop() {
           void computerControl.stop();
           stopMicrophoneMonitor();
           avatarClickReactions.cancel();
+          avatarClickReactions.clearReplyCue();
           avatarDetach.reset();
           discardScreens('screen-locked');
           cancelVisual();
@@ -12434,6 +12471,7 @@ async function initializeDesktop() {
           minimizedChip?.hide();
           stopMusicListening();
           avatarClickReactions.cancel();
+          avatarClickReactions.clearReplyCue();
           void computerControl.stop();
           avatarDetach.reset();
           discardScreens('system-suspended');

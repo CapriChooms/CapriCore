@@ -12,6 +12,7 @@ const mutating = new Set([
   'voice-remove',
 ]);
 const actions = new Set(['snapshot', 'plan', 'cancel', 'pause', 'resume', ...mutating]);
+const revisionKey = ({ characterId, revision }) => characterId + '/' + revision;
 
 function validateRequest(request) {
   if (!request || typeof request !== 'object' || Array.isArray(request))
@@ -99,8 +100,13 @@ export class CharacterManager {
       voiceChanged,
     });
     this.epoch = 0;
+    this.damaged = new Set();
     this.operation = null;
     this.controller = null;
+  }
+
+  markDamaged(target) {
+    this.damaged.add(revisionKey(target));
   }
 
   snapshot() {
@@ -131,7 +137,9 @@ export class CharacterManager {
             ...(localArchiveFile &&
               !this.hasLocalSource(target) &&
               !this.localArchive(target) && { localArchiveFile }),
-            state: entry.state ?? (installed ? 'installed' : 'absent'),
+            state: this.damaged.has(revisionKey(target))
+              ? 'damaged'
+              : entry.state ?? (installed ? 'installed' : 'absent'),
             voices: (entry.voices ?? []).map((voice) => ({
               id: voice.id,
               name: voice.name,
@@ -167,7 +175,15 @@ export class CharacterManager {
     ) {
       return;
     }
-    const candidate = target ? this.store.resolve(target) : null;
+    let candidate = null;
+    if (target) {
+      try {
+        candidate = this.store.resolve(target);
+      } catch (error) {
+        this.markDamaged(target);
+        throw error;
+      }
+    }
     if (target && !candidate) throw new Error('Install this character before using it.');
     await this.beforeActivate(candidate);
     let committed = false;
@@ -240,7 +256,10 @@ export class CharacterManager {
       const plan = this.store.prepare(target);
       return {
         ...plan,
-        downloadBytes: plan.localOnly || this.localArchive(target) ? 0 : plan.bytes,
+        downloadBytes:
+          plan.localOnly || this.localArchive(target) || (!voice && this.hasLocalSource(target))
+            ? 0
+            : plan.bytes,
         installedBytes: plan.unpackedBytes,
         peakBytes: plan.requiredFreeBytes,
         reclaimableBytes: plan.installed ? plan.unpackedBytes : 0,
@@ -272,7 +291,7 @@ export class CharacterManager {
         this.controller = controller;
         const plan = this.store.prepare(target);
         const sourceRoot =
-          voice || (plan.localOnly && !this.hasLocalSource(target)) ? undefined : this.sourceRoot;
+          !voice && this.hasLocalSource(target) ? this.sourceRoot : undefined;
         let archive = this.localArchive(target);
         if (plan.localOnly && !sourceRoot && !archive) {
           archive = await this.pickLocalArchive(plan.localArchiveFile);
@@ -297,6 +316,7 @@ export class CharacterManager {
             });
           },
         });
+        if (!voice) this.damaged.delete(revisionKey(target));
         controller.signal.throwIfAborted();
         this.controller = null;
         const active = this.store.snapshot().active;
@@ -324,6 +344,7 @@ export class CharacterManager {
           );
         }
         await this.store.remove(target);
+        this.damaged.delete(revisionKey(target));
       }
       this.publish({ phase: 'complete', error: null });
     } catch (error) {

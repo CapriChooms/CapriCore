@@ -260,3 +260,18 @@ test('computer diagnostics retain bounded host actions and stop codes without ch
     url: '[PRIVATE DATA OMITTED]',
   });
 });
+
+test('triage diagnostics retain bounded speech and Windows sandbox failure fields on export', () => {
+  const expected = [
+    { schemaVersion: 1, service: 'speech-install', stage: 'checking', event: 'failure', step: 'preflight', component: 'voice' },
+    { schemaVersion: 1, event: 'tool-network-blocked', networkOperation: 'FwpmSubLayerAdd0', win32Code: 5 },
+  ];
+  for (const record of expected) {
+    const raw = JSON.stringify({ ...record, detail: 'SYNTHETIC_PRIVATE_INPUT' });
+    assert.deepEqual(JSON.parse(privateLog(raw)), record);
+  }
+  const invalid = privateLog(JSON.stringify({
+    ...expected[1], networkOperation: 'PRIVATE_FIXTURE', win32Code: -5,
+  }));
+  assert.deepEqual(JSON.parse(invalid), { schemaVersion: 1, event: 'tool-network-blocked' });
+});

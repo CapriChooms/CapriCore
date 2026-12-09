@@ -22,16 +22,18 @@ export const floorGuitarClips = Object.freeze({ guitar: 'guitarFloor', guitarWid
 export const isFloorGuitar = (name) =>
   name === floorGuitarClips.guitar || name === floorGuitarClips.guitarWide;
 export const isGuitar = (name) => name === 'guitar' || name === 'guitarWide' || isFloorGuitar(name);
+export const seatedMeshClips = Object.freeze(['sit-floor', 'sit-edge']);
+const groundedPose = (name) => seatedMeshClips.includes(name) || isFloorGuitar(name);
 
-// The standing wrist clip contains eight strokes with accents and chord changes.
-// The other three guitar clips contain two strokes per repeat.
+// Base clips shipped before the eight-stroke overlays use this cadence.
+// A replacement clip specifies its own number of strokes.
 export const guitarStrokes = Object.freeze({ guitar: 8, guitarWide: 2, guitarFloor: 2, guitarFloorWide: 2 });
 
 function motionElapsed(track, now, beats, clips) {
   const clip = clips?.[track.name];
   if (Number.isFinite(beats) && isGuitar(track.name) && clip?.repeat) {
     track.beatSampleAt = now;
-    track.beatElapsed = (beats * clip.duration) / guitarStrokes[track.name];
+    track.beatElapsed = (beats * clip.duration) / (clip.strokes ?? guitarStrokes[track.name]);
     return track.beatElapsed;
   }
   return track.beatSampleAt === undefined
@@ -162,6 +164,9 @@ export class MeshMotionPlayback {
       ({ beats } = this.beatClock.sample(now, { active: true, tempo, tempoConfidence, beatAt, autoBpm, wallTime }));
     } else this.beatClock = null;
     let entered = false;
+    // The first free-standing frame may already be visible during teleport.
+    // The old dock pose is drawn at the departure, so it must not blend here.
+    snap ||= groundedPose(this.current?.name) && !groundedPose(name);
     if (this.from && now - this.current.start >= this.duration) this.from = null;
     const changed = !this.current || this.current.name !== name || restart;
     // Let an active blend finish at its exact pose. A new request can then

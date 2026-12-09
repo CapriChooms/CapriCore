@@ -430,6 +430,7 @@
             <span id="notice-message"></span>
             <div class="notice-actions">
               <button id="notice-report" type="button">Report a bug</button>
+              <button id="notice-repair-character" type="button" hidden>Characters</button>
               <button id="notice-dismiss" type="button">Dismiss</button>
             </div>
           </div>
@@ -465,19 +466,19 @@
             </button>
           </div>
           <div id="resource-warnings" class="resource-warnings" aria-live="polite" hidden></div>
+          <aside id="startup-progress" data-hit-region data-untranslated hidden>
+            <button type="button" aria-expanded="false" aria-controls="startup-details">
+              <span class="startup-summary" aria-live="polite" dir="auto"></span>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            <progress max="100" aria-label="Startup"></progress>
+            <div id="startup-details" hidden>
+              <div class="startup-eta" dir="auto"></div>
+            </div>
+          </aside>
         </div>
-        <aside id="startup-progress" data-hit-region data-untranslated hidden>
-          <button type="button" aria-expanded="false" aria-controls="startup-details">
-            <span class="startup-summary" aria-live="polite" dir="auto"></span>
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </button>
-          <progress max="100" aria-label="Startup"></progress>
-          <div id="startup-details" hidden>
-            <div class="startup-eta" dir="auto"></div>
-          </div>
-        </aside>
         <div class="dock-telemetry" aria-label="Companion controls">
           <div id="microphone-preview" hidden>
             <span id="microphone-label">EN // LISTENING</span

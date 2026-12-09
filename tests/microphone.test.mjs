@@ -9,6 +9,7 @@ import {
 import { PCMFramer } from '../apps/desktop/renderer/microphone-worklet.mjs';
 import { MicrophoneClient } from '../apps/desktop/renderer/microphone.mjs';
 import { handsFreeReply } from '../apps/desktop/lemonade-dialogue.mjs';
+import { CAPRI_HEADPAT_GUIDANCE } from '../apps/desktop/avatar-tap-dialogue.mjs';
 import { validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
 
 function fixture(config = {}) {
@@ -120,10 +121,12 @@ test('hands-free inference keeps the silence marker private and accepts ordinary
       history: [],
       persona: 'You are Capri.',
       languages: { conversation: 'en' },
+      avatarMood: CAPRI_HEADPAT_GUIDANCE,
       model: 'test-model',
       signal: new AbortController().signal,
       request: async (payload) => {
         assert.match(payload.messages[0].content, /exactly \[no response\]/u);
+        assert.ok(payload.messages[0].content.includes(CAPRI_HEADPAT_GUIDANCE));
         assert.equal(payload.messages.at(-1).role, 'user');
         assert.equal(payload.stream, false);
         assert.equal(payload.tools, undefined);

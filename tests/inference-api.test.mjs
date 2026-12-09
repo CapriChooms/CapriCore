@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import {
   existsSync,
+  mkdtempDisposableSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -25,6 +26,7 @@ import {
   readApiSettings,
 } from '../apps/desktop/inference-api.mjs';
 import { spotifyPlanner } from '../apps/desktop/spotify-planner.mjs';
+import { modelForLocalTurn } from '../packages/runtime/src/config/context-policy.mjs';
 import { createGatewayConfiguration } from '../packages/runtime/src/context.mjs';
 import { settings } from '../packages/runtime/src/config/settings.mjs';
 import { buildOpenAICompletionsParams } from '@openclaw/ai/transports';
@@ -721,6 +723,140 @@ test('owner reasoning markers are one-turn controls with a bounded answer budget
   await (await send({ reasoning_effort: 'medium', max_completion_tokens: 6144 })).text();
   assert.equal(requests[5].max_tokens, 6144, 'Preserve a context-aware SDK limit.');
   assert.equal(requests[5].max_completion_tokens, undefined);
+});
+
+test('external API output token limits accept integers in range and default to 2048', () => {
+  assert.equal(apiSettings(config).outputTokenLimit, 2048);
+  for (const outputTokenLimit of [1, 4096, 8192, 32768]) {
+    assert.equal(
+      apiSettings({ ...config, contextTokens: 262144, outputTokenLimit }).outputTokenLimit,
+      outputTokenLimit,
+    );
+  }
+  for (const outputTokenLimit of [null, 0, -1, 1.5, '4096', Infinity, 32769])
+    assert.throws(() => apiSettings({ ...config, contextTokens: 262144, outputTokenLimit }));
+});
+
+test('saved external API output token limits reach a loopback provider without changing reasoning', async (t) => {
+  const directory = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-api-output-limit-'));
+  const root = directory.path;
+  const requests = [];
+  const upstream = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    requests.push(JSON.parse(text));
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end('{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}');
+  });
+  const proxies = [];
+  t.after(() => {
+    for (const proxy of proxies) proxy.close();
+    upstream.closeAllConnections();
+    upstream.close();
+    directory.remove();
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const provider = {
+    ...config,
+    baseUrl: 'http://127.0.0.1:' + upstream.address().port + '/v1',
+    model: 'qwen4-35b',
+    contextTokens: 131072,
+  };
+  const options = { root, storage };
+  const saved = new InferenceApi(options);
+  const first = await saved.saveProfile({ settings: provider, name: 'Strata' });
+  await saved.selectProfile(first);
+  const profiles = JSON.parse(readFileSync(saved.profilesFile, 'utf8'));
+  delete profiles.profiles[0].settings.outputTokenLimit;
+  writeFileSync(saved.profilesFile, JSON.stringify(profiles));
+  const settingsFile = JSON.parse(readFileSync(saved.settingsFile, 'utf8'));
+  delete settingsFile.outputTokenLimit;
+  writeFileSync(saved.settingsFile, JSON.stringify(settingsFile));
+
+  const reopen = async () => {
+    const proxy = new InferenceApi(options);
+    proxies.push(proxy);
+    await proxy.start(0);
+    return proxy;
+  };
+  const send = async (proxy, fields, endpoint = '/v1/chat/completions') => {
+    const response = await proxy.localFetch(proxy.url + endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Explain.' }], ...fields }),
+    });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /OK/);
+    return requests.at(-1);
+  };
+  const legacy = await reopen();
+  assert.equal(legacy.config.outputTokenLimit, 2048);
+  assert.equal((await legacy.status()).profiles[0].outputTokenLimit, 2048);
+  assert.equal((await send(legacy, { max_tokens: 8192 })).max_tokens, 2048);
+  await saved.saveProfile({ id: first, settings: { ...provider, outputTokenLimit: 12288 } });
+  const second = await saved.saveProfile({
+    settings: { ...provider, contextTokens: 8192, outputTokenLimit: 8192 },
+    name: 'Smaller context',
+  });
+  await saved.selectProfile(first);
+  const extended = await reopen();
+  assert.equal(extended.config.contextTokens, 131072);
+  assert.deepEqual(
+    Object.fromEntries(
+      (await extended.status()).profiles.map((profile) => [profile.id, profile.outputTokenLimit]),
+    ),
+    { [first]: 12288, [second]: 8192 },
+  );
+  const gateway = createGatewayConfiguration(
+    {
+      stateDir: 'fixture',
+      workspace: 'fixture',
+      gatewayPort: 18789,
+      ollamaUrl: 'http://127.0.0.1:11435',
+      inferenceUrl: extended.url,
+      remote: extended.config,
+    },
+    settings,
+  );
+  const declaration = gateway.models.providers['capri-api'];
+  const model = modelForLocalTurn(
+    {
+      ...declaration.models[0],
+      api: declaration.api,
+      provider: 'capri-api',
+      baseUrl: declaration.baseUrl,
+    },
+    { agentId: 'capri', thinkingLevel: 'off' },
+  );
+  const params = buildOpenAICompletionsParams(
+    model,
+    {
+      messages: [{ role: 'user', content: 'Explain.' }],
+    },
+    {},
+  );
+  const received = await send(extended, params);
+  assert.equal(received.max_completion_tokens ?? received.max_tokens, 12288);
+  assert.equal((await send(extended, { max_tokens: 20000, stream: true })).max_tokens, 12288);
+  assert.equal(
+    (await send(extended, { max_completion_tokens: 20000 })).max_completion_tokens,
+    12288,
+  );
+  assert.equal((await send(extended, { max_tokens: 1200 })).max_tokens, 1200);
+  assert.equal((await send(extended, {})).max_tokens, 12288);
+  assert.equal(
+    (await send(extended, { options: { num_predict: 20000 } }, '/api/chat')).max_tokens,
+    4096,
+  );
+
+  await saved.selectProfile(second);
+  const shorter = await reopen();
+  assert.equal((await send(shorter, { max_tokens: 12288 })).max_tokens, 4096);
+  assert.equal(
+    (await send(shorter, { max_tokens: 12288, reasoning_effort: 'medium' })).max_tokens,
+    8192,
+  );
 });
 
 test('saved API streams normalize multi-line events before removing reasoning and echoed credentials', async (t) => {

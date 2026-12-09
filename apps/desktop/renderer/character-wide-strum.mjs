@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { meshPositionFingerprint, readMeshOverlay } from './character-mesh-frames.mjs';
+import { decodeMeshFrames, deltaFrameEncoding, readStrumOverlay } from './character-mesh-frames.mjs';
 import { guitarStrokes } from './character-mesh-motions.mjs';
 
 const headerBytes = 12;
@@ -10,7 +10,7 @@ const neckY = 150;
 const neckZ = 14250;
 
 /** Align the installed rig's standing nods with the authored picking strokes. */
-export function alignStandingGuitarNods(mesh) {
+export function alignStandingGuitarNods(mesh, wide) {
   const { data, header, geometryOffset, animationOffset, bytesPerFrame, clips } = mesh;
   if (header.clips.guitar?.source !== 'CapriCore articulated fret-hand guitar' || header.hitRegions !== 1)
     return;
@@ -23,17 +23,18 @@ export function alignStandingGuitarNods(mesh) {
       head.push(vertex * 3);
   }
   for (const name of ['guitar', 'guitarWide']) {
-    const clip = clips[name];
+    const clip = name === 'guitarWide' && wide ? wide : clips[name];
     if (!clip?.repeat) continue;
     const end = clip.frames - 1;
-    const start = data.byteOffset + animationOffset + clip.offset * bytesPerFrame;
-    const keys = new Int16Array(data.buffer, start, clip.frames * bytesPerFrame / 2);
-    // Both original clips share the same four head bobs. Their picking arms
-    // have different cycles. Remove the old pitch and add one dip per stroke.
+    const position = clip.position ?? data.subarray(animationOffset + clip.offset * bytesPerFrame);
+    const keys = new Int16Array(position.buffer, position.byteOffset, clip.frames * bytesPerFrame / 2);
+    const strokes = clip.strokes ?? guitarStrokes[name];
+    const repeats = name === 'guitarWide' ? strokes / 2 : 1;
+    // Remove the old pitch of each authored body cycle and add one dip per stroke.
     for (let frame = 1; frame < end; frame++) {
       const time = fullTurn * frame / end;
-      const oldPitch = 0.034 * Math.sin(4 * time);
-      const dip = -0.076 * (1 - Math.cos(guitarStrokes[name] * time)) / 2;
+      const oldPitch = 0.034 * Math.sin(4 * repeats * time);
+      const dip = -0.076 * (1 - Math.cos(strokes * time)) / 2;
       const pitch = dip - oldPitch;
       const cos = Math.cos(pitch);
       const sin = Math.sin(pitch);
@@ -49,47 +50,35 @@ export function alignStandingGuitarNods(mesh) {
   }
 }
 
-/** Replace only the authored broad-strum keys, reusing the existing animation buffer. */
-export async function applyWideStrum(response, mesh) {
+/** Decode the authored forearm keys; the base rig still provides a fallback. */
+export async function loadWideStrum(response, mesh) {
   const { data, animationOffset, bytesPerFrame, clips } = mesh;
   const wide = clips.guitarWide;
-  if (
-    !response?.ok ||
-    !response.body ||
-    wide?.frames !== strumFrames ||
-    wide.rate !== strumRate ||
-    !wide.repeat
-  )
-    return false;
+  if (!response?.ok || !response.body || wide?.frames !== strumFrames ||
+      wide.rate !== strumRate || !wide.repeat) return null;
   const referenceAt = animationOffset + clips.guitar.offset * bytesPerFrame;
   const reference = data.subarray(referenceAt, referenceAt + bytesPerFrame);
-  const bytes = await readMeshOverlay(
-    response.body,
-    headerBytes + strumFrames * bytesPerFrame,
-    'Wide strum',
-  );
-  const header = new DataView(bytes.buffer);
-  if (
-    header.getUint32(0, true) !== bytesPerFrame / 6 ||
-    header.getUint32(4, true) !== meshPositionFingerprint(reference) ||
-    header.getUint16(8, true) !== strumFrames ||
-    header.getUint16(10, true) !== strumRate
-  )
-    return false;
-
-  const components = bytesPerFrame / 2;
-  const base = new Int16Array(reference.buffer, reference.byteOffset, components);
-  const start = animationOffset + wide.offset * bytesPerFrame;
-  const frames = new Int16Array(data.buffer, data.byteOffset + start, strumFrames * components);
-  for (let frame = 0; frame < strumFrames; frame++) {
-    const low = headerBytes + frame * bytesPerFrame;
-    const high = low + components;
-    const position = frame * components;
-    for (let index = 0; index < components; index++) {
-      const word = bytes[low + index] | (bytes[high + index] << 8);
-      frames[position + index] = base[index] + ((word >>> 1) ^ -(word & 1));
+  const overlay = await readStrumOverlay(response.body, reference, 1, 'Wide strum');
+  if (!overlay) return null;
+  const { data: bytes, ...clip } = overlay;
+  let position = bytes.subarray(headerBytes);
+  if (clip.frames !== strumFrames) {
+    decodeMeshFrames(bytes, { vertices: bytesPerFrame / 6, frameEncoding: deltaFrameEncoding },
+      headerBytes, clip.frames, { repeatFrames: strumFrames - 1 });
+  } else {
+    // The older sidecar stored each frame relative to the first wrist key.
+    const components = bytesPerFrame / 2;
+    const base = new Int16Array(reference.buffer, reference.byteOffset, components);
+    const frames = new Int16Array(strumFrames * components);
+    for (let frame = 0; frame < strumFrames; frame++) {
+      const low = headerBytes + frame * bytesPerFrame;
+      const high = low + components;
+      for (let index = 0; index < components; index++) {
+        const word = bytes[low + index] | (bytes[high + index] << 8);
+        frames[frame * components + index] = base[index] + ((word >>> 1) ^ -(word & 1));
+      }
     }
+    position = new Uint8Array(frames.buffer);
   }
-  wide.source = 'forearm';
-  return true;
+  return { ...clip, position, name: 'guitarWide', source: 'forearm' };
 }

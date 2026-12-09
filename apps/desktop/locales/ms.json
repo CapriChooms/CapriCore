@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Kunci ini dienkripsi untuk akaun Windows anda. Biarkan medan kosong untuk mengekalkan kunci tersimpan. Ia tidak pernah ditunjukkan semula atau disertakan dalam laporan diagnostik.",
     "This API model supports images": "Model API ini menyokong imej",
     "Provider context limit (tokens)": "Had konteks penyedia (token)",
+    "Maximum output tokens": "Bilangan maksimum token output",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Nilai lalai ialah 2048 token. Tetingkap konteks dan penyedia mungkin mengenakan had yang lebih rendah.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Pilih model dengan panggilan alat. Sokongan imej diperlukan untuk soalan skrin. Konteks tidak boleh melebihi had model penyedia. Model tempatan kekal dimuat turun; beralih kembali tidak memadam ingatan.",
     "Save and restart": "Simpan dan mulakan semula",
     "Remove API key and return to local": "Buang kunci API dan kembali ke tempatan",

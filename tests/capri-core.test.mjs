@@ -225,6 +225,7 @@ test('timer skill opens the legacy SQLite database and keeps request receipts ac
     cores.push(core);
     core.register(timerSkill, {
       formatElapsed: (time) => time,
+      formatClock: (text) => text,
       createTimeService: (changed) => new TimeService({ ...options, changed }),
     });
     core.subscribe({ skillId: timerSkill.manifest.id, event: 'changed' }, ({ data }) =>
@@ -280,6 +281,7 @@ test('host timer tick handles system resume without starting a disabled skill', 
   const start = Date.parse('2026-10-31T12:00:00Z');
   core.register(timerSkill, {
     formatElapsed: (value) => value,
+    formatClock: (text) => text,
     createTimeService: (changed) =>
       new TimeService({
         file: path.join(folder, 'time.sqlite'),

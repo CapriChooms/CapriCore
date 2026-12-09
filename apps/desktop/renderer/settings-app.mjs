@@ -92,7 +92,6 @@ document.addEventListener('visibilitychange', () => {
 });
 let current = null,
   busy = false,
-  frames,
   companion,
   language,
   noticeTimer,
@@ -126,6 +125,7 @@ const api = settingsApi(raw, {
   },
 });
 const confirm = new ConfirmationDialog({ ui, onChange: () => {} });
+new PanelFrames(confirm.dialog);
 const confirmationRequests = new ConfirmationRequests({
   dialog: confirm,
   prepare: async () => {
@@ -163,7 +163,6 @@ const general = document.createElement('section');
 general.id = 'general-panel';
 general.className = 'preferences-panel';
 general.hidden = true;
-general.dataset.panelCut = '12';
 general.innerHTML = `
   <h2>General</h2>
   <p id="general-status" role="status"></p>
@@ -353,7 +352,6 @@ function skillPanel(section, ...controls) {
   panel.id = section + '-panel';
   panel.className = 'preferences-panel';
   panel.hidden = true;
-  panel.dataset.panelCut = '12';
   const heading = document.createElement('h2');
   heading.textContent = SKILL_BY_SECTION[section].name;
   const content = document.createElement('div');
@@ -713,8 +711,8 @@ function queuePreview(immediate = false) {
   let value;
   try {
     value = Object.assign({}, ...syncDraftActions().map(({ preview }) => preview?.()));
-    if (Object.hasOwn(value, 'personality') || Object.hasOwn(value, 'style'))
-      value.characterEpoch = companion.personalityEpoch;
+    if (['companion', 'personality', 'style'].some((key) => Object.hasOwn(value, key)))
+      value.characterEpoch = latest.characterEpoch;
   } catch (error) {
     return Promise.reject(error);
   }
@@ -2326,9 +2324,6 @@ async function navigate(id, focus = null, match = null) {
       candidate.hidden = !panels.includes(candidate);
     if (settingsVisible && previous && previous !== id)
       for (const view of panels) revealPanel(view, { offset: 4 });
-    panel.dataset.panelCut ??= '12';
-    frames ??= new PanelFrames();
-    frames.observe(panel);
     if (SKILL_BY_SECTION[id]) panel.prepend(skillHeader);
     showSkillSettings();
     settingsGuide.refresh();
@@ -2488,6 +2483,8 @@ function show(snapshot) {
   models.show(snapshot.models);
   models.setIdleUnload(snapshot.modelIdlePolicy);
   updates.show(snapshot.updates);
+  language.characterId = snapshot.characters?.active?.characterId ?? (snapshot.characters?.firstRun ? null : 'capri');
+  companion.setCharacter(language.characterId);
   companion.lexicon.setConversation(snapshot.languages);
   companion.show(snapshot.companion);
   galleryArtKey = avatarArtKey(snapshot.companion?.avatarColors);
@@ -2497,8 +2494,6 @@ function show(snapshot) {
   showReplayCache(snapshot.voice.replyCacheSize);
   showVoiceDelivery(snapshot.voice.breezeDeliveryMode);
   effects.availability(!snapshot.activeTurnId && snapshot.voice.language !== 'off');
-  language.characterId = snapshot.characters?.active?.characterId ?? (snapshot.characters?.firstRun ? null : 'capri');
-  companion.setCharacter(language.characterId);
   avatarColorsCard.hidden = current !== 'appearance' || !companionSettingAvailable(avatarColorsCard);
   const guideImage = document.querySelector('#capri-guide .guide-avatar img');
   const johnny = language.characterId === 'johnny';
@@ -2542,6 +2537,9 @@ function event(value) {
       latest.characterEpoch !== value.epoch
     ) {
       const epoch = value.epoch;
+      clearTimeout(previewTimer);
+      lastPreview = undefined;
+      deferred.delete(companionPanelId);
       companion.resetPersonality();
       captureDrafts('personality-text');
       captureDrafts('communication-style');
@@ -2616,6 +2614,8 @@ function event(value) {
     return;
   }
   if (value.type === 'companion.settings') {
+    if (value.characterEpoch !== undefined && value.characterEpoch !== latest.characterEpoch)
+      return;
     galleryArtKey = avatarArtKey(value.settings?.avatarColors);
     avatarGallery?.setArtKey(galleryArtKey);
   }

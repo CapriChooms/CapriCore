@@ -12,6 +12,12 @@ import { characterArchiveFetch } from '../apps/desktop/main/character-download.m
 import { CharacterPreferences } from '../apps/desktop/main/character-preferences.mjs';
 import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
 import { COMPANION_DEFAULTS, validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
+import {
+  DRAG_TETHER_DEFAULTS,
+  TELEPORT_EFFECT_DEFAULTS,
+  resolveDragTetherStyle,
+  resolveTeleportStyle,
+} from '../apps/desktop/renderer/teleport-effects.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { characterVoiceBinding } from '../packages/characters/src/voice-binding.mjs';
 import { initialize, personaPrompt, runtime } from '../packages/runtime/src/context.mjs';
@@ -270,6 +276,25 @@ test('character selection requires an explicit choice on both new and previously
   assert.equal(manager.snapshot().active, null);
 });
 
+test('repairing damaged active artwork reloads the same character', async () => {
+  const { store } = fixture();
+  const capri = target('capri');
+  await store.activate(capri);
+  const activations = [];
+  const manager = new CharacterManager({
+    store,
+    afterActivate: async (target) => activations.push(target),
+  });
+  manager.markDamaged(capri);
+  assert.equal(manager.snapshot().entries[0].state, 'damaged');
+  await assert.rejects(manager.request({ action: 'repair', ...capri }), /Confirm/);
+  const result = await manager.request({ action: 'repair', confirmed: true, ...capri });
+  assert.deepEqual(result.active, capri);
+  assert.equal(result.entries[0].state, 'installed');
+  assert.equal(result.epoch, 1);
+  assert.deepEqual(activations, [capri]);
+});
+
 test('removal returns to the picker rather than automatically activating an installed paid character', async () => {
   const f = fixture();
   const manager = new CharacterManager({ store: f.store });
@@ -515,6 +540,66 @@ test('teleport cues retain legacy settings and persist separate choices for Capr
   for (const teleportSound of ['spark', 'thunder', 'pulse', 'johnny', 'off'])
     assert.equal(validateCompanionSettings({ teleportSound }).teleportSound, teleportSound);
   assert.throws(() => validateCompanionSettings({ teleportSound: 'invalid' }));
+});
+
+test('teleport effects migrate the shared values once and stay independent across switches and restarts', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'capri-teleport-effects-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const capri = { characterId: 'capri', state: root };
+  const johnny = { characterId: 'johnny', state: path.join(root, 'johnny') };
+  const preferences = (profile) =>
+    new CharacterPreferences(root, COMPANION_DEFAULTS, validateCompanionSettings, profile);
+  const manualSettings = {
+    teleportStyle: 'sandevistan',
+    teleportTravelMs: 900,
+    sandevistanCopies: 5,
+    teleportGlow: 40,
+    teleportReducedFlash: true,
+    avatarDragTetherStyle: 'classic',
+  };
+  writeFileSync(path.join(root, 'companion.json'), JSON.stringify({
+    schemaVersion: 1,
+    settings: manualSettings,
+  }));
+  const effects = (settings) => Object.fromEntries(
+    [...Object.keys(TELEPORT_EFFECT_DEFAULTS), ...Object.keys(DRAG_TETHER_DEFAULTS), 'teleportSound']
+      .map((key) => [key, settings[key]]),
+  );
+  const legacy = effects(validateCompanionSettings(manualSettings));
+  const settings = preferences(capri);
+  assert.deepEqual(effects(settings.value), legacy);
+  const capriEffects = {
+    ...legacy,
+    teleportStyle: 'lightning',
+    teleportTravelMs: 750,
+    teleportColor: '#abcdef',
+    avatarDragTether: false,
+    avatarDragTetherIntensity: 80,
+    avatarDragTetherReducedFlash: false,
+  };
+  settings.set({ ...settings.value, ...capriEffects });
+  settings.use(johnny);
+  assert.deepEqual(effects(settings.value), { ...legacy, teleportSound: 'johnny' });
+  const johnnyEffects = {
+    ...legacy,
+    teleportStyle: 'digital',
+    teleportSound: 'off',
+    teleportTravelMs: 400,
+    avatarDragTetherStyle: 'realistic',
+    avatarDragTetherBloom: 175,
+    avatarDragTetherFlyingSpeed: 60,
+  };
+  settings.set({ ...settings.value, ...johnnyEffects, windowLayout: 'horizontal' });
+  settings.use(capri);
+  assert.deepEqual(effects(settings.value), capriEffects);
+  assert.equal(settings.value.windowLayout, 'horizontal');
+  assert.deepEqual(effects(preferences(johnny).value), johnnyEffects);
+  settings.set({ ...settings.value, ...TELEPORT_EFFECT_DEFAULTS, ...DRAG_TETHER_DEFAULTS });
+  assert.equal(resolveTeleportStyle(preferences(capri).value.teleportStyle), 'lightning');
+  assert.equal(resolveDragTetherStyle(preferences(capri).value.avatarDragTetherStyle), 'classic');
+  assert.deepEqual(effects(preferences(johnny).value), johnnyEffects);
+  assert.equal(resolveTeleportStyle(COMPANION_DEFAULTS.teleportStyle, true), 'digital');
+  assert.equal(resolveDragTetherStyle(COMPANION_DEFAULTS.avatarDragTetherStyle, true), 'realistic');
 });
 
 test('voice launch binding invalidates reuse across model, locale and device', (t) => {

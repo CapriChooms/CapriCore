@@ -89,7 +89,7 @@ The source package includes the reviewed Capri sprites and animations, plus a pr
 
 ## 3D character studio
 
-The desktop app can also display the local **Johnny Silverhand · 3D** companion. Select him in **Settings → Characters** and choose the matching local character archive when prompted. The public download supplies the Capri character pack. After installation, Johnny’s card includes quality, frame rate, aviators, and guitar controls. [Desktop model and performance check](docs/johnny-desktop-3d.md).
+The desktop app can also display **Johnny Silverhand · 3D**. In **Settings → Characters**, select him and choose **Install and enable**. CapriCore uses a verified local copy when available or downloads the matching model from the public GitHub release. The character model and optional voice packs are installed separately. After installation, Johnny’s card includes quality, frame rate, aviators, and guitar controls. [Desktop model and performance check](docs/johnny-desktop-3d.md).
 
 On Windows, open [Character Studio 3D](<Character Studio 3D.cmd>) to inspect a character model, combine body and facial animations, and edit poses in Blender 5. The studio opens Johnny Silverhand when his local scene is available. [Studio controls and supported files](tools/character-studio/README.md).
 

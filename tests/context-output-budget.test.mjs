@@ -122,7 +122,7 @@ const reserveFor = (original, thinkingLevel, config) => {
 };
 
 test('loopback OpenAI profiles compact on prompt pressure and reserve the actual output budget', () => {
-  const profile = (baseUrl, contextTokens) =>
+  const profile = (baseUrl, contextTokens, outputTokenLimit) =>
     applyInferenceProfile(
       {
         agents: { defaults: { compaction: { memoryFlush: { enabled: true } } } },
@@ -130,7 +130,14 @@ test('loopback OpenAI profiles compact on prompt pressure and reserve the actual
       },
       {
         inferenceUrl: 'http://127.0.0.1:18791',
-        remote: { enabled: true, baseUrl, model: 'fixture', contextTokens, tools: false },
+        remote: {
+          enabled: true,
+          baseUrl,
+          model: 'fixture',
+          contextTokens,
+          outputTokenLimit,
+          tools: false,
+        },
       },
       { agentId: 'capri' },
     );
@@ -180,6 +187,22 @@ test('loopback OpenAI profiles compact on prompt pressure and reserve the actual
   assert.equal(cloud.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
   assert.equal(modelForLocalTurn(cloudModel, mode()), cloudModel);
   assert.equal(reserveFor(cloudModel, 'off', cloud), 8192);
+
+  const strata = profile('http://127.0.0.1:5001/v1', 131072, 12288);
+  const strataModel = { ...strata.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(strataModel, mode()).maxTokens, 12288);
+  assert.equal(reserveFor(strataModel, 'off', strata), 12288);
+  assert.equal(modelForLocalTurn(strataModel, mode('medium')).maxTokens, 8192);
+  assert.equal(reserveFor(strataModel, 'medium', strata), 8192);
+
+  const small = profile('http://127.0.0.1:5001/v1', 8192, 8192);
+  const smallModel = { ...small.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(smallModel, mode()).maxTokens, 4096);
+  assert.equal(modelForLocalTurn(smallModel, mode('medium')).maxTokens, 2048);
+  const hosted = profile('https://example.com/v1', 32768, 12288);
+  const hostedModel = { ...hosted.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(hostedModel, mode()).maxTokens, 12288);
+  assert.equal(modelForLocalTurn(hostedModel, mode('high')).maxTokens, 8192);
 });
 
 test('native preflight no longer compacts a fitting ordinary Gemma/Ministral prompt for unused output', () => {

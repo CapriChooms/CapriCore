@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Ключът се шифрова за вашия акаунт в Windows. Оставете полето празно, за да запазите съхранения ключ. Ключът никога не се показва отново и не се включва в диагностични отчети.",
     "This API model supports images": "Този API модел поддържа изображения",
     "Provider context limit (tokens)": "Ограничение за контекста на доставчика (токени)",
+    "Maximum output tokens": "Максимален брой изходни токени",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Стойността по подразбиране е 2048 токена. Контекстният прозорец и доставчикът може да налагат по-нисък лимит.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Изберете модел с подкрепа за извикване на инструменти. Подкрепата за изображения е необходима за въпроси относно екрана. Контекстът не трябва да надвишава лимита на модела на доставчика. Локалните модели остават изтеглени; връщането назад не изтрива паметта.",
     "Save and restart": "Запазване и рестартиране",
     "Remove API key and return to local": "Изтриване на API ключа и връщане към локален",

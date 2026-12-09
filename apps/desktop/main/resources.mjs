@@ -275,10 +275,10 @@ export function createDesktopResources({
     const name = 'packages/skills/src/' + module;
     resources.set('/' + name, { file: path.join(root, name), type: types['.mjs'] });
   }
-  resources.set('/packages/runtime/src/hardware/imported-model.mjs', {
-    file: path.join(root, 'packages/runtime/src/hardware/imported-model.mjs'),
-    type: types['.mjs'],
-  });
+  for (const module of ['config/api-output-tokens.mjs', 'hardware/imported-model.mjs']) {
+    const name = 'packages/runtime/src/' + module;
+    resources.set('/' + name, { file: path.join(root, name), type: types['.mjs'] });
+  }
   for (const name of [
     'clip-command.mjs',
     'credits-epithets.mjs',

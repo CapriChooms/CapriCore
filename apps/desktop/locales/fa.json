@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "کلید برای حساب Windows شما رمزنگاری شده است. این فیلد را خالی بگذارید تا کلید ذخیره‌شده حفظ شود. کلید هرگز دوباره نمایش داده نمی‌شود یا در گزارش‌های تشخیصی گنجانده نمی‌شود.",
     "This API model supports images": "این مدل API از تصاویر پشتیبانی می‌کند",
     "Provider context limit (tokens)": "محدودیت زمینه ارائه‌دهنده (توکن)",
+    "Maximum output tokens": "حداکثر تعداد توکن‌های خروجی",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "مقدار پیش‌فرض 2048 توکن است. پنجرهٔ زمینه و ارائه‌دهنده ممکن است حد پایین‌تری اعمال کنند.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "یک مدل با قابلیت فراخوانی ابزار را انتخاب کنید. پشتیبانی از تصاویر برای سوالات صفحه الزامی است. زمینه نباید از محدودیت مدل ارائه‌دهنده فراتر رود. مدل‌های محلی همچنان دانلود می‌مانند؛ بازگشت به آن‌ها حافظه را پاک نمی‌کند.",
     "Save and restart": "ذخیره و راه‌اندازی مجدد",
     "Remove API key and return to local": "حذف کلید API و بازگشت به حالت محلی",

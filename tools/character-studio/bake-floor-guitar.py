@@ -25,8 +25,8 @@ read_rig = skeletal['read_rig']
 rotate = skeletal['rotate']
 unit = skeletal['unit']
 fingerprint = wide['fingerprint']
-FRAMES = 17
-RATE = 8
+STROKE_CYCLE_FRAMES = wide['STROKE_CYCLE_FRAMES']
+FRETTING_FRAMES = wide['FRETTING_FRAMES']
 GUITAR_CENTER = np.array([-.083, .244, .351])
 GUITAR_TILT = .470
 NECK_RISE = .075
@@ -140,8 +140,9 @@ def performance(data, seated, bind, fret_bind):
     frames = []
     for wide_play in (False, True):
         clip = []
-        for index in range(FRAMES - 1):
-            phase = index / (FRAMES - 1)
+        for index in range(FRETTING_FRAMES - 1):
+            phase = (index % STROKE_CYCLE_FRAMES) / STROKE_CYCLE_FRAMES
+            fret_phase = index / (FRETTING_FRAMES - 1)
             stroke = math.sin(2. * math.tau * phase)
             wrist_hinge = rotate(front, (-.052 if wide_play else .19) * stroke)
             elbow_hinge = rotate(front, (.168 if wide_play else .03) * stroke)
@@ -158,26 +159,12 @@ def performance(data, seated, bind, fret_bind):
             ]
             key = floor.copy()
             key[prop] = base[prop] @ prop_rotation.T + prop_offset
-            key[fret.affected] = fret.pose(phase) @ rotation.T + torso_offset + fret_body
+            key[fret.affected] = fret.pose(fret_phase) @ rotation.T + torso_offset + fret_body
             key[affected] = skeletal['apply_dual_quaternions'](seated_rest[affected], skin, matrices, shifts) + arm_body
             sway_and_nod(key, phase, stroke, lateral, forward, waist, neck, torso_weight, neck_weight)
             clip.append(np.rint(key * 10000).astype('<i2'))
         frames.extend([*clip, clip[0]])
     return np.stack(frames)
-
-
-def write_overlay(path, data, frames):
-    header = struct.pack('<IIHH', data[0]['vertices'], fingerprint(data[-1](0)), FRAMES, RATE)
-    previous = np.zeros_like(frames[0])
-    payload = bytearray(header)
-    for frame in frames:
-        delta = frame - previous
-        words = ((delta << 1) ^ (delta >> 15)).view(np.uint16)
-        payload.extend(words.astype(np.uint8).tobytes())
-        payload.extend((words >> 8).astype(np.uint8).tobytes())
-        previous = frame
-    path.write_bytes(gzip.compress(payload, compresslevel=7, mtime=0))
-    print(path, path.stat().st_size)
 
 
 def main():
@@ -197,7 +184,7 @@ def main():
         else:
             data = read_rig(args.rig / Path(entry['mesh']).name)
             frames = poses[:, skeletal['remap_lod'](high, data, poses)]
-        write_overlay(args.output / (quality + '.meshbin'), data, frames)
+        wide['write_strum_overlay'](args.output / (quality + '.meshbin'), data[-1](0), frames)
 
 
 if __name__ == '__main__':

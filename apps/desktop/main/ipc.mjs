@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from 'node:crypto';
-export const settingsVersion = (value) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const settingsVersion = (value, characterEpoch = 0) =>
+  createHash('sha256')
+    .update(JSON.stringify([characterEpoch, value]))
+    .digest('hex');
 /** IPC is admitted only from the current window's exact local main frame. */
 export function createIpcHandler(
   ipcMain,
@@ -57,11 +59,14 @@ export function createIpcHandler(
           .then(async () => {
             if (changing() || epoch() !== requestEpoch)
               throw new Error('The active character changed. Reopen these settings.');
-            if (!value || value.expectedRevision !== settingsVersion(revisionReaders[channel]()))
+            if (
+              !value ||
+              value.expectedRevision !== settingsVersion(revisionReaders[channel](), requestEpoch)
+            )
               throw new Error('Settings changed elsewhere. Apply or discard your draft.');
             await callback(value.payload, { role });
             const settings = revisionReaders[channel]();
-            return { settings, revision: settingsVersion(settings) };
+            return { settings, revision: settingsVersion(settings, requestEpoch) };
           });
         writes.set(channel, task);
         task

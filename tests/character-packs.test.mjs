@@ -349,7 +349,15 @@ test('verified network input still checks access, release host and archive bytes
   });
   assert.equal(fetched, 0);
   const store = openCharacterStore(target, { catalog, version, fetchImpl });
-  await store.install(art, { acceptDownload: true });
+  const manager = new CharacterManager({
+    store,
+    sourceRoot: path.join(temporary.path, 'another-character-source'),
+    hasLocalSource: () => false,
+    pickLocalArchive: () => assert.fail('A downloadable character must not prompt for an archive'),
+  });
+  assert.equal((await manager.request({ action: 'plan', ...art })).downloadBytes, bytes.length);
+  await manager.request({ action: 'install', ...art, confirmed: true, activate: true });
+  assert.deepEqual(store.snapshot().active, { characterId: art.characterId, revision: art.revision });
   assert.equal(fetched, 1);
   const cache = path.join(
     target,
@@ -363,7 +371,7 @@ test('verified network input still checks access, release host and archive bytes
     code: 'CHARACTER_INVALID_ARCHIVE',
   });
   assert.equal(store.resolve(art).manifest.id, 'lucy');
-  await store.remove(art);
+  await manager.request({ action: 'remove', ...art, confirmed: true });
   assert.equal(existsSync(cache), false);
 });
 

@@ -9,14 +9,20 @@ export function panelPath(width, height, cut = 12, stroke = 2.5) {
   return `M${diagonal},${inset}H${width - inset}V${height - diagonal}L${width - diagonal},${height - inset}H${inset}V${diagonal}Z`;
 }
 
+export function dockScrollViewports() {
+  return [...document.querySelectorAll('.dock-notifications, .dock-telemetry')]
+    .filter((element) => getComputedStyle(element).overflowY !== 'visible')
+    .map((element) => ({ element, bounds: element.getBoundingClientRect() }));
+}
+
 const NS = 'http://www.w3.org/2000/svg';
 export class PanelFrames {
-  constructor() {
+  constructor(root = document) {
     this.panels = new Map();
     this.observer = new ResizeObserver((entries) => {
       for (const { target } of entries) this.update(target);
     });
-    for (const host of document.querySelectorAll('[data-panel-cut]')) this.observe(host);
+    for (const host of root.querySelectorAll('[data-panel-cut]')) this.observe(host);
   }
   observe(host) {
     if (this.panels.has(host)) return;

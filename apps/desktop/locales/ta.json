@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "இந்த முக்கியம் உங்கள் Windows கணக்கிற்காக அடையாளம் காணப்படுகிறது. சேமிக்கப்பட்ட முக்கியத்தைத் தொடர்வதற்கு இடத்தை காலியாக விடுங்கள். இது மீண்டும் காட்டப்படாது அல்லது பரிசோதனை அறிக்கைகளில் சேர்க்கப்படாது.",
     "This API model supports images": "இந்த API மாதிரி படங்களை ஆதரிக்கிறது",
     "Provider context limit (tokens)": "வழங்குநர் சூழல் வரம்பு (டோக்கன்கள்)",
+    "Maximum output tokens": "அதிகபட்ச வெளியீட்டுத் டோக்கன்கள்",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "இயல்புநிலை 2048 டோக்கன்கள். சூழல் சாளரமும் சேவை வழங்குநரும் குறைந்த வரம்பை விதிக்கலாம்.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "கருவி அழைப்பை ஆதரிக்கும் மாதிரியைத் தேர்ந்தெடுக்கவும். திரை கேள்விகளுக்கு பட ஆதரவு தேவை. சூழல் வழங்குநரின் மாதிரி வரம்பை விட அதிகமாக இருக்கக்கூடாது. உள்ளூர் மாதிரிகள் பதிவிறக்கம் செய்யப்பட்டுள்ளன; மீண்டும் மாறுவது நினைவை அழிக்காது.",
     "Save and restart": "சேமிக்கவும் மீண்டும் தொடங்கவும்",
     "Remove API key and return to local": "API முக்கியத்தை நீக்கவும் உள்ளூருக்குத் திரும்பவும்",

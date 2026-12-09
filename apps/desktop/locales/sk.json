@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Kľúč je zašifrovaný pre váš účet Windows. Nechajte pole prázdne, aby ste si zachovali uložený kľúč. Kľúč sa už nikdy nezobrazí ani neobsahuje diagnostické správy.",
     "This API model supports images": "Tento API model podporuje obrázky",
     "Provider context limit (tokens)": "Limit kontextu poskytovateľa (tokeny)",
+    "Maximum output tokens": "Maximálny počet výstupných tokenov",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Predvolená hodnota je 2048 tokenov. Kontextové okno a poskytovateľ môžu uplatniť nižší limit.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Vyberte model s volaním nástrojov. Podpora obrázkov je vyžadovaná pre otázky týkajúce sa obrazovky. Kontext nesmie presiahnuť limit modelu poskytovateľa. Lokálne modely zostávajú stiahnuté; spätné prepínanie nezmaže pamäť.",
     "Save and restart": "Uložiť a reštartovať",
     "Remove API key and return to local": "Odstrániť API kľúč a vrátiť sa k lokálnemu",

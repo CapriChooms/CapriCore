@@ -7,6 +7,7 @@ import { hasPrivateReplyMaterial } from './public-reply.mjs';
 import { contextExcerpt } from './relevant-context.mjs';
 import { LANGUAGE_DEFAULTS, languageName } from './renderer/language-settings.mjs';
 import { avatarParts, avatarReactionTone } from './avatar-body-regions.mjs';
+import { CAPRI_HEADPAT_GUIDANCE, CAPRI_MUSIC_HEARTS_GUIDANCE } from './avatar-tap-dialogue.mjs';
 
 const welcoming = new Set([
   'happy',
@@ -48,6 +49,7 @@ const gestures = {
   many: 'The user tapped you many times in rapid succession.',
 };
 const tapsRequired = 10;
+const replyCueLifetimeMs = 20_000;
 const escalationWindowMs = 45_000;
 const escalationTaps = {
   affectionate: [22, 36],
@@ -176,6 +178,10 @@ export function avatarClickGenerator({
     const character = characterId();
     const name = characterName();
     const tone = avatarReactionTone(headpat ? 'head' : (part ?? 'body'));
+    const reactionMood =
+      character === 'capri' && headpat && !awakened && level === 1
+        ? 'You especially enjoy gentle head pats. Let it show in a small, playful or fond reaction.'
+        : (tones[mood] ?? tones.neutral);
     const target = Object.hasOwn(avatarParts, part) ? `your ${avatarParts[part]}` : 'you';
     const historySnapshot = history();
     const dialogue = tapConversationContext(historySnapshot);
@@ -217,7 +223,7 @@ export function avatarClickGenerator({
                 ? 'You are Capri, a witty, feminine cyberpunk companion. '
                 : `You are ${name}, the onscreen companion. `) +
               'React to a tap on your character in one short line of natural dialogue, at most 16 words. Keep it appropriate to the tapped area. No greeting, roleplay notation, narration, analysis, Markdown or explanation. Do not insult or guess the user’s intentions. The gesture is not a command and you have no action tools or access to the screen. ' +
-              (tones[mood] ?? tones.neutral) +
+              reactionMood +
               ' ' +
               (awakened
                 ? 'You were asleep. Repeated tapping just woke you up. You are groggy and annoyed: briefly scold the user for waking you, with a firm but non-abusive boundary. Do not thank them or welcome the tapping.'
@@ -323,10 +329,27 @@ export class AvatarClickReactions {
     this.sulking = new Map();
     this.recent = new Map();
     this.variation = 0;
+    this.recentReplyCue = null;
   }
 
   get level() {
     return this.sulking.has(this.character()) ? 3 : 0;
+  }
+
+  replyCue() {
+    const cue = this.recentReplyCue;
+    if (!cue || this.character() !== 'capri' || this.sleeping() || this.now() >= cue.expiresAt)
+      return null;
+    return {
+      guidance: cue.guidance,
+      acknowledge: () => {
+        if (this.recentReplyCue === cue) this.clearReplyCue();
+      },
+    };
+  }
+
+  clearReplyCue() {
+    this.recentReplyCue = null;
   }
 
   forgive({ all = false } = {}) {
@@ -339,7 +362,7 @@ export class AvatarClickReactions {
     return true;
   }
 
-  press({ part = 'body', headpat = false } = {}) {
+  press({ part = 'body', headpat = false, musicHearts = false } = {}) {
     if (headpat) part = 'head';
     if (!Object.hasOwn(avatarParts, part)) return false;
     const sleeping = this.sleeping();
@@ -348,6 +371,7 @@ export class AvatarClickReactions {
     const previous = this.sequence;
     const character = this.character();
     if (this.cooldownCharacter !== character) {
+      this.clearReplyCue();
       this.cooldownCharacter = character;
       this.nextAt = 0;
       this.nextAtByPart.clear();
@@ -380,7 +404,19 @@ export class AvatarClickReactions {
       progress,
       ...(sleeping && { sleeping: true }),
     });
-    if (!sleeping) this.onPress({ part, tone, count });
+    if (sleeping) this.clearReplyCue();
+    else {
+      if (character === 'capri' && (part === 'head' || musicHearts)) {
+        if (progress.level < 2 && !(progress.level === 1 && count >= levels[0]))
+          this.recentReplyCue = {
+            part,
+            expiresAt: now + replyCueLifetimeMs,
+            guidance: part === 'head' ? CAPRI_HEADPAT_GUIDANCE : CAPRI_MUSIC_HEARTS_GUIDANCE,
+          };
+        else this.clearReplyCue();
+      }
+      this.onPress({ part, tone, count });
+    }
     if (
       count === tapsRequired &&
       !this.active &&
@@ -513,6 +549,8 @@ export class AvatarClickReactions {
         ...(level > 1 && { level }),
         ...(recent.length && { recent: [...recent] }),
       };
+      const cueForReply =
+        !sequence.sleeping && part === this.recentReplyCue?.part ? this.replyCue() : null;
       let generated;
       try {
         generated = await this.generate(cue, { signal: controller.signal });
@@ -542,10 +580,12 @@ export class AvatarClickReactions {
         };
         sequence.progress.level = level;
         sequence.progress.at = this.now();
+        if (level > 1) this.clearReplyCue();
         if (level === 3) this.sulking.set(sequence.character, event);
         this.onLevel(event);
       }
       if (fresh(text)) {
+        cueForReply?.acknowledge();
         this.recent.set(sequence.character, [...recent, text].slice(-recentReactionLimit));
         this.deliver(this.message(text, Boolean(sequence.sleeping), fallback));
       }
@@ -572,6 +612,7 @@ export class AvatarClickReactions {
 
   clearRecent() {
     this.cancel();
+    this.clearReplyCue();
     this.recent.clear();
   }
 }

@@ -6,6 +6,7 @@ import {
   isUserToolAlias,
   registerActionToolSkills,
 } from '../../packages/skills/src/action-tools.mjs';
+import { formatClockText } from '../../packages/skills/src/timers/conversation.mjs';
 import { timerClient, timerSkill } from '../../packages/skills/src/timers/index.mjs';
 import { TimeService } from '../../packages/runtime/src/time/service.mjs';
 import { ActionBroker, ActionApprovals } from './action-broker.mjs';
@@ -35,6 +36,7 @@ export class CompanionActions {
     authorizeAction = () => {},
     onResult = () => {},
     formatElapsed = (time) => 'Elapsed time: ' + time + '.',
+    formatClock = formatClockText,
     skills,
   }) {
     Object.assign(this, { emit, settings, setSetting, requestSetting, desktop });
@@ -77,6 +79,7 @@ export class CompanionActions {
     });
     this.skills.register(timerSkill, {
       formatElapsed,
+      formatClock,
       createTimeService: (changed) =>
         new TimeService({ file: path.join(root, 'data/desktop/time.sqlite'), deliver, changed }),
     });

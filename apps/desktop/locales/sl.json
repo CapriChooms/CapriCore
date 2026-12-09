@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Ključ je za vaš račun Windows šifriran. Pustite polje prazno, da ohranite shranjeni ključ. Ključ se nikoli ne prikaže ponovno in ni vključen v poročila o diagnostiki.",
     "This API model supports images": "Ta API model podpira slike",
     "Provider context limit (tokens)": "Omejitev konteksta ponudnika (tokeni)",
+    "Maximum output tokens": "Največje število izhodnih žetonov",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Privzeta vrednost je 2048 žetonov. Okno konteksta in ponudnik lahko določita nižjo omejitev.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Izberite model z klicanjem orodij. Podpora za slike je potrebna za vprašanja zaslona. Kontekst ne sme preseči omejitve modela ponudnika. Lokalni modeli ostanejo preneseni; vračanje nazaj ne izbriše spomina.",
     "Save and restart": "Shrani in ponovni zagon",
     "Remove API key and return to local": "Odstrani ključ API in se vrni na lokalno",

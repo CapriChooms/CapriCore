@@ -976,7 +976,9 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
       stage: 'checking',
     },
   );
-  assert.deepEqual(Object.keys(metadata).sort(), ['schemaVersion', 'service', 'time']);
+  assert.equal(metadata.component, 'voice');
+  assert.equal(metadata.step, 'install');
+  assert.deepEqual(Object.keys(metadata).sort(), ['component', 'schemaVersion', 'service', 'step', 'time']);
 });
 
 test('ROCm distinguishes a Windows version requirement from an unsupported card and defers to CUDA', () => {

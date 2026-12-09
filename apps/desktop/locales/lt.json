@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Raktas užšifruotas jūsų Windows paskyrai. Palikite lauką tuščią, kad išsaugotumėte rakto kopiją. Raktas niekada nebus rodomas vėl arba įtrauktas į diagnostikos ataskaitas.",
     "This API model supports images": "Šis API modelis palaiko vaizdus",
     "Provider context limit (tokens)": "Tiekėjo konteksto limitas (tokenai)",
+    "Maximum output tokens": "Didžiausias išvesties žetonų skaičius",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Numatytoji reikšmė yra 2048 žetonai. Konteksto langas ir paslaugos teikėjas gali taikyti mažesnį limitą.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Pasirinkite modelį, palaikančį įrankių kvietimą. Vaizdo palaikymas yra būtinas ekrano klausimams. Kontekstas negali viršyti tiekėjo modelio limitų. Vietiniai modeliai lieka atsisiųsti; grįžtant atgal atmintis nesunaikinama.",
     "Save and restart": "Išsaugoti ir paleisti iš naujo",
     "Remove API key and return to local": "Ištrinti API raktą ir grįžti prie vietinio",

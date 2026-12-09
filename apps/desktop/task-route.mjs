@@ -138,7 +138,7 @@ export function toolDomain(text, state, routing) {
   )
     return 'conversation';
   const temporal =
-    /\b(?:timer|stopwatch|remind|reminder|alarm|schedule)\b|таймер|секундомер|напомни|будильник/iu.test(
+    /\b(?:timer|stopwatch|remind|reminder|alarm|schedule)\b|таймер|секундомер|напомни|напоминалк|будильник/iu.test(
       value,
     );
   const mathematics =

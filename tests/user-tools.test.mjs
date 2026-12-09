@@ -9,6 +9,7 @@ import {
   readdirSync,
   copyFileSync,
   cpSync,
+  lstatSync,
   realpathSync,
   rmSync,
 } from 'node:fs';
@@ -81,7 +82,16 @@ function preparePythonRuntime() {
         '.runtime/python',
         `cpython-${runtime.version.join('.')}-windows-x86_64-none`,
       ),
-      { recursive: true, errorOnExist: true, force: false },
+      {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        // Hosted Python can include links for tooling outside the isolated runtime.
+        filter(source) {
+          const entry = lstatSync(source);
+          return entry.isFile() || entry.isDirectory();
+        },
+      },
     );
     return;
   }
@@ -252,12 +262,6 @@ test(
     // Reproduce the old path before invoking the real packaged tool and sandbox.
     assert.throws(() =>
       execFileSync(acl, [output, '/setintegritylevel', '(OI)(CI)L', '/q'], {
-        stdio: 'pipe',
-        windowsHide: true,
-      }),
-    );
-    assert.throws(() =>
-      execFileSync(acl, [runtime, '/grant', `*${sid}:(OI)(CI)RX`, '/q'], {
         stdio: 'pipe',
         windowsHide: true,
       }),

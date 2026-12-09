@@ -47,7 +47,8 @@ import {
 } from '../packages/installer/src/voice-pack.mjs';
 import { findFreePort } from '../packages/installer/src/ports.mjs';
 import { installationLock } from '../packages/installer/src/lock.mjs';
-import { ACTIVE_AVATAR_CATALOG, requireCapriAvatar } from '../apps/desktop/avatar-catalog.mjs';
+import { ACTIVE_AVATAR_CATALOG } from '../apps/desktop/avatar-catalog.mjs';
+import { exportCharacterArchive } from '../packages/characters/src/archive.mjs';
 import { characterCatalog } from '../packages/characters/src/catalog.mjs';
 import { openCharacterStore } from '../packages/characters/src/store.mjs';
 import { LLAMA_VULKAN_FILES } from '../packages/runtime/src/host/llama-bundle.mjs';
@@ -157,7 +158,7 @@ test('versioned Setup requests require the selected record from the pinned chara
   assert.ok(spoken.characterVoice.requiredBytes > spoken.characterVoice.downloadBytes);
 });
 
-test('Setup keeps the Johnny package local and rejects altered payloads before caching them', async () => {
+test('Setup downloads Johnny when no copy exists and verifies included packs before caching them', async () => {
   const sourceRoot = folder();
   const target = folder();
   const version = '1.4.0';
@@ -170,7 +171,7 @@ test('Setup keeps the Johnny package local and rejects altered payloads before c
     characterSha256: johnny.artifact.sha256,
   };
   const context = { sourceRoot, version, hardware };
-  assert.throws(() => validateRequest(selected, context), /local character package is missing/);
+  assert.equal(validateRequest(selected, context).character.downloadBytes, johnny.artifact.bytes);
   const bundled = path.join(sourceRoot, '.bundled-characters');
   mkdirSync(bundled);
   writeFileSync(path.join(bundled, johnny.artifact.file), 'altered package');
@@ -631,6 +632,47 @@ test('installer child cancellation terminates its own command with bounded diagn
   );
 });
 
+const fixturePortrait = {
+  name: 'Portraits/fixture.png',
+  bytes: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=',
+    'base64',
+  ),
+};
+
+async function stageCharacterFixture(target, entry, mock) {
+  const [revision] = entry.revisions;
+  const file = revision.artifact.file;
+  const archive = path.join(target, '.runtime/character-artifacts', file);
+  mkdirSync(path.dirname(archive), { recursive: true });
+  const artifact = await exportCharacterArchive(archive, [
+    {
+      name: 'pack.json',
+      bytes: Buffer.from(
+        JSON.stringify({
+          schemaVersion: 1,
+          id: entry.id,
+          directory: entry.directory,
+          revision: revision.revision,
+          kind: 'art',
+          rigFormat: entry.id === 'johnny' ? 'mesh-3d-v1' : 'sprite-2d-v1',
+          rig: 'Rig/rig.json',
+          portrait: fixturePortrait.name,
+          personality: 'Personality/default.md',
+          voiceCatalog: 'voice-catalog.json',
+        }),
+      ),
+    },
+    { name: 'Rig/rig.json', bytes: Buffer.from('{}') },
+    { name: 'Personality/default.md', bytes: Buffer.from('Installer character fixture') },
+    { name: 'voice-catalog.json', bytes: Buffer.from('{}') },
+    fixturePortrait,
+  ]);
+  // Pin the fixture for this test so Setup still verifies the actual archive and its inventory.
+  mock.property(revision, 'artifact', { ...revision.artifact, ...artifact });
+  return archive;
+}
+
 async function transactionFixture({
   fail = false,
   cancel = false,
@@ -639,6 +681,7 @@ async function transactionFixture({
   voiceLanguage = '',
   damageAvatar = false,
   selectedCharacter = damageAvatar ? 'capri' : '',
+  characterMock,
   readOnlySource = false,
   damagedLlama = false,
   inferenceMode,
@@ -667,12 +710,13 @@ async function transactionFixture({
     modelCommands = [];
   const selectedEntry = setupCharacterCatalog.characters.find(({ id }) => id === selectedCharacter);
   const selection = selectedEntry?.revisions[0];
+  const characterArchive =
+    selection && (await stageCharacterFixture(target, selectedEntry, characterMock));
   if (selectedCharacter === 'johnny') {
     const store = openCharacterStore(target, { catalog: setupCharacterCatalog });
-    await store.install(
-      { characterId: selectedCharacter, revision: selection.revision },
-      { acceptDownload: true, sourceRoot: root },
-    );
+    const installed = { characterId: selectedCharacter, revision: selection.revision };
+    await store.install(installed, { acceptDownload: true, archive: characterArchive });
+    await store.activate(installed);
   }
   const characterFolder =
     selection &&
@@ -682,7 +726,7 @@ async function transactionFixture({
     productId: 'capri.desktop',
     root: target,
     installId: randomUUID(),
-    version: '0.3.0',
+    version: selectedCharacter === 'johnny' ? '1.4.1' : '0.3.0',
   });
   const previousModel = {
     model: 'capri-qwen3.5:2b',
@@ -870,7 +914,11 @@ async function transactionFixture({
           version: spec.artifacts.electron.version,
         });
       if (cancel) controller.abort(new Error('cancel transaction fixture'));
-      if (damageAvatar) unlinkSync(path.join(characterFolder, ACTIVE_AVATAR_CATALOG));
+      if (damageAvatar) {
+        const damaged = Buffer.from(fixturePortrait.bytes);
+        damaged[0] ^= 0xff;
+        writeFileSync(path.join(characterFolder, fixturePortrait.name), damaged);
+      }
     }
     if (args.includes('setup'))
       writeJsonAtomic(path.join(target, 'config/core.local.json'), {
@@ -1003,8 +1051,16 @@ async function transactionFixture({
     assert.equal(events.some(({ type }) => type === 'complete'), false);
     return;
   }
-  if (damageAvatar) await assert.rejects(running, /Character|ENOENT/);
-  else if (missingEmbedding)
+  if (damageAvatar) {
+    await assert.rejects(running, {
+      code: 'CHARACTER_INVALID_ARCHIVE',
+      message: 'Character asset checksum mismatch',
+    });
+    assert.equal(
+      json(path.join(target, '.runtime/installer/state.json')).steps.verify.status,
+      'failed',
+    );
+  } else if (missingEmbedding)
     await assert.rejects(running, /A required model is not ready: capri-embed/);
   else if (fail || cancel || cancelModels || failLlamaPromotion) await assert.rejects(running);
   else await running;
@@ -1156,13 +1212,24 @@ async function transactionFixture({
       Boolean(selectedProfile),
     );
     assert.equal(existsSync(path.join(target, ACTIVE_AVATAR_CATALOG)), false);
-    const current = openCharacterStore(target).resolveActive();
+    const store = openCharacterStore(target);
+    const current = store.resolveActive();
     assert.equal(current?.characterId ?? '', selectedCharacter);
-    if (selectedCharacter === 'capri')
+    if (selection) {
+      assert.equal(current.revision, selection.revision);
+      assert.equal(current.inventorySha256, selection.artifact.inventorySha256);
       assert.deepEqual(
-        requireCapriAvatar(characterFolder).frames.map(({ id }) => id),
-        requireCapriAvatar(root).frames.map(({ id }) => id),
+        readFileSync(path.join(current.root, fixturePortrait.name)),
+        fixturePortrait.bytes,
       );
+      assert.deepEqual(
+        json(path.join(target, 'data/characters.json')).installed.map(({ characterId, voiceId }) => ({
+          characterId,
+          voiceId,
+        })),
+        [{ characterId: selectedCharacter, voiceId: undefined }],
+      );
+    }
     if (inferenceMode === 'api') {
       assert.deepEqual(modelCommands, [['--embedding-only']]);
       assert.deepEqual(json(path.join(target, 'data/desktop/inference-api.json')), {
@@ -1311,12 +1378,12 @@ test(
 test(
   'installation verifies artwork even when voice and model downloads are disabled',
   { skip: process.platform !== 'win32' },
-  () => transactionFixture({ damageAvatar: true }),
+  (t) => transactionFixture({ damageAvatar: true, characterMock: t.mock }),
 );
 test(
   'Setup installs and activates only the confirmed character art',
   { skip: process.platform !== 'win32' },
-  () => transactionFixture({ selectedCharacter: 'capri' }),
+  (t) => transactionFixture({ selectedCharacter: 'capri', characterMock: t.mock }),
 );
 test(
   'installation transaction persists cancellation without losing private data',
@@ -1660,17 +1727,20 @@ test('upgrade persists Russian conversation and interface selections while keepi
 test(
   'upgrading a non-Capri character retains the chosen spoken voice mode',
   { skip: process.platform !== 'win32' },
-  async () => {
+  async (t) => {
     for (const speech of ['follow', 'en', 'off']) {
       const previous = { ...englishSettings, speech };
-      await transactionFixture({
-        selectedCharacter: 'johnny',
-        languageUpgrade: {
-          previous,
-          conversation: 'en',
-          expected: { ...previous, interface: 'ru' },
-        },
-      });
+      await t.test(speech, (voiceTest) =>
+        transactionFixture({
+          selectedCharacter: 'johnny',
+          characterMock: voiceTest.mock,
+          languageUpgrade: {
+            previous,
+            conversation: 'en',
+            expected: { ...previous, interface: 'ru' },
+          },
+        }),
+      );
     }
   },
 );

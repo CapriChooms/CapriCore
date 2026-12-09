@@ -3358,13 +3358,20 @@ body[data-presence='core'] #handle .identity {
   margin-block-start: 3px;
   color: var(--ui-accent, #8ef5ed);
 }
-body[data-presence='core'] .dock-notifications {
+:is(body[data-presence='core'], body[data-window-layout='horizontal']) .dock-notifications {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+body[data-window-layout='horizontal'] .dock-notifications {
+  max-block-size: min(45vh, 12rem);
+}
+body[data-window-layout='horizontal'] .dock-notifications > * {
+  flex-shrink: 0;
 }
 body[data-presence='core'] .composer {
   flex: 0 0 auto;
@@ -3780,15 +3787,14 @@ body[data-avatar-dock='compact'][data-presence='core'] #input-dock {
 }
 body[data-avatar-dock='compact'][data-presence='core']
   #input-dock:has(
-    #startup-progress:not([hidden]),
     #reconnect:not([hidden]),
     .dock-notifications > :not([hidden], #connection-status)
   ) {
-  display: block;
+  display: flex;
 }
 body[data-avatar-dock='compact'][data-presence='core']
   #input-dock
-  > :not(#startup-progress, .dock-notifications) {
+  > :not(.dock-notifications) {
   display: none;
 }
 body:not([data-avatar-detach='attached']) #avatar-viewport,
@@ -4378,15 +4384,12 @@ body[data-horizontal-portrait]:not(:has(#history-panel:not([hidden]))) {
     pointer-events: auto;
   }
 
-  #input-dock {
-    grid-area: 3 / var(--horizontal-chat-column);
+  &:not([data-reply-hidden='true']) #companion {
+    grid-template-rows: auto minmax(min(48px, 16vh), 1fr) minmax(0, auto);
   }
 
-  .dock-notifications:has(> :not([hidden], #connection-status)) {
-    display: flex;
-    flex-direction: column;
-    max-height: 27vh;
-    overflow: auto;
+  #input-dock {
+    grid-area: 3 / var(--horizontal-chat-column);
   }
 
   #attachment-list {
@@ -4432,6 +4435,78 @@ body[data-horizontal-portrait]:not(:has(#history-panel:not([hidden]))) {
     align-self: end;
     justify-self: end;
     margin: 0;
+  }
+}
+
+/* Keep the landscape composer and toolbar in view while notices scroll inside the dock. */
+body[data-window-layout='horizontal'] {
+  #input-dock {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  #input-dock > :not(.dock-notifications, .dock-telemetry) {
+    flex-shrink: 0;
+  }
+
+  #input-dock > .dock-telemetry {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+
+  #input-dock > .dock-telemetry:has(#process-graphs-hud:not([hidden])):has(#microphone-preview[hidden]) {
+    grid-template-rows: minmax(38px, 60px);
+  }
+
+  &[data-avatar-dock='compact'] #input-dock {
+    flex-shrink: 1;
+  }
+
+  &:has(#history-panel:not([hidden])) #companion {
+    grid-template-rows: auto auto minmax(min(44px, 20vh), 1fr) minmax(0, auto);
+  }
+}
+
+/* In a shallow dock put notifications beside the resource monitor. */
+@media (max-height: 360px) {
+  body[data-window-layout='horizontal']:not([data-horizontal-portrait], [data-presence='core'][data-avatar-dock='compact'])
+    #input-dock:has(#reconnect:not([hidden]), .dock-notifications > :not([hidden], #connection-status)):has(.dock-telemetry :is(#process-graphs-hud, #memory-hud, #microphone-preview, #monitor-display):not([hidden])) {
+    display: grid;
+    grid-template:
+      'notices telemetry' minmax(0, auto)
+      'call call' auto
+      'attachments attachments' auto
+      'composer composer' auto
+      / minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: 10px;
+
+    .dock-notifications {
+      grid-area: notices;
+    }
+
+    .dock-telemetry {
+      grid-area: telemetry;
+    }
+
+    .dock-telemetry:has(#process-graphs-hud:not([hidden])) {
+      grid-template-rows: minmax(38px, 60px) auto;
+    }
+
+    #call-audio-dock {
+      grid-area: call;
+    }
+
+    #attachment-drafts {
+      grid-area: attachments;
+    }
+
+    .composer {
+      grid-area: composer;
+    }
   }
 }
 

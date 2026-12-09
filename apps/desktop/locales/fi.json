@@ -1382,6 +1382,8 @@
     "The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.": "Avain on salattu Windows-tilillesi. Jätä kenttä tyhjäksi säilyttääksesi tallennetun avaimen. Avain ei koskaan näytetä uudelleen eikä sisälly vianmäärityskertomuksiin.",
     "This API model supports images": "Tämä API-malli tukee kuvia",
     "Provider context limit (tokens)": "Tarjoajan kontekstin rajapinta (tokenit)",
+    "Maximum output tokens": "Tulostokenien enimmäismäärä",
+    "The default is 2048 tokens. The context window and provider may enforce a lower limit.": "Oletus on 2048 tokenia. Konteksti-ikkuna ja palveluntarjoaja voivat asettaa alemman rajan.",
     "Choose a model with tool calling. Image support is required for screen questions. Context must not exceed the provider's model limit. Local models remain downloaded; switching back does not erase memory.": "Valitse malli, joka tukee työkalukutsuja. Kuvat ovat välttämättömiä näytön kysymyksille. Kontekstin ei tule ylittää tarjoajan mallin rajaa. Paikalliset mallit pysyvät ladattuna; takaisin siirtyminen ei poista muistia.",
     "Save and restart": "Tallenna ja käynnistä uudelleen",
     "Remove API key and return to local": "Poista API-avain ja palaa paikalliseen",

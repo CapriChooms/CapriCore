@@ -3,7 +3,7 @@ import { meshOptions, meshOptionsKey, resolutions } from './character-mesh-optio
 import { normalizeLighting } from './character-mesh-lighting.mjs';
 import { prepareCharacterMesh } from './character-mesh-payload.mjs';
 import { loadFloorGuitar, loadSeatedPoses, seatedMeshClips } from './character-seated-poses.mjs';
-import { alignStandingGuitarNods, applyWideStrum } from './character-wide-strum.mjs';
+import { alignStandingGuitarNods, loadWideStrum } from './character-wide-strum.mjs';
 import {
   floorGuitarClips,
   isFloorGuitar,
@@ -537,14 +537,14 @@ export class CharacterMesh {
       const bitmap = await createImageBitmap(image, { premultiplyAlpha: 'premultiply' });
       try {
         if (signal.aborted || gl.isContextLost()) return;
-        const [seats, floorClips] = await Promise.all([
+        const [seats, floorClips, wideClip] = await Promise.all([
           loadSeatedPoses(seating, data).catch(() => []),
           loadFloorGuitar(floorStrum, data).catch(() => []),
-          applyWideStrum(wideStrum, data).catch(() => false),
+          loadWideStrum(wideStrum, data).catch(() => null),
         ]);
         if (signal.aborted || gl.isContextLost()) return;
-        alignStandingGuitarNods(data);
-        const model = upload(gl, data, bitmap, [...seats, ...floorClips]);
+        alignStandingGuitarNods(data, wideClip);
+        const model = upload(gl, data, bitmap, [...seats, ...floorClips, ...(wideClip ? [wideClip] : [])]);
         model.setLighting(this.options.lighting);
         model.setOrbit(this.seatedOrbit ? seatedOrbit : this.orbitMatrix);
         this.poseTeleport?.stop();

@@ -38,33 +38,42 @@ const ps = (file, args = []) =>
   );
 
 test(
-  'uninstall removes exact character receipts and keeps user files in the package folder',
+  'uninstall removes Johnny meshes listed in its receipt and keeps personal files',
   { skip: !windows },
   () => {
     const target = uninstallFixture();
-    const revision = path.join(target, 'Characters/Lucy/revisions/1.0.0');
-    const owned = path.join(revision, 'pack.json');
-    const personal = path.join(revision, 'personal.txt');
+    const revision = path.join(target, 'Characters/Johnny/revisions/1.0.12');
+    const owned = [
+      ['pack.json', '{}'],
+      ['Rig/character.meshbin', 'full detail'],
+      ['Rig/character-half.meshbin', 'half detail'],
+      ['Rig/character-quarter.meshbin', 'quarter detail'],
+    ];
+    const personal = path.join(revision, 'Rig/personal.meshbin');
     const inventory = path.join(revision, 'files.manifest.json');
-    mkdirSync(revision, { recursive: true });
-    writeFileSync(owned, '{}');
+    mkdirSync(path.join(revision, 'Rig'), { recursive: true });
+    for (const [file, contents] of owned) writeFileSync(path.join(revision, file), contents);
     writeFileSync(personal, 'retained custom notes');
     writeJsonAtomic(inventory, {
       schemaVersion: 1,
-      files: [{ path: 'pack.json', bytes: 2, sha256: hash('{}') }],
+      files: owned.map(([file, contents]) => ({
+        path: file,
+        bytes: Buffer.byteLength(contents),
+        sha256: hash(contents),
+      })),
     });
     const registry = path.join(target, 'data/characters.json');
     writeJsonAtomic(registry, {
       schemaVersion: 1,
       initialized: true,
-      active: { characterId: 'lucy', revision: '1.0.0' },
+      active: { characterId: 'johnny', revision: '1.0.12' },
       installed: [
         {
-          characterId: 'lucy',
-          directory: 'Lucy',
-          revision: '1.0.0',
+          characterId: 'johnny',
+          directory: 'Johnny',
+          revision: '1.0.12',
           inventorySha256: hash(readFileSync(inventory)),
-          bytes: 2,
+          bytes: owned.reduce((sum, [, contents]) => sum + Buffer.byteLength(contents), 0),
         },
       ],
     });
@@ -81,7 +90,7 @@ if(-not $?){exit 1}
       target,
     ]);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(existsSync(owned), false);
+    for (const [file] of owned) assert.equal(existsSync(path.join(revision, file)), false, file);
     assert.equal(existsSync(inventory), false);
     assert.equal(readFileSync(personal, 'utf8'), 'retained custom notes');
     assert.deepEqual(JSON.parse(readFileSync(registry)), {

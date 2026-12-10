@@ -289,7 +289,7 @@ try {
                 if($manifest.schemaVersion -ne 1 -or $manifest.files -isnot [array] -or $manifest.files.Count -gt 8192){throw 'Invalid installed character inventory.'}
                 $owned=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
                 foreach($file in $manifest.files){
-                    if($file.path -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\.(?i:png|jpg|jpeg|webp|svg|json|md|txt|wav|flac|ogg|safetensors|onnx)$' -or
+                    if($file.path -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\.(?i:png|jpg|jpeg|webp|svg|json|md|txt|wav|flac|ogg|safetensors|onnx|meshbin)$' -or
                         $file.path -match '(?:^|/)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|/|$)|\.(?:/|$)' -or
                         $file.path -ieq 'files.manifest.json' -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$'){
                         throw 'Invalid installed character inventory path.'

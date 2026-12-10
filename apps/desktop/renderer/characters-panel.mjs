@@ -11,6 +11,7 @@ const statusLabels = {
   queued: 'waiting',
   pausing: 'waiting',
   paused: 'Paused',
+  activate: 'Switching character…',
   downloading: 'Downloading…',
   verifying: 'Verifying files…',
   installing: 'Installing…',
@@ -28,6 +29,13 @@ function element(tag, className) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   return node;
+}
+
+function operationError(error) {
+  return String(error?.message ?? error).replace(
+    /^Error invoking remote method '[^']+': (?:Error: )?/,
+    '',
+  );
 }
 
 export class CharactersPanel {
@@ -52,6 +60,14 @@ export class CharactersPanel {
       'cancel',
     ])
       this[name] = panel.querySelector('[data-characters="' + name + '"]');
+    this.switchNotice = element('div', 'character-switch-notice');
+    this.switchNotice.dataset.characters = 'switch-notice';
+    this.switchNotice.hidden = true;
+    this.switchNotice.setAttribute('role', 'status');
+    this.switchNotice.setAttribute('aria-atomic', 'true');
+    this.switchTitle = element('strong');
+    this.switchDetail = element('p');
+    this.switchNotice.append(this.switchTitle, this.switchDetail);
     this.previous.onclick = () => this.move(-1);
     this.next.onclick = () => this.move(1);
     this.cancel.onclick = () => void this.perform({ action: 'cancel' });
@@ -133,6 +149,7 @@ export class CharactersPanel {
 
   select(id) {
     if (this.selectedId === id || !this.value.entries.some((entry) => entry.id === id)) return;
+    if (this.switchFeedback?.phase !== 'working') this.switchFeedback = null;
     this.selectedId = id;
     this.render();
   }
@@ -205,10 +222,19 @@ export class CharactersPanel {
     const isActive = active?.characterId === entry?.id;
     const paused = operation?.phase === 'paused';
     const processing = operation?.phase === 'working' || paused;
-    const signature = JSON.stringify([this.ui.language, entry, isActive, processing, firstRun]);
+    const switching =
+      this.switchFeedback?.phase === 'working' || (processing && operation.action === 'activate');
+    const signature = JSON.stringify([
+      this.ui.language,
+      entry,
+      isActive,
+      processing,
+      switching,
+      firstRun,
+    ]);
     if (entry && (force || signature !== this.signature)) {
       this.signature = signature;
-      this.renderDetails(entry, isActive, processing);
+      this.renderDetails(entry, isActive, processing, switching);
       if (focusId) {
         const item = [...this.details.querySelectorAll('button')].find(
           (button) => button.dataset.characterAction === focusId && !button.disabled,
@@ -222,8 +248,9 @@ export class CharactersPanel {
       this.details.replaceChildren();
     }
     const total = operation?.totalBytes;
-    this.progress.hidden = !processing;
-    if (processing && total > 0) {
+    const inlineSwitch = operation?.action === 'activate' && Boolean(this.switchFeedback);
+    this.progress.hidden = !processing || inlineSwitch;
+    if (!this.progress.hidden && total > 0) {
       this.progress.max = total;
       this.progress.value = operation.receivedBytes ?? 0;
     } else this.progress.removeAttribute('value');
@@ -236,18 +263,40 @@ export class CharactersPanel {
       !processing || !transferActions.has(operation?.action) || operation.stage === 'installed';
     const stage =
       statusLabels[operation?.stage] ??
-      (operation?.action === 'activate'
-        ? 'Switching character…'
-        : operation?.action === 'remove' || operation?.action === 'voice-remove'
-          ? 'Removing…'
-          : 'Installing…');
-    const output = operation?.error
-      ? this.ui.text(operation.error)
-      : processing
-        ? this.ui.text(stage)
-        : '';
-    if (output !== this.status.textContent) this.status.textContent = output;
-    this.status.hidden = !output;
+      (operation?.action === 'remove' || operation?.action === 'voice-remove'
+        ? 'Removing…'
+        : 'Installing…');
+    const output = !inlineSwitch && (operation?.error || (processing && stage));
+    const text = output ? this.ui.text(output) : '';
+    if (text !== this.status.textContent) this.status.textContent = text;
+    this.status.hidden = !text;
+    this.renderSwitchNotice();
+  }
+
+  renderSwitchNotice(reveal = false) {
+    const feedback = this.switchFeedback;
+    this.switchNotice.hidden = !feedback;
+    if (!feedback) return;
+    const { characterId, phase, message } = feedback;
+    const { entries, operation } = this.value;
+    const entry = entries.find(({ id }) => id === characterId);
+    const heading =
+      phase === 'error' ? 'Failed' : phase === 'complete' ? 'Active' : 'Switching character…';
+    const title = [this.ui.text(heading), entry?.name].filter(Boolean).join(' · ');
+    const detail =
+      message ??
+      (phase === 'working' &&
+      operation?.phase === 'working' &&
+      (operation.characterId === characterId || operation.stage === 'stopping')
+        ? operation.detail
+        : '');
+    this.switchNotice.dataset.phase = phase;
+    if (this.switchTitle.textContent !== title) this.switchTitle.textContent = title;
+    const detailText = detail ? this.ui.text(detail) : '';
+    if (this.switchDetail.textContent !== detailText) this.switchDetail.textContent = detailText;
+    this.switchDetail.hidden = !detailText;
+    if (reveal && this.visible && this.switchNotice.isConnected)
+      this.switchNotice.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   bytes(count) {
@@ -265,7 +314,7 @@ export class CharactersPanel {
     );
   }
 
-  renderDetails(entry, isActive, processing) {
+  renderDetails(entry, isActive, processing, switching) {
     this.stopPreview();
     const {
       id: characterId,
@@ -297,7 +346,8 @@ export class CharactersPanel {
     const actions = element('div', 'settings-actions');
     const available =
       state !== 'incompatible' && entry.access !== 'needsAccount' && entry.access !== 'notOwned';
-    const disabled = processing || !available;
+    const locked = processing || switching;
+    const disabled = locked || !available;
     const button = (label, action, { disabled = false, danger = false, voice } = {}) => {
       const control = element('button', danger ? 'danger-action' : '');
       control.type = 'button';
@@ -318,16 +368,17 @@ export class CharactersPanel {
           disabled,
         }),
       );
-    else if (!isActive) actions.append(button('Use character', 'activate', { disabled }));
+    else if (!isActive)
+      actions.append(button('Use character', 'activate', { disabled: switching || !available }));
     if (isActive && installed) actions.append(button('Avatar gallery', 'gallery'));
     if (isActive && installed)
       actions.append(button('Spoken replies', 'voice'));
     if (installed || state === 'damaged')
-      actions.append(button('Remove', 'remove', { disabled: processing, danger: true }));
+      actions.append(button('Remove', 'remove', { disabled: locked, danger: true }));
     header.append(heading, meta);
     const children = [header];
     if (description.textContent) children.push(description);
-    children.push(actions);
+    children.push(actions, this.switchNotice);
     if (characterId === 'johnny' && installed) {
       const preview = installed && isActive ? element('div', 'character-light-preview') : null;
       const form = meshControls(this.ui, preview);
@@ -388,7 +439,7 @@ export class CharactersPanel {
         row.append(text);
         if (voice.installed)
           row.append(
-            button('Remove', 'voice-remove', { voice, disabled: processing, danger: true }),
+            button('Remove', 'voice-remove', { voice, disabled: locked, danger: true }),
           );
         else row.append(button('Install', 'voice-install', { voice, disabled }));
         list.append(row);
@@ -409,7 +460,6 @@ export class CharactersPanel {
   }
 
   async request(action, entry, voice) {
-    if (this.pending) return;
     const { id: characterId, revision } = entry;
     const target = {
       characterId,
@@ -417,6 +467,7 @@ export class CharactersPanel {
       ...(voice && { voiceId: voice.id, voiceRevision: voice.revision }),
     };
     if (action === 'activate') return this.perform({ action, ...target });
+    if (this.pending) return;
     this.pending = true;
     try {
       const dropping = action === 'remove' || action === 'voice-remove';
@@ -467,23 +518,46 @@ export class CharactersPanel {
   }
 
   async perform(request) {
+    const switching = request.action === 'activate';
+    const activeSwitch = this.switchFeedback;
+    if (switching) {
+      if (this.switchFeedback?.phase === 'working') return;
+      this.switchFeedback = { phase: 'working', characterId: request.characterId };
+      if (this.visible) this.render();
+      this.renderSwitchNotice(true);
+    }
     try {
       const result = await this.command(request);
+      if (!switching && activeSwitch !== this.switchFeedback && this.switchFeedback?.phase === 'working')
+        return;
       if (result?.entries) this.show(result);
       else if (result?.snapshot?.entries) this.show(result.snapshot);
       else if (request.action !== 'cancel') await this.refresh();
+      if (switching) {
+        if (this.value.active?.characterId !== request.characterId)
+          throw new Error(
+            this.value.operation?.characterId === request.characterId && this.value.operation.error
+              ? this.value.operation.error
+              : 'Wait for the current operation to finish.',
+          );
+        this.switchFeedback = { phase: 'complete', characterId: request.characterId };
+        if (this.visible) this.render();
+      }
     } catch (error) {
-      this.showError(error);
+      if (switching) {
+        this.switchFeedback = {
+          phase: 'error',
+          characterId: request.characterId,
+          message: operationError(error),
+        };
+        if (this.visible) this.render();
+        this.renderSwitchNotice(true);
+      } else this.showError(error);
     }
   }
 
   showError(error) {
-    this.status.textContent = this.ui.text(
-      String(error?.message ?? error).replace(
-        /^Error invoking remote method '[^']+': (?:Error: )?/,
-        '',
-      ),
-    );
+    this.status.textContent = this.ui.text(operationError(error));
     this.status.hidden = false;
   }
 }

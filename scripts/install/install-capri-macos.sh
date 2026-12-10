@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Install the official Apple Silicon bundle without changing the user profile.
+# Install the official macOS bundle without changing the user profile.
 
 set -Eeuo pipefail
 
@@ -14,6 +14,7 @@ RECEIPT_HEADER=capricore-macos-install-v1
 TAG=""
 PRERELEASE=0
 ARCHIVE=""
+MACOS_ARCH=""
 LAUNCH=1
 ACTION=install
 WORK=""
@@ -25,7 +26,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Install or update CapriCore on a Mac with Apple Silicon.
+Install or update CapriCore on an Apple Silicon or Intel Mac.
 
   bash install-capri-macos.sh [options]
 
@@ -73,21 +74,22 @@ verify_sha256() {
 
 pick_release() {
   /usr/bin/osascript -l JavaScript -e '
-    function run() {
+    function run(argv) {
       const text = $.NSString.alloc.initWithDataEncoding(
         $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile, $.NSUTF8StringEncoding).js;
       const result = JSON.parse(text);
       const releases = Array.isArray(result) ? result : [result];
-      const zip = (r) => r.assets.find((a) => /^Capri-[0-9A-Za-z._-]+-macOS-arm64\.zip$/.test(a.name));
+      const name = new RegExp("^Capri-[0-9A-Za-z._-]+-macOS-" + argv[0] + "\\.zip$");
+      const zip = (r) => r.assets.find((a) => name.test(a.name));
       const release = releases.find((r) => !r.draft && zip(r));
-      if (!release) throw Error("No release with a macOS package");
+      if (!release) throw Error("No release with a macOS " + argv[0] + " package");
       const app = zip(release);
       const checksum = release.assets.find((a) => a.name === app.name + ".sha256");
       const manifest = release.assets.find((a) => a.name === "BUILD_MANIFEST.json");
       if (!checksum) throw Error("The macOS package has no published checksum");
       return [release.tag_name, app.browser_download_url, checksum.browser_download_url,
         manifest ? manifest.browser_download_url : "-"].join(" ");
-    }'
+    }' "$MACOS_ARCH"
 }
 
 character_list() {
@@ -123,7 +125,7 @@ stable_release_links() {
   fi
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
   base="https://github.com/$CAPRI_REPO/releases/download/$tag"
-  file="Capri-${tag#v}-macOS-arm64.zip"
+  file="Capri-${tag#v}-macOS-$MACOS_ARCH.zip"
   printf '%s %s/%s %s/%s.sha256 %s/BUILD_MANIFEST.json\n' "$tag" "$base" "$file" "$base" "$file" "$base"
 }
 
@@ -139,10 +141,17 @@ download_fallback_manifest() {
 
 check_machine() {
   [[ "$(uname -s)" == Darwin ]] || die "This installer is for macOS. On Linux use install-capri.sh."
-  [[ "$(uname -m)" == arm64 || "$(/usr/sbin/sysctl -in sysctl.proc_translated 2>/dev/null)" == 1 ]] ||
-    die "CapriCore needs an Apple Silicon Mac."
+  case "$(uname -m)" in
+    arm64) MACOS_ARCH=arm64 ;;
+    x86_64)
+      MACOS_ARCH=x64
+      if translated_mac; then MACOS_ARCH=arm64; fi ;;
+    *) die "CapriCore needs an Apple Silicon or 64-bit Intel Mac." ;;
+  esac
   ((EUID != 0)) || die "Run this as your normal user."
 }
+
+translated_mac() { [[ "$(/usr/sbin/sysctl -in sysctl.proc_translated 2>/dev/null)" == 1 ]]; }
 
 version_supported() {
   local major minor patch need_major need_minor need_patch
@@ -158,6 +167,15 @@ system_version() { /usr/bin/sw_vers -productVersion; }
 bundle_property() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist"; }
 verify_bundle_signature() { /usr/bin/codesign --verify --deep --strict "$1"; }
 signature_details() { /usr/bin/codesign --display --verbose=4 "$1" 2>&1; }
+describe_executable() { LC_ALL=C /usr/bin/file -b "$1"; }
+
+bundle_architecture() {
+  case "$(describe_executable "$1/Contents/MacOS/Capri")" in
+    "Mach-O 64-bit executable arm64"|"Mach-O 64-bit executable arm64,"*) printf '%s\n' arm64 ;;
+    "Mach-O 64-bit executable x86_64"|"Mach-O 64-bit executable x86_64,"*) printf '%s\n' x64 ;;
+    *) return 1 ;;
+  esac
+}
 
 installed_bundle() {
   [[ -d "$1" && ! -L "$1" && -f "$1/Contents/Info.plist" && ! -L "$1/Contents/Info.plist" ]] &&
@@ -416,7 +434,7 @@ prepare_archive() {
     else url="$url/latest"
     fi
     if download "$url" "$WORK/release.json" 2>"$WORK/release-api-error"; then
-      selection="$(pick_release <"$WORK/release.json")" || die "Could not resolve a macOS release and its published checksum."
+      selection="$(pick_release <"$WORK/release.json")" || die "Could not resolve a macOS $MACOS_ARCH release and its published checksum."
     else
       selection="$(stable_release_links)" || die "Could not read the GitHub release. Try again or use --archive."
       fallback=1
@@ -425,11 +443,13 @@ prepare_archive() {
     read -r tag zip_url sum_url manifest_url extra <<<"$selection"
     base="https://github.com/$CAPRI_REPO/releases/download/$tag"
     [[ "$tag" =~ ^[A-Za-z0-9._-]+$ && ( -z "$TAG" || "$tag" == "$TAG" ) && -z "$extra" ]] &&
-      [[ "$zip_url" == "$base/"* && "$sum_url" == "$zip_url.sha256" &&
+      [[ "$zip_url" == "$base/${zip_url##*/}" &&
+        "${zip_url##*/}" =~ ^Capri-[0-9A-Za-z._-]+-macOS-$MACOS_ARCH\.zip$ &&
+        "$sum_url" == "$zip_url.sha256" &&
         ( "$manifest_url" == - || "$manifest_url" == "$base/BUILD_MANIFEST.json" ) ]] ||
       die "The release contains invalid macOS download links."
     say "Downloading CapriCore ($tag)"
-    download "$zip_url" "$WORK/archive.zip" || die "Could not download the macOS ZIP."
+    download "$zip_url" "$WORK/archive.zip" || die "Could not download the macOS $MACOS_ARCH ZIP."
     download "$sum_url" "$WORK/archive.sha256" || die "Could not download the macOS checksum."
     if ((fallback)); then
       download_fallback_manifest "$manifest_url" "$WORK/manifest.json" || die "Could not download the build manifest."
@@ -489,11 +509,14 @@ do_install() {
   lock_install
   read_receipt
   prepare_archive
-  local name app fingerprint minimum current existing="" candidate
+  local name app fingerprint bundle_arch minimum current existing="" candidate
   name="$(archive_root "$WORK/archive.zip")" || die "The ZIP must contain a single CapriCore.app or Capri.app bundle."
   extract_bundle "$WORK/archive.zip" "$WORK/new" || die "Could not extract the macOS bundle."
   app="$WORK/new/$name"
   fingerprint="$(bundle_fingerprint "$app")" || die "The bundle identity, executable or signature is invalid."
+  bundle_arch="$(bundle_architecture "$app")" || die "Could not identify the macOS bundle architecture."
+  [[ "$bundle_arch" == "$MACOS_ARCH" ]] ||
+    die "This CapriCore package is for macOS $bundle_arch. This Mac needs the $MACOS_ARCH package."
   preserve_archive_quarantine "$WORK/archive.zip" "$app" || die "Could not preserve the archive's download quarantine."
   minimum="$(bundle_property "$app" LSMinimumSystemVersion)" || die "The app does not state its minimum macOS version."
   current="$(system_version)" || die "Could not check the macOS version."

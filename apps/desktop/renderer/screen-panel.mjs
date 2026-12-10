@@ -96,8 +96,10 @@ export class ScreenPanel {
       .getElementById('screen-question')
       .addEventListener('input', () => this.availability(this.ready, this.busy));
   }
-  async startWatch() {
-    if (this.visionBlocked) return;
+  async startWatch({ saveSettings = true } = {}) {
+    const select = document.getElementById('screen-source');
+    const sourceId = select.value;
+    if (!sourceId || !this.ready || this.visionBlocked || this.watch.run) return;
     const interval = document.getElementById('screen-watch-interval'),
       duration = document.getElementById('screen-watch-duration');
     if (!interval.reportValidity() || !duration.reportValidity()) return;
@@ -105,17 +107,24 @@ export class ScreenPanel {
       intervalMs: Number(interval.value) * 1000,
       durationMs: Number(duration.value) * 60000,
     };
-    try {
-      await this.api.setScreenSettings(settings);
-    } catch (error) {
-      this.onError(error.message);
-      return;
+    if (saveSettings) {
+      const revision = this.generation;
+      try {
+        await this.api.setScreenSettings(settings);
+      } catch (error) {
+        this.onError(error.message);
+        return;
+      }
+      if (revision !== this.generation || !this.ready || this.visionBlocked || this.watch.run)
+        return;
     }
     this.clear();
-    return this.watch.start({
-      sourceId: document.getElementById('screen-source').value,
-      ...settings,
-    });
+    const revision = this.generation;
+    const started = await this.watch.start({ sourceId, ...settings });
+    if (started === false && revision === this.generation && sourceId === select.value) {
+      select.value = '';
+      this.watchControls();
+    }
   }
   settings(value) {
     document.getElementById('screen-watch-interval').value = String(value.intervalMs / 1000);
@@ -125,25 +134,37 @@ export class ScreenPanel {
     if (this.watch.run || this.captureState?.active) {
       this.watch.stop();
       await this.api.cancelScreen().catch(() => {});
-    } else if (
-      !this.visionBlocked &&
-      this.ready &&
-      document.getElementById('screen-source').value
-    ) {
-      await this.startWatch();
-    } else {
-      if (this.visionBlocked) return this.onError(IMAGE_WARNING);
-      if (!this.ready) return this.onError('Wait for the local core to finish starting.');
-      this.remoteAttached = true;
-      await this.refresh();
-      const select = document.getElementById('screen-source');
-      const sourceId = select.value || (await this.api.pickScreenSource());
-      if (!sourceId) return;
-      if (![...select.options].some((option) => option.value === sourceId))
-        await this.refresh(sourceId);
-      select.value = sourceId;
-      if (select.value) await this.startWatch();
+      return;
     }
+    if (this.visionBlocked) return this.onError(IMAGE_WARNING);
+    if (!this.ready) return this.onError('Wait for the local core to finish starting.');
+    if (this.pickerRevision !== undefined) return;
+    if (document.getElementById('screen-source').value) {
+      await this.startWatch({ saveSettings: false });
+      return;
+    }
+    this.pickerRevision = this.generation;
+    try {
+      await this.api.startScreenFromPicker();
+    } catch (error) {
+      if (this.pickerRevision === this.generation) this.onError(screenSourcesError(error));
+    } finally {
+      this.pickerRevision = undefined;
+    }
+  }
+  async startFromPicker({ sources, sourceId }) {
+    if (
+      this.pickerRevision !== this.generation ||
+      this.captureState?.active ||
+      this.watch.run ||
+      !this.ready ||
+      this.visionBlocked
+    )
+      return;
+    this.formError = null;
+    this.formWarning = null;
+    this.renderSources(sources, sourceId);
+    await this.startWatch({ saveSettings: false });
   }
   refresh(selectedId) {
     if (!this.refreshing) {
@@ -156,8 +177,18 @@ export class ScreenPanel {
   async refreshSources(selectedId = document.getElementById('screen-source').value) {
     this.watch.stop();
     this.clear();
-    const revision = this.generation,
-      select = document.getElementById('screen-source');
+    const revision = this.generation;
+    this.renderSources([]);
+    try {
+      const sources = await this.api.screenSources();
+      if (revision !== this.generation || (this.panel.hidden && !this.remoteAttached)) return;
+      this.renderSources(sources, selectedId);
+    } catch (error) {
+      if (revision === this.generation) this.onError(screenSourcesError(error));
+    }
+  }
+  renderSources(sources, selectedId) {
+    const select = document.getElementById('screen-source');
     select.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
@@ -165,24 +196,17 @@ export class ScreenPanel {
     placeholder.disabled = true;
     placeholder.selected = true;
     select.append(placeholder);
-    this.watchControls();
-    try {
-      const sources = await this.api.screenSources();
-      if (revision !== this.generation || (this.panel.hidden && !this.remoteAttached)) return;
-      for (const source of sources) {
-        const option = document.createElement('option');
-        option.value = source.id;
-        option.dataset.kind = source.type;
-        option.dataset.sourceLabel = source.label;
-        option.dataset.untranslated = 'true';
-        option.textContent = screenSourceLabel(this.ui, source.type, source.label);
-        select.append(option);
-      }
-      if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
-      this.watchControls();
-    } catch (error) {
-      if (revision === this.generation) this.onError(screenSourcesError(error));
+    for (const source of sources) {
+      const option = document.createElement('option');
+      option.value = source.id;
+      option.dataset.kind = source.type;
+      option.dataset.sourceLabel = source.label;
+      option.dataset.untranslated = 'true';
+      option.textContent = screenSourceLabel(this.ui, source.type, source.label);
+      select.append(option);
     }
+    if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
+    this.watchControls();
   }
   refreshLocale() {
     for (const option of document.querySelectorAll('#screen-source option')) {
@@ -332,7 +356,15 @@ export class ScreenPanel {
   status(value) {
     this.captureState = value;
     this.renderIndicator();
-    if (value.stopRequested && value.stopRequested === this.watch.run?.id) this.watch.stop(false);
+    if (value.stopRequested && value.stopRequested === this.watch.run?.id) {
+      if (value.stopReason === 'source-unavailable') {
+        document.getElementById('screen-source').value = '';
+        this.watch.stop(false);
+        this.onError('The selected source could not be observed. Choose it again.');
+      } else {
+        this.watch.stop(false);
+      }
+    }
     if (value.stopRequested && value.stopRequested === this.captureId) {
       for (const track of this.stream?.getTracks() ?? []) track.stop();
       this.stream = null;

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   preview:
-    name: ${{ matrix.platform }} preview
+    name: ${{ matrix.label }} preview
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
@@ -18,9 +18,16 @@ jobs:
       matrix:
         include:
           - platform: linux
+            label: linux
             runner: ubuntu-24.04
           - platform: macos
+            label: macos
+            architecture: arm64
             runner: macos-15
+          - platform: macos
+            label: macos-x64
+            architecture: x64
+            runner: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,10 +37,22 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Record build environment
+        env:
+          CAPRI_MAC_ARCH: ${{ matrix.architecture }}
         run: |
           uname -m
           node -p 'process.platform + " " + process.arch + " " + process.version'
-          if [ "$RUNNER_OS" = macOS ]; then sw_vers; else cat /etc/os-release; fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            sw_vers
+            test "$(node -p 'process.arch')" = "$CAPRI_MAC_ARCH"
+            if [ "$CAPRI_MAC_ARCH" = x64 ]; then
+              test "$(uname -m)" = x86_64
+              test "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1
+              sysctl -n machdep.cpu.brand_string
+            fi
+          else
+            cat /etc/os-release
+          fi
       - name: Install locked dependencies
         run: |
           npm ci
@@ -90,6 +109,7 @@ jobs:
         id: distribution
         env:
           CAPRI_TARGET: ${{ matrix.platform }}
+          CAPRI_MAC_ARCH: ${{ matrix.architecture }}
           DEBUG: pw:browser
         run: |
           output="$RUNNER_TEMP/capri-preview"
@@ -125,7 +145,7 @@ jobs:
               node tools/verify/verify-platform-preview.mjs
             '
           else
-            ditto -x -k "$output"/*.zip "$RUNNER_TEMP"
+            ditto -x -k "$output"/Capri-*-macOS-"$CAPRI_MAC_ARCH".zip "$RUNNER_TEMP"
             codesign --verify --deep --strict "$RUNNER_TEMP/CapriCore.app"
             for launch in 1 2; do
               echo "Packaged desktop launch $launch"
@@ -136,6 +156,8 @@ jobs:
       - name: Verify packaged macOS with local inference
         if: matrix.platform == 'macos'
         timeout-minutes: 16
+        env:
+          CAPRI_MAC_ARCH: ${{ matrix.architecture }}
         run: |
           node --input-type=module <<'NODE'
           import { LlamaModelStore } from './packages/runtime/src/providers/llama-model-store.mjs';
@@ -147,7 +169,9 @@ jobs:
           }
           NODE
           node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app" --local
-          node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app" --agent
+          if [ "$CAPRI_MAC_ARCH" = arm64 ]; then
+            node tools/verify/verify-platform-preview.mjs "$RUNNER_TEMP/CapriCore.app" --agent
+          fi
       - name: Download pinned Linux runtime and model layers
         if: matrix.platform == 'linux'
         timeout-minutes: 8
@@ -223,9 +247,9 @@ jobs:
             fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && steps.distribution.outcome == 'success' && github.ref != 'refs/heads/testing/candidate' }}
+        if: ${{ !cancelled() && steps.distribution.outcome == 'success' && github.ref != 'refs/heads/testing/candidate' && (matrix.label == 'macos-x64' || !startsWith(github.ref_name, 'codex/ports-macos-intel-')) }}
         with:
-          name: capri-preview-${{ matrix.platform }}
+          name: capri-preview-${{ matrix.label }}
           path: ${{ runner.temp }}/capri-preview/
           if-no-files-found: error
           retention-days: 14

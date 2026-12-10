@@ -73,6 +73,7 @@ export async function installSetupCharacter(
         ...options,
         acceptDownload: true,
         archive,
+        downloadIfArchiveInvalid: true,
         ...(!archive && legacyRoot && { sourceRoot: legacyRoot }),
       });
     } catch (error) {

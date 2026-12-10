@@ -24,10 +24,24 @@ const uninstallCatalogFile = path.join(root, 'config/uninstaller-text.json');
 const uninstallCatalog = JSON.parse(readFileSync(uninstallCatalogFile, 'utf8'));
 const shellCatalogFile = path.join(root, 'config/installer-shell-text.json');
 const shellCatalog = JSON.parse(readFileSync(shellCatalogFile, 'utf8'));
+const surveyCatalog = JSON.parse(
+  readFileSync(path.join(root, 'config/installer-survey-text.json'), 'utf8'),
+);
 const locales = JSON.parse(
   readFileSync(path.join(root, 'config/interface-locales.json'), 'utf8'),
 ).locales;
 const languages = locales.map(({ id }) => id);
+test('all setup choices and their help are localized without English fallbacks', () => {
+  const keys = Object.keys(surveyCatalog.en).sort();
+  for (const id of languages) {
+    assert.deepEqual(Object.keys(surveyCatalog[id]).sort(), keys, id);
+    for (const [key, source] of Object.entries(surveyCatalog.en)) {
+      const translated = surveyCatalog[id][key];
+      assert.doesNotThrow(() => validateLocaleTranslation(source, translated, id), id + '/' + key);
+      if (id !== 'en') assert.notEqual(translated, source, id + '/' + key);
+    }
+  }
+});
 test('installer progress, native update and uninstall messages cover all languages', () => {
   const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort();
   for (const [name, supplemental] of [

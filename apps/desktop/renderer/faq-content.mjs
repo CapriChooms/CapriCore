@@ -19,6 +19,7 @@ const api = settings('api', 'API connections');
 const updates = settings('updates', 'Updates');
 const microphone = settings('microphone', 'Voice input');
 const replies = settings('voice', 'Spoken replies');
+const characters = settings('characters', 'Characters');
 const music = settings('music', 'Music listening');
 const report = settings('bug', 'Report a bug');
 const support = settings('support', 'Support the author');
@@ -36,7 +37,7 @@ const topics = [
       [
         'download',
         'Where can I download Capri?',
-        'Get CapriSetup from the official website or the latest public release on GitHub.',
+        'Open the latest public release. Download CapriSetup for Windows or use the Linux or macOS instructions in the release notes.',
         releases,
         website,
       ],
@@ -49,14 +50,21 @@ const topics = [
       [
         'install',
         'How do I install Capri?',
-        'Run CapriSetup and follow the wizard to choose a model and optional components. Setup installs the runtimes it needs, including Python and Node.js.',
+        'On Windows, run CapriSetup and follow the wizard. Pick a character, where your chat model should run and whether you want voice. For Linux and macOS, follow the instructions in the release notes.',
         releases,
       ],
       [
         'installer-zip',
         'What is the difference between the installer and the ZIP?',
-        'CapriSetup runs the wizard directly. To install from the source ZIP, extract it first, then run Install Capri.cmd from the extracted folder.',
+        'On Windows, open CapriSetup to start the wizard. If you downloaded the source ZIP instead, extract it first, then run Install Capri.cmd from the extracted folder.',
         releases,
+      ],
+      [
+        'character-install',
+        'How do I install Johnny Silverhand?',
+        'Open Characters, select Johnny Silverhand and choose Install and enable. CapriCore downloads the model if needed. To hear him speak, set up a compatible voice separately in Spoken replies.',
+        characters,
+        replies,
       ],
       [
         'github-404',
@@ -88,7 +96,7 @@ const topics = [
       [
         'local-api',
         'What is the difference between a local model and an API?',
-        'A local model uses your CPU, GPU and memory. A cloud API sends requests to the selected provider, needs an internet connection and may cost money.',
+        'A local model runs on your computer and uses its memory. An API connection sends your requests to a model server. That server can run on your own computer or belong to an online service that may charge for use.',
         models,
         api,
       ],
@@ -108,7 +116,7 @@ const topics = [
       [
         'slow',
         'Why is Capri slow or using so much RAM or VRAM?',
-        'Try a smaller local model or a shorter context window. You can also close other demanding apps or use a cloud API. CPU-only generation can take longer.',
+        'RAM is your computer’s working memory. VRAM is memory on the graphics card. If either is nearly full, try a smaller model or lower the context limit in Language model. A lower limit saves memory but gives the model less room for past messages.',
         models,
         api,
       ],
@@ -122,7 +130,8 @@ const topics = [
       [
         'requirements',
         'What are the minimum requirements?',
-        'The smallest supported setup uses 64-bit Windows 10 22H2 or Windows 11 and 8 GiB of system RAM. Check the installer estimates for the model and speech components you choose.',
+        'Hardware needs depend on the chat model and voice you choose. On Windows, check the memory and disk estimates in Setup before installing. The model files need disk space, and the running model needs RAM or graphics memory.',
+        models,
       ],
       [
         'amd-intel',
@@ -138,7 +147,7 @@ const topics = [
       [
         'update',
         'How do I update Capri?',
-        'Check Updates or run the latest installer. Select the existing Capri installation folder so the installer updates it in place.',
+        'Check Settings → Updates first. On Windows, you can also run the new installer and choose the existing installation. For Linux and macOS, see the update instructions for your installation method in the release notes.',
         updates,
         releases,
       ],
@@ -167,7 +176,7 @@ const topics = [
       [
         'talk',
         'How do I talk to Capri?',
-        'Enable Voice input, select a microphone and make sure Windows allows microphone access. Use the microphone beside the message field to speak now, or enable the wake phrase in the toolbar.',
+        'Open Voice input, install a speech recognition model if offered, and choose a microphone. Use the mic beside the message field to speak now. Turn on the toolbar mic to have the character listen for its name.',
         microphone,
       ],
       [
@@ -198,14 +207,15 @@ const topics = [
       ],
       [
         'platforms',
-        'Is there an official mobile, macOS or Linux version?',
-        'The public build is for Windows. A mobile release is not planned for the near future. There is no confirmed release date for macOS or Linux.',
-        website,
+        'Which operating systems can I use?',
+        'Public releases include Windows, Linux x86-64 and macOS for Apple Silicon. Some desktop and voice features vary by platform. See the release notes for installation steps and supported features. There is currently no mobile build.',
+        releases,
       ],
       [
         'windows-ten',
         'Does Capri work on Windows 10?',
-        'The supported installer baseline is Windows 10 22H2 or Windows 11, both 64-bit.',
+        'Use 64-bit Windows 10 22H2 or Windows 11 for full compatibility. The installer can run on Windows 10 1809 or later, but some local AI and graphics features may require a newer version.',
+        releases,
       ],
       [
         'computer-access',
@@ -255,7 +265,8 @@ const topics = [
       [
         'uninstall',
         'How do I uninstall Capri?',
-        'Run uninstall.exe from the original Capri installation folder or find Capri in Windows Installed apps. Select which components to remove, including downloaded models and personal data if desired.',
+        'On Windows, run uninstall.exe from the installation folder or open Installed apps. Choose which components and data to remove. On Linux and macOS, follow the uninstall instructions linked from the release notes.',
+        releases,
       ],
       [
         'bug',

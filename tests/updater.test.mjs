@@ -27,6 +27,7 @@ import {
 import { githubFetch, listReleases, approvedUrl } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
 import { prepareUpdateHost } from '../packages/updater/src/launcher.mjs';
+import { updateFailureDetails } from '../packages/updater/src/events.mjs';
 import {
   applyUpdate,
   verifyPayload,
@@ -309,16 +310,32 @@ test('an update requiring npm refuses insufficient disk space before replacing s
   assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
 });
 
-test('failed registration rolls back source and identity, and a retry succeeds', async () => {
+test('failed registration reports a safe reason, rolls back source and identity, and allows retry', async () => {
   const plan = fixture();
+  const failure = Object.assign(new Error('The component failed on a private path'), {
+    exitCode: 1,
+    outputTail: 'error CS1668 at C:\\Users\\private-user\\missing wxWidgets\\lib',
+  });
+  let failedPhase;
   await assert.rejects(
     applyUpdate(plan, {
+      emit: ({ phase }) => {
+        if (phase === 'registering') failedPhase = phase;
+      },
       execute: async (_exe, args) => {
-        if (args.some((arg) => arg.endsWith('register.ps1')))
-          throw new Error('fixture registration failure');
+        if (args.some((arg) => arg.endsWith('register.ps1'))) throw failure;
       },
     }),
-    /restored/,
+    (error) => {
+      assert.match(error.message, /restored/);
+      assert.deepEqual(updateFailureDetails(error, failedPhase), {
+        failedPhase: 'registering',
+        code: 'UPDATE_COMPILER_LIB',
+        exitCode: 1,
+        rollback: 'restored',
+      });
+      return true;
+    },
   );
   assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
   assert.equal(json(path.join(plan.root, 'config/release.json')).tag, 'v0.3.0-preview.13');

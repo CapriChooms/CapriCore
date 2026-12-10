@@ -11,10 +11,10 @@ export const coreGuides = {
     localizedStep(
       '#characters-title',
       'Choose a character',
-      'Browse with the arrows or swipe. Use an installed character, or choose Install and enable to download and switch to a new one.',
+      'Browse with the arrows or swipe. Select Use character if it is already installed. Install and enable downloads the character and switches to it. You can install its speaking voice separately.',
       'Выбери персонажа',
-      'Листай стрелками или свайпом. Выбери установленного персонажа или нажми «Установить и включить», чтобы скачать нового и переключиться на него.',
-      { spotlight: '.character-stage' },
+      'Листай стрелками или жестом. Если персонаж уже установлен, нажми «Выбрать персонажа». Кнопка «Установить и включить» скачает персонажа и переключит на него. Голос для озвучки можно установить отдельно.',
+      { interfaceCopy: false, spotlight: '.character-stage' },
     ),
     localizedStep(
       '.character-package-header h3',
@@ -26,25 +26,32 @@ export const coreGuides = {
     localizedStep(
       '#characters-title',
       'Switch between separate conversations',
-      'Each character has separate conversations, saved memories and personality settings. Return to a character to continue where you left off.',
-      'Переключайся между отдельными диалогами',
-      'У каждого персонажа свои диалоги, сохранённые воспоминания и настройки личности. Чтобы продолжить разговор, вернись к нужному персонажу.',
+      'Each character has its own conversation, saved facts, personality and teleport settings. Return to a character to pick up that conversation again.',
+      'Продолжи разговор с нужным персонажем',
+      'У каждого персонажа свои диалоги, сохранённые факты, характер и настройки телепорта. Чтобы продолжить разговор, вернись к нужному персонажу.',
+      { interfaceCopy: false },
     ),
     localizedStep(
       '[data-mesh-option="quality"]',
       'Adjust the 3D model',
-      'Select Johnny to change model detail, frame rate, edge smoothing or accessories. Lower detail or fewer frames per second can reduce GPU load.',
+      'Select Johnny to change how detailed and smooth he looks. Edge smoothing softens jagged edges. If the graphics card is struggling, lower the model detail or the number of frames per second.',
       'Настрой 3D-модель',
-      'Выбери Джонни, чтобы настроить детализацию, частоту кадров, сглаживание и аксессуары. Более низкая детализация или частота кадров может снизить нагрузку на GPU.',
-      { help: '[data-mesh-option="fps"], [data-mesh-option="edgeSmoothing"]' },
+      'Выбери Джонни, чтобы изменить детализацию и плавность движений. Сглаживание смягчает ступеньки на контуре. Если видеокарта не справляется, снизь детализацию или частоту кадров.',
+      {
+        interfaceCopy: false,
+        help: '[data-mesh-option="fps"], [data-mesh-option="edgeSmoothing"]',
+      },
     ),
     localizedStep(
       '.character-lighting',
       'Scene lighting',
-      'Drag lights in Top view to place them, then set their height, color and brightness. Ambient light has its own switch, color and brightness.',
+      'Drag a numbered light in Top view to move it around Johnny. Set its height, color and brightness below. Ambient light lights him from all sides. Turn it off to see the effect of your individual lights alone.',
       'Освещение сцены',
-      'Расположи источники на схеме «Вид сверху» и настрой их высоту, цвет и яркость. У фонового света свои цвет, яркость и переключатель.',
-      { interfaceCopy: false, help: '[data-mesh-option="ambientEnabled"], [data-mesh-option="lightCount"]' },
+      'Перетащи источник с номером на схеме «Вид сверху», чтобы переместить его относительно Джонни. Высоту, цвет и яркость настрой ниже. Фоновый свет освещает модель со всех сторон. Выключи его, чтобы увидеть действие отдельных источников.',
+      {
+        interfaceCopy: false,
+        help: '[data-mesh-option="ambientEnabled"], [data-mesh-option="lightCount"]',
+      },
     ),
     localizedStep(
       '[data-named-presets="lighting"] [data-preset-action="name"]',
@@ -65,9 +72,10 @@ export const coreGuides = {
     localizedStep(
       '[data-mesh-option="quality"]',
       'Rotate the 3D scene',
-      'Hold the right mouse button and drag to rotate. Double-click it to reset the view.',
+      'In the main character window, hold the right mouse button over the 3D model and drag to rotate it. Double-click with the right button to restore the starting view.',
       'Поверни 3D-сцену',
-      'Зажми среднюю кнопку мыши и перетащи, чтобы повернуть сцену. Двойное нажатие вернёт исходный вид.',
+      'В главном окне зажми правую кнопку мыши над 3D-моделью и потяни. Двойное нажатие правой кнопки вернёт исходный вид.',
+      { interfaceCopy: false },
     ),
   ],
   resources: [
@@ -78,8 +86,8 @@ export const coreGuides = {
         'The inner ring shows how much RAM is in use. Starting at the top, the outer ring shows the system and other apps, Capri processes, then available memory.',
       ],
       [
-        'Как читать диаграмму RAM',
-        'Внутреннее кольцо показывает, сколько RAM занято. На внешнем кольце сверху по часовой стрелке идут система и другие приложения, процессы Capri и доступная память.',
+        'Как читать диаграмму оперативной памяти',
+        'Внутреннее кольцо показывает, сколько оперативной памяти занято. На внешнем кольце сверху по часовой стрелке показаны расходы системы и других приложений, расходы CapriCore и свободная память.',
       ],
       { interfaceCopy: true, spotlight: '[data-memory="RAM"] .resource-ring' },
     ],
@@ -91,7 +99,7 @@ export const coreGuides = {
       ],
       [
         'Сколько памяти использует Capri',
-        'Показатель «Использует Capri» суммирует измеренный расход Capri и её служб. Знак ≥ означает, что измерена лишь часть расхода. Прочерк означает, что сумма недоступна.',
+        'Здесь указан общий измеренный расход памяти CapriCore и её служб. Знак ≥ означает «не меньше указанного». Часть расхода измерить не удалось. При отсутствии данных отображается прочерк.',
       ],
       { interfaceCopy: true },
     ],
@@ -102,8 +110,8 @@ export const coreGuides = {
         'Choose a graphics adapter to see its dedicated memory. On devices with unified memory, the RAM chart includes memory shared by the CPU and GPU.',
       ],
       [
-        'Как читать диаграмму VRAM',
-        'Выбери графический адаптер, чтобы увидеть расход его выделенной памяти. На устройствах с объединённой памятью общий для CPU и GPU объём учтён в диаграмме RAM.',
+        'Как читать диаграмму видеопамяти',
+        'Выбери видеокарту, чтобы увидеть расход её собственной памяти. Если процессор и видеокарта используют общую память, смотри диаграмму оперативной памяти.',
       ],
       { interfaceCopy: true, spotlight: '[data-memory="VRAM"] .resource-ring' },
     ],
@@ -131,9 +139,9 @@ export const coreGuides = {
     localizedStep(
       '#avatar-gallery-title',
       'Preview the active character',
-      'Choose an item in Animations, Expressions or Poses to preview the current character. Johnny’s Poses include sitting cross-legged on the floor and lying on his back on a window edge.',
-      'Посмотри активного персонажа',
-      'Выбери элемент в «Анимациях», «Выражениях» или «Позах», чтобы посмотреть текущего персонажа. В позах Джонни может сидеть на полу со скрещёнными ногами или лежать на спине на краю окна.',
+      'Use Animations, Expressions or Poses to see what the active character can do. For Johnny, try a seated guitar animation or preview how he lies on a window edge.',
+      'Посмотри движения персонажа',
+      'Открой «Анимации», «Выражения» или «Позы», чтобы посмотреть, что умеет выбранный персонаж. У Джонни можно посмотреть игру на гитаре сидя и позу лёжа на краю окна.',
       { interfaceCopy: false, spotlight: '.avatar-gallery-categories' },
     ),
     [
@@ -173,12 +181,12 @@ export const coreGuides = {
     [
       '[data-window-action="hide"]',
       [
-        'Hide Capri to the tray',
-        'The window disappears while Capri keeps running. Use her Windows notification-area icon to bring it back.',
+        'Hide the window to the system tray',
+        'CapriCore keeps running when the window is hidden. To show it again, click the CapriCore icon in your system tray or menu bar.',
       ],
       [
-        'Сверни Капри в трей',
-        'Окно исчезнет, а Капри продолжит работать. Верни её через значок в области уведомлений Windows.',
+        'Сверни окно в область уведомлений',
+        'CapriCore продолжит работать со свёрнутым окном. Чтобы вернуть окно, нажми значок CapriCore в области уведомлений системы или строке меню.',
       ],
     ],
     localizedStep(
@@ -192,24 +200,30 @@ export const coreGuides = {
       '[data-window-action="reset-avatar"]',
       [
         'Reset the portrait',
-        'Fit Capri’s full sprite inside the portrait and restore the default zoom.',
+        'Restore the character’s original position and size inside the portrait.',
       ],
-      ['Сбрось положение аватара', 'Капри снова будет видна в полный рост с исходным масштабом.'],
+      [
+        'Сбрось положение аватара',
+        'Персонаж вернётся в исходное положение и к стандартному масштабу внутри портрета.',
+      ],
     ],
     [
       '[data-window-action="reset-position"]',
       [
         'Return the window to its corner',
-        'Move Capri’s window to the bottom-right corner of the primary display.',
+        'Move the CapriCore window to the bottom-right corner of your main monitor.',
       ],
-      ['Верни окно в угол экрана', 'Окно Капри вернётся в правый нижний угол основного монитора.'],
+      [
+        'Верни окно в угол экрана',
+        'Окно CapriCore вернётся в правый нижний угол основного монитора.',
+      ],
     ],
     [
       '#general-on-top',
-      ['Keep Capri on top', 'Enable this to keep her window above normal application windows.'],
+      ['Keep the window on top', 'Enable this to keep CapriCore above other ordinary app windows.'],
       [
-        'Закрепи Капри поверх окон',
-        'Включи настройку, чтобы её окно оставалось над обычными окнами приложений.',
+        'Закрепи окно поверх остальных',
+        'Включи настройку, чтобы окно CapriCore оставалось поверх обычных окон приложений.',
       ],
     ],
     [
@@ -227,11 +241,11 @@ export const coreGuides = {
       '[data-window-action="focus-mode"]',
       [
         'Switch to focus mode',
-        'Focus mode hides Capri and Settings. Restore Capri from her icon in the system tray.',
+        'Focus mode hides the main window and Settings. Click the CapriCore icon in your system tray or menu bar to bring back the main window.',
       ],
       [
         'Переключись в режим фокуса',
-        'Режим фокуса скрывает и Капри, и настройки. Чтобы вернуть её, нажми значок в трее.',
+        'Режим фокуса скрывает главное окно и настройки. Чтобы вернуть главное окно, нажми значок CapriCore в области уведомлений системы или строке меню.',
       ],
     ],
     [
@@ -259,31 +273,34 @@ export const coreGuides = {
     [
       '[data-window-action="reconnect"]',
       [
-        'Reconnect or wake Capri',
-        'Reconnect if Capri is offline or asleep. If she asks for a model, visit Language model or API connections.',
+        'Reconnect or wake the character',
+        'Use Reconnect when the character is offline or asleep. If a model is missing, open Language model or API connections to set one up.',
       ],
       [
-        'Переподключи или разбуди Капри',
-        'Нажми, если Капри не в сети или спит. Если она просит выбрать модель, открой «Языковая модель» или «Подключения API».',
+        'Переподключи или разбуди персонажа',
+        'Нажми «Подключить», если персонаж не в сети или спит. Если модель ещё не настроена, открой «Языковая модель» или «Подключения API».',
       ],
     ],
     [
       '[data-window-action="sleep"]',
-      ['Put Capri to sleep', 'Sleep unloads local models. They load again when you wake Capri.'],
       [
-        'Отправь Капри спать',
-        'Капри выгрузит локальные модели и снова загрузит их при пробуждении.',
+        'Put the character to sleep',
+        'Sleep frees the memory used by local models. When you wake the character, those models load again.',
+      ],
+      [
+        'Отправь персонажа спать',
+        'В режиме сна CapriCore освобождает память, занятую локальными моделями. Когда ты разбудишь персонажа, модели снова загрузятся.',
       ],
     ],
     [
       '[data-window-action="quit"]',
       [
-        'Close Capri and unload the models',
-        'Quit stops any current reply, closes Capri and unloads her local models.',
+        'Quit CapriCore and free model memory',
+        'Quit stops the current reply, closes CapriCore and frees the memory used by local models.',
       ],
       [
-        'Закрой Капри и выгрузи модели',
-        'При выходе текущий ответ прервётся, Капри закроется, а локальные модели выгрузятся.',
+        'Закрой CapriCore и освободи память моделей',
+        'Текущий ответ прервётся, CapriCore закроется, а память, которую занимали локальные модели, освободится.',
       ],
     ],
     [
@@ -303,11 +320,11 @@ export const coreGuides = {
       '#language-interface',
       [
         'Choose the interface language',
-        'This sets labels, menus and settings. The conversation language has its own selection.',
+        'Choose the language of menus, buttons and guides. Set the character’s reply language separately below.',
       ],
       [
         'Выбери язык интерфейса',
-        'Эта настройка меняет надписи и меню. Язык диалога задаётся отдельно.',
+        'Выбери язык меню, кнопок и гайдов. Язык ответов персонажа можно задать отдельно ниже.',
       ],
     ],
     [
@@ -356,11 +373,11 @@ export const coreGuides = {
       '#audio-routing-refresh',
       [
         'Refresh the audio devices',
-        'Connect your headset or start a virtual mixer first. System default follows the device selected in Windows.',
+        'Connect your headset or start your audio app, then refresh. System default follows the audio device selected in your system settings.',
       ],
       [
         'Обнови список устройств',
-        'Сначала подключи гарнитуру или запусти виртуальный микшер. Системный вариант следует выбору в Windows.',
+        'Подключи гарнитуру или запусти звуковое приложение, затем обнови список. Вариант «По умолчанию» использует устройство из настроек системы.',
       ],
     ],
     [
@@ -406,11 +423,11 @@ export const coreGuides = {
       '#audio-route-music',
       [
         'Isolate the music signal',
-        'Select a recording input or a playback device under Loopback. For a virtual cable, send the player into the cable and choose its recording end here.',
+        'Choose where CapriCore should listen for music. Loopback takes audio from a playback device such as your headphones. If you send the player through a virtual audio cable, select that cable’s recording input.',
       ],
       [
         'Выдели музыку из звуков ПК',
-        'Выбери вход записи либо устройство воспроизведения из группы Loopback. Для виртуального кабеля направь в него звук плеера и укажи здесь парный вход записи.',
+        'Выбери, откуда CapriCore будет получать музыку. Режим Loopback берёт звук с устройства воспроизведения, например с наушников. Если плеер выводит звук через виртуальный аудиокабель, выбери его вход записи.',
       ],
       {
         help: '[data-audio-settings="music"]',
@@ -503,13 +520,12 @@ export const coreGuides = {
       '#wild-desktop-pranks',
       [
         'Wild desktop pranks',
-        'In Wild mode, Capri occasionally steals a decoy cursor. Your mouse and keyboard work as usual.',
+        'In Wild mode, Capri occasionally grabs a copy of the pointer. You can still use the real pointer and keyboard normally.',
       ],
       [
         'Разреши Капри розыгрыши в диком стиле',
-        'В диком стиле Capri иногда хватает поддельный курсор. Мышь и клавиатура работают как обычно.',
+        'В диком стиле Капри иногда хватает копию указателя мыши. Настоящим указателем и клавиатурой можно пользоваться как обычно.',
       ],
-      { interfaceCopy: true },
     ],
     localizedStep(
       '#wild-pranks-preview',
@@ -559,7 +575,7 @@ export const coreGuides = {
       ],
       [
         'Продолжи разговор без повторного «Capri»',
-        'Выбери, когда Капри снова начнёт слушать: после вопроса или после любого озвученного ответа. Оставь включёнными микрофон и пробуждение по имени. После сообщения с клавиатуры или фразы вроде «Спасибо» новое окно прослушивания не откроется.',
+        'Выбери режим продолжения разговора после вопроса или после любого озвученного ответа. Оставь включёнными микрофон и активацию по имени. После сообщения с клавиатуры или фразы вроде «Спасибо» придётся снова позвать персонажа по имени.',
       ],
     ],
     [
@@ -834,11 +850,11 @@ export const coreGuides = {
       '#detached-style',
       [
         'Choose the detached appearance',
-        'Show the character sprite or dialogue only when the avatar is out of frame.',
+        'Choose what you see after moving the character out of the main window. Character shows the avatar on your desktop. Dialogue only shows the reply bubble.',
       ],
       [
-        'Выбери вид Капри вне рамки',
-        'Показывай спрайт персонажа или только диалог вне рамки.',
+        'Выбери вид персонажа на рабочем столе',
+        'Выбери, что останется видно после перемещения за пределы главного окна. Вариант «Персонаж» показывает аватар, а «Только диалог» оставляет облачко ответа.',
       ],
     ],
   ],
@@ -846,18 +862,18 @@ export const coreGuides = {
     localizedStep(
       '#interface-animation-sync',
       'Match monitor refresh rate',
-      'Sync interface animations to the display refresh rate. Turn syncing off to set a manual frame rate under Animation smoothness.',
+      'The interface can draw a new frame each time your monitor refreshes. Turn sync off and lower Animation smoothness to reduce the number of frames. Johnny’s 3D frame rate has its own setting in Characters.',
       'Синхронизируй анимации с монитором',
-      'Синхронизируй анимации интерфейса с частотой обновления монитора. Отключи синхронизацию, чтобы вручную задать частоту кадров в настройке плавности.',
-      { help: '#interface-animation-fps' },
+      'Интерфейс может рисовать новый кадр при каждом обновлении монитора. Чтобы уменьшить частоту кадров, выключи синхронизацию и снизь значение «Плавность анимаций». Частота кадров 3D-модели Джонни настраивается отдельно в разделе «Персонажи».',
+      { interfaceCopy: false, help: '#interface-animation-fps' },
     ),
     localizedStep(
       '#show-toolbar-model',
       'Choose toolbar readouts',
-      'Show or hide the model switcher and context indicator on the second toolbar row. These switches only change which controls are visible.',
+      'Choose whether to show the model selector and CTX in the second row. CTX shows how much of the space for the current conversation is in use. Hiding either control leaves your model and conversation settings in place.',
       'Настрой вторую строку панели',
-      'Показывай или скрывай переключатель модели и индикатор контекста во второй строке панели. Эти настройки меняют только видимость кнопок.',
-      { help: '#show-toolbar-context' },
+      'Выбери, показывать ли переключатель модели и индикатор CTX во второй строке. CTX показывает, какая доля места для текущего разговора занята. Если скрыть кнопки, выбор модели и настройки разговора сохранятся.',
+      { interfaceCopy: false, help: '#show-toolbar-context' },
     ),
     localizedStep(
       '#companion-motion-heading',
@@ -1009,11 +1025,11 @@ export const coreGuides = {
       '#models-choice',
       [
         'Choose a local language model',
-        'Start with a model recommended for your language and hardware. Disk size, system RAM and GPU memory are separate estimates.',
+        'Start with a recommended model that fits your computer. Disk space is used to store its files. RAM is the computer’s working memory, and VRAM is the graphics card’s memory. Both can fill up while the model is running.',
       ],
       [
         'Выбери локальную языковую модель',
-        'Начни с модели, рекомендованной для языка диалога и оборудования. Место на диске, RAM и видеопамять оцениваются отдельно.',
+        'Начни с рекомендованной модели, которая подходит твоему компьютеру. Место на диске нужно для файлов. RAM — это оперативная память компьютера, а VRAM — память видеокарты. Обе могут заполниться, пока модель работает.',
       ],
     ],
     [
@@ -1059,11 +1075,11 @@ export const coreGuides = {
       '#models-context',
       [
         'Choose the context window',
-        'Larger contexts use more RAM and GPU memory. Apply and restart to save.',
+        'The context window is how much information the model can work with at once, including your message and relevant chat history. A larger window fits more text but takes more memory. Select Apply and restart to save.',
       ],
       [
         'Подбери контекстное окно',
-        'Большой контекст расходует больше RAM и VRAM. Чтобы сохранить выбор, нажми «Применить и перезапустить».',
+        'Контекстное окно — это объём информации, который модель обрабатывает за один раз. В него входят твой запрос и нужная часть диалога. Большее окно вмещает больше текста и расходует больше памяти. Чтобы сохранить выбор, нажми «Применить и перезапустить».',
       ],
       {
         help: '#models-context-apply',
@@ -1109,11 +1125,11 @@ export const coreGuides = {
       '#model-device-npu-advanced > summary',
       [
         'Configure an NPU',
-        'Use advanced NPU setup with compatible hardware and runtimes. If setup is needed, follow the installation guide for the device.',
+        'An NPU is a separate processor built for AI tasks. If your computer has one, open the guide for your device to check what software it needs.',
       ],
       [
-        'Настрой NPU',
-        'Расширенная настройка NPU требует совместимого оборудования и движка. Если нужна установка, открой руководство для выбранного устройства.',
+        'Настрой ускоритель ИИ',
+        'NPU — это отдельный процессор для задач ИИ. Если в твоём компьютере есть такой процессор, открой руководство для выбранного устройства и проверь требования к установке.',
       ],
       {
         help: '#model-device-npu-guide',
@@ -1209,11 +1225,11 @@ export const coreGuides = {
       '#hf-file',
       [
         'Choose a GGUF and quantization',
-        'Smaller quantizations can save memory at the cost of answer quality. Check the repository license before downloading.',
+        'GGUF is a model file format. Quantization makes the file smaller and reduces memory use. Heavy compression may give less accurate answers. Check the model license before downloading.',
       ],
       [
-        'Выбери GGUF и квантизацию',
-        'Более компактная квантизация экономит память, но может снизить качество ответов. Перед скачиванием проверь лицензию.',
+        'Выбери файл GGUF',
+        'GGUF — формат файла модели. Квантизация уменьшает размер файла и расход памяти. При сильном сжатии ответы могут стать менее точными. Перед скачиванием проверь лицензию модели.',
       ],
     ],
     [
@@ -1273,11 +1289,11 @@ export const coreGuides = {
       '#api-add',
       [
         'Create an API connection',
-        'Open the form to enter a provider, base URL, model ID and API key. A saved connection can be activated from the list.',
+        'An API connection lets CapriCore use a model from a service or from a model server you run yourself. Enter the service address, model ID and, if required, its access key. Then activate the saved connection from the list.',
       ],
       [
         'Создай подключение API',
-        'Открой форму и укажи провайдера, базовый URL, ID модели и ключ API. Сохранённое подключение можно включить из списка.',
+        'Подключение API позволяет использовать модель внешнего сервиса или собственного сервера. Укажи адрес сервиса, точное имя модели и ключ доступа, если он нужен. Затем включи сохранённое подключение из списка.',
       ],
     ],
     [
@@ -1339,11 +1355,11 @@ export const coreGuides = {
       '#api-tools',
       [
         'Enable tool calls if supported',
-        'Turn this on when the endpoint supports tool calling. The skills and permissions still control what Capri may do.',
+        'Tool calls let a model request an action such as a calculation. Enable this if your service and model support it. CapriCore still follows the skills and permissions you have enabled.',
       ],
       [
         'Включи вызов инструментов при поддержке',
-        'Включи настройку, если сервер поддерживает вызов инструментов. Действия Капри по-прежнему зависят от навыков и разрешений.',
+        'Вызов инструмента позволяет модели запросить действие, например вычисление. Включи настройку, если её поддерживают выбранный сервис и модель. CapriCore по-прежнему учитывает включённые навыки и выданные разрешения.',
       ],
     ],
     [
@@ -1361,11 +1377,22 @@ export const coreGuides = {
       '#api-context',
       [
         'Match the provider’s context limit',
-        'Enter the server’s supported maximum so that Capri can size requests appropriately.',
+        'Use the context size from the model documentation or your local server settings. Tokens are pieces of text, often shorter than a word. This limit describes the total space for the request and response.',
       ],
       [
         'Укажи лимит контекста провайдера',
-        'Укажи максимальный объём, который принимает сервер, чтобы Капри рассчитывала размер запросов.',
+        'Возьми размер контекста из документации модели или настроек своего сервера. Токены — это небольшие части текста, часто короче слова. Этот лимит задаёт общее место для запроса и ответа.',
+      ],
+    ],
+    [
+      '#api-output-token-limit',
+      [
+        'Limit the length of API replies',
+        'The default is 2048 tokens. Choose 4096 or 8192 for longer replies, or enter a limit from 1 to 32768. CapriCore allows up to half the context size. Your provider may set a lower limit. Deep thinking uses a separate budget. ChatGPT plan connections use a fixed limit.',
+      ],
+      [
+        'Задай максимальную длину ответа API',
+        'По умолчанию доступно 2048 токенов. Для длинных ответов выбери 4096 или 8192 либо введи число от 1 до 32 768. CapriCore выделяет на ответ до половины окна контекста. Сервис может задать меньший предел. У глубокого размышления свой лимит. Для подключения через план ChatGPT действует фиксированное значение.',
       ],
     ],
     [
@@ -1569,10 +1596,10 @@ export const coreGuides = {
     localizedStep(
       '#asr-model-choice',
       'Speech recognition model',
-      'Pick Parakeet v2, Cohere Transcribe 2 or Nano, then apply the choice. CapriCore uses the default model for any language outside the chosen model’s supported languages.',
+      'The recognition model turns your speech into text. Try Parakeet v2 for English. Of the two Cohere Transcribe 2 models, Nano takes less space than 2B. Apply your choice to install or activate it. CapriCore uses its standard recognizer when your selected language is unavailable in that model.',
       'Модель распознавания речи',
-      'Выбери Parakeet v2, Cohere Transcribe 2 или Nano и примени настройку. Для остальных языков CapriCore использует штатную модель.',
-      { help: '#asr-model-apply, #asr-model-cancel' },
+      'Эта модель превращает твою речь в текст. Для английского попробуй Parakeet v2. Из двух моделей Cohere Transcribe 2 версия Nano занимает меньше места, чем 2B. Примени выбор, чтобы установить или включить модель. Если она не поддерживает выбранный язык, CapriCore использует стандартное распознавание.',
+      { interfaceCopy: false, help: '#asr-model-apply, #asr-model-cancel' },
     ),
     [
       '#speech-pause',
@@ -1646,9 +1673,10 @@ export const coreGuides = {
     localizedStep(
       '#voice-replay-count',
       'Reply audio cache',
-      'Use Listen again on a reply bubble in the main window or on the desktop. Keep recent audio in memory for replay, or set the cache size to zero to synthesize it again each time.',
-      'Кэш озвучки ответов',
-      'Нажми «Прослушать ещё раз» на облачке в главном окне или на рабочем столе. Сохраняй последние записи для повтора или задай нулевой размер кэша, чтобы озвучивать их заново.',
+      'Select Listen again on a reply bubble in the window or on the desktop. Keep up to 20 recent recordings until CapriCore closes. At zero, replay makes the audio again from the reply text.',
+      'Повтори озвучку ответа',
+      'Нажми «Прослушать ещё раз» на облачке в окне или на рабочем столе. Можно хранить до 20 последних записей до закрытия CapriCore. При нулевом значении программа каждый раз озвучивает текст заново.',
+      { interfaceCopy: false },
     ),
     localizedStep(
       '#language-speech',
@@ -1660,9 +1688,10 @@ export const coreGuides = {
     localizedStep(
       '#voice-delivery-mode',
       'Breeze TTS playback',
-      'Preparing the whole reply adds a longer wait before speech, then plays it without waiting for each sentence.',
+      'Sentence by sentence starts speaking earlier and can pause between sentences. Prepare all audio first waits for the full recording before speaking. Start text and voice together also waits to show the answer until playback starts.',
       'Озвучка Breeze TTS',
-      'Подготовка всего ответа увеличивает ожидание перед озвучкой. Когда звук готов, он проигрывается без ожидания генерации каждого предложения.',
+      'Режим «По предложениям» начинает говорить раньше, но между фразами возможны паузы. «Сначала подготовить весь звук» ждёт, пока запись будет готова целиком. В режиме «Начать показ текста вместе с озвучкой» текст появится вместе с началом озвучки.',
+      { interfaceCopy: false },
     ),
     [
       '#voice-source-local',
@@ -1752,11 +1781,11 @@ export const coreGuides = {
       '#voice-model-details',
       [
         'Check voice hardware requirements',
-        'Check which devices the selected voice supports. Breeze can use Vulkan on compatible GPUs. Russian Qwen can use the CPU or a GPU with the appropriate NVIDIA CUDA or AMD ROCm runtime installed.',
+        'The processor (CPU) can run supported voices. A compatible graphics card (GPU) may make speech faster. Breeze uses Vulkan for graphics acceleration. Qwen uses CUDA on NVIDIA cards or ROCm on supported AMD cards when the required software is installed.',
       ],
       [
         'Проверь требования к оборудованию',
-        'Проверь, какие устройства поддерживает выбранный голос. Breeze может использовать Vulkan на совместимой видеокарте. Русский Qwen работает на CPU или на GPU с установленным движком NVIDIA CUDA либо AMD ROCm.',
+        'Поддерживаемые голоса могут работать на процессоре (CPU). Совместимая видеокарта (GPU) может ускорить озвучку. Breeze ускоряется через Vulkan. Для Qwen нужно установить CUDA на компьютере с NVIDIA или ROCm на компьютере с совместимой AMD.',
       ],
       {
         help: '#voice-model-rocm, #voice-model-cpu-alternative',
@@ -1766,11 +1795,11 @@ export const coreGuides = {
       '#voice-model-cuda-help',
       [
         'Enable NVIDIA acceleration for Russian Qwen',
-        'Select the installed Russian Qwen voice in Voice models. For Johnny, choose Johnny Silverhand · Qwen3-TTS 1.7B. Select Install NVIDIA acceleration, then refresh devices and choose an available NVIDIA CUDA GPU or Automatic. Automatic can use a supported GPU with at least 6 GiB of available VRAM.',
+        'For a local Qwen voice, choose your NVIDIA card under Voice model device. If Install NVIDIA acceleration appears, select it. You can close Settings while installation runs. Leave CapriCore open and return to check progress.',
       ],
       [
-        'Включи ускорение NVIDIA для русского Qwen',
-        'В разделе «Голосовые модели» выбери установленный русский голос Qwen. Для Джонни выбери Johnny Silverhand · Qwen3-TTS 1.7B. Нажми «Установить ускорение NVIDIA», обнови список устройств и выбери доступную видеокарту NVIDIA с CUDA или режим «Автоматически». Автоматический режим может использовать совместимую видеокарту при наличии как минимум 6 ГиБ свободной VRAM.',
+        'Включи ускорение озвучки на NVIDIA',
+        'Для локального голоса Qwen выбери видеокарту NVIDIA в списке устройств озвучки. Если появилась кнопка «Установить ускорение NVIDIA», нажми её. Пока идёт установка, окно настроек можно закрыть. Оставь CapriCore открытой и вернись, чтобы проверить прогресс.',
       ],
       { help: '#voice-model-cuda' },
     ],
@@ -1793,18 +1822,18 @@ export const coreGuides = {
       ],
       [
         'Включи скачанный голос',
-        '«Использовать эту голосовую модель» включает скачанный голос. Проверь его на коротком ответе.',
+        '«Использовать эту модель голоса» включает скачанный голос. Проверь его на коротком ответе.',
       ],
     ],
     [
       '#voice-model-breeze-import',
       [
         'Set up a Breeze voice',
-        'Select Breeze for English or Mandarin. Read and accept the model license before downloading. Import a .breeze profile you have permission to use, then activate the downloaded model. Breeze uses Vulkan on compatible GPUs and can run on the CPU.',
+        'Select Breeze for English or Mandarin. Read and accept the license before downloading. If you have a compatible .breeze voice profile, you can import it here. Select Use this voice model after installation.',
       ],
       [
         'Настрой голос Breeze',
-        'Выбери Breeze для английского или китайского. Прочитай и прими лицензию перед скачиванием. Импортируй профиль .breeze, на использование которого у тебя есть разрешение, и включи скачанную модель. Breeze работает через Vulkan на совместимых видеокартах и умеет работать на CPU.',
+        'Выбери Breeze для английского или китайского. Прочитай и прими лицензию перед скачиванием. Если у тебя есть совместимый профиль голоса .breeze, его можно импортировать здесь. После установки нажми «Использовать эту модель голоса».',
       ],
       {
         help: '#voice-model-breeze-license, #voice-model-breeze-accept',
@@ -2081,11 +2110,11 @@ export const coreGuides = {
       '#reasoning-effort',
       [
         'Balance depth and response time',
-        'Low, Medium and High set how much effort a supported model spends thinking. Higher effort may take longer and use more API tokens.',
+        'Start with Low. Try Medium or High for a problem that requires more steps. A compatible model may take longer or use more of your API allowance at higher settings.',
       ],
       [
         'Выбери глубину размышлений',
-        'Низкий, средний и высокий уровни задают объём размышлений для совместимой модели. Высокий уровень может увеличить время ответа и расход токенов API.',
+        'Начни с низкого уровня. Попробуй средний или высокий для задач с несколькими шагами. На высоких уровнях совместимая модель может отвечать дольше и тратить больше лимита запросов к сервису.',
       ],
     ],
   ],
@@ -2116,11 +2145,11 @@ export const coreGuides = {
       '#web-search-domains',
       [
         'Filter the sites in search results',
-        'Enter hostnames separated by commas. An empty list searches all sites. A narrow filter can produce no results.',
+        'Enter site names such as example.org, separated by commas. Leave the field empty to search across all sites. If the results are empty, add more sites or clear the filter.',
       ],
       [
         'Отфильтруй сайты в выдаче',
-        'Введи домены через запятую. Пустой список ищет по всем сайтам. Слишком узкий фильтр может оставить выдачу пустой.',
+        'Введи имена сайтов, например example.org, через запятую. Пустое поле позволяет искать по всем сайтам. Если результатов нет, добавь больше сайтов или очисти фильтр.',
       ],
     ],
     [

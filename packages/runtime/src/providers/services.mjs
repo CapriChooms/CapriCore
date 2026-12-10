@@ -177,7 +177,13 @@ async function startLocalLlama(
   }
   if (process.platform === 'linux') await checkLinuxLlama(llamaPath, { signal });
   const id = preferences.language;
-  const explicit = id !== 'auto' && id !== 'cpu' && !id.startsWith('npu-');
+  // The official Intel Mac release includes a CPU-only llama.cpp. A profile
+  // brought over from another machine can still contain a selected accelerator.
+  const forceCpu =
+    id === 'cpu' ||
+    id.startsWith('npu-') ||
+    (process.platform === 'darwin' && process.arch === 'x64' && Boolean(bundledVersion));
+  const explicit = id !== 'auto' && !forceCpu;
   const device = explicit
     ? migrateLanguageDevice(id, await probeLanguageDevices(llamaPath)).find(
         (entry) => entry.id === id && entry.available,
@@ -204,7 +210,7 @@ async function startLocalLlama(
           : explicit
             ? 'unavailable'
             : '',
-        CAPRI_LLAMA_FORCE_CPU: id === 'cpu' || id.startsWith('npu-') ? '1' : '0',
+        CAPRI_LLAMA_FORCE_CPU: forceCpu ? '1' : '0',
         CAPRI_LLAMA_CONFIGURATION: configuration,
         CAPRI_LLAMA_RESERVE_MIB: String(budget.overheadBytes / 1024 ** 2),
       },

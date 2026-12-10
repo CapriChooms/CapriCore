@@ -143,8 +143,13 @@ function brandBundle(contents, version) {
 
 export function buildMacApp({ llamaArchive, files } = {}) {
   const pin = readFileSync(path.join(root, '.node-version'), 'utf8').trim();
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.versions.node !== pin)
-    throw new Error('Build CapriCore.app natively on Apple Silicon with Node ' + pin);
+  const architecture = process.arch;
+  if (
+    process.platform !== 'darwin' ||
+    !['arm64', 'x64'].includes(architecture) ||
+    process.versions.node !== pin
+  )
+    throw new Error('Build CapriCore.app on macOS with arm64 or x64 Node ' + pin);
   const pkg = json(path.join(root, 'package.json'));
   const dist = path.join(root, 'node_modules/electron/dist');
   if (
@@ -158,14 +163,14 @@ export function buildMacApp({ llamaArchive, files } = {}) {
   binary('/usr/bin/lipo', [
     path.join(template, 'Contents/MacOS/Electron'),
     '-verify_arch',
-    'arm64',
+    architecture === 'x64' ? 'x86_64' : 'arm64',
   ]);
   const nodeHome = path.resolve(realpathSync(process.execPath), '../..');
   const release = path.join(root, 'release');
   mkdirSync(release, { recursive: true });
   if (!lstatSync(release).isDirectory())
     throw new Error('Release staging must be a regular directory');
-  const stage = mkdtempSync(path.join(release, 'macos-arm64-'));
+  const stage = mkdtempSync(path.join(release, 'macos-' + architecture + '-'));
   const app = path.join(stage, productName + '.app');
   const contents = path.join(app, 'Contents');
   const resources = path.join(contents, 'Resources');
@@ -216,7 +221,7 @@ export function buildMacApp({ llamaArchive, files } = {}) {
     }
     binary('/usr/bin/codesign', ['--force', '--sign', '-', app]);
     binary('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
-    return { app, version: pkg.version, architecture: 'arm64', signature: 'ad-hoc' };
+    return { app, version: pkg.version, architecture, signature: 'ad-hoc' };
   } catch (error) {
     rmSync(stage, { recursive: true, force: true });
     throw error;

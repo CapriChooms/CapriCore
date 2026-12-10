@@ -30,8 +30,9 @@ const asset = (name, size = 123) => ({
 const release = (tag_name, assets) => ({ tag_name, assets, prerelease: true, draft: false });
 const linux = asset('Capri-1.3.0-linux-x86_64.tar.gz');
 const mac = asset('Capri-1.3.0-macOS-arm64.zip', 550 * 1024 ** 2);
+const macIntel = asset('Capri-1.3.0-macOS-x64.zip', 525 * 1024 ** 2);
 const body = '## Desktop updates\n\n- Platform fixes.';
-const combined = { ...release(previewTag, [linux, mac]), body };
+const combined = { ...release(previewTag, [linux, mac, macIntel]), body };
 
 test('public platform previews are invisible to both Windows update paths', () => {
   for (const kind of ['installer', 'source']) {
@@ -42,10 +43,14 @@ test('public platform previews are invisible to both Windows update paths', () =
 
 for (const [platform, arch, current, matchingAsset, newerForeign] of [
   ['linux', 'x64', 'v1.2.3-linux-preview.1', linux, asset('Capri-1.3.1-macOS-arm64.zip')],
-  ['darwin', 'arm64', 'v1.2.2-macos-preview.1', mac, asset('Capri-1.3.1-linux-x86_64.tar.gz')],
+  ['darwin', 'arm64', 'v1.2.2-macos-preview.1', mac, asset('Capri-1.3.1-macOS-x64.zip')],
+  ['darwin', 'x64', 'v1.2.2-macos-preview.1', macIntel, asset('Capri-1.3.1-macOS-arm64.zip')],
 ]) {
   test(
-    platform + ' notifies for its archive only, without credentials or local installation',
+    platform +
+      ' ' +
+      arch +
+      ' notifies for its archive only, without credentials or local installation',
     async () => {
       using dir = mkdtempDisposableSync(
         path.join(realpathSync(tmpdir()), 'capri-platform-updates-'),

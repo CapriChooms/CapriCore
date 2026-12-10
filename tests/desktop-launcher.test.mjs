@@ -208,18 +208,19 @@ test(
   },
 );
 
-test('the desktop starts on Linux arm64 as well as the existing platforms', () => {
+test('the desktop supports native Intel and Apple Silicon Macs and existing platforms', () => {
   for (const [platform, arch] of [
     ['win32', 'x64'],
     ['linux', 'x64'],
     ['linux', 'arm64'],
     ['darwin', 'arm64'],
+    ['darwin', 'x64'],
   ])
     assert.equal(desktopPlatformSupported(platform, arch), true, platform + ' ' + arch);
   for (const [platform, arch] of [
     ['win32', 'arm64'],
     ['linux', 'ia32'],
-    ['darwin', 'x64'],
+    ['darwin', 'ia32'],
     ['freebsd', 'x64'],
   ])
     assert.equal(desktopPlatformSupported(platform, arch), false, platform + ' ' + arch);

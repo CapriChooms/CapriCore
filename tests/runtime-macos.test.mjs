@@ -193,7 +193,7 @@ test(
   },
 );
 
-test('the macOS source launcher recognizes a complete arm64 Electron framework', (t) => {
+test('the macOS source launcher checks the Electron framework snapshot for its architecture', (t) => {
   const root = temporary(t);
   const framework = 'dist/Electron.app/Contents/Frameworks/Electron Framework.framework/';
   for (const name of ['Electron Framework', 'Resources/icudtl.dat', 'Resources/resources.pak'])
@@ -206,9 +206,14 @@ test('the macOS source launcher recognizes a complete arm64 Electron framework',
   );
   write(root, 'package.json', '{"version":"45.3.1"}');
   write(root, 'dist/version', '45.3.1\n');
-  assert.equal(electronBundleReady(root, '45.3.1', 'darwin'), false);
+  const ready = (arch) => electronBundleReady(root, '45.3.1', 'darwin', arch);
+  assert.equal(ready('arm64'), false);
+  assert.equal(ready('x64'), false);
   write(root, framework + 'Resources/v8_context_snapshot.arm64.bin', 'fixture');
-  assert.equal(electronBundleReady(root, '45.3.1', 'darwin'), true);
+  assert.equal(ready('arm64'), true);
+  assert.equal(ready('x64'), false);
+  write(root, framework + 'Resources/v8_context_snapshot.x86_64.bin', 'fixture');
+  assert.equal(ready('x64'), true);
   assert.equal(electronBundleReady(root, '45.3.1', 'win32'), false);
 });
 

@@ -28,19 +28,20 @@ fixture() {
 }
 
 create_bundle() {
-  local app="$1" identity="$2"
+  local app="$1" identity="$2" arch="${3:-arm64}"
   mkdir -p "$app/Contents/MacOS"
   printf '#!/bin/sh\n# %s\n' "$identity" >"$app/Contents/MacOS/Capri"
   chmod +x "$app/Contents/MacOS/Capri"
-  printf 'CFBundleIdentifier org.caprichooms.capri\nCFBundleExecutable Capri\nLSMinimumSystemVersion 13.5\n' >"$app/Contents/Info.plist"
+  printf 'CFBundleIdentifier org.caprichooms.capri\nCFBundleExecutable Capri\nLSMinimumSystemVersion 13.5\nFixtureArchitecture %s\n' "$arch" >"$app/Contents/Info.plist"
 }
 
 archive_fixture() {
-  local version="$1" name="$2" identity="$3"
+  local version="$1" name="$2" identity="$3" file_arch="${4:-arm64}"
+  local bundle_arch="${5:-$file_arch}"
   DROP="$FIXTURE/$version"
   mkdir -p "$DROP"
-  ZIP="$DROP/Capri-$version-macOS-arm64.zip"
-  printf '%s %s\n' "$name" "$identity" >"$ZIP"
+  ZIP="$DROP/Capri-$version-macOS-$file_arch.zip"
+  printf '%s %s %s\n' "$name" "$identity" "$bundle_arch" >"$ZIP"
   printf '%s  %s\n' "$(test_hash "$ZIP")" "$(basename "$ZIP")" >"$ZIP.sha256"
 }
 
@@ -54,7 +55,14 @@ run() (
   export CAPRI_APPLICATIONS="$APPLICATIONS" HOME="$FIXTURE/profile"
   export EXPECTED_FAULT="${EXPECTED_FAULT:-}" TEST_OS="${TEST_OS:-15.8.2}"
   source "$INSTALLER"
-  check_machine() { :; }
+  uname() {
+    case "$1" in
+      -s) printf '%s\n' Darwin ;;
+      -m) printf '%s\n' "${TEST_MAC_ARCH:-arm64}" ;;
+      *) fail "unexpected uname argument: $1" ;;
+    esac
+  }
+  translated_mac() { [[ "${TEST_ROSETTA:-0}" == 1 ]]; }
   hash_file() { test_hash "$1"; }
   system_version() { printf '%s\n' "$TEST_OS"; }
   copy_local_archive() { cp "$1" "$2"; }
@@ -64,12 +72,18 @@ run() (
     printf '%s/\n%s/Contents/Info.plist\n' "$name" "$name"
   }
   extract_bundle() {
-    local name identity
-    read -r name identity <"$1"
-    create_bundle "$2/$name" "$identity"
+    local name identity arch
+    read -r name identity arch <"$1"
+    create_bundle "$2/$name" "$identity" "$arch"
   }
   preserve_archive_quarantine() { :; }
   bundle_property() { awk -v key="$2" '$1 == key { print $2 }' "$1/Contents/Info.plist"; }
+  describe_executable() {
+    case "$(bundle_property "${1%/Contents/MacOS/Capri}" FixtureArchitecture)" in
+      arm64) printf '%s\n' 'Mach-O 64-bit executable arm64, flags:<|PIE>' ;;
+      x64) printf '%s\n' 'Mach-O 64-bit executable x86_64' ;;
+    esac
+  }
   verify_bundle_signature() { [[ "$EXPECTED_FAULT" != signature ]]; }
   signature_details() { printf 'CDHash=%s\n' "$(test_hash "$1/Contents/MacOS/Capri" | cut -c1-40)"; }
   character_list() { [[ "$EXPECTED_FAULT" != manifest ]] && cat "$1"; }
@@ -258,5 +272,19 @@ absent "$APPLICATIONS/Capri.app"
 run --version v1.3.1 --no-launch
 app_content "$APPLICATIONS/Capri.app/Contents/MacOS/Capri" legacy-without-manifest
 pass 'an older release can omit its manifest but other manifest download failures abort'
+
+fixture intel
+archive_fixture 1.4.4 CapriCore.app intel x64
+TEST_MAC_ARCH=x86_64 run --version v1.4.4 --no-launch
+app_content "$APPLICATIONS/CapriCore.app/Contents/MacOS/Capri" intel
+grep -Fq '/Capri-1.4.4-macOS-x64.zip' "$FIXTURE/requests.log" || fail 'Intel selected the wrong archive URL'
+TEST_MAC_ARCH=x86_64 TEST_ROSETTA=1 expect_failure 'This Mac needs the arm64 package' --archive "$ZIP" --no-launch
+expect_failure 'This Mac needs the arm64 package' --archive "$ZIP" --no-launch
+# Even a matching filename and checksum cannot authorize a different executable architecture.
+archive_fixture 1.4.4 CapriCore.app foreign x64 arm64
+TEST_MAC_ARCH=x86_64 expect_failure 'This Mac needs the x64 package' --archive "$ZIP" --no-launch
+app_content "$APPLICATIONS/CapriCore.app/Contents/MacOS/Capri" intel
+content "$FIXTURE/profile/settings" 'keep saved preferences'
+pass 'Intel selects x64, Rosetta selects arm64, and both reject incompatible bundles without replacing files'
 
 printf '\n%d passed, 0 failed\n' "$PASS"

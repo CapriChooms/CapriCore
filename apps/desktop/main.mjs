@@ -111,6 +111,7 @@ import { SettingsWindow } from './main/settings-window.mjs';
 import { CharacterManager, restoreAvailableCharacter } from './main/character-manager.mjs';
 import { characterArchiveFetch } from './main/character-download.mjs';
 import { CharacterPreferences } from './main/character-preferences.mjs';
+import { settleCharacterActivity } from './main/character-activity.mjs';
 import { selectCharacterContext } from '../../packages/runtime/src/character-context.mjs';
 import { characterProfile, legacyCharacterProfile } from './main/character-profile.mjs';
 import { openCharacterStore } from '../../packages/characters/src/store.mjs';
@@ -678,6 +679,7 @@ async function initializeDesktop() {
     },
   );
   let characterChanging = false;
+  let characterPreparation = null;
   let deferredRendererReveal = null;
   let preparedCharacter = null;
   const hasCapriSource = hasCharacterArtSource(resourceRoot, 'capri');
@@ -717,21 +719,21 @@ async function initializeDesktop() {
         void settingsHost?.open('characters').catch(console.error);
     },
     async beforeActivate(candidate) {
-      assertModelIdle();
-      if (
-        speechInstaller.busy() ||
-        voice.generating ||
-        playbackBusy ||
-        callCamera.snapshot().enabled ||
-        pointer?.drag ||
-        pointer?.avatarPress ||
-        draftBusy ||
-        privateMemory.pending ||
-        maintenance ||
-        microphone.snapshot().recognitionPhase !== 'idle' ||
-        ['leaving', 'returning', 'moving'].includes(avatarDetach?.phase)
-      )
-        throw new Error('Wait for voice, camera or dragging to finish.');
+      if (shuttingDown || quitting || sessionLocked) throw new Error('CapriCore is closing.');
+      const ensureDraftClear = () => {
+        attachmentDrafts.prune();
+        if (draftBusy || attachmentDrafts.drafts.size)
+          throw new Error(uiText(
+            'Send or clear the unsent message and attachments before switching characters.',
+            languages.value.interface,
+          ));
+      };
+      ensureDraftClear();
+      if (updates.installOperation || cableInstaller.snapshot().busy)
+        throw new Error(uiText(
+          'Wait for the current installation to finish before switching characters.',
+          languages.value.interface,
+        ));
       const art = loadCharacterAvatar(candidate, resourceRoot);
       if (candidate && (art.warning || !art.catalog.sprites.length)) {
         characterManager.markDamaged(candidate);
@@ -743,12 +745,28 @@ async function initializeDesktop() {
         throw new Error('The first character frame could not be prepared.');
       }
       preparedCharacter = { candidate, art };
+      characterPreparation = {
+        draining: true,
+        restartBackend: Boolean(backendPromise) ||
+          ['ready', 'starting', 'downloading-models'].includes(backendState.phase),
+        interruptedStartup: Boolean(backendPromise),
+        resumeMicrophone: Boolean(microphone.capture && !microphone.capture.systemAudioReview),
+        microphoneStopped: false,
+        originalProfile: profile,
+      };
       characterChanging = true;
       try {
+        emit({ type: 'character.switch-lock', active: true });
+        await prepareCharacterChange();
         await rendererLifecycle.idle();
-        if (!(await store.flush()) && !store.restoreFailed)
-          throw new Error('The current conversation could not be saved. Try switching again.');
-        if (shuttingDown || quitting) throw new Error('CapriCore is closing.');
+        if (!store.restoreFailed) {
+          const [saved] = await awaitDesktopStop([store.flush()], 15000).catch(() => []);
+          if (saved?.status !== 'fulfilled' || !saved.value)
+            throw new Error('The current conversation could not be saved. Try switching again.');
+        }
+        if (shuttingDown || quitting || sessionLocked) throw new Error('CapriCore is closing.');
+        ensureDraftClear();
+        characterPreparation.draining = false;
       } catch (error) {
         this.finishActivation();
         throw error;
@@ -759,8 +777,19 @@ async function initializeDesktop() {
       await switchCharacter(candidate, epoch);
     },
     finishActivation() {
+      const previous = characterPreparation;
+      characterPreparation = null;
       preparedCharacter = null;
       characterChanging = false;
+      if (previous && !shuttingDown && !quitting)
+        emit({ type: 'character.switch-lock', active: false });
+      if (previous && !shuttingDown && !quitting && !sessionLocked) {
+        if (previous.interruptedStartup && profile === previous.originalProfile)
+          void connectBackend().catch(() => {});
+        if (previous.microphoneStopped && previous.resumeMicrophone && profile.characterId &&
+          asrAllowed && asrInstalled && skillEnabled('capri.microphone'))
+          emit({ type: 'character.resume-microphone', characterEpoch: characterManager.epoch });
+      }
       const request = deferredRendererReveal;
       deferredRendererReveal = null;
       if (request?.reveal && !shuttingDown && !quitting) showCompanion(request.focus);
@@ -2256,7 +2285,6 @@ async function initializeDesktop() {
     ...asrConfig.wakeWord,
     address: characterWakeAddress(profile.characterId, profile.name),
   };
-  let resumeCharacterMicrophone = false;
   const speechDefaults = {
     ...SPEECH_DEFAULTS,
     trailingSilenceSeconds: asrConfig.trailingSilenceSeconds,
@@ -2407,15 +2435,17 @@ async function initializeDesktop() {
     return input;
   }
   async function submitMessage(value, origin = 'text') {
+    const epoch = characterManager.epoch;
     if (origin === 'text' && visualTurn?.kind === 'hands-free') {
       cancelVisual();
       await currentChatTask?.catch(() => {});
     }
+    if (characterChanging || epoch !== characterManager.epoch) return { ok: false };
     localInferenceTasks++;
     try {
       return await withResponseTiming(value?.id, async () => {
         try {
-          return await submitMessageTurn(value, origin);
+          return await submitMessageTurn(value, origin, epoch);
         } catch (error) {
           markResponseTiming('failed', {
             reason:
@@ -2432,7 +2462,7 @@ async function initializeDesktop() {
       localInferenceTasks--;
     }
   }
-  async function submitMessageTurn(value, origin = 'text') {
+  async function submitMessageTurn(value, origin, epoch) {
     if (maintenance)
       throw new SubmissionError(
         'maintenance',
@@ -2507,6 +2537,7 @@ async function initializeDesktop() {
     const approval = await companionActions.approvals.text(input.text, {
       source: origin === 'text' ? 'text' : 'voice',
     });
+    if (characterChanging || epoch !== characterManager.epoch) return { ok: false };
     if (approval) {
       const createdAt = new Date().toISOString();
       const user = {
@@ -2703,6 +2734,7 @@ async function initializeDesktop() {
   async function submitHandsFree(value, alive) {
     if (
       !alive() ||
+      characterChanging ||
       !profile.characterId ||
       currentChatTask ||
       chat.active ||
@@ -3303,6 +3335,7 @@ async function initializeDesktop() {
     : startKeepWarm({
         idle: () =>
           !shuttingDown &&
+          !characterChanging &&
           !modelIdlePolicy.unloadIdle &&
           sleepService.phase === 'awake' &&
           backendState.phase === 'ready' &&
@@ -3654,9 +3687,12 @@ async function initializeDesktop() {
     return submitVisualTurn(input, { png, source: preview.source });
   }
   async function submitVisualTurn(input, { png, source, attachments }) {
+    if (characterChanging) return { ok: false };
+    const epoch = characterManager.epoch;
     if (avatarClickReactions.level) return respondToAvatarBoundary(input);
     if (rt.remote.enabled && (png || attachments?.some((file) => file.png)))
       await inferenceApi.assertImageSupport();
+    if (characterChanging || epoch !== characterManager.epoch) return { ok: false };
     avatarClickReactions?.cancel();
     const kind = attachments ? 'attachment' : 'screen';
     const retained = attachments ? attachmentHistory.persist(attachments) : [];
@@ -3978,6 +4014,7 @@ async function initializeDesktop() {
   function avatarReactionAvailable(awakened = false) {
     return (
       skillEnabled('capri.avatar-interaction') &&
+      !characterChanging &&
       !shuttingDown &&
       !quitting &&
       !sessionLocked &&
@@ -4616,7 +4653,7 @@ async function initializeDesktop() {
         event.type,
       )
     ) {
-      if (characterChanging) return;
+      if (characterChanging && !characterPreparation?.draining) return;
       event = { ...event, characterEpoch: characterManager.epoch };
     }
     if (event.type === 'turn.started' && event.turnId !== voiceReplyPresentation.turnId)
@@ -6948,7 +6985,8 @@ async function initializeDesktop() {
     preparedCharacter = null;
     const restartBackend =
       candidate &&
-      (!profile.characterId || ['ready', 'starting'].includes(backendState.phase)) &&
+      (!profile.characterId || characterPreparation?.restartBackend ||
+        ['ready', 'starting'].includes(backendState.phase)) &&
       !chooseCharacterFirst &&
       sleepService.phase === 'awake';
     const targetWorkspace = nextProfile.workspace ?? defaultWorkspace;
@@ -6992,9 +7030,6 @@ async function initializeDesktop() {
       wakeAddress.id !== asrConfig.wakeWord.address.id ||
       wakeAddress.name !== asrConfig.wakeWord.address.name
     ) {
-      resumeCharacterMicrophone = Boolean(
-        candidate && microphone.capture && !microphone.capture.systemAudioReview,
-      );
       microphone.setWakeAddress(wakeAddress);
     }
     avatarDetach?.sendTapReaction(avatarClickReactions.level);
@@ -7079,7 +7114,8 @@ async function initializeDesktop() {
     if (!displayed) throw new Error('The character frame did not become ready.');
     rendererFailed = false;
     if (!candidate) setBackend('offline', 'Choose a character');
-    else if (workspaceChanged && restartBackend) void connectBackend().catch(() => {});
+    else if (restartBackend && (workspaceChanged || characterPreparation?.interruptedStartup))
+      void connectBackend().catch(() => {});
     else if (workspaceChanged && !chooseCharacterFirst)
       setBackend('offline', 'Reconnect to try again.');
     if (cameraPreview) syncCameraPreview();
@@ -7527,7 +7563,10 @@ async function initializeDesktop() {
     settingsUrl,
     settingsChannels: SETTINGS_CHANNELS,
     epoch: () => characterManager.epoch,
-    changing: () => characterChanging,
+    changing: (channel, value, role) =>
+      characterChanging &&
+      !(characterPreparation?.draining && role === 'companion' &&
+        (channel === 'capri:draft-state' || (channel === 'capri:playback-state' && value === false))),
     revisionReaders: {
       'capri:companion-settings': () => companionPreferences.snapshot(),
       'capri:languages': () => languages.snapshot(),
@@ -8043,6 +8082,7 @@ async function initializeDesktop() {
         !skillEnabled('capri.timers') ||
         !rendererReady ||
         shuttingDown ||
+        characterChanging ||
         currentChatTask ||
         chat.active ||
         playbackBusy ||
@@ -8094,6 +8134,137 @@ async function initializeDesktop() {
       emit({ type: 'reminder.delivery', state: item.state, id: item.object.id, error: item.error }),
   });
   reminders.start();
+
+  async function prepareCharacterChange() {
+    const text = (value) => uiText(value, languages.value.interface);
+    const activities = [
+      [
+        'Conversation',
+        () => currentChatTask || chat.active || visualTurn || localInferenceTasks,
+        () => {
+          chat.cancel();
+          cancelVisual();
+          companionActions.approvals.cancel();
+        },
+      ],
+      [
+        'Computer control',
+        () =>
+          computerControl.session ||
+          computerAgent.running ||
+          workflows?.playing ||
+          workflows?.recorder ||
+          userTools.active.size,
+        async () => {
+          workflows?.cancel();
+          userTools.cancel();
+          await computerControl.stop();
+        },
+      ],
+      [
+        'Spoken replies',
+        () => voice.generating || voicePreviewRequest || voiceStartPromise || playbackBusy,
+        () => {
+          voicePreviewRequest?.controller?.abort();
+          voicePreviewRequest = null;
+          voiceStartController?.abort();
+          voice.close();
+          emit({ type: 'character.stop-playback', characterEpoch: characterManager.epoch });
+        },
+      ],
+      [
+        'Voice input',
+        () => microphone.capture || microphone.snapshot().recognitionPhase !== 'idle',
+        () => {
+          characterPreparation.microphoneStopped = true;
+          pendingFollowUp = null;
+          microphone.stop();
+        },
+      ],
+      [
+        'Camera',
+        () => {
+          const { enabled, pending } = callCamera.snapshot();
+          return enabled || pending;
+        },
+        () => callCamera.stop(),
+      ],
+      [
+        'Teleport',
+        () =>
+          pointer?.drag ||
+          pointer?.avatarPress ||
+          avatarDetach?.operation ||
+          avatarDetach?.relocation ||
+          avatarDetach?.press ||
+          perch,
+        () => {
+          pointer?.cancel();
+          resizeSurface?.cancel();
+          avatarDetach?.reset();
+          perch?.controller?.abort();
+          perch = undefined;
+        },
+      ],
+      [
+        'Starting local core…',
+        () => backendPromise || modelWarmup,
+        () => {
+          modelWarmupController?.abort();
+          backendController?.abort();
+        },
+      ],
+      [
+        speechInstaller.busy('recognition') ? 'Installing the speech recognition model…' : 'Installing voice…',
+        () => speechInstaller.task,
+        () => speechInstaller.cancel(),
+      ],
+      ['Language model', () => models.busy(), () => models.cancel()],
+      ['Hugging Face', () => huggingface.busy(), () => huggingface.cancel()],
+      ['Voice models', () => voiceCatalog.busy(), () => voiceCatalog.cancel()],
+      ['Capri voice training', () => voiceTraining.busy(), () => voiceTraining.cancel()],
+      [
+        'Updates',
+        () => updates.busy(),
+        () => {
+          if (!updates.installOperation) updates.cancel();
+        },
+      ],
+      [
+        'Spotify',
+        () => spotify.busy(),
+        () => {
+          if (spotify.phase !== 'applying') spotify.close();
+        },
+      ],
+      [
+        'Private memory',
+        () => privateMemory.pending || privateMemory.controller,
+        () => privateMemory.controller?.abort(),
+      ],
+      [
+        'Conversation memory',
+        () => maintenance || pendingMemoryDecision,
+        () => pendingMemoryDecision?.abort(),
+      ],
+      ['Sleep', () => sleepService.pending],
+    ].map(([name, active, stop]) => ({ name: text(name), active, stop }));
+
+    initiative.cancel();
+    avatarClickReactions.cancel();
+    confirmations.cancel();
+    memoryWarmup?.abort();
+    const remaining = await settleCharacterActivity(activities, {
+      onProgress: (detail) =>
+        characterManager.publish({ stage: detail ? 'stopping' : 'activate', detail }),
+    });
+    if (remaining.length)
+      throw new Error(
+        uiText('Could not safely stop {tasks}. Try switching again.', languages.value.interface, {
+          tasks: remaining.join(' · '),
+        }),
+      );
+  }
 
   function assertModelIdle({ spotifyChange = false } = {}) {
     if (speechInstaller.busy())
@@ -8731,28 +8902,50 @@ async function initializeDesktop() {
       if (value) skillSettings.require('capri.applications');
       return applicationAccess.set(value);
     });
-    handle('capri:screen-select-source', async (_, { role }) => {
+    handle('capri:screen-start-from-picker', async (_, { role, frame }) => {
       skillSettings.require('capri.screen');
       if (role !== 'companion' || !companionPresent())
         throw new Error('Open Capri to choose a screen source.');
+      const owner = window;
+      const epoch = characterManager.epoch;
+      const canStart = () =>
+        window === owner &&
+        companionPresent() &&
+        rendererReady &&
+        owner.webContents.mainFrame === frame &&
+        frame.url === rendererUrl &&
+        characterManager.epoch === epoch &&
+        !characterChanging &&
+        !capturePolicy.capture;
+      if (!canStart()) return;
       const sources = await capturePolicy.discover();
-      if (!sources.length) return null;
-      return new Promise((resolve) => {
+      if (!sources.length || !canStart()) return;
+      const sourceId = await new Promise((resolve) => {
         let selected = null;
         Menu.buildFromTemplate(
           sources.map((source) => ({
             label:
-              (source.type === 'monitor'
-                ? uiText('Monitor', languages.value.interface)
-                : uiText('Window', languages.value.interface)) +
-              ': ' +
-              source.label,
+              source.type === 'monitors'
+                ? uiText('All monitors', languages.value.interface)
+                : uiText(
+                    source.type === 'monitor' ? 'Monitor' : 'Window',
+                    languages.value.interface,
+                  ) +
+                  ': ' +
+                  source.label,
             click: () => {
               selected = source.id;
             },
           })),
-        ).popup({ window, callback: () => resolve(selected) });
+        ).popup({ window: owner, callback: () => resolve(selected) });
       });
+      if (!sourceId || !canStart()) return;
+      skillSettings.require('capri.screen');
+      // The native menu click is the user's gesture. The original toolbar click may have expired.
+      await owner.webContents.executeJavaScript(
+        'window.capriStartScreenFromPicker(' + JSON.stringify({ sources, sourceId }) + ')',
+        true,
+      );
     });
     handle('capri:app-catalog-add', async () => {
       const result = await dialog.showOpenDialog(
@@ -9535,7 +9728,7 @@ async function initializeDesktop() {
             ? () => prepare('recognition', () => microphone.worker.send({ type: 'warm-model' }))
             : null,
           sequential: responseTiming.sequentialModels,
-          shouldContinue: () => !shuttingDown && sleepService.phase === 'awake',
+          shouldContinue: () => !shuttingDown && !characterChanging && sleepService.phase === 'awake',
         });
         if (results.some(({ status }) => status === 'rejected'))
           throw new Error('Some models could not be loaded. Check model settings.');
@@ -9874,6 +10067,7 @@ async function initializeDesktop() {
         }))
       )
         return false;
+      if (characterChanging) return false;
       assertIdle({ requireBackend: false });
       if (models.busy() || spotify.busy())
         throw new Error('Wait for the current operation to finish.');
@@ -10359,8 +10553,6 @@ async function initializeDesktop() {
       if (role === 'companion') rendererReady = true;
       const mainLaunch = role === 'companion' && !verification && !characterChanging;
       const resumeMicrophone = mainLaunch && consumeMicrophoneRestart(state);
-      const resumeForCharacter = role === 'companion' && resumeCharacterMicrophone;
-      if (role === 'companion') resumeCharacterMicrophone = false;
       const launchMicrophone =
         mainLaunch && microphoneLaunch.take(companionPreferences.value.microphoneOnStart === true);
       const activeDisplay = role === 'companion' ? companionDisplay() : null;
@@ -10471,7 +10663,7 @@ async function initializeDesktop() {
           microphoneGain: settingsPreview.microphoneGain ?? speechPreferences.value.microphoneGain,
           available: asrAllowed && asrInstalled,
           resumeAfterRestart:
-            (resumeMicrophone || resumeForCharacter || launchMicrophone) &&
+            (resumeMicrophone || launchMicrophone) &&
             asrAllowed &&
             asrInstalled &&
             skillEnabled('capri.microphone') &&
@@ -10996,7 +11188,7 @@ async function initializeDesktop() {
         chat: Boolean(chat.active || currentChatTask),
         playback: busy,
       });
-      if (!busy) resumeFollowUp(completedTurnId);
+      if (!busy && !characterChanging) resumeFollowUp(completedTurnId);
       if (busy) screenObservation.activity();
       return true;
     });

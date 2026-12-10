@@ -42,7 +42,7 @@ export function createIpcHandler(
       )
         throw new Error('Untrusted IPC sender');
       if (
-        changing() &&
+        changing(channel, value, role) &&
         ![
           'capri:bootstrap',
           'capri:characters',

@@ -161,3 +161,63 @@ test('carousel keeps the accessible card selected when the prior character leave
   panel.show({ entries: [] });
   assert.equal(panel.selectedId, undefined);
 });
+
+test('switch feedback appears immediately, keeps the specific failure, and confirms the active character', async () => {
+  const panel = Object.create(CharactersPanel.prototype);
+  const initial = {
+    active: { characterId: 'capri' },
+    entries: [
+      { id: 'capri', name: 'Capri' },
+      { id: 'johnny', name: 'Johnny Silverhand' },
+    ],
+  };
+  const pending = Promise.withResolvers();
+  let requests = 0;
+  Object.assign(panel, {
+    value: initial,
+    visible: true,
+    pending: true,
+    ui: { text: (message) => message },
+    switchNotice: { dataset: {}, isConnected: true, scrollIntoView() {} },
+    switchTitle: {},
+    switchDetail: {},
+    render() {
+      this.renderSwitchNotice();
+    },
+    command() {
+      requests++;
+      return pending.promise;
+    },
+  });
+  const johnny = initial.entries[1];
+  const attempt = panel.request('activate', johnny);
+  assert.equal(panel.switchNotice.hidden, false);
+  assert.equal(panel.switchNotice.dataset.phase, 'working');
+  assert.match(panel.switchTitle.textContent, /Switching.*Johnny Silverhand/);
+  await panel.request('activate', johnny);
+  assert.equal(requests, 1);
+  panel.show({
+    ...initial,
+    operation: {
+      action: 'activate',
+      characterId: 'johnny',
+      phase: 'working',
+      detail: 'Stopping voice preview',
+    },
+  });
+  assert.equal(panel.switchDetail.textContent, 'Stopping voice preview');
+  pending.reject(
+    new Error(
+      "Error invoking remote method 'capri:characters': Error: Save or discard your changes first.",
+    ),
+  );
+  await attempt;
+  panel.show(initial);
+  assert.equal(panel.switchNotice.dataset.phase, 'error');
+  assert.equal(panel.switchDetail.textContent, 'Save or discard your changes first.');
+  panel.command = async () => ({ ...initial, active: { characterId: 'johnny' } });
+  await panel.request('activate', johnny);
+  assert.equal(panel.switchNotice.dataset.phase, 'complete');
+  assert.match(panel.switchTitle.textContent, /Active.*Johnny Silverhand/);
+  assert.equal(panel.switchDetail.hidden, true);
+});

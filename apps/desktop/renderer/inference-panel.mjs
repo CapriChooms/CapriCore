@@ -103,7 +103,7 @@ export class InferencePanel {
       <div id="api-output-token-setting">
       <label for="api-output-token-limit">Maximum output tokens</label><input id="api-output-token-limit" type="number" min="1" max="${MAX_API_OUTPUT_TOKEN_LIMIT}" step="1" required list="api-output-token-presets" aria-describedby="api-output-token-help" data-untranslated disabled>
       <datalist id="api-output-token-presets"><option value="${DEFAULT_API_OUTPUT_TOKEN_LIMIT}"></option><option value="4096"></option><option value="8192"></option></datalist>
-      <p class="settings-help" id="api-output-token-help">The default is 2048 tokens. The context window and provider may enforce a lower limit.</p>
+      <p class="settings-help" id="api-output-token-help">Tokens are pieces of text. Ordinary replies can use up to 2048 tokens by default. The model service or a smaller context limit can shorten the reply.</p>
       </div>
       <div class="settings-actions"><button id="api-save" type="button" disabled>Save connection</button><button id="api-cancel" type="button">Cancel</button></div>
       </div></div>

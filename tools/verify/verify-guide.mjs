@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { INTERFACE_LOCALES, uiText } from '../../apps/desktop/interface-translations.mjs';
+import { guideContent } from '../../apps/desktop/renderer/guide-content.mjs';
 
 const parent = path.join(root, '.runtime/guide-verification');
 mkdirSync(parent, { recursive: true });
@@ -340,8 +341,9 @@ try {
   await launcher.click();
   await start.click();
   await showStep('overview', ['#portrait-panel', '#avatar-viewport', '#handle']);
-  const overviewDescription =
-    'This is my main window. The portrait shows what I’m doing. The toolbar has the model switcher and window controls.';
+  const overviewDescription = guideContent((source) => source).steps.find(
+    ({ id }) => id === 'overview',
+  ).description;
   for (const { id, direction } of INTERFACE_LOCALES) {
     await setLanguage(id);
     await page.waitForFunction((id) => document.getElementById('capri-guide').lang === id, id);

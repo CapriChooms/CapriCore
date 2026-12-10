@@ -326,7 +326,7 @@ try {
       const label = displayLanguage('pt-BR', locale.id);
       for (const [field, expected] of [
         ['language-conversation', label],
-        ['language-recognition', label + ' / Parakeet'],
+        ['language-recognition', label],
         ['voice-model-language', label],
       ])
         assert.equal(

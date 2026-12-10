@@ -27,6 +27,7 @@ test('doctor warns only where the desktop does not run', async () => {
     ['linux', 'x64'],
     ['linux', 'arm64'],
     ['darwin', 'arm64'],
+    ['darwin', 'x64'],
   ])
     assert.equal((await probe(platform, arch)).warnings.includes(DESKTOP_PLATFORMS), false);
   assert.equal((await probe('freebsd', 'x64')).warnings.includes(DESKTOP_PLATFORMS), true);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { randomUUID } from 'node:crypto';
+import { settleCharacterActivity } from './character-activity.mjs';
 
 const packId = /^[a-z][a-z0-9-]{0,62}$/;
 const revisionId = /^\d+\.\d+\.\d+(?:-[a-z0-9][a-z0-9.-]{0,62})?$/;
@@ -265,8 +266,30 @@ export class CharacterManager {
         reclaimableBytes: plan.installed ? plan.unpackedBytes : 0,
       };
     }
-    if (this.operation?.phase === 'working' || this.pausedRequest)
-      throw new Error('Wait for the character operation.');
+    if (this.activationQueued) throw new Error('Wait for the character operation.');
+    if (this.operation?.phase === 'working' || this.pausedRequest) {
+      if (action !== 'activate' || (!this.controller && !this.pausedRequest))
+        throw new Error('Wait for the character operation.');
+      // The downloader owns its journal until the cancellation has settled.
+      this.activationQueued = true;
+      try {
+        const previous = this.pending;
+        if (previous) {
+          this.publish({ stage: 'stopping', detail: 'Downloading…' });
+          this.controller?.abort(new DOMException('Changing character.', 'AbortError'));
+          const remaining = await settleCharacterActivity([
+            { name: 'Character download', active: () => this.pending === previous },
+          ]);
+          if (remaining.length)
+            throw new Error('The character download is still stopping. Try switching again.');
+        } else {
+          this.pausedRequest = null;
+          this.publish({ phase: 'cancelled', stage: 'cancelled' });
+        }
+      } finally {
+        this.activationQueued = false;
+      }
+    }
     if (
       ['install', 'repair', 'remove', 'voice-install', 'voice-remove'].includes(action) &&
       confirmed !== true
@@ -279,6 +302,7 @@ export class CharacterManager {
       characterId: characterId ?? null,
       voiceId: voiceId ?? null,
       stage: action,
+      detail: null,
       error: null,
       receivedBytes: null,
       totalBytes: null,
@@ -306,6 +330,7 @@ export class CharacterManager {
           repair: action === 'repair',
           sourceRoot,
           archive,
+          downloadIfArchiveInvalid: !plan.localOnly,
           signal: controller.signal,
           onProgress: (progress) => {
             if (controller.signal.aborted) return;
@@ -346,7 +371,7 @@ export class CharacterManager {
         await this.store.remove(target);
         this.damaged.delete(revisionKey(target));
       }
-      this.publish({ phase: 'complete', error: null });
+      this.publish({ phase: 'complete', detail: null, error: null });
     } catch (error) {
       const cancelled = error?.name === 'AbortError';
       if (cancelled && this.operation.stage === 'pausing') {
@@ -356,6 +381,7 @@ export class CharacterManager {
       }
       this.publish({
         phase: cancelled ? 'cancelled' : 'error',
+        detail: null,
         error: cancelled ? null : 'The character operation could not finish.',
       });
       if (!cancelled) throw error;

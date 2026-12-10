@@ -14,6 +14,7 @@ import path from 'node:path';
 import lock from '../../config/upstream-lock.json' with { type: 'json' };
 import {
   bundledLlamaPath,
+  LLAMA_MACOS_X64_FILES,
   LLAMA_METAL_FILES,
 } from '../../packages/runtime/src/host/llama-bundle.mjs';
 import {
@@ -23,13 +24,20 @@ import {
 } from '../../packages/runtime/src/huggingface/artifacts.mjs';
 
 const [root, archive, ...extra] = process.argv.slice(2);
-if (!root || extra.length || process.platform !== 'darwin' || process.arch !== 'arm64') {
+const { arch } = process;
+if (!root || extra.length || process.platform !== 'darwin' || !['x64', 'arm64'].includes(arch)) {
   throw new Error(
-    'Usage on Apple Silicon: node tools/setup/prepare-macos-llama.mjs <runtime root> [release archive]',
+    'Usage on macOS: node tools/setup/prepare-macos-llama.mjs <runtime root> [release archive]',
   );
 }
+const archiveBytes =
+  arch === 'x64' ? lock.llama.macosX64ArchiveBytes : lock.llama.macosArm64ArchiveBytes;
+const archiveSha256 =
+  arch === 'x64' ? lock.llama.macosX64ArchiveSha256 : lock.llama.macosArm64ArchiveSha256;
 mkdirSync(path.resolve(root), { recursive: true });
-const target = path.dirname(bundledLlamaPath(realpathSync(root), lock.llama.version, 'darwin'));
+const target = path.dirname(
+  bundledLlamaPath(realpathSync(root), lock.llama.version, 'darwin', arch),
+);
 const cache = path.dirname(target);
 const release = operationLock(cache);
 try {
@@ -38,7 +46,7 @@ try {
   const prefix = `llama-${lock.llama.version}`;
   if (archive) copyFileSync(archive, source);
   else {
-    const url = `https://github.com/ggml-org/llama.cpp/releases/download/${lock.llama.version}/${prefix}-bin-macos-arm64.tar.gz`;
+    const url = `https://github.com/ggml-org/llama.cpp/releases/download/${lock.llama.version}/${prefix}-bin-macos-${arch}.tar.gz`;
     execFileSync(
       '/usr/bin/curl',
       [
@@ -54,7 +62,7 @@ try {
         '--max-time',
         '180',
         '--max-filesize',
-        String(lock.llama.macosArm64ArchiveBytes),
+        String(archiveBytes),
         '--output',
         source,
         url,
@@ -62,10 +70,7 @@ try {
       { stdio: 'inherit' },
     );
   }
-  if (
-    lstatSync(source).size !== lock.llama.macosArm64ArchiveBytes ||
-    (await fileHash(source)) !== lock.llama.macosArm64ArchiveSha256
-  ) {
+  if (lstatSync(source).size !== archiveBytes || (await fileHash(source)) !== archiveSha256) {
     throw new Error('The macOS llama.cpp archive differs from its pinned size or SHA-256.');
   }
   execFileSync('/usr/bin/tar', ['-xzf', source, '-C', stage.path]);
@@ -74,7 +79,7 @@ try {
   mkdirSync(ready);
   // dyld resolves these install names at @rpath beside the server. Copy only
   // their regular payloads, so distribution tools need not preserve symlinks.
-  const files = [...LLAMA_METAL_FILES, 'LICENSE'];
+  const files = [...(arch === 'x64' ? LLAMA_MACOS_X64_FILES : LLAMA_METAL_FILES), 'LICENSE'];
   for (const name of files) {
     const original = realpathSync(path.join(unpacked, name));
     if (path.dirname(original) !== unpacked || !lstatSync(original).isFile())

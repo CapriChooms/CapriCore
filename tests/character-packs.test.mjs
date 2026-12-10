@@ -185,6 +185,48 @@ test('a local-only character can be selected before its archive is available', a
   assert.equal(manager.snapshot().entries[0].installed, true);
 });
 
+test('a broken automatically discovered archive falls back to the pinned download', async () => {
+  using temporary = scratch();
+  const { catalog, art, artArchive } = await fixture(temporary.path);
+  const bytes = readFileSync(artArchive.disk);
+  const truncated = bytes.subarray(0, 10);
+  const staleArchive = path.join(temporary.path, 'cached', artArchive.artifact.file);
+  mkdirSync(path.dirname(staleArchive));
+  writeFileSync(staleArchive, truncated);
+  let downloads = 0;
+  const store = openCharacterStore(path.join(temporary.path, 'install'), {
+    catalog,
+    version,
+    fetchImpl: async (url) => {
+      downloads++;
+      assert.equal(String(url), artArchive.artifact.url);
+      return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
+    },
+  });
+  await assert.rejects(
+    store.install(art, { acceptDownload: true, archive: staleArchive }),
+    { code: 'CHARACTER_INVALID_ARCHIVE' },
+  );
+  assert.equal(downloads, 0);
+
+  const stages = new Set();
+  const manager = new CharacterManager({
+    store,
+    localArchive: () => staleArchive,
+    pickLocalArchive: () => assert.fail('A downloadable character never opens the file picker'),
+    notify: ({ operation }) => stages.add(operation.stage),
+  });
+  assert.equal(manager.snapshot().entries[0].localArchiveFile, undefined);
+  const result = await manager.request({
+    action: 'install', ...art, confirmed: true, activate: true,
+  });
+  assert.equal(result.active.characterId, art.characterId);
+  assert.equal(downloads, 1);
+  assert.ok(stages.has('downloading') && stages.has('verifying') && stages.has('installed'));
+  assert.deepEqual(readFileSync(staleArchive), truncated);
+  assert.equal(store.resolveActive().inventorySha256, artArchive.artifact.inventorySha256);
+});
+
 test('inventory rejects traversal, disabled file types, case aliases and reserved names', () => {
   assert.equal(isCharacterDirectory('Sample-Character', 'sample-character'), true);
   for (const id of ['con', 'aux', 'lpt1', 'com2']) {

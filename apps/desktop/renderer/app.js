@@ -567,6 +567,7 @@ function syncSleepingVisual() {
 let activeTurnId = null;
 const pendingMusicTools = new Map();
 let submitting = false;
+let characterSwitchLocked = false;
 let clearingHistory = false;
 const responsePaintStarts = new Map();
 let ready = false;
@@ -1111,6 +1112,7 @@ screenPanel = new ScreenPanel({
   },
 });
 window.capriRunScreenCommand = (command) => screenPanel.formCommand(command);
+window.capriStartScreenFromPicker = (selection) => screenPanel.startFromPicker(selection);
 const timePanel = new TimePanel({
   api,
   ui,
@@ -2587,6 +2589,7 @@ function controls() {
   presence.typing =
     document.activeElement === elements.message && Boolean(elements.message.value.trim());
   const busy =
+    characterSwitchLocked ||
     submitting ||
     callSpeechPending ||
     Boolean(activeTurnId) ||
@@ -2786,7 +2789,7 @@ async function avatarComposerAction(event) {
   let accepted = false;
   try {
     if (
-      action.type === 'edit' &&
+      action.type === 'edit' && !characterSwitchLocked &&
       (action.revision > miniDraftRevision ||
         (action.revision === miniDraftRevision && action.draft === elements.message.value))
     ) {
@@ -2943,6 +2946,22 @@ function onEvent(event) {
   }
   if (event.characterEpoch !== undefined && characterEpoch !== undefined && event.characterEpoch !== characterEpoch)
     return;
+  if (event.type === 'character.switch-lock') {
+    characterSwitchLocked = event.active === true;
+    elements.message.readOnly = characterSwitchLocked;
+    controls();
+    return;
+  }
+  if (event.type === 'character.stop-playback') {
+    voicePlayer.stop();
+    void api.playbackState(false).catch(() => {});
+    return;
+  }
+  if (event.type === 'character.resume-microphone') {
+    resumeMicrophoneAfterRestart = true;
+    resumeRestartedMicrophone();
+    return;
+  }
   if (changingCharacter && (
     event.type.startsWith('turn.') ||
     event.type.startsWith('voice.') ||
@@ -3695,6 +3714,7 @@ attachmentComposer = new AttachmentComposer({
 
 async function send() {
   if (elements.send.disabled) return;
+  const epoch = characterEpoch;
   const text = elements.message.value.trim();
   const attachmentIds = attachmentComposer.items.map(({ id }) => id);
   const thinking = thinkingMode.enabled;
@@ -3720,6 +3740,7 @@ async function send() {
         thinking,
         internet,
       });
+      if (epoch !== characterEpoch) return;
       if (result?.accepted === false) {
         elements.message.value = text;
         attachmentComposer.clear();
@@ -3728,13 +3749,14 @@ async function send() {
       }
     } else {
       const result = await api.send({ id, text, thinking, internet });
+      if (epoch !== characterEpoch) return;
       if (result?.ok === false) {
         if (!elements.message.value) elements.message.value = text;
         notice(result.message);
       }
     }
   } catch (error) {
-    if (!activeTurnId) {
+    if (epoch === characterEpoch && !activeTurnId) {
       elements.message.value = text;
       notice(
         screenImageWarning(error) ?? 'Your message could not be sent. Reconnect or try again.',
@@ -4587,6 +4609,7 @@ async function activateCharacterScene(epoch, attempt) {
     redrawAvatar();
     sizeInput();
     controls();
+    resumeRestartedMicrophone();
   } finally {
     changingCharacter = false;
   }

@@ -6,7 +6,7 @@ const steps = [
     fallbackTarget: '#avatar-viewport, #handle',
     title: 'Hey, I’m {character}',
     description:
-      'This is my main window. The portrait shows what I’m doing. The toolbar has the model switcher and window controls.',
+      'This is my main window. The label above the portrait shows whether I’m ready, listening or replying. Use the toolbar to open Settings and switch models.',
   },
   {
     id: 'type',
@@ -22,7 +22,7 @@ const steps = [
     fallbackTarget: '#microphone-toggle, .composer',
     title: 'Talk to me',
     description:
-      'Enable Voice input, then click the mic beside the send arrow. With the toolbar mic on, say “Hey, {name}” to start listening.',
+      'In Voice input, install a speech recognition model and choose your microphone. Click the mic beside the send arrow to speak now. With the toolbar mic on, you can also say “Hey, {name}”.',
   },
   {
     id: 'replies',
@@ -30,7 +30,7 @@ const steps = [
     fallbackTarget: '#subtitle-stage, #handle',
     title: 'Find my replies',
     description:
-      'My latest reply appears in a bubble by the portrait. Open the conversation history to read past messages or use the speaker to hear replies.',
+      'My latest reply appears in a bubble by the portrait. Open Conversation history to read past messages. With Spoken replies set up, you can use the speaker in the bubble to hear a reply again.',
   },
   {
     id: 'settings',
@@ -39,7 +39,7 @@ const steps = [
     section: 'general',
     title: 'Make me yours',
     description:
-      'The gear opens Settings. Use “?” for a tour of the current tab or “i” for help with a particular control.',
+      'Click the gear to open Settings. Click “?” for help with the whole tab or “i” beside a setting to learn what it does.',
     actionLabel: 'Open Settings',
   },
   {
@@ -59,7 +59,7 @@ const steps = [
     section: 'models',
     title: 'Run a model on this computer',
     description:
-      'Pick a language model that suits your hardware and select Use local model. Missing model files will download automatically.',
+      'In Language model, start with a smaller model if memory is limited. Select Use local model to download any missing files and switch to it. Once downloaded, a local model can answer without the internet.',
     actionLabel: 'Language model',
   },
   {
@@ -68,9 +68,9 @@ const steps = [
     fallbackTarget: '#inference-label, #handle',
     panel: 'inference',
     section: 'api',
-    title: 'Connect an API provider',
+    title: 'Connect to a model service',
     description:
-      'Add an API connection with your provider, model ID and API key. Save and select Use connection to send chat requests to that provider.',
+      'An API connection sends your messages to a service that runs the model. Enter the server address and the exact model ID. Add a key if the service requires one, then save, test and select Use connection.',
     actionLabel: 'API connections',
   },
   {
@@ -80,7 +80,7 @@ const steps = [
     section: 'characters',
     title: 'Switch characters',
     description:
-      'Open Characters to choose who appears and speaks. Each character keeps a separate conversation history and memories.',
+      'Open Characters and select who you want to talk with. If the character is missing, choose Install and enable. Characters have separate chat histories, saved memories and voice settings.',
     actionLabel: 'Characters',
   },
 ];

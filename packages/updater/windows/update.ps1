@@ -84,11 +84,17 @@ $script:terminalPhase=''
 $close.Add_Click({$form.Close()})
 $form.Add_FormClosing({param($sender,$event) if(-not $script:finished){$event.Cancel=$true}})
 $labels=@{waiting='updateWaiting';installing='updateInstalling';dependencies='updateDependencies';registering='updateRegistering';recovering='updateRecovering';complete='updateComplete'}
-function Show-CapriUpdateFailure {
+function Show-CapriUpdateFailure($Record) {
+  $previouslyFailed=$script:terminalPhase -eq 'failed'
   $script:terminalPhase='failed'
   $status.Text=Text-Capri 'updateFailed'
   $status.ForeColor=$red;$bar.AccessibleName=$status.Text
-  $hint.Text=Text-Capri 'updateDetails'
+  if(-not $previouslyFailed){$hint.Text=Text-Capri 'updateDetails'}
+  if($Record -and [string]$Record.code -cmatch '^UPDATE_[A-Z_]{1,48}$'){
+    $failedPhase=[string]$Record.failedPhase
+    $step=if($labels.ContainsKey($failedPhase)){(Text-Capri $labels[$failedPhase])+' ' }else{''}
+    $hint.Text=(Text-Capri 'updateDetails')+"`r`n"+$step+$Record.code
+  }
   $bar.AnimateProgress=$false
 }
 function Read-CapriUpdateEvents {
@@ -101,7 +107,7 @@ function Read-CapriUpdateEvents {
     try{$record=$events[$i]|ConvertFrom-Json}catch{break}
     $script:lines=$i+1
     $phase=[string]$record.phase
-    if($phase -eq 'failed'){Show-CapriUpdateFailure;continue}
+    if($phase -eq 'failed'){Show-CapriUpdateFailure $record;continue}
     if(-not $labels.ContainsKey($phase) -or $script:terminalPhase -eq 'failed'){continue}
     $status.Text=Text-Capri $labels[$phase]
     $status.ForeColor=if($phase -eq 'recovering'){$yellow}else{$cyan}

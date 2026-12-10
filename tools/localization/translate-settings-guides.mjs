@@ -9,7 +9,11 @@ import { coreGuides } from '../../apps/desktop/renderer/settings-guide-core.mjs'
 import { skillGuides } from '../../apps/desktop/renderer/settings-guide-skills.mjs';
 import { advancedGuides } from '../../apps/desktop/renderer/settings-guide-advanced.mjs';
 import { settingsGuideSteps } from '../../apps/desktop/renderer/settings-guide.mjs';
-import { numericValues, placeholders, validateLocaleTranslation } from './interface-locale-validation.mjs';
+import {
+  numericValues,
+  placeholders,
+  validateLocaleTranslation,
+} from './interface-locale-validation.mjs';
 import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,7 +96,7 @@ if (check) {
   process.exit();
 }
 const protectedText =
-  /\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|\b(?:Capri Camera|CapriCore|Capri|CAPRI|Johnny Silverhand|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen3-TTS|Qwen|Chatterbox|Breeze|NVIDIA|AMD|Intel|CUDA|ROCm|Vulkan|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
+  /\{\{[a-zA-Z]\w*\}\}|\{"[a-zA-Z_][\w-]*"\s*:[^{}\n]+\}|\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|\b(?:example_echo|Capri Camera|CapriCore|Capri|CAPRI|Johnny Silverhand|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen3-TTS|Qwen|Parakeet v2|Cohere Transcribe 2|Chatterbox|Breeze|NVIDIA|AMD|Intel|CUDA|ROCm|Vulkan|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
 const provider = process.argv.includes('--provider=bing') ? 'bing' : 'google';
 let bingSession;
 async function bingTranslate(locale, query) {
@@ -160,7 +164,7 @@ async function translate(locale, batch) {
       marker +
       '\n' +
       text.replace(protectedText, (part) => {
-        const token = `⟬${String(tokens.length).padStart(3, '0')}⟭`;
+        const token = `ZXQP${String(tokens.length).padStart(3, '0')}QXZ`;
         tokens.push([token, part]);
         return token;
       })
@@ -200,21 +204,18 @@ async function translate(locale, batch) {
       await delay(800 * 2 ** attempt);
     }
   }
-  const joined = data.replace(
-    /([⟦⟬])\s*(\p{Nd}+)\s*([⟧⟭])/gu,
-    (marker, begin, digits, end) => {
-      const [number] = numericValues(digits);
-      return number === undefined ? marker : begin + String(number).padStart(3, '0') + end;
-    },
-  );
+  const joined = data.replace(/([⟦⟬])\s*(\p{Nd}+)\s*([⟧⟭])/gu, (marker, begin, digits, end) => {
+    const [number] = numericValues(digits);
+    return number === undefined ? marker : begin + String(number).padStart(3, '0') + end;
+  });
   return batch.map((source, index) => {
     const begin = `⟦${String(index).padStart(3, '0')}⟧`;
     const end = `⟦${String(index + 1).padStart(3, '0')}⟧`;
     if (!joined.includes(begin) || !joined.includes(end))
       throw new Error(`Translation row marker changed [source: ${source}]`);
     let result = joined.slice(joined.indexOf(begin) + begin.length, joined.indexOf(end)).trim();
-    for (const [token, value] of tokens) result = result.replaceAll(token, value);
-    if (/[⟦⟬]\d+[⟧⟭]/u.test(result)) throw new Error('Unrestored translation marker');
+    for (const [token, value] of tokens)
+      result = result.replace(new RegExp(token, 'giu'), () => value);
     try {
       return validateLocaleTranslation(source, result, locale);
     } catch (error) {

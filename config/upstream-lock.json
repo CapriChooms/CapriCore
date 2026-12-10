@@ -20,7 +20,9 @@
     "source": "https://github.com/ggml-org/llama.cpp/releases/tag/b13030",
     "windowsArchiveSha256": "339bb9549e724218c1b662e8989bca1b99f2dc2b8280e4dfd46d84f922916e15",
     "macosArm64ArchiveSha256": "0cb651f80c1dbc149292790f7f530b28083bbee1b1c0b5a55077f6a8a650bd98",
-    "macosArm64ArchiveBytes": 17195387
+    "macosArm64ArchiveBytes": 17195387,
+    "macosX64ArchiveSha256": "b8ed9a8663ba48cb53a609ef17b7842157c0ec9b6c85efda7d9ae69159f12ff4",
+    "macosX64ArchiveBytes": 12803060
   },
   "python": {
     "version": "3.11.17",

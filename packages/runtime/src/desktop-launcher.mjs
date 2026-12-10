@@ -11,7 +11,7 @@ import { runtime } from './context.mjs';
 import { electronBundleReady } from './host/electron-bundle.mjs';
 import { updateBlocksStartup } from './host/update-state.mjs';
 import { acquireInstallationLease } from './host/installation-lease.mjs';
-import { desktopPlatformSupported } from './host/desktop-platform.mjs';
+import { DESKTOP_PLATFORMS, desktopPlatformSupported } from './host/desktop-platform.mjs';
 
 export { desktopPlatformSupported };
 
@@ -46,10 +46,7 @@ export async function startDesktop({ wait = false, onStarted } = {}) {
   if (updateBlocksStartup(root)) throw pendingUpdate();
   const linux = process.platform === 'linux';
   const mac = process.platform === 'darwin';
-  if (!desktopPlatformSupported(process.platform, process.arch))
-    throw new Error(
-      'Capri desktop requires Windows on x86-64, Linux on x86-64 or arm64, or an Apple Silicon Mac.',
-    );
+  if (!desktopPlatformSupported(process.platform, process.arch)) throw new Error(DESKTOP_PLATFORMS);
   if (linux && !process.env.DISPLAY)
     throw new Error('Start Capri in a desktop session with X11 or XWayland.');
   if (!linux && !mac && !existsSync(path.join(root, 'config/core.local.json')))
@@ -69,10 +66,7 @@ export async function startDesktop({ wait = false, onStarted } = {}) {
   if (linux && !electronBundleReady(electronPackage, undefined, 'linux'))
     prepareLinuxElectron(electronPackage);
   if (!electronBundleReady(electronPackage, undefined, process.platform)) {
-    if (mac)
-      throw new Error(
-        'The Apple Silicon Electron runtime is incomplete. Run npm ci and try again.',
-      );
+    if (mac) throw new Error('The macOS Electron runtime is incomplete. Run npm ci and try again.');
     throw new Error(
       linux
         ? 'The Capri desktop download is incomplete. Run npm ci and try again.'

@@ -23,8 +23,8 @@ export const LLAMA_VULKAN_FILES = Object.freeze([
   'libomp.dll',
 ]);
 
-// The filenames are the @rpath dependencies of the official b13030 arm64 server.
-export const LLAMA_METAL_FILES = Object.freeze([
+// The filenames are the @rpath dependencies of the official b13030 Intel server.
+export const LLAMA_MACOS_X64_FILES = Object.freeze([
   'llama-server',
   'libllama-server-impl.dylib',
   'libllama-common.1.dylib',
@@ -34,25 +34,32 @@ export const LLAMA_METAL_FILES = Object.freeze([
   'libggml-base.1.dylib',
   'libggml-cpu.1.dylib',
   'libggml-blas.1.dylib',
-  'libggml-metal.1.dylib',
   'libggml-rpc.1.dylib',
 ]);
+export const LLAMA_METAL_FILES = Object.freeze([...LLAMA_MACOS_X64_FILES, 'libggml-metal.1.dylib']);
 export const LEGACY_LLAMA_VERSION = 'b12317';
 
-export function bundledLlamaPath(runtimeRoot, version, platform = process.platform) {
-  const directory = platform === 'darwin' ? 'metal' : 'vulkan';
-  const executable = platform === 'darwin' ? 'llama-server' : 'llama-server.exe';
+export function bundledLlamaPath(
+  runtimeRoot,
+  version,
+  platform = process.platform,
+  arch = process.arch,
+) {
+  const mac = platform === 'darwin';
+  const directory = mac ? (arch === 'x64' ? 'macos-x64' : 'metal') : 'vulkan';
+  const executable = mac ? 'llama-server' : 'llama-server.exe';
   return path.join(runtimeRoot, '.runtime', `llama-${version}-${directory}`, executable);
 }
 
 export function llamaBundleReady(executable) {
   const directory = path.dirname(executable);
-  const files =
-    path.basename(executable) !== 'llama-server'
-      ? LLAMA_VULKAN_FILES
-      : path.basename(directory) === `llama-${LEGACY_LLAMA_VERSION}-metal`
-        ? LLAMA_METAL_FILES.map((name) => name.replace(/\.1\.dylib$/, '.0.dylib'))
-        : LLAMA_METAL_FILES;
+  const name = path.basename(directory);
+  let files = LLAMA_VULKAN_FILES;
+  if (path.basename(executable) === 'llama-server') {
+    files = name.endsWith('-macos-x64') ? LLAMA_MACOS_X64_FILES : LLAMA_METAL_FILES;
+    if (name === `llama-${LEGACY_LLAMA_VERSION}-metal`)
+      files = files.map((name) => name.replace(/\.1\.dylib$/, '.0.dylib'));
+  }
   return files.every((name) => {
     try {
       const info = lstatSync(noLinks(path.join(directory, name)));

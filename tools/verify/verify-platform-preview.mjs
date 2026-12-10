@@ -151,9 +151,18 @@ try {
   const profile = await launched.evaluate(({ app }) => ({
     packaged: app.isPackaged,
     data: app.getPath('userData'),
+    architecture: process.arch,
   }));
   assert.equal(profile.packaged, mac);
   assert.ok(profile.data.startsWith(home + path.sep), profile.data);
+  if (mac) {
+    assert.equal(profile.architecture, process.arch);
+    assert.equal(
+      execFileSync(node, ['-p', 'process.arch'], { encoding: 'utf8' }).trim(),
+      process.arch,
+    );
+    console.log('PASS native macOS ' + profile.architecture + ' desktop and bundled Node');
+  }
   const characters = await settingsView(launched, 'characters');
   const welcome = characters.locator('[data-characters="welcome"]');
   const initialCharacters = await characters.evaluate(() =>
@@ -172,8 +181,8 @@ try {
       }),
     );
   }
-  const activeCharacter = await characters.evaluate(async () =>
-    (await window.capri.characters({ action: 'snapshot' })).active?.characterId,
+  const activeCharacter = await characters.evaluate(
+    async () => (await window.capri.characters({ action: 'snapshot' })).active?.characterId,
   );
   assert.equal(activeCharacter, 'capri');
   await welcome.waitFor({ state: 'hidden' });

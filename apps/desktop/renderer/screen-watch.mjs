@@ -67,6 +67,7 @@ export class ScreenWatch {
       run.ready = true;
       this.onChange();
       void this.tick(run, firstMosaic);
+      return true;
     } catch (error) {
       for (const track of stream?.getTracks() ?? []) track.stop();
       if (grant) {
@@ -78,6 +79,7 @@ export class ScreenWatch {
       if (this.run === run) {
         this.stop(false);
         this.onError('The selected source could not be observed. Choose it again.');
+        return false;
       }
     } finally {
       clearTimeout(startupTimer);

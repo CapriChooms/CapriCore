@@ -88,7 +88,11 @@ export class UpdateService {
     arch = process.arch,
   }) {
     this.archiveKind = !installSupported
-      ? { 'linux:x64': 'linux-x64', 'darwin:arm64': 'macos-arm64' }[platform + ':' + arch]
+      ? {
+          'linux:x64': 'linux-x64',
+          'darwin:arm64': 'macos-arm64',
+          'darwin:x64': 'macos-x64',
+        }[platform + ':' + arch]
       : null;
     const archive = Boolean(this.archiveKind);
     Object.assign(this, {

@@ -1,18 +1,25 @@
-# CapriCore on Apple Silicon
+# CapriCore on macOS
 
 ## Install the published app
 
-On an Apple Silicon Mac, run the installer from the CapriCore source checkout.
+CapriCore requires macOS 13.5 or later. Open **Apple menu → About This Mac** to find your chip or processor, then choose the matching archive.
+
+| Mac           | Archive                       |
+| ------------- | ----------------------------- |
+| Apple Silicon | `Capri-1.4.4-macOS-arm64.zip` |
+| 64-bit Intel  | `Capri-1.4.4-macOS-x64.zip`   |
+
+The installer selects the archive for your Mac automatically. Run it from the CapriCore source checkout.
 
 ```bash
 bash scripts/install/install-capri-macos.sh
 ```
 
-The script checks the release archive and installs the app in `~/Applications`. Rerun it to update. To use a downloaded archive, supply `--archive /path/to/Capri-1.4.0-macOS-arm64.zip` and keep its `.sha256` file beside it. If the installer is interrupted while replacing the app, rerun it with `--recover` to restore the previous files. With `--uninstall`, the script removes the app and its own character archives. The profile remains in Application Support.
+The installer verifies the archive and checks the app's architecture before installing it in `~/Applications`. Rerun it to update. To use a downloaded archive, pass its path with `--archive` and keep the matching `.sha256` file beside it. If installation is interrupted while replacing the app, rerun it with `--recover` to restore the previous files. With `--uninstall`, the script removes the app and its own character archives. The profile remains in Application Support.
 
 ## Build from source
 
-Build from a Capri release snapshot on an Apple Silicon Mac. Use the official Darwin arm64 distribution of the Node version in `.node-version`, including its npm CLI and license file. The build uses Apple's command-line tools.
+Build from a Capri release snapshot on a Mac with the same processor architecture as the package. Use the official Darwin distribution of the Node version in `.node-version` for that architecture, including its npm CLI and license file. The build uses Apple's command-line tools.
 
 ```sh
 npm ci
@@ -44,9 +51,9 @@ APP="$HOME/Applications/CapriCore.app/Contents"
 
 ## What to try
 
-Open the companion, send a message, expand the chat history, then open Settings. Click Capri in the Dock to restore the companion after hiding it or entering Focus mode. Local chat uses llama.cpp with Metal on a supported Apple GPU. The app also includes the existing avatar, themes and releases panel. Updates points to the public macOS archive when a newer build is available.
+Open the companion, send a message, expand the chat history, then open Settings. Click Capri in the Dock to restore the companion after hiding it or entering Focus mode. Local chat uses Metal on Apple Silicon and the CPU on Intel. Updates finds releases with an archive for your Mac and opens the release page to download it.
 
-Native speech packs and wake-word setup, multi-display capture, desktop input, Spotify desktop control, system-audio capture and the virtual call devices still depend on Windows helpers. Intel Macs and distribution through Gatekeeper with a Developer ID signature need separate qualification.
+Native speech packs and wake-word setup, multi-display capture, desktop input, Spotify desktop control, system-audio capture and the virtual call devices still depend on Windows helpers. Distribution with a Developer ID signature needs separate qualification.
 
 ## Verify a built app
 

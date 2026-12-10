@@ -25,14 +25,20 @@ const macRuntimeFiles = [
   framework + '/Electron Framework',
   framework + '/Resources/icudtl.dat',
   framework + '/Resources/resources.pak',
-  framework + '/Resources/v8_context_snapshot.arm64.bin',
 ];
 
 export const electronBundleReceiptPath = (directory) =>
   path.join(directory, 'dist/.capri-runtime.json');
 
-export function electronRuntimeFiles(platform = 'win32') {
-  if (platform === 'darwin') return macRuntimeFiles;
+export function electronRuntimeFiles(platform = 'win32', arch = process.arch) {
+  if (platform === 'darwin')
+    return [
+      ...macRuntimeFiles,
+      framework +
+        '/Resources/v8_context_snapshot.' +
+        (arch === 'x64' ? 'x86_64' : 'arm64') +
+        '.bin',
+    ];
   return platform === 'linux'
     ? ELECTRON_RUNTIME_FILES.map((name) => (name === 'electron.exe' ? 'electron' : name))
     : ELECTRON_RUNTIME_FILES;
@@ -54,7 +60,12 @@ function executableHeader(file, platform) {
 }
 
 /** Inspect without requiring Electron: recent versions download lazily on require(). */
-export function electronBundleReady(packageDirectory, expectedVersion, platform = 'win32') {
+export function electronBundleReady(
+  packageDirectory,
+  expectedVersion,
+  platform = 'win32',
+  arch = process.arch,
+) {
   try {
     const version = JSON.parse(
       readFileSync(path.join(packageDirectory, 'package.json'), 'utf8'),
@@ -65,7 +76,7 @@ export function electronBundleReady(packageDirectory, expectedVersion, platform 
       version
     )
       return false;
-    const files = electronRuntimeFiles(platform);
+    const files = electronRuntimeFiles(platform, arch);
     const base = path.join(packageDirectory, 'dist');
     const receiptPath = electronBundleReceiptPath(packageDirectory);
     if (existsSync(receiptPath)) {

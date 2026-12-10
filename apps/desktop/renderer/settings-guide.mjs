@@ -14,7 +14,7 @@ const copy = {
     skip: 'Пропустить шаг',
     next: 'Далее',
     done: 'Завершить',
-    error: 'Не удалось открыть гайд. Попробуй ещё раз.',
+    error: 'Не удалось открыть гайд. Открой его ещё раз.',
   },
 };
 
@@ -64,8 +64,8 @@ export function settingsGuideSteps(section, content) {
   const shortcutStep = [
     '#skill-show-button',
     [
-      'Put the shortcut where you need it',
-      'The switch beside the tab name turns the skill on or off. “Show button in the toolbar” controls its shortcut at the top of the main window. Hiding the shortcut leaves the skill enabled.' +
+      'Turn the skill on and choose where its button appears',
+      'Use the switch beside the tab name to turn this skill on or off. “Show button in the toolbar” shows its button at the top of the main window. You can hide the button and keep the skill on.' +
         (composer
           ? ' Show button in the message bar independently controls the shortcut beside the field where you type.'
           : '') +
@@ -74,8 +74,8 @@ export function settingsGuideSteps(section, content) {
           : ''),
     ],
     [
-      'Выбери, где показывать кнопку',
-      'Тумблер рядом с названием вкладки включает и выключает навык. Настройка показа кнопки на панели управляет её видимостью вверху главного окна. Если скрыть кнопку, навык останется включённым.' +
+      'Включи навык и выбери, где показывать его кнопку',
+      'Переключатель рядом с названием вкладки включает и выключает навык. «Показывать кнопку на панели» добавляет кнопку вверху главного окна. Навык может работать и со скрытой кнопкой.' +
         (composer
           ? ' «Показывать кнопку в строке ввода» отдельно управляет кнопкой рядом с полем сообщения.'
           : '') +

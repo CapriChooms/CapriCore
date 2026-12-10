@@ -527,12 +527,14 @@ export async function applyUpdate(
           'Update failed and automatic recovery could not finish. Keep this folder and run the previous installer to repair it.',
           { cause: error },
         );
+        failure.rollback = 'incomplete';
         throw failure;
       }
       failure = new Error(
         'The update failed. Previous source files were restored. Try again or use the full installer.',
         { cause: error },
       );
+      failure.rollback = 'restored';
       throw failure;
     }
     throw error;

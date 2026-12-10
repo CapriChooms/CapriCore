@@ -146,6 +146,7 @@ try {
     await setLanguage(locale);
     let stepCount = 0;
     for (const [section] of SETTINGS_SECTIONS) {
+      await settings.emulateMedia({ reducedMotion: 'reduce' });
       await open(section, locale === 'en');
       assert.equal(await modal.getAttribute('lang'), locale);
       const steps = settingsGuideSteps(section, content);

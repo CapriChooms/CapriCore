@@ -10,6 +10,7 @@ import {
 } from '../apps/desktop/main/character-manager.mjs';
 import { characterArchiveFetch } from '../apps/desktop/main/character-download.mjs';
 import { CharacterPreferences } from '../apps/desktop/main/character-preferences.mjs';
+import { settleCharacterActivity } from '../apps/desktop/main/character-activity.mjs';
 import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
 import { COMPANION_DEFAULTS, validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
 import {
@@ -376,6 +377,50 @@ test('pausing a package transfer keeps the active character and resumes only the
     ['install', 'test-avatar', undefined, true],
     ['install', 'test-avatar', undefined, true],
   ]);
+});
+
+test('switching cancels and drains an unrelated character download before committing', async () => {
+  const f = fixture();
+  const manager = new CharacterManager({ store: f.store });
+  await manager.request({ action: 'install', characterId: 'capri', confirmed: true, activate: true });
+  await manager.request({ action: 'install', characterId: 'test-avatar', confirmed: true });
+  const pending = Promise.withResolvers();
+  f.blockDownload(pending.promise);
+  const transfer = manager.request({ action: 'voice-install', characterId: 'capri', voiceId: 'capri-en-v1', confirmed: true });
+  const change = manager.request({ action: 'activate', characterId: 'test-avatar' });
+  assert.equal(manager.snapshot().operation.stage, 'stopping');
+  assert.deepEqual(manager.snapshot().active, target('capri'));
+  await assert.rejects(manager.request({ action: 'activate', characterId: 'test-avatar' }), /Wait/);
+  pending.resolve();
+  assert.equal((await transfer).operation.phase, 'cancelled');
+  assert.deepEqual((await change).active, target('test-avatar'));
+});
+
+test('character activation reports the tasks it cancels and waits for their cleanup and safe writes', async () => {
+  let streaming = true;
+  let saving = true;
+  let stops = 0;
+  const release = Promise.withResolvers();
+  const progress = [];
+  const settling = settleCharacterActivity([
+    { name: 'Conversation', active: () => streaming, stop: async () => {
+      stops++;
+      await release.promise;
+      streaming = false;
+    } },
+    { name: 'Private memory', active: () => saving },
+  ], { intervalMs: 1, onProgress: (detail) => progress.push(detail) });
+  assert.deepEqual(progress, ['Conversation · Private memory']);
+  await Promise.resolve();
+  assert.equal(stops, 1);
+  saving = false;
+  release.resolve();
+  assert.deepEqual(await settling, []);
+  assert.equal(progress.at(-1), '');
+  assert.equal(stops, 1);
+  assert.deepEqual(await settleCharacterActivity([
+    { name: 'Model update', active: () => true },
+  ], { timeoutMs: 1 }), ['Model update']);
 });
 
 test('a failed renderer handoff reactivates the old verified profile before releasing the barrier', async () => {

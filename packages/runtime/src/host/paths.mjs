@@ -67,6 +67,7 @@ export function resolveExecutables(
     env = process.env,
     executable = process.execPath,
     platform = process.platform,
+    arch = process.arch,
     installation = root,
   } = {},
 ) {
@@ -102,7 +103,7 @@ export function resolveExecutables(
           ? [bundledLlamaPath(installation, settings.llamaVersion, platform)]
           : platform === 'darwin'
             ? [installation, resourceRoot].map((directory) =>
-                bundledLlamaPath(directory, settings.llamaVersion, platform),
+                bundledLlamaPath(directory, settings.llamaVersion, platform, arch),
               )
             : [],
     }) ?? (legacyWindows && llamaBundleReady(legacyWindows) ? legacyWindows : null),

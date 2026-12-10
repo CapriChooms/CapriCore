@@ -10,7 +10,7 @@ CapriCore is an AI desktop companion powered by OpenClaw. Run a bundled local mo
 
 The public repository and releases are **CapriChooms/CapriCore**. Downloads and update checks do not require a GitHub account, invitation or token.
 
-Experimental builds are also available on Linux x86-64 and Apple Silicon. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
+Experimental builds are also available on Linux x86-64 and macOS with Apple Silicon or Intel. See the [Linux install guide](LINUX-PREVIEW.md), [macOS install guide](docs/macos.md), and [platform build instructions](docs/platform-previews.md).
 
 ## What's new in 1.4
 
@@ -34,11 +34,11 @@ Capabilities depend on the selected model, its tool/image support and your permi
 
 ## Quick installation
 
-On Linux x86-64 or Apple Silicon, run the matching installer from the source checkout. It downloads the public platform build and checks its SHA-256 before installing.
+On Linux x86-64 or macOS with Apple Silicon or Intel, run the matching installer from the source checkout. It downloads the public platform build and checks its SHA-256 before installing.
 
 ```bash
 bash scripts/install/install-capri.sh        # Linux x86-64
-bash scripts/install/install-capri-macos.sh  # Apple Silicon
+bash scripts/install/install-capri-macos.sh  # Apple Silicon or Intel
 ```
 
 Rerun the same command to update. For an existing Linux installation from a manually extracted archive, see [Import an existing installation](LINUX-PREVIEW.md#import-an-existing-installation). See the [macOS guide](docs/macos.md) for first-launch approval and local archives.

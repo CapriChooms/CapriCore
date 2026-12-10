@@ -11,6 +11,7 @@ import {
   bundledLlamaPath,
   llamaBundleReady,
   LEGACY_LLAMA_VERSION,
+  LLAMA_MACOS_X64_FILES,
   LLAMA_METAL_FILES,
   LLAMA_VULKAN_FILES,
 } from '../packages/runtime/src/host/llama-bundle.mjs';
@@ -28,7 +29,7 @@ test('managed Metal runtime requires the real Darwin libraries beside the execut
     [lock.llama.version, 1],
     [LEGACY_LLAMA_VERSION, 0],
   ]) {
-    const executable = bundledLlamaPath(folder.path, version, 'darwin');
+    const executable = bundledLlamaPath(folder.path, version, 'darwin', 'arm64');
     const directory = path.dirname(executable);
     mkdirSync(directory, { recursive: true });
     for (const name of LLAMA_METAL_FILES)
@@ -37,6 +38,30 @@ test('managed Metal runtime requires the real Darwin libraries beside the execut
     writeFileSync(path.join(directory, `libggml-metal.${abi}.dylib`), '');
     assert.equal(llamaBundleReady(executable), false);
   }
+});
+
+test('Intel macOS selects its CPU bundle and keeps it separate from Apple Silicon', () => {
+  using folder = mkdtempDisposableSync(path.join(realpathSync(os.tmpdir()), 'capri-mac-x64-'));
+  const { version } = lock.llama;
+  const intel = bundledLlamaPath(folder.path, version, 'darwin', 'x64');
+  const apple = bundledLlamaPath(folder.path, version, 'darwin', 'arm64');
+  assert.notEqual(intel, apple);
+  const resolve = (arch) =>
+    resolveExecutables(
+      { llamaVersion: version },
+      { platform: 'darwin', arch, installation: folder.path, env: {} },
+    ).llama;
+  mkdirSync(path.dirname(apple), { recursive: true });
+  writeFileSync(apple, 'Apple Silicon');
+  assert.equal(resolve('x64'), null);
+  mkdirSync(path.dirname(intel), { recursive: true });
+  for (const name of LLAMA_MACOS_X64_FILES)
+    writeFileSync(path.join(path.dirname(intel), name), 'fixture');
+  assert.equal(resolve('x64'), intel);
+  assert.equal(resolve('arm64'), apple);
+  assert.equal(llamaBundleReady(intel), true);
+  writeFileSync(path.join(path.dirname(intel), 'libggml-cpu.1.dylib'), '');
+  assert.equal(llamaBundleReady(intel), false);
 });
 
 test('Windows chooses the new bundled engine or keeps a complete legacy installation usable', () => {
@@ -105,7 +130,7 @@ test('the reported MTL ordinal can be saved and passed back to llama.cpp for lan
 test(
   'a bad local release archive never replaces an installed macOS engine',
   {
-    skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+    skip: process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch),
   },
   () => {
     using folder = mkdtempDisposableSync(

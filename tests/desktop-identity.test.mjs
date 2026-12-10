@@ -20,7 +20,7 @@ test('Windows application identity is stable per installation, independent of le
 });
 
 test(
-  'private desktop executable has CapriCore metadata and never modifies the original Electron',
+  'private desktop branding works with an invalid inherited LIB and preserves Electron',
   { skip: process.platform !== 'win32' },
   async () => {
     // Never rebuild the owner's running desktop or its identity receipt.
@@ -52,7 +52,17 @@ test(
     );
     const hash = () => createHash('sha256').update(readFileSync(original)).digest('hex');
     const before = hash();
-    const executable = await ensureDesktopIdentity(original);
+    const previousLibraryPath = process.env.LIB;
+    const invalidLibraryPath = path.join(fixture, 'missing wxWidgets', 'lib');
+    let executable;
+    process.env.LIB = invalidLibraryPath;
+    try {
+      executable = await ensureDesktopIdentity(original);
+      assert.equal(process.env.LIB, invalidLibraryPath);
+    } finally {
+      if (previousLibraryPath === undefined) delete process.env.LIB;
+      else process.env.LIB = previousLibraryPath;
+    }
     assert.equal(path.basename(executable), 'Capri.exe');
     assert.equal(path.dirname(executable), path.dirname(original));
     const modified = statSync(executable).mtimeMs;

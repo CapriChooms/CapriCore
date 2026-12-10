@@ -62,6 +62,7 @@ const receiptFields = ({ characterId, revision, directory, voiceId, artifact }, 
 const transactionPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/;
 const registryError = () =>
   characterError('CHARACTER_INVALID_REGISTRY', 'The character registry is invalid');
+const unavailableLocalArchive = new Set(['CHARACTER_INVALID_ARCHIVE', 'ENOENT']);
 
 function validReceipt(item) {
   return (
@@ -391,6 +392,7 @@ export function openCharacterStore(
       pauseFile,
       sourceRoot,
       archive,
+      downloadIfArchiveInvalid = false,
       repair = false,
     } = {},
   ) {
@@ -421,13 +423,15 @@ export function openCharacterStore(
             'The character folder belongs to an unknown revision',
           );
         const plan = prepare(selection);
-        const disk = statfsSync(root, { bigint: true });
-        const needed = BigInt(sourceRoot || archive ? plan.unpackedBytes : plan.requiredFreeBytes);
-        if (disk.bavail * disk.bsize < needed)
-          throw characterError(
-            'CHARACTER_NO_SPACE',
-            'There is not enough room for this character package',
-          );
+        const requireSpace = (bytes) => {
+          const disk = statfsSync(root, { bigint: true });
+          if (disk.bavail * disk.bsize < BigInt(bytes))
+            throw characterError(
+              'CHARACTER_NO_SPACE',
+              'There is not enough room for this character package',
+            );
+        };
+        requireSpace(sourceRoot || archive ? plan.unpackedBytes : plan.requiredFreeBytes);
         const transaction = randomUUID();
         const directory = getStage(transaction);
         mkdirSync(directory, { mode: 0o700 });
@@ -445,23 +449,38 @@ export function openCharacterStore(
           if (sourceRoot && !archive) {
             report('verifying');
             verified = copyCharacterSource(target, path.resolve(sourceRoot), payload);
-          } else {
-            if (!archive) {
-              if (target.artifact.localOnly)
-                throw characterError(
-                  'CHARACTER_LOCAL_REQUIRED',
-                  'Local character files are missing.',
-                );
-              report('downloading', { received: 0, total: plan.bytes });
-              archive = await downloadCharacterArchive(target.artifact, downloads, {
-                signal,
-                fetchImpl,
-                pauseFile: pauseFile ?? path.join(cache, 'resume-transfer'),
-                progress: (value) => report('downloading', value),
-              });
-            }
+          } else if (archive) {
             report('verifying');
-            verified = await unpackCharacterArchive(archive, payload, target, { signal });
+            try {
+              verified = await unpackCharacterArchive(archive, payload, target, { signal });
+            } catch (error) {
+              // An automatically found partial archive must not mask a published package.
+              // Once extraction has started, keep the original staging error.
+              if (
+                !downloadIfArchiveInvalid ||
+                permission !== 'available' ||
+                target.artifact.localOnly ||
+                !target.artifact.url ||
+                signal?.aborted ||
+                existsSync(payload) ||
+                !unavailableLocalArchive.has(error?.code)
+              )
+                throw error;
+              requireSpace(plan.requiredFreeBytes);
+            }
+          }
+          if (!verified) {
+            if (target.artifact.localOnly)
+              throw characterError('CHARACTER_LOCAL_REQUIRED', 'Local character files are missing.');
+            report('downloading', { received: 0, total: plan.bytes });
+            const downloaded = await downloadCharacterArchive(target.artifact, downloads, {
+              signal,
+              fetchImpl,
+              pauseFile: pauseFile ?? path.join(cache, 'resume-transfer'),
+              progress: (value) => report('downloading', value),
+            });
+            report('verifying');
+            verified = await unpackCharacterArchive(downloaded, payload, target, { signal });
           }
           signal?.throwIfAborted();
           const item = receiptFields(target, verified);

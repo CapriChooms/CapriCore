@@ -60,7 +60,7 @@ function syncDefaults(source, support, memoryBytes) {
     throw new Error('Linked Mac settings directory');
   const local = path.join(config, 'core.local.json');
   const hasLocal = regular(local);
-  // The packaged Apple Silicon host reports total unified memory. Seed once,
+  // Use total system memory to choose a lightweight default. Seed once,
   // before recording defaults; relocation, upgrades and restored settings keep
   // the owner's choice, including a deliberate return to the base defaults.
   if (

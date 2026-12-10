@@ -398,11 +398,13 @@ try {
     }
   }
 
+  assert.equal(networkCalls, 0, 'Valid packaged archives must install offline');
   const target = path.join(folder, 'corrupted-payload-upgrade');
   legacy(target);
   write(target, 'config/core.json', { previousApplication: true });
   const selected = request(target, characters[0]);
-  // Alter only the disposable extracted copy. Size still matches the catalog.
+  // Alter only the disposable extracted copy. The safe fallback is unavailable
+  // in this test, so the upgrade must fail and preserve the existing profile.
   const archive = path.join(bundled, characters[0].revisions[0].artifact.file);
   toggleFirstByte(archive);
   try {
@@ -416,7 +418,7 @@ try {
         execute: () => assert.fail('Corrupt character archive reached runtime installation'),
         download: () => assert.fail('Corrupt character archive triggered a runtime transfer'),
       }),
-      /checksum|failed verification|corrupt|did not match/i,
+      { code: 'CHARACTER_DOWNLOAD_NOT_FOUND', httpStatus: 404 },
     );
   } finally {
     toggleFirstByte(archive);
@@ -425,7 +427,7 @@ try {
   assert.deepEqual(json(path.join(target, 'data/desktop/transcript.json')), previous.transcript);
   assert.equal(openCharacterStore(target, { version: tag }).snapshot().active, null);
   cases.push('same-size-corruption-rejected');
-  assert.equal(networkCalls, 0, 'At least one packaged case tried to request a remote character');
+  assert.ok(networkCalls > 0, 'A corrupt archive must try the verified download fallback');
 } finally {
   globalThis.fetch = previousFetch;
   if (previousLauncher === undefined) delete process.env.CAPRI_SETUP_LAUNCHER;

@@ -44,12 +44,10 @@ async function launch() {
   process.env.CAPRI_PROJECT_ROOT = support;
   process.env.CAPRI_NODE_PATH = path.resolve(resources, '../Helpers/node');
   const { llamaVersion } = JSON.parse(readFileSync(path.join(source, 'config/core.json'), 'utf8'));
-  process.env.CAPRI_LLAMA_PATH = path.join(
-    source,
-    '.runtime',
-    'llama-' + llamaVersion + '-metal',
-    'llama-server',
+  const { bundledLlamaPath } = await import(
+    pathToFileURL(path.join(source, 'packages/runtime/src/host/llama-bundle.mjs')).href
   );
+  process.env.CAPRI_LLAMA_PATH = bundledLlamaPath(source, llamaVersion);
   if (!verification) {
     try {
       const { registerDesktopProcess } = await import(

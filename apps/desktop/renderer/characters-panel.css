@@ -269,6 +269,33 @@
   border-color: var(--settings-copy);
 }
 
+#characters-panel .character-switch-notice {
+  --notice-accent: var(--settings-control-ink);
+  display: grid;
+  gap: 4px;
+  margin-block: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--notice-accent);
+  border-inline-start-width: 4px;
+  background: color-mix(in srgb, var(--settings-panel-surface) 85%, var(--notice-accent));
+  color: var(--settings-copy);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#characters-panel .character-switch-notice[data-phase='error'] {
+  --notice-accent: var(--settings-danger-ink, #ff819b);
+}
+
+#characters-panel .character-switch-notice > strong {
+  color: var(--notice-accent);
+}
+
+#characters-panel .character-switch-notice > p {
+  margin: 0;
+  white-space: pre-line;
+}
+
 .character-voices {
   padding: 0;
   margin: 0;

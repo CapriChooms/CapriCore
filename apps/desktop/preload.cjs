@@ -195,7 +195,7 @@ contextBridge.exposeInMainWorld(
     draftState: (value) => ipcRenderer.invoke('capri:draft-state', value),
     screenSources: () => ipcRenderer.invoke('capri:screen-sources'),
     chess: (action, payload) => ipcRenderer.invoke('capri:chess', { action, payload }),
-    pickScreenSource: () => ipcRenderer.invoke('capri:screen-select-source'),
+    startScreenFromPicker: () => ipcRenderer.invoke('capri:screen-start-from-picker'),
     applicationAccess: (enabled) => ipcRenderer.invoke('capri:application-access', enabled),
     prepareScreen: (id) => ipcRenderer.invoke('capri:screen-prepare', id),
     screenMonitorFrames: (id) => ipcRenderer.invoke('capri:screen-monitor-frames', id),

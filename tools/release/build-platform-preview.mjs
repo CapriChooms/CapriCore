@@ -34,9 +34,13 @@ if (!['linux', 'macos'].includes(target) || rest.length)
     'Usage: node tools/release/build-platform-preview.mjs <linux|macos> [--output DIRECTORY] [--character-artifacts DIRECTORY]',
   );
 
-const expected = target === 'linux' ? 'linux:x64' : 'darwin:arm64';
-if (process.platform + ':' + process.arch !== expected)
-  throw new Error('This build needs a native ' + expected + ' host.');
+if (target === 'linux' && (process.platform !== 'linux' || process.arch !== 'x64'))
+  throw new Error('The Linux build needs a native linux:x64 host.');
+if (
+  target === 'macos' &&
+  (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch))
+)
+  throw new Error('The macOS build needs a Mac with arm64 or x64 Node.');
 const { tag, repository } = read('config/release.json');
 const { version } = parseVersion(tag);
 if (
@@ -58,7 +62,8 @@ using stage = mkdtempDisposableSync(path.join(path.resolve(output), '.capri-'));
 const characterArtifacts = await stageCharacterArtifacts(stage.path, tag, {
   packDirectory: characterArtifactsDirectory && path.resolve(characterArtifactsDirectory),
 });
-const name = target === 'linux' ? base + '-linux-x86_64.tar.gz' : base + '-macOS-arm64.zip';
+const name =
+  target === 'linux' ? base + '-linux-x86_64.tar.gz' : base + '-macOS-' + process.arch + '.zip';
 const archive = path.join(stage.path, name);
 let app;
 if (target === 'linux') {
@@ -89,6 +94,6 @@ console.log(
     tag,
     file: path.resolve(output, name),
     characterArtifacts,
-    ...(app && { app }),
+    ...(app && { app, architecture: process.arch }),
   }),
 );

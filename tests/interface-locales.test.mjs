@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { FAQ_KEYS, faqContent } from '../apps/desktop/renderer/faq-content.mjs';
 import { guideContent } from '../apps/desktop/renderer/guide-content.mjs';
 import { coreGuides } from '../apps/desktop/renderer/settings-guide-core.mjs';
+import { advancedGuides } from '../apps/desktop/renderer/settings-guide-advanced.mjs';
 import { skillGuides } from '../apps/desktop/renderer/settings-guide-skills.mjs';
 import { SETTINGS_SECTIONS } from '../apps/desktop/renderer/settings-registry.mjs';
 import { activeCharacterCopy, settingsCopy } from '../apps/desktop/renderer/settings-copy.mjs';
@@ -96,7 +97,7 @@ test('skill names, descriptions and visibility controls are in the source catalo
 });
 
 test('all interface languages cover the first-run tour, contextual guides and slang definitions', () => {
-  const guides = [...Object.values(coreGuides), ...Object.values(skillGuides)].flat();
+  const guides = Object.values({ ...coreGuides, ...skillGuides, ...advancedGuides }).flat();
   for (const { id } of INTERFACE_LOCALES) {
     const { messages } = interfaceLocale(id);
     const verify = (key, values) => {
@@ -118,15 +119,19 @@ test('all interface languages cover the first-run tour, contextual guides and sl
   }
 });
 
-test('every bundled pose and animation shown in Avatar gallery has a source label', { skip: needsArtwork(SPRITE_SET) }, () => {
-  const root = fileURLToPath(new URL('../', import.meta.url));
-  const catalog = requireCapriAvatar(root).publicGallery();
-  const gallery = galleryEntries({ ...catalog, intro: { frames: [{}] } });
-  for (const { title } of Object.values(gallery).flat()) {
-    const parts = /^(?:Music listening|Sway) · /.test(title) ? title.split(' · ', 2) : [title];
-    for (const part of parts) assert.equal(source[part], part, title);
-  }
-});
+test(
+  'every bundled pose and animation shown in Avatar gallery has a source label',
+  { skip: needsArtwork(SPRITE_SET) },
+  () => {
+    const root = fileURLToPath(new URL('../', import.meta.url));
+    const catalog = requireCapriAvatar(root).publicGallery();
+    const gallery = galleryEntries({ ...catalog, intro: { frames: [{}] } });
+    for (const { title } of Object.values(gallery).flat()) {
+      const parts = /^(?:Music listening|Sway) · /.test(title) ? title.split(' · ', 2) : [title];
+      for (const part of parts) assert.equal(source[part], part, title);
+    }
+  },
+);
 
 test('the FAQ ships localized questions and answers with supported destinations', () => {
   const forLocale = (language) => faqContent({ language, text: (key) => uiText(key, language) });
@@ -192,6 +197,11 @@ test('UI language changes do not imply dialogue, recognition, voice or capture c
 });
 
 test('per-language catalogs ship separately and contain no foreign-language fragments', () => {
+  const hardwareNames = new Set([
+    'Intel NPU · OpenVINO GenAI',
+    'AMD NPU · Ryzen AI / ONNX GenAI',
+    'Qualcomm NPU · QNN / ONNX GenAI',
+  ]);
   const index = JSON.parse(
     readFileSync(new URL('../apps/shared/interface-locales.json', import.meta.url), 'utf8'),
   );
@@ -211,6 +221,7 @@ test('per-language catalogs ship separately and contain no foreign-language frag
         Object.hasOwn(source, key) &&
         key.length > 22 &&
         !key.startsWith('{') &&
+        !hardwareNames.has(key) &&
         !(id === 'fr' && key === 'Microphone ({language})')
       )
         assert.notEqual(messages[key], source[key], `${id}: untranslated help or status: ${key}`);
@@ -265,6 +276,11 @@ test('recent desktop controls have localized labels instead of English source co
     'Attach files',
     'Saved API connections',
     'Test all connections',
+    'Maximum output tokens',
+    'Tokens are pieces of text. Ordinary replies can use up to 2048 tokens by default. The model service or a smaller context limit can shorten the reply.',
+    'Send or clear the unsent message and attachments before switching characters.',
+    'Wait for the current installation to finish before switching characters.',
+    'Could not safely stop {tasks}. Try switching again.',
     'Reset settings to defaults',
     'Avatar attachment zones',
     'Allow Capri to choose where to speak',
@@ -413,6 +429,22 @@ test('locale preparation preserves numeric settings, product names and data slot
   assert.throws(() => validateTranslation('Microphone ({language})', 'Mikrofon'), /placeholders/);
   assert.throws(() => validateTranslation('More information', 'Aide</th>'), /markup/);
   assert.throws(
+    () => validateTranslation('Use {{query}} here.', 'Verwenden Sie {query}.'),
+    /workflow variable/,
+  );
+  assert.throws(
+    () => validateTranslation('Enter {"text":"Hello"}.', 'Geben Sie {„text“:„Hallo“} ein.'),
+    /JSON example/,
+  );
+  assert.equal(
+    validateTranslation('Enter {"text":"Hello"}.', 'Geben Sie {"text":"Hallo"} ein.'),
+    'Geben Sie {"text":"Hallo"} ein.',
+  );
+  assert.throws(
+    () => validateTranslation('Read the settings.', 'Lire les réglages ⟬001'),
+    /translation marker/,
+  );
+  assert.throws(
     () => validateTranslation('Read SECURITY.md for details.', 'См. БЕЗОПАСНОСТЬ.md.'),
     /filename/,
   );
@@ -445,7 +477,8 @@ test('active character labels retain the product and camera identities', () => {
     'Select Capri Camera in Discord, Zoom or OBS to show Johnny Silverhand’s sprite.',
   );
   assert.equal(active('Capri'), 'Capri');
-  assert.deepEqual(SETTINGS_SECTIONS.slice(0, 6).map(([id]) => id), [
-    'general', 'characters', 'avatar-gallery', 'window', 'teleport', 'languages',
-  ]);
+  assert.deepEqual(
+    SETTINGS_SECTIONS.slice(0, 6).map(([id]) => id),
+    ['general', 'characters', 'avatar-gallery', 'window', 'teleport', 'languages'],
+  );
 });

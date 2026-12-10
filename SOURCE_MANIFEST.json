@@ -9249,8 +9249,8 @@
     },
     {
       "path": "tools/release/build-macos.mjs",
-      "bytes": 9621,
-      "sha256": "79cdf7a244b14ac2f6a8a51adeacba8f9ef6868ab0d17390af555e6f22a981fe"
+      "bytes": 10349,
+      "sha256": "35eec1e15300a20bf95ad3bab6a2df5a18f7c120a53368bc64e73381b4a664b4"
     },
     {
       "path": "tools/release/build-platform-preview.mjs",

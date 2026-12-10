@@ -141,6 +141,20 @@ function brandBundle(contents, version) {
   brandIcon(path.join(root, 'assets/default/icon-source.png'), path.join(resources, 'Capri.icns'));
 }
 
+function signFramework(framework) {
+  const version = path.join(framework, 'Versions', 'Current');
+  // The Intel Electron distribution includes unsigned binaries inside the framework.
+  for (const directory of ['Helpers', 'Libraries']) {
+    const nested = path.join(version, directory);
+    if (!existsSync(nested)) continue;
+    for (const entry of readdirSync(nested, { withFileTypes: true })) {
+      if (entry.isFile() && (directory === 'Helpers' || entry.name.endsWith('.dylib')))
+        binary('/usr/bin/codesign', ['--force', '--sign', '-', path.join(nested, entry.name)]);
+    }
+  }
+  binary('/usr/bin/codesign', ['--force', '--sign', '-', framework]);
+}
+
 export function buildMacApp({ llamaArchive, files } = {}) {
   const pin = readFileSync(path.join(root, '.node-version'), 'utf8').trim();
   const architecture = process.arch;
@@ -216,8 +230,9 @@ export function buildMacApp({ llamaArchive, files } = {}) {
     binary('/usr/bin/codesign', ['--force', '--sign', '-', path.join(contents, 'Helpers/node')]);
     const frameworks = path.join(contents, 'Frameworks');
     for (const name of readdirSync(frameworks)) {
-      if (name.endsWith('.app') || name.endsWith('.framework'))
-        binary('/usr/bin/codesign', ['--force', '--sign', '-', path.join(frameworks, name)]);
+      const component = path.join(frameworks, name);
+      if (name.endsWith('.framework')) signFramework(component);
+      if (name.endsWith('.app')) binary('/usr/bin/codesign', ['--force', '--sign', '-', component]);
     }
     binary('/usr/bin/codesign', ['--force', '--sign', '-', app]);
     binary('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);

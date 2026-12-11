@@ -1,14 +1,18 @@
 import {
-  InferenceApi,
+  InferenceApi, scopedDialogueProvider,
   apiSettings,
   openRouterFreeReplyTimeoutMs,
   readApiSettings,
 } from './inference-api.mjs';
 import { CapriCore } from '../../packages/core/src/index.mjs';
+import { DEFAULT_API_OUTPUT_TOKEN_LIMIT } from '../../packages/runtime/src/config/api-output-tokens.mjs';
 import { codingSkill } from '../../packages/skills/src/coding.mjs';
 import { computerSkill } from '../../packages/skills/src/computer.mjs';
 import { avatarSkill } from '../../packages/skills/src/avatar/index.mjs';
 import { discordPresenceSkill } from '../../packages/skills/src/discord-presence.mjs';
+import { telegramSkill } from '../../packages/skills/src/telegram.mjs';
+import { TelegramService } from './telegram-service.mjs';
+import { dialoguePermission } from '../../packages/skills/src/telegram/commands.mjs';
 import { reasoningSkill } from '../../packages/skills/src/reasoning/index.mjs';
 import { webSearchSkill } from '../../packages/skills/src/web-search/index.mjs';
 import { installCodingBridge } from './main/coding-bridge.mjs';
@@ -548,6 +552,28 @@ if (
 ) {
   throw new Error('Verification state must be inside this project’s .runtime directory');
 }
+// Explicit, isolated manual acceptance only. Ordinary verification stays offline.
+const telegramLiveVerification = process.argv.includes('--telegram-live-verification');
+if (telegramLiveVerification && (
+  !verification ||
+  process.env.CAPRI_DESKTOP_VERIFICATION_SKIP_START !== '1' ||
+  !verificationFolder ||
+  !path.resolve(verificationFolder).startsWith(path.join(root, '.runtime', 'telegram-desktop-live') + path.sep)
+)) throw new Error('Telegram live verification requires an isolated desktop test profile.');
+const telegramQwen4Verification = process.argv.includes('--telegram-qwen4-verification');
+const telegramSelectedApiVerification = process.argv.includes('--telegram-selected-api-verification');
+if (telegramSelectedApiVerification && (!telegramLiveVerification || !verification || telegramQwen4Verification))
+  throw Error('Selected API verification requires the isolated Telegram live test profile.');
+if (telegramQwen4Verification && (!telegramLiveVerification || !verification ||
+    typeof process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL !== 'string' ||
+    !process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL.trim() ||
+    process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL.length > 128))
+  throw Error('Qwen4 dialogue pilot requires explicit isolated Telegram verification.');
+// Verification uses a disposable provider profile, never installed user settings.
+const pilotOutputTokens = Number(process.env.CAPRI_TELEGRAM_QWEN4_TEST_OUTPUT_TOKENS ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT);
+if (telegramQwen4Verification && (!Number.isInteger(pilotOutputTokens) ||
+    pilotOutputTokens < 1 || pilotOutputTokens > 8192))
+  throw Error('Invalid isolated Qwen4 output budget.');
 const state = verification
   ? path.join(verificationFolder, 'desktop')
   : path.join(root, 'data/desktop');
@@ -874,12 +900,22 @@ async function initializeDesktop() {
         bypassCustomProtocolHandlers: true,
       }),
   });
+  if (telegramSelectedApiVerification) {
+    // Use the ordinary persisted profile selection, but never start an
+    // unselected local model or send the isolated test to an external API.
+    const selected = readApiSettings(verificationFolder);
+    if (!selected.enabled || selected.setupRequired || !selected.profileId ||
+        selected.authMode === 'chatgpt' ||
+        !isLocalApiEndpoint(URL.parse(selected.baseUrl)) ||
+        isLemonadeNpuEndpoint(URL.parse(selected.baseUrl), selected.model))
+      throw Error('Select a supported isolated loopback API profile before verification.');
+  }
   const inferenceApi = new InferenceApi({
     root: verification ? verificationFolder : root,
     storage: credentialStorage(safeStorage),
     proxySession: () => session.fromPartition('capri-inference-proxy', { cache: false }),
     chatgpt,
-    ...(verification
+    ...(verification && !telegramSelectedApiVerification
       ? {
           config: apiSettings({ setupRequired: readApiSettings(verificationFolder).setupRequired }),
         }
@@ -1228,9 +1264,10 @@ async function initializeDesktop() {
     desktopAvatarSizePercent(profile.characterId, settings);
   const liveLanguages = () => settingsPreview.languages ?? languages.snapshot();
   const liveMicrophone = () => settingsPreview.microphone ?? audioInputs.snapshot();
-  const livePersona = ({ compactDialogue = false } = {}) =>
+  const livePersona = ({ compactDialogue = false, style } = {}) =>
     personaPrompt(rt, {
       ...settingsPreview,
+      ...(style !== undefined ? { style } : {}),
       characterName: profile.name,
       prioritizeStyle: true,
       compactDialogue,
@@ -2433,6 +2470,16 @@ async function initializeDesktop() {
     }
   }
   async function submitMessageTurn(value, origin = 'text') {
+    if (store.gatewayResetPending)
+      throw new SubmissionError('unavailable', 'Conversation reset is incomplete. Reconnect first.');
+    if (telegramQwen4Verification) {
+      if (origin !== 'text' || value?.mode || value?.internet || value?.thinking)
+        throw new SubmissionError('unavailable', 'This isolated Qwen4 pilot is text only.');
+      const input = validateInput(value);
+      await runQwen4VerificationDialogue({ role: 'owner', scope: 'owner',
+        requestId: input.id, text: input.text, source: 'desktop' });
+      return { ok: true };
+    }
     if (maintenance)
       throw new SubmissionError(
         'maintenance',
@@ -2730,7 +2777,7 @@ async function initializeDesktop() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
       const reply = await handsFreeReply({
         input,
-        history: store.snapshot(),
+        history: chat.turnHistory(),
         persona: chat.persona(),
         styleChangedAt: readCommunicationSelection(rt.workspace).changedAt,
         languages: liveLanguages(),
@@ -3322,6 +3369,194 @@ async function initializeDesktop() {
         record: (entry) =>
           appendKeepWarmLog(path.join(root, 'logs/keep-warm.jsonl'), entry, { fs: keepWarmFs }),
       });
+  // The explicitly launched verification process uses only its disposable
+  // transcript and the already running loopback Qwen4 server. Production
+  // dialogue remains disabled until the Settings/policy integration is ready.
+  function qwen4DialogueAllowed(role) {
+    return telegramQwen4Verification && !sessionLocked && !shuttingDown &&
+      !maintenance && !characterChanging &&
+      (role === 'owner' || (role === 'guest' && process.env.CAPRI_TELEGRAM_QWEN4_TEST_GUEST === '1'));
+  }
+  // A separate native API profile for verification; the runtime's selected
+  // production provider, gateway and credential files are never changed.
+  const pilotInference = telegramQwen4Verification ? new InferenceApi({
+    root: verificationFolder,
+    storage: credentialStorage(safeStorage),
+    config: apiSettings({
+      enabled: true, baseUrl: 'http://127.0.0.1:8081/v1',
+      model: process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL,
+      tools: false, vision: false, contextTokens: 131072, outputTokenLimit: pilotOutputTokens,
+    }),
+  }) : null;
+  // Stage P1b: the isolated guest route can use the normal selected
+  // provider. Owner preview is explicitly enabled only in ordinary mode.
+  // The isolated selected-API guest acceptance never opens owner dialogue.
+  function productionDialogueAllowed(role, permitted) {
+    if ((verification && (!telegramSelectedApiVerification || role !== 'guest')) ||
+        !['owner', 'guest'].includes(role) || permitted !== true ||
+        (role === 'owner' && (store.restoreFailed || store.clearing || store.gatewayResetPending ||
+          store.contextResetting || companionPreferences.value.freshContext === true)) ||
+        sessionLocked || shuttingDown || quitting || maintenance || characterChanging ||
+        musicSuspended || backendState.phase !== 'ready' || sleepService.phase !== 'awake' ||
+        chatgpt.signingIn || !skillEnabled('capri.telegram') || npuDialogue ||
+        inferenceApi.config.setupRequired || inferenceApi.config.authMode === 'chatgpt' ||
+        rt.remote !== inferenceApi.config) return false;
+    return rt.remote.enabled || !settings.modelSetupRequired;
+  }
+  function telegramDialogueAllowed(role, permitted) {
+    return telegramQwen4Verification ? qwen4DialogueAllowed(role) :
+      productionDialogueAllowed(role, permitted);
+  }
+  async function runQwen4VerificationDialogue(turn) {
+    return runScopedDialogue(turn, true);
+  }
+  async function runScopedDialogue(turn, pilot = false) {
+    const selectedProfile = profile;
+    const selectedConfig = inferenceApi.config;
+    const selectedTransport = telegram.controller;
+    const allowed = () =>
+      (pilot
+        ? qwen4DialogueAllowed(turn.role)
+        : productionDialogueAllowed(turn.role, dialoguePermission(telegram.activeConfig, turn.role)) &&
+          profile === selectedProfile && inferenceApi.config === selectedConfig &&
+          telegram.controller === selectedTransport) &&
+      (turn.source === 'desktop' || skillEnabled('capri.telegram')) &&
+      !turn.signal?.aborted;
+    if (!allowed() || currentChatTask || chat.active ||
+        (!pilot && (localInferenceTasks || visualTurn || modelWarmup ||
+          voice.generating || initiative.active || avatarClickReactions?.active ||
+          voiceTraining.busy() || speechInstaller.busy('recognition'))))
+      throw new SubmissionError('busy', 'The scoped dialogue is unavailable or busy.');
+    if (!pilot) {
+      initiative.activity();
+      screenObservation?.activity();
+    }
+    const complete = scopedDialogueProvider({
+      api: pilot ? pilotInference : inferenceApi,
+      ...(!pilot && !rt.remote.enabled ? {
+        local: { url: rt.inferenceUrl, model: settings.model, contextTokens: settings.contextTokens },
+        prepareLocal: (signal) => prepareLocalModel(
+          () => ensureLanguageModelReady({
+            url: rt.inferenceUrl, model: settings.model,
+            modelCapabilities: settings.modelCapabilities, contextTokens: settings.contextTokens,
+            acceleration: settings.acceleration, cpuThreads: settings.cpuThreads,
+          }, { signal }),
+          signal,
+        ),
+      } : {}),
+      allowed, temperature: settings.generation.temperature, timeoutMs: 600000,
+    });
+    const task = chat.sendScopedText(turn, {
+      allowed, characterName: profile.name, characterId: profile.characterId,
+      ownerPersona: (style) => livePersona({ style: style === 'default' ? undefined : style }),
+      // Explicit defaults prevent personaPrompt from reading private workspace
+      // personality or communication files for an untrusted guest.
+      guestPersona: (style) => personaPrompt(rt, {
+        personality: rt.defaultPersonality ?? defaultPersonality(),
+        style: style === 'default' ? 'neutral' : style,
+        characterName: profile.name,
+        prioritizeStyle: true,
+      }),
+      emit: (event) => emit(event),
+      complete: pilot ? complete : async (messages, signal) => {
+        await mutedVoiceResidency.release();
+        signal.throwIfAborted();
+        return complete(messages, signal);
+      },
+    });
+    currentChatTask = task;
+    try {
+      const result = await task;
+      return { ...result, deliveryAllowed: allowed };
+    } finally { if (currentChatTask === task) currentChatTask = null; }
+  }
+  // A logical owner reset is a host lifecycle operation, not a model turn.
+  // Use the existing native RPC; never pretend the remote text is webchat.
+  async function resetOwnerGateway(journal, sessionKey) {
+    if (store !== journal || chatSessionKey !== sessionKey || metadataRpc.mutationsPending) return false;
+    const result = await metadataRpc.call('sessions.reset', { key: sessionKey, reason: 'new' });
+    if (result?.ok !== true || store !== journal || chatSessionKey !== sessionKey) return false;
+    contextSampler.invalidate();
+    return true;
+  }
+  async function resetProductionOwnerContext(scope, signal) {
+    if (signal.aborted || currentChatTask || chat.active || localInferenceTasks || visualTurn ||
+        modelWarmup || voice.generating || initiative.active || avatarClickReactions?.active ||
+        voiceTraining.busy() || speechInstaller.busy('recognition') || backendPromise || maintenance ||
+        metadataRpc.mutationsPending)
+      return false;
+    const journal = store, sessionKey = chatSessionKey;
+    maintenance = true;
+    try {
+      const task = chat.resetScopedContext({ role: 'owner', scope }, {
+        resetGateway: () => resetOwnerGateway(journal, sessionKey),
+      });
+      currentChatTask = task;
+      try { return await task; }
+      finally { if (currentChatTask === task) currentChatTask = null; }
+    } finally {
+      maintenance = false;
+      if (journal.gatewayResetPending && store === journal && !shuttingDown)
+        setBackend('offline', 'Conversation reset is incomplete. Select Reconnect.');
+    }
+  }
+  const telegram = new TelegramService({
+    root: verification ? verificationFolder : root,
+    storage: credentialStorage(safeStorage),
+    enabled: () => (!verification || telegramLiveVerification) && skillEnabled('capri.telegram'),
+    dialogueAllowed: telegramDialogueAllowed,
+    executeDialogue: (!verification || telegramQwen4Verification || telegramSelectedApiVerification)
+      ? (turn) => runScopedDialogue({ ...turn, source: 'telegram' }, telegramQwen4Verification)
+      : null,
+    resetDialogue: (!verification || telegramQwen4Verification || telegramSelectedApiVerification) ? ({ role, scope, signal }) => {
+      signal.throwIfAborted();
+      if (!telegramDialogueAllowed(role, dialoguePermission(telegram.activeConfig, role)) ||
+          !skillEnabled('capri.telegram') || (role === 'owner' && currentChatTask)) return false;
+      return role === 'owner' && !verification
+        ? resetProductionOwnerContext(scope, signal)
+        : chat.resetScopedContext({ role, scope });
+    } : null,
+    onDialogueClosed: () => chat.clearScopedGuest(),
+    clocksEnabled: () => skillEnabled('capri.timers'),
+    memoryEnabled: () => skillEnabled('capri.owner-memory'),
+    executeMemory: (requestId, command, input, signal) => {
+      signal.throwIfAborted();
+      skillSettings.require('capri.telegram');
+      skillSettings.require('capri.owner-memory');
+      if (sessionLocked || shuttingDown || maintenance || characterChanging)
+        throw new Error('Remote memory operation unavailable.');
+      if (!['save', 'read'].includes(command)) throw new Error('Unsupported remote memory command.');
+      return skills.call({ skillId: 'capri.owner-memory', command, input, requestId }, { source: 'telegram', signal });
+    },
+    executeClock: async (requestId, args, signal) => {
+      signal.throwIfAborted();
+      skillSettings.require('capri.telegram');
+      skillSettings.require('capri.timers');
+      if (sessionLocked || shuttingDown || maintenance || characterChanging)
+        throw new Error('Remote clock operation unavailable.');
+      const result = await companionActions.time.execute(requestId, args, { source: 'telegram', signal });
+      if (args.action === 'cancel' && result.ok) reminders.cancel(result.object.id);
+      if (['timer', 'remind'].includes(args.action) && result.ok) temporal?.observe(args, result);
+      return result;
+    },
+    fetchImpl: (url, options) => session.fromPartition('capri-telegram', { cache: false }).fetch(url, options),
+    applyProxy: async (options) => {
+      const transport = session.fromPartition('capri-telegram', { cache: false });
+      await transport.setProxy(options);
+      await transport.closeAllConnections();
+    },
+  });
+  skills.register(telegramSkill, {
+    start: () => telegram.start(),
+    stop: () => telegram.stop(),
+    snapshot: () => telegram.snapshot(),
+    configure: (input, operation) => telegram.configure(input, operation),
+    disconnect: () => telegram.disconnect(),
+    test: (input, operation) => telegram.test(input, operation),
+    close: () => telegram.close(),
+    listCommands: () => telegram.listCommands(),
+    saveCommands: (input) => telegram.saveCommands(input),
+  });
   const discordPresence = new DiscordPresence({
     communityLinks: loadCommunityLinks(root),
     preferences: new Preferences(
@@ -3654,6 +3889,8 @@ async function initializeDesktop() {
     return submitVisualTurn(input, { png, source: preview.source });
   }
   async function submitVisualTurn(input, { png, source, attachments }) {
+    if (store.gatewayResetPending || store.contextResetting)
+      throw new Error('Conversation reset is incomplete. Reconnect first.');
     if (avatarClickReactions.level) return respondToAvatarBoundary(input);
     if (rt.remote.enabled && (png || attachments?.some((file) => file.png)))
       await inferenceApi.assertImageSupport();
@@ -3977,6 +4214,7 @@ async function initializeDesktop() {
   }
   function avatarReactionAvailable(awakened = false) {
     return (
+      !maintenance && !store.gatewayResetPending && !store.contextResetting &&
       skillEnabled('capri.avatar-interaction') &&
       !shuttingDown &&
       !quitting &&
@@ -4053,7 +4291,7 @@ async function initializeDesktop() {
       params: { ...auxiliaryRunnerParams, ...settings.generation },
       languages: liveLanguages,
       style: () => settingsPreview.style ?? readCommunicationStyle(rt.workspace),
-      history: () => (liveCompanionSettings().freshContext ? [] : store.messages),
+      history: () => chat.turnHistory().filter((row) => row.source !== 'telegram'),
       pose: () => currentAvatarContext().pose,
     }),
     onPress: ({ part, tone, count }) => {
@@ -4498,6 +4736,7 @@ async function initializeDesktop() {
         if (!enabled || (voiceAvailable && voiceVolume.value.volume > 0)) changeVoice(enabled);
         break;
       case 'capri.owner-memory':
+        telegram.invalidateMenu();
         memoryWarmup?.abort();
         memoryWarmup = null;
         if (!enabled) setCoreCapability('memory', { phase: 'off' });
@@ -4591,12 +4830,16 @@ async function initializeDesktop() {
       case 'capri.timers':
         if (enabled) companionActions.time.start();
         else companionActions.time.suspend();
+        telegram.invalidateMenu();
         break;
       case 'capri.brain':
         brain.configure({ enabled, shareWithApi: brain.snapshot().shareWithApi });
         break;
       case 'capri.private-memory':
         if (!enabled) privateMemory.lock();
+        break;
+      case 'capri.telegram':
+        await callSkill('capri.telegram', enabled ? 'start' : 'stop');
         break;
       case 'capri.discord-presence':
         discordPresence.configure({ ...discordPresence.preferences.snapshot(), enabled });
@@ -5209,6 +5452,12 @@ async function initializeDesktop() {
               },
             },
           );
+        if (store.gatewayResetPending) {
+          step = 'conversation-reset-recovery';
+          const journal = store, sessionKey = chatSessionKey;
+          if (verification || !await journal.finishGatewayReset(() => resetOwnerGateway(journal, sessionKey)))
+            throw new Error('Conversation reset is incomplete. Select Reconnect.');
+        }
         if (!shuttingDown) setBackend('ready', 'Ready');
       } catch (error) {
         console.error('Core startup failed:', error.code ?? '', error.message);
@@ -8008,7 +8257,14 @@ async function initializeDesktop() {
         },
       });
     },
-    deliver: (object) => reminders.enqueue(object),
+    deliver: async (object) => {
+      // Both local and Telegram sinks are queued independently. Never wait for
+      // Telegram network delivery before allowing a native toast or speech.
+      await Promise.all([
+        reminders.enqueue(object),
+        telegram.enqueueClockNotification(object),
+      ]);
+    },
     formatElapsed: (time) =>
       uiText('Elapsed time: {time}.', languages.value.conversation, { time }),
     formatClock: (text, values) => uiText(text, languages.value.conversation, values),
@@ -9714,6 +9970,46 @@ async function initializeDesktop() {
         throw new Error('Enable Full computer access in Settings → Computer control first.');
       return submitMessage({ id: randomUUID(), text, mode: 'computer' }, 'text');
     });
+    const telegramSettings = (command, input, role) => {
+      if (role !== 'settings') throw new Error('Telegram configuration is available only in Settings.');
+      if (verification && !telegramLiveVerification && !['snapshot', 'listCommands', 'saveCommands'].includes(command))
+        throw new Error('Telegram network operations are disabled in desktop verification.');
+      return callSkill('capri.telegram', command, input, { source: role });
+    };
+    handle('capri:telegram-commands', (_value, { role }) =>
+      telegramSettings('listCommands', undefined, role),
+    );
+    handle('capri:telegram-save-commands', (value, { role }) =>
+      telegramSettings('saveCommands', value, role),
+    );
+    handle('capri:telegram-status', async (_value, { role }) => ({
+      ...(await telegramSettings('snapshot', undefined, role)),
+      networkDisabled: verification && !telegramLiveVerification,
+      ...(telegramLiveVerification ? { diagnostics: telegram.diagnostics() } : {}),
+    }));
+    handle('capri:telegram-connection-details', (_value, { role }) => {
+      if (role !== 'settings' || sessionLocked || shuttingDown)
+        throw Error('Open Telegram Settings to view the connection.');
+      if (verification && !telegramLiveVerification) return null;
+      return telegram.connectionDetails();
+    });
+    handle('capri:telegram-configure', async (value, { role }) => {
+      if (role !== 'settings' || sessionLocked || shuttingDown)
+        throw Error('Open Telegram Settings to change the connection.');
+      if (verification && !telegramLiveVerification) throw Error('Offline verification.');
+      if (value?.token === '') {
+        const previous = await telegram.readConfig();
+        if (!previous) throw Error('No saved bot token.');
+        value = { ...value, token: previous.token };
+      }
+      return telegramSettings('configure', value, role);
+    });
+    handle('capri:telegram-disconnect', (_value, { role }) =>
+      telegramSettings('disconnect', undefined, role),
+    );
+    handle('capri:telegram-test', (_value, { role }) =>
+      telegramSettings('test', undefined, role),
+    );
     handle('capri:discord-status', (_value, { role }) =>
       callSkill('capri.discord-presence', 'snapshot', undefined, { source: role }),
     );
@@ -12429,6 +12725,7 @@ async function initializeDesktop() {
           window.once('ready-to-show', () => {
             if (!shuttingDown) void settingsHost.open('models', 'hf-query').catch(console.error);
           });
+        if ((!verification || telegramLiveVerification) && skillEnabled('capri.telegram')) void callSkill('capri.telegram', 'start');
         if (skillEnabled('capri.discord-presence')) callSkill('capri.discord-presence', 'start');
         window.on('minimize', resetCallAudio);
         powerMonitor.on('unlock-screen', () => {
@@ -12446,6 +12743,8 @@ async function initializeDesktop() {
           privateMemory.lock();
           minimizedChip?.hide();
           sessionLocked = true;
+          if (chat.active?.scopedText) chat.cancel();
+          chat.clearScopedGuest();
           if (cameraPreview) syncCameraPreview();
           void callCamera.stop();
           chess?.stop();
@@ -12461,6 +12760,8 @@ async function initializeDesktop() {
         powerMonitor.on('suspend', () => {
           wildPranks.pause();
           musicSuspended = true;
+          if (chat.active?.scopedText) chat.cancel();
+          chat.clearScopedGuest();
           void callCamera.stop();
           chess?.stop();
           stopMicrophoneMonitor();

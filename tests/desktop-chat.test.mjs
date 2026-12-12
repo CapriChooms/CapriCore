@@ -3951,3 +3951,160 @@ test('F1 managed-local gateway fallback can use the explicit text route for clea
   );
   assert.match(scoped, /LOCAL_F1_SAFE_138/);
 });
+
+test('F1LIVE tools-capable API owner statement uses proven Desktop text route and reaches Telegram', async () => {
+  const marker = 'F1LIVE_COBALT_7391';
+  const scoped = [], gateway = [], remote = [];
+  const service = client({
+    externalInference: true,
+    interfaceState: () => ({
+      modelToolsAvailable: true,
+      activeSkills: new Set(['capri.telegram']),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return 'ОК';
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('ОК');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Мой тестовый код — ' + marker + '. Ответь ОК.' },
+    (event) => events.push(event));
+  assert.equal(events.at(-1)?.type, 'turn.completed');
+  const assistant = service.store.snapshot().at(-1);
+  await service.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', requestId: randomUUID(),
+    text: 'Какой тестовый код я только что назвал?',
+  }, {
+    allowed: () => true,
+    complete: async (messages) => {
+      remote.push(structuredClone(messages));
+      return 'Synthetic reply.';
+    },
+  });
+  assert.equal(gateway.length, 0, 'F1LIVE: owner statement must not select opaque gateway when tools are available');
+  assert.equal(scoped.length, 1);
+  assert.equal(assistant.sharedOwnerTextVersion, 1);
+  assert.equal(assistant.source, 'desktop');
+  assert(remote[0].some((row) => row.role === 'user' && row.content.includes(marker)));
+});
+
+test('F1LIVE tools-capable API conversation recall uses proven Telegram history after restore', async () => {
+  const marker = 'F1LIVE_AMBER_5826';
+  const scoped = [], gateway = [];
+  const opts = {
+    externalInference: true,
+    interfaceState: () => ({
+      modelToolsAvailable: true,
+      activeSkills: new Set(['capri.telegram']),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return messages.some((row) => row.role === 'user' && row.content.includes(marker))
+        ? marker : 'UNKNOWN';
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('UNKNOWN');
+    },
+  };
+  const initial = client(opts);
+  await initial.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', requestId: randomUUID(),
+    text: 'Мой второй тестовый код — ' + marker + '. Ответь ОК.',
+  }, { allowed: () => true, complete: async () => 'ОК' });
+  assert.equal(initial.store.snapshot().at(-1).sharedOwnerTextVersion, 1);
+  const service = client({ ...opts, store: new TranscriptStore(initial.store.file) });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Какой второй тестовый код я назвал?' },
+    (event) => events.push(event));
+  assert.equal(events.at(-1)?.type, 'turn.completed');
+  assert.equal(gateway.length, 0, 'F1LIVE: ordinary conversation recall must select the proven text route');
+  assert.equal(scoped.length, 1);
+  assert.equal(service.store.snapshot().at(-1).text, marker);
+  assert.equal(service.store.snapshot().at(-1).sharedOwnerTextVersion, 1);
+});
+
+test('F1LIVE tools-capable API with native owner memory and the live skill set preserves context and explicit saved facts', async (t) => {
+  const marker = 'F1LIVE_SHARED_321';
+  const privateMarker = 'F1LIVE_PRIVATE_654';
+  const workspace = fixtureDirectory('f1live-memory');
+  const { memory: ownerMemory } = ownerMemoryFixture(t, workspace);
+  const scoped = [], remote = [];
+  let gatewayCalls = 0;
+  const service = client({
+    externalInference: true,
+    ownerMemory,
+    interfaceState: () => ({
+      characterId: 'capri',
+      modelToolsAvailable: true,
+      activeSkills: new Set([
+        'capri.owner-memory', 'capri.attachment-viewer', 'capri.timers',
+        'capri.avatar-interaction', 'capri.telegram',
+      ]),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return scoped.length === 1 ? 'ОК' : marker;
+    },
+    fetchImpl: async () => {
+      gatewayCalls++;
+      return response('Local-only synthetic answer.');
+    },
+  });
+  const send = async (text) => {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed');
+    return service.store.snapshot().at(-1);
+  };
+  const askTelegram = (text) => service.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', text, requestId: randomUUID(),
+  }, {
+    allowed: () => true,
+    complete: async (messages) => {
+      remote.push(structuredClone(messages));
+      return 'Synthetic reply.';
+    },
+  });
+  assert.equal((await send('Мой тестовый код — ' + marker + '. Ответь ОК.')).sharedOwnerTextVersion, 1);
+  await askTelegram('Какой код я назвал?');
+  assert(remote[0].some((row) => row.role === 'user' && row.content.includes(marker)));
+  await askTelegram('Мой второй код — ' + marker + '.');
+  const recalled = await send('Какой второй код я назвал?');
+  assert.equal(recalled.text, marker);
+  assert.equal(recalled.sharedOwnerTextVersion, 1);
+  assert.match(JSON.stringify(scoped[1]), /Мой второй код/);
+  assert.equal(gatewayCalls, 0);
+  assert.equal(scoped.length, 2);
+
+  const saved = await send('Remember that my test color is ' + privateMarker + '.');
+  assert.notEqual(saved.sharedOwnerTextVersion, 1);
+  const durable = await send('Which color did I ask you to remember?');
+  assert.equal(durable.text, privateMarker);
+  assert.notEqual(durable.sharedOwnerTextVersion, 1);
+  assert.equal(gatewayCalls, 0, 'Native memory does not require the model');
+  assert.equal(scoped.length, 2, 'Explicit saved-memory requests remain native');
+
+  await askTelegram('What is in this conversation?');
+  assert.doesNotMatch(JSON.stringify(remote.at(-1)), /F1LIVE_PRIVATE_654/);
+  assert.match(JSON.stringify(remote.at(-1)), /F1LIVE_SHARED_321/);
+});

@@ -7,6 +7,9 @@ import path from 'node:path';
 import {
   TelegramService,
   createDialogueQueue,
+  createUpdateDispatcher,
+  MAX_ACTIVE_UPDATE_ACCOUNTS,
+  MAX_PENDING_UPDATES,
   MAX_WAITING_PER_ACCOUNT,
 } from '../apps/desktop/telegram-service.mjs';
 import { TimeService } from '../packages/runtime/src/time/service.mjs';
@@ -803,7 +806,8 @@ test('native dialogue transport passes trusted scoped requests without blocking 
     enabled = true;
     await service.start();
     await waitUntil(
-      () => release && sends.some((row) => row.text.includes('Your dialogue: queued')),
+      () => release && sends.some((row) => row.text.includes('Your dialogue: queued')) &&
+        sends.some((row) => row.chat_id === '111' && row.text.startsWith('PONG')),
     );
     assert.equal(turns.length, 1);
     assert(sends.some((row) => row.chat_id === '111' && row.text.startsWith('PONG')));
@@ -1426,17 +1430,16 @@ test('reconfiguration edits retained authorized receipts only, cancels old work 
     await waitUntil(
       () => started && service.dialogueQueue?.diagnostics().waiting === 3 && sent.length === 4,
     );
-    // Let the final acknowledgement finish before reconfiguring.
-    await waitUntil(() => batch >= 2);
+    // Polling now overlaps dispatch. Wait for actual receipt completion.
+    await waitUntil(() => batch >= 2 && service.updateDispatcher?.size === 0);
+    const ownerReceipts = sent.flatMap((row, i) => row.chat_id === '111' ? [['111', i + 1]] : []);
+    assert.equal(ownerReceipts.length, 2);
     await service.configure({ ...config, guestIds: ['333'], guestDialogueEnabled: false });
     await waitUntil(() => service.phase === 'connected');
     assert.equal(turns.length, 1);
     assert.deepEqual(
       edits.map((row) => [row.chat_id, row.message_id]),
-      [
-        ['111', 1],
-        ['111', 2],
-      ],
+      ownerReceipts,
     );
     assert(edits.every((row) => /interrupted by connection settings change/.test(row.text)));
     assert(!JSON.stringify(sent).includes('STALE_GENERATED_CONTENT'));
@@ -1542,10 +1545,10 @@ test('F2 readiness boundary accepts first same-second command without replaying 
       };
       const before = sends.length;
       await service.start();
-      for (let i = 0; i < 200 && !stage.done; i++)
+      for (let i = 0; i < 200 && (!stage.done || service.updateDispatcher?.size); i++)
         await new Promise((resolve) => setTimeout(resolve, 5));
-      assert(stage.done, 'poller did not complete the synthetic update batch');
-      observations.push(sends.slice(before).map((entry) => entry.text));
+      assert(stage.done && service.updateDispatcher?.size === 0, 'poller did not complete the synthetic update batch');
+      observations.push(sends.slice(before));
       await service.stop();
     }
     assert.deepEqual(calls, [
@@ -1554,8 +1557,8 @@ test('F2 readiness boundary accepts first same-second command without replaying 
     ], 'F2: only commands sent after readiness execute, including in the same second, exactly once');
     for (const replies of observations) {
       assert.equal(replies.length, 2);
-      assert.match(replies[0], /^Created:/);
-      assert.match(replies[1], /^PONG/);
+      assert.match(replies.find((row) => row.chat_id === '111')?.text ?? '', /^Created:/);
+      assert.match(replies.find((row) => row.chat_id === '222')?.text ?? '', /^PONG/);
     }
   } finally {
     await service.close();
@@ -1653,7 +1656,7 @@ test('F2 startup waits for confirmed empty poll across rate limits and conflict,
     assert.deepEqual(waits, [{ delay: 2000, phase: 'waiting' }]);
     assert.deepEqual(sends, []);
     await service.start();
-    for (let i = 0; i < 200 && step < 7; i++)
+    for (let i = 0; i < 200 && (step < 7 || service.updateDispatcher?.size); i++)
       await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(step, 7);
     assert.deepEqual(polls, [
@@ -1735,5 +1738,180 @@ test('F3 owner dialogue denial reports a fixed localized reason while guests get
     service.dialogueQueue.close();
     await service.close();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+for (const mode of ['success', '429', 'revoke', 'cross-batch', '401']) {
+  test('F4 independent account progresses while another send is blocked: ' + mode, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capri-telegram-f4-'));
+    const cfg = { token: '123:' + 'a'.repeat(30), ownerId: '111', guestId: '222' };
+    let enabled = false, stored, deliveredBatch = 0, release, messageId = 0, rateAt = null;
+    const attempts = [], completed = [];
+    const blockedAccount = mode === 'revoke' ? '222' : '111';
+    const otherAccount = blockedAccount === '111' ? '222' : '111';
+    const message = (update_id, id, text) => ({
+      update_id,
+      message: { chat: { id: Number(id), type: 'private' },
+        from: { id: Number(id), is_bot: false, language_code: 'en' }, date: 101, text },
+    });
+    const pause = (signal) => new Promise((resolve, reject) => {
+      const cancel = () => reject(new DOMException('Aborted', 'AbortError'));
+      if (signal.aborted) { cancel(); return; }
+      signal.addEventListener('abort', cancel, { once: true });
+      release = () => { signal.removeEventListener('abort', cancel); resolve(); };
+    });
+    const until = async (predicate) => {
+      for (let i = 0; i < 400 && !predicate(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return predicate();
+    };
+    const service = new TelegramService({
+      root, enabled: () => enabled, now: () => 101100,
+      storage: {
+        available: async () => true,
+        encrypt: async (value) => { stored = value; return Buffer.from('mock'); },
+        decrypt: async () => stored,
+      },
+      fetchImpl: async (url, options) => {
+        const method = url.split('/').at(-1), body = JSON.parse(options.body);
+        let result = true;
+        if (method === 'getMe') result = { id: 123, is_bot: true };
+        else if (method === 'getWebhookInfo') result = { url: '' };
+        else if (method === 'getUpdates') {
+          if (body.timeout === 0) result = [];
+          else if (deliveredBatch === 0) {
+            deliveredBatch++;
+            result = [
+              message(1, blockedAccount, '/f4first'),
+              message(2, blockedAccount, '/f4second'),
+              ...(mode === 'cross-batch' ? [] : [
+                message(3, otherAccount, '/ping'),
+                message(3, otherAccount, '/ping'), // duplicate update
+                message(4, '333', '/ping'), // unpaired sender
+              ]),
+            ];
+          } else if (mode === 'cross-batch' && deliveredBatch === 1) {
+            deliveredBatch++;
+            result = [message(3, otherAccount, '/ping'), message(3, otherAccount, '/ping'),
+              message(4, '333', '/ping')];
+          } else {
+            return new Promise((_, reject) => {
+              const cancel = () => reject(new DOMException('Aborted', 'AbortError'));
+              if (options.signal.aborted) cancel();
+              else options.signal.addEventListener('abort', cancel, { once: true });
+            });
+          }
+        } else if (method === 'sendMessage') {
+          const row = { account: body.chat_id, text: body.text };
+          attempts.push(row);
+          if (body.text === 'F4 FIRST') {
+            await pause(options.signal);
+            if (mode === '429') {
+              rateAt = performance.now();
+              return Response.json({ ok: false, error_code: 429, parameters: { retry_after: 1 } }, { status: 429 });
+            }
+            if (mode === '401') return Response.json({ ok: false, error_code: 401 }, { status: 401 });
+          }
+          options.signal.throwIfAborted();
+          if (mode === '429' && body.text === 'F4 SECOND')
+            assert(performance.now() - rateAt >= 990, 'Bot-wide backoff was not honored');
+          completed.push(row);
+          result = { message_id: ++messageId, chat: { id: Number(body.chat_id) } };
+        }
+        return Response.json({ ok: true, result });
+      },
+    });
+    try {
+      service.saveCommands([
+        { name: 'f4first', access: 'all', action: 'reply', text: 'F4 FIRST' },
+        { name: 'f4second', access: 'all', action: 'reply', text: 'F4 SECOND' },
+      ]);
+      await service.configure(cfg);
+      enabled = true;
+      await service.start();
+      assert(await until(() => Boolean(release)), 'Blocked send fixture did not start');
+      const otherCompleted = await until(() => completed.some((row) =>
+        row.account === otherAccount && row.text.startsWith('PONG')));
+      const beforeRelease = attempts.filter((row) => row.account === blockedAccount).map((row) => row.text);
+      if (mode === 'revoke') {
+        // Reconfiguration aborts the old epoch and removes the blocked guest.
+        await service.configure({ token: cfg.token, ownerId: cfg.ownerId, guestIds: [] });
+        await until(() => service.snapshot().phase === 'connected');
+        assert.equal(service.accounts.has(blockedAccount), false);
+        assert.equal(completed.some((row) => row.account === blockedAccount), false);
+        assert.deepEqual(attempts.filter((row) => row.account === blockedAccount).map((row) => row.text), ['F4 FIRST']);
+      } else if (mode === '401') {
+        release();
+        await service.task;
+        assert.equal(service.phase, 'failed');
+        assert.equal(service.updateDispatcher, null);
+        assert.deepEqual(attempts.filter((row) => row.account === blockedAccount).map((row) => row.text), ['F4 FIRST']);
+      } else {
+        release();
+        assert(await until(() => completed.some((row) => row.text === 'F4 SECOND')),
+          'Second same-account command did not finish');
+        assert.deepEqual(attempts.filter((row) => row.account === blockedAccount).map((row) => row.text),
+          ['F4 FIRST', 'F4 SECOND'], 'Same-account FIFO; no automatic replay on 429');
+        assert.deepEqual(completed.filter((row) => row.account === blockedAccount).map((row) => row.text),
+          mode === '429' ? ['F4 SECOND'] : ['F4 FIRST', 'F4 SECOND']);
+      }
+      assert.equal(otherCompleted, true,
+        'F4: another paired account must receive PONG before the blocked send is released');
+      assert.deepEqual(beforeRelease, ['F4 FIRST'], 'Same-account commands must remain sequential');
+      assert.equal(attempts.filter((row) => row.account === otherAccount && row.text.startsWith('PONG')).length, 1);
+      assert.equal(attempts.some((row) => row.account === '333'), false);
+      assert.equal(service.cursor('123').offset, 5);
+    } finally {
+      await service.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('F4 bounded dispatcher applies backpressure, preserves account FIFO and drops only unstarted work on abort', async () => {
+  const controller = new AbortController();
+  const dispatcher = createUpdateDispatcher(controller.signal);
+  const started = [], finished = [], releases = new Map();
+  const submit = (account, id) => dispatcher.submit(account, async () => {
+    started.push(id);
+    await new Promise((resolve) => releases.set(id, resolve));
+    finished.push(id);
+  });
+  const flush = async (predicate) => {
+    for (let i = 0; i < 200 && !predicate(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    assert(predicate());
+  };
+  try {
+    assert(submit('111', 'A1'));
+    assert(submit('111', 'A2'));
+    for (let i = 0; i < MAX_PENDING_UPDATES - 2; i++)
+      assert(submit(String(222 + i), 'B' + i));
+    assert.equal(dispatcher.size, MAX_PENDING_UPDATES);
+    assert.throws(() => submit('999', 'OVERFLOW'), /full/);
+    await flush(() => started.length === MAX_ACTIVE_UPDATE_ACCOUNTS);
+    assert.deepEqual(started, ['A1', 'B0', 'B1', 'B2']);
+    let room = false;
+    const capacity = dispatcher.waitForRoom(1).then(() => { room = true; });
+    await Promise.resolve();
+    assert.equal(room, false);
+    releases.get('B0')();
+    await capacity;
+    await flush(() => started.includes('B3'));
+    assert.equal(started.includes('A2'), false);
+    releases.get('A1')();
+    await flush(() => started.includes('A2'));
+    assert.deepEqual(finished, ['B0', 'A1']);
+    const before = started.length;
+    controller.abort();
+    assert.equal(dispatcher.submit('999', () => assert.fail('closed')), false);
+    for (const resolve of releases.values()) resolve();
+    await dispatcher.drain();
+    assert.equal(started.length, before);
+    assert.equal(dispatcher.size, 0);
+  } finally {
+    controller.abort();
+    for (const resolve of releases.values()) resolve();
+    await dispatcher.drain();
   }
 });

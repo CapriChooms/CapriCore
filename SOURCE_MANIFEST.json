@@ -364,13 +364,13 @@
     },
     {
       "path": "apps/desktop/chatgpt-plan-auth.mjs",
-      "bytes": 22084,
-      "sha256": "765b020bd87ed249a1090850f23dccd24f6b8bee975947d421023e62e2623d63"
+      "bytes": 22795,
+      "sha256": "a337f233fd81af401bb4491e961366ea51119112f186527258f09ab53c268285"
     },
     {
       "path": "apps/desktop/chatgpt-plan-completions.mjs",
-      "bytes": 13875,
-      "sha256": "dab6ae03a66dfcf57c42b3cf2a2616564dc9e404cd2af23eabba63c924af478c"
+      "bytes": 14000,
+      "sha256": "5664aa9ff79c289caf9be13d8df1d1670e6210037a6d98710f346f31f1242580"
     },
     {
       "path": "apps/desktop/chatgpt-plan-models.mjs",
@@ -954,8 +954,8 @@
     },
     {
       "path": "apps/desktop/inference-api.mjs",
-      "bytes": 70298,
-      "sha256": "31b12b22a8327b785e55375e9f144dab0dcfc6ae3d25942552c58da011e296e6"
+      "bytes": 71504,
+      "sha256": "940506a9590ede9ba403afc52e39a8997f2b6f5425a490f09db22dd6736b8945"
     },
     {
       "path": "apps/desktop/inference-startup.mjs",
@@ -1309,8 +1309,8 @@
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 513547,
-      "sha256": "ea3a931a3e9616d07310b20a55bc013b9dd629ea00813c7a4a6aa4ff04028963"
+      "bytes": 514530,
+      "sha256": "0ee251261ac8b9ed09377147e209287daf988d5825b1cd05b211055c85dd5d27"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -2859,8 +2859,8 @@
     },
     {
       "path": "apps/desktop/renderer/telegram-panel.mjs",
-      "bytes": 29029,
-      "sha256": "3c25cfd2b12d19266a7e807885e1dd26420faf7fc6420d54cef3fadf40ab1536"
+      "bytes": 29929,
+      "sha256": "61bf5e5c4beec18a765c9c5636c36e794d31ca5fe878558f93e9cb059b886f5a"
     },
     {
       "path": "apps/desktop/renderer/teleport-effects.mjs",
@@ -3109,8 +3109,8 @@
     },
     {
       "path": "apps/desktop/telegram-service.mjs",
-      "bytes": 71131,
-      "sha256": "cebd7c72681e1e4f4fafd6539a233167d187332dd3de4647ab5014e7be90d73f"
+      "bytes": 74590,
+      "sha256": "7add7c6eb00b81dd2f229b87527ab82cd1cfe2877c0f5267e91b15153541876c"
     },
     {
       "path": "apps/desktop/thinking-briefing.mjs",
@@ -4519,8 +4519,8 @@
     },
     {
       "path": "docs/telegram-development.md",
-      "bytes": 13771,
-      "sha256": "8c7a062d2c4824c097535b34dd762bd3f348acb9f8092766113d74886392f643"
+      "bytes": 14198,
+      "sha256": "b5b9e56549292edc3bd1d9d73fded4a74b9c5a7967363e471c5fbbe7a1b98c33"
     },
     {
       "path": "docs/testing/hastur-linux-3cc627d8.md",
@@ -7224,8 +7224,8 @@
     },
     {
       "path": "tests/chatgpt-plan.test.mjs",
-      "bytes": 42025,
-      "sha256": "2708866ef2f5075774803150c23ef4a59f7525961bb0d5be8de8819ab9882c1f"
+      "bytes": 57193,
+      "sha256": "661cab72145f28af6dbad4373d35e320f244505b755b4425180f89beb652f06b"
     },
     {
       "path": "tests/chatterbox_wheels_test.py",
@@ -8539,8 +8539,8 @@
     },
     {
       "path": "tests/telegram-service.test.mjs",
-      "bytes": 63535,
-      "sha256": "15a953289695bdf37367dad5ba498917eda825db949dc8423416c34db79b1773"
+      "bytes": 66108,
+      "sha256": "7b8122c6992063c6907f4739768b781fd290ba7e0ffa09dd5c2293a9fd846511"
     },
     {
       "path": "tests/telegram-skill.test.mjs",

@@ -15,6 +15,8 @@ export class PointerController {
     onAvatarTether = () => {},
     placeDrag = (bounds) => bounds,
     verification = false,
+    platform = process.platform,
+    env = process.env,
     now = Date.now,
   }) {
     Object.assign(this, {
@@ -31,6 +33,10 @@ export class PointerController {
     this.drag = null;
     this.avatarPress = null;
     this.ignored = true;
+    // Wayland cannot supply a global cursor position. This also affects XWayland
+    // when the pointer is over a native surface, so DISPLAY is not sufficient.
+    this.canPollPointer =
+      platform !== 'linux' || !(env.XDG_SESSION_TYPE === 'wayland' || env.WAYLAND_DISPLAY);
   }
   beginWindow(resize) {
     this.endAvatar();
@@ -82,6 +88,9 @@ export class PointerController {
     this.endAvatar();
   }
   setInteractive(interactive) {
+    // Prefer a clickable window (including its transparent areas) to one that
+    // cannot recover from click-through without a usable global cursor.
+    if (!this.canPollPointer) interactive = true;
     if (this.ignored === interactive) {
       this.ignored = !interactive;
       this.window.setIgnoreMouseEvents(this.ignored, { forward: true });
@@ -89,9 +98,14 @@ export class PointerController {
   }
   tick() {
     if (this.verification || this.window.isDestroyed() || !this.window.isVisible()) return;
-    const cursor = this.screen.getCursorScreenPoint(),
-      time = this.now();
+    const time = this.now();
     if (this.avatarPress && time - this.avatarPress.at > 30000) this.endAvatar();
+    if (!this.canPollPointer) {
+      if (this.drag && time - this.drag.started > 30000) this.endWindow();
+      this.setInteractive(true);
+      return;
+    }
+    const cursor = this.screen.getCursorScreenPoint();
     if (this.drag) {
       if (time - this.drag.started > 30000) this.endWindow();
       else {
@@ -137,6 +151,7 @@ export class PointerController {
     this.timer.unref();
   }
   start() {
+    if (!this.verification && !this.canPollPointer) this.setInteractive(true);
     if (!this.timer)
       this.pollEvery(this.drag ? WINDOW_MOTION_INTERVAL_MS : POINTER_POLL_INTERVAL_MS);
   }

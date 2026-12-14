@@ -36,6 +36,26 @@ Capabilities depend on the platform, selected model, tool and image support, and
 
 For Capri 1.3.0 on other platforms, see the [Linux x86-64 guide](https://github.com/CapriChooms/CapriCore/blob/v1.3.0/LINUX-PREVIEW.md) or the [macOS Apple Silicon guide](https://github.com/CapriChooms/CapriCore/blob/v1.3.0/docs/macos.md). Some desktop integrations require Windows.
 
+On Linux x86-64 or an Apple Silicon Mac, one command installs the latest release, checks its checksum, and adds Capri to your applications:
+
+```sh
+# Linux (Ubuntu, Debian, Mint, Pop!_OS, Fedora, Nobara, CachyOS, SteamOS)
+curl -fsSL https://raw.githubusercontent.com/CapriChooms/CapriCore/main/scripts/install/install-capri.sh | bash
+
+# macOS (Apple Silicon)
+curl -fsSL https://raw.githubusercontent.com/CapriChooms/CapriCore/main/scripts/install/install-capri-macos.sh | bash
+```
+
+Run either script with `--help` for options, or `--uninstall` to remove Capri.
+
+During the install the script asks whether Capri should update itself automatically. If you say yes, it checks for a new release once a day and installs it only while Capri is closed. Pass `--auto-update` or `--no-auto-update` to answer the question in advance. Without a terminal, or with `--yes`, automatic updates stay off. The script also writes `updater.json` next to your Capri data, so Capri versions that support it can install updates and change this choice from **Settings → Updates**. From a terminal:
+
+```sh
+capri update                      # Linux: update now
+capri auto-update on|off|status   # Linux: change or show the choice
+"$HOME/Library/Application Support/CapriCore/installer/capri-update" update   # macOS
+```
+
 On Windows 10 22H2/11 x64, run the **CapriSetup** executable for your release, or extract the source package and double-click **Install Capri.cmd**. The wizard installs private runtimes, selected models and optional speech components. The CPU request classifier is included. Choose local LLMs, Hugging Face model selection, or API mode (BETA). API mode skips local conversation-model downloads and, by default, startup loading. No global Python/Node installation or terminal is required.
 
 For a first installation, complete this wizard before opening **Capri.exe**. Use

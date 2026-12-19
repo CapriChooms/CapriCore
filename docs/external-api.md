@@ -11,6 +11,11 @@ Capri uses the Windows proxy route when one is configured for ProxyAPI. If
 the connection times out before HTTPS starts, check how the VPN or proxy routes
 `api.proxyapi.ru`.
 
+For airub, use an airub key and a model ID from the
+[airub model list](https://airub.ru/models), such as `claude-sonnet-5-5`.
+The preset uses `https://api.airub.ru/v1`.
+See the [airub documentation](https://airub.ru/docs).
+
 Enable tool calls and images only if the selected model supports them.
 
 ### Google Gemini

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="210" viewBox="0 0 900 210" role="img" aria-labelledby="name">
+  <title id="name">Electron → OpenClaw → llama.cpp or an API provider</title>
+  <style>
+    text { font: 600 26px 'Segoe UI', Arial, sans-serif; text-anchor:middle; fill:#f1f8ff }
+    .flow { stroke-dasharray: 12 170; stroke-width:4; stroke-linecap:round; opacity:0 }
+    @keyframes pass { from { stroke-dashoffset: 194 } to { stroke-dashoffset: 12 } }
+    @media (prefers-reduced-motion:no-preference) { .flow { opacity:1; animation:pass 3.2s linear infinite } }
+  </style>
+  <defs>
+    <linearGradient id="glass" x2="1" y2=".6">
+      <stop stop-color="#122434"/><stop offset="1" stop-color="#080e19"/>
+    </linearGradient>
+    <path id="request" d="M216 105H310"/>
+    <path id="local" d="M546 105H567C621 105 585 59 637 59H659"/>
+    <path id="remote" d="M546 105H567C621 105 585 151 637 151H659"/>
+  </defs>
+  <rect width="900" height="210" rx="16" fill="url(#glass)"/>
+  <g fill="none" stroke-width="2">
+    <g stroke="#82e9fc">
+      <use href="#request" opacity=".5"/><use href="#request" class="flow"/>
+      <path d="m306 98 8 7-8 7"/>
+    </g>
+    <g stroke="#42f790">
+      <use href="#local" opacity=".5"/><use href="#local" class="flow"/>
+      <path d="m655 52 8 7-8 7"/>
+    </g>
+    <g stroke="#ff557e">
+      <use href="#remote" opacity=".5"/><use href="#remote" class="flow"/>
+      <path d="m655 144 8 7-8 7"/>
+    </g>
+  </g>
+  <rect x="28" y="71" width="188" height="68" rx="14" fill="#152d3c" stroke="#417387"/>
+  <rect x="328" y="71" width="218" height="68" rx="14" fill="#153442" stroke="#68dbea"/>
+  <rect x="676" y="25" width="196" height="68" rx="14" fill="#0c2e28" stroke="#1db975"/>
+  <rect x="676" y="117" width="196" height="68" rx="14" fill="#341827" stroke="#d63665"/>
+  <text x="122" y="114">Electron</text>
+  <text x="437" y="114">OpenClaw</text>
+  <text x="774" y="68" style="fill:#6fffa4">llama.cpp</text>
+  <text x="774" y="160" style="fill:#ff91ad">API</text>
+</svg>

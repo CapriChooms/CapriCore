@@ -1,4 +1,4 @@
-param([string]$VerificationDirectory,[string]$BundledVoicePack,[string]$Language,[string]$VerificationLanguages,[string]$VerificationSessionRoot,[int]$VerificationDpi,[string]$VerificationFault,[string]$UiLogPath,[ValidatePattern('^[a-f0-9]{32}$')][string]$ReconnectSession)
+param([string]$VerificationDirectory,[string]$BundledVoicePack,[string]$Language,[string]$VerificationLanguages,[string]$VerificationSessionRoot,[int]$VerificationDpi,[string]$VerificationFault,[string]$UiLogPath,[ValidatePattern('^[a-f0-9]{32}$')][string]$ReconnectSession,[string]$UpdateTarget)
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
 $sourceRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))

@@ -1085,6 +1085,53 @@ function Start-CapriInstall{
     $script:page='progress';
     Render-CapriPage
 }
+# Capri's updater opens Setup with -UpdateTarget when a release needs the full
+# installer. The installation's own choices are loaded exactly as the wizard
+# would preselect them (Load-CapriRepairSettings), its earlier license and
+# download consent stand, and installation starts at once. Anything that stops
+# this leaves the normal wizard open at its first page with nothing accepted.
+# Capri starts Setup and then shuts down; wait (bounded) for the processes the
+# installation engine checks before it would refuse with CAPRI_INSTALL_RUNNING.
+function Wait-CapriInstallationStopped([string]$Target,[int]$Seconds=90) {
+    $deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
+    do{
+        $running=$false
+        foreach($name in @('desktop','capri','llama','llama-chat','llama-embedding','ollama','companion-voice')){
+            $marker=Join-Path $Target ('data/run/'+$name+'.json')
+            if(-not(Test-Path -LiteralPath $marker -PathType Leaf)){continue}
+            try{$saved=Read-CapriJson $marker}catch{continue}
+            if($saved.PSObject.Properties['pid'] -and [int]$saved.pid -gt 0 -and (Get-Process -Id ([int]$saved.pid) -ErrorAction SilentlyContinue)){$running=$true;break}
+        }
+        if(-not $running){return $true}
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 250
+    }while([DateTime]::UtcNow -lt $deadline)
+    return $false
+}
+function Start-CapriQuietUpdate {
+    try{
+        $target=[IO.Path]::GetFullPath($UpdateTarget)
+        foreach($required in @('.capri-install.json','config/core.local.json','.runtime/installer/state.json')){
+            $file=Join-Path $target $required
+            Assert-CapriNoLinks $file
+            if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw ('Not a completed Capri installation: '+$required+' is missing.')}
+        }
+        if((Read-CapriJson (Join-Path $target '.runtime/installer/state.json')).status -ne 'complete'){throw 'The previous installation did not finish.'}
+        $options.target=$target
+        Load-CapriRepairSettings
+        $options.acceptLicense=$true
+        $options.acceptDownloads=$true
+        if(-not(Wait-CapriInstallationStopped $target)){throw 'Capri is still running from this installation folder.'}
+        $script:uiDiagnostics.Record('quiet-update','start')
+        Start-CapriInstall
+        if($script:page -ne 'progress'){throw 'Setup needs a choice before it can update.'}
+    }catch{
+        $script:uiDiagnostics.Record('quiet-update-fallback',$_.Exception.Message)
+        $options.acceptLicense=$false
+        $options.acceptDownloads=$false
+        if($script:page -ne 'progress'){$script:page='interface';Render-CapriPage}
+    }
+}
 function Show-CapriCompletionNotice {
     if(-not $script:result -or $script:failure -or -not $script:session -or $script:completionSession -eq $script:session){return}
     $script:completionSession=$script:session
@@ -1258,6 +1305,7 @@ function Update-CapriDisplay {
 }
 $form.Add_MonitorDpiChanged({Update-CapriDisplay})
 $form.Add_Shown({Update-CapriDisplay;Start-CapriQuestionReveal})
+if($UpdateTarget -and -not $ReconnectSession -and -not $VerificationDirectory){$form.Add_Shown({Start-CapriQuietUpdate})}
 $form.Add_VisibleChanged({
     $script:uiDiagnostics.Record('ui-visibility',([string]$form.Visible))
     if($script:session -and $script:uiLease -and $script:uiLease.IsOwner()){

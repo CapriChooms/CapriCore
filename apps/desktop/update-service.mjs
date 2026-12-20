@@ -564,12 +564,18 @@ export class UpdateService {
     if (prepared.executable) {
       if ((await fileHash(prepared.executable)) !== prepared.asset.sha256)
         throw new Error('Installer checksum verification failed.');
-      const child = this.launch(prepared.executable, [], {
-        cwd: this.root,
-        detached: true,
-        windowsHide: true,
-        stdio: 'ignore',
-      });
+      // A managed installation hands Setup its folder, so Setup updates it with
+      // the choices already made instead of reopening every wizard question.
+      const child = this.launch(
+        prepared.executable,
+        this.mode === 'managed' ? ['--update', this.root] : [],
+        {
+          cwd: this.root,
+          detached: true,
+          windowsHide: true,
+          stdio: 'ignore',
+        },
+      );
       await new Promise((resolve, reject) => {
         child.once('spawn', resolve);
         child.once('error', reject);

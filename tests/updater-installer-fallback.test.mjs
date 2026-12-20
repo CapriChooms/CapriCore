@@ -269,3 +269,33 @@ test('an installer spawn failure leaves Capri running and the verified fallback 
     f.service.close();
   }
 });
+
+test('a managed installation hands Setup its folder so the update reuses its choices', async () => {
+  const f = fixture({
+    launch: () => {
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      setImmediate(() => child.emit('spawn'));
+      return child;
+    },
+  });
+  try {
+    await f.service.check();
+    await f.service.prepare();
+    assert.equal(f.service.mode, 'managed');
+    assert.equal(
+      await f.service.install({ parentPid: process.pid, language: 'en', shutdown: f.shutdown }),
+      true,
+    );
+    assert.equal(f.state.launches.length, 1);
+    const [executable, args, options] = f.state.launches[0];
+    assert.equal(executable, f.service.prepared.executable);
+    assert.deepEqual(args, ['--update', f.installRoot]);
+    assert.equal(options.cwd, f.installRoot);
+    assert.equal(options.detached, true);
+    assert.equal(f.state.shutdowns, 1);
+    assert.equal(f.service.handoff, true);
+    f.unchanged();
+  } finally {
+    f.service.close();
+  }
+});

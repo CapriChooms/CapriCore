@@ -9,6 +9,6 @@
   "license": "GPL-3.0-only",
   "dependencies": {
     "diff": "9.0.0",
-    "ignore": "7.0.12"
+    "ignore": "7.0.18"
   }
 }

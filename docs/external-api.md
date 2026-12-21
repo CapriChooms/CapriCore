@@ -16,6 +16,12 @@ For airub, use an airub key and a model ID from the
 The preset uses `https://api.airub.ru/v1`.
 See the [airub documentation](https://airub.ru/docs).
 
+For Atlas Cloud, use an Atlas Cloud key and a model ID from the
+[Atlas Cloud model list](https://www.atlascloud.ai/models?utm_source=github&utm_medium=link&utm_campaign=CapriCore),
+such as `deepseek-ai/deepseek-v4-flash`. The preset uses
+`https://api.atlascloud.ai/v1`.
+See the [Atlas Cloud documentation](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=CapriCore).
+
 Enable tool calls and images only if the selected model supports them.
 
 ### Google Gemini

@@ -17,6 +17,7 @@ const PROVIDER_URLS = new Map([
   ['deepseek', 'https://api.deepseek.com'],
   ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
   ['airub', 'https://api.airub.ru/v1'],
+  ['atlascloud', 'https://api.atlascloud.ai/v1'],
   ['lemonade', 'http://127.0.0.1:13305/api/v1'],
 ]);
 function providerDisplayName(hostname) {
@@ -28,6 +29,7 @@ function providerDisplayName(hostname) {
   if (hostname === new URL(PROVIDER_URLS.get('deepseek')).hostname) return 'DeepSeek';
   if (hostname === new URL(PROVIDER_URLS.get('gemini')).hostname) return 'Google Gemini';
   if (hostname === new URL(PROVIDER_URLS.get('airub')).hostname) return 'airub';
+  if (hostname === new URL(PROVIDER_URLS.get('atlascloud')).hostname) return 'Atlas Cloud';
   return hostname;
 }
 export function renderInferenceLabel(value, ui) {
@@ -82,6 +84,7 @@ export class InferencePanel {
         <option value="deepseek" data-untranslated>DeepSeek</option>
         <option value="gemini" data-untranslated>Google Gemini</option>
         <option value="airub" data-untranslated>airub</option>
+        <option value="atlascloud" data-untranslated>Atlas Cloud</option>
         <option value="lemonade">Lemonade (local)</option>
         <option value="custom">Custom</option>
       </select>

@@ -34,8 +34,8 @@
     },
     {
       "path": ".github/dependabot.yml",
-      "bytes": 376,
-      "sha256": "46e401729ad7ca0a2402459e9bb95944ba07d10608e7cc1a178f19d0a7bba90d"
+      "bytes": 1107,
+      "sha256": "70904f4f040b8775d1d7a9db3441f2cc2cecacf7f2612fbf56570af1cc555fe7"
     },
     {
       "path": ".github/pull_request_template.md",
@@ -9519,8 +9519,8 @@
     },
     {
       "path": "tests/managed-shutdown.test.mjs",
-      "bytes": 15330,
-      "sha256": "ce5459087511912967df1d6fedcf2010f1a8d9f7c4936de452457e14c3ff379c"
+      "bytes": 15702,
+      "sha256": "c6054b648d41142996e8296975bc860f3d822872a856ce8d20c84abd343fd785"
     },
     {
       "path": "tests/memory-budget.test.mjs",

@@ -181,6 +181,14 @@ test(
         writeFileSync(release, '');
         for (let count = 0; count < 100 && !existsSync(completed); count++) await delay(20);
         assert.equal(existsSync(completed), true);
+        // The worker writes the marker before Windows releases its working directory.
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && processStartedAt(pid) === startedAt) await delay(20);
+        assert.notEqual(
+          processStartedAt(pid),
+          startedAt,
+          'The fixture worker must exit before cleanup',
+        );
       } else {
         assert.notEqual(processStartedAt(pid), startedAt);
       }

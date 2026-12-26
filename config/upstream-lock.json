@@ -9,8 +9,8 @@
     "source": "https://nodejs.org/dist/v24.22.3/"
   },
   "desktop": {
-    "runtime": "electron@45.5.0",
-    "source": "https://github.com/electron/electron/releases/tag/v45.5.0",
+    "runtime": "electron@45.8.2",
+    "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
     "interface": "apps/desktop",
     "sprite": "assets/capri/sprites/v1/capri-neutral.png",
     "spriteSha256": "6cc8436659c5bc7cb48efb041eb6de73522680fc32468556acc9bc9c10390c56"

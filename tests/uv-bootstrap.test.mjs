@@ -8,10 +8,26 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { root } from '../packages/runtime/src/host/paths.mjs';
+import { bundledUvArchive } from '../packages/installer/src/uv-runtime.mjs';
 import { temporaryFolders } from './temporary-folders.mjs';
 const literal = (value) => "'" + value.replaceAll("'", "''") + "'";
 const manifest = JSON.parse(readFileSync(path.join(root, 'config/installer.json'), 'utf8'));
 const temporaryFolder = temporaryFolders('capri-uv-bootstrap-');
+test('Setup uses only a bundled uv archive matching the pinned length and checksum', async () => {
+  const folder = temporaryFolder();
+  const payload = 'fixture uv';
+  const spec = {
+    bytes: payload.length,
+    sha256: createHash('sha256').update(payload).digest('hex'),
+  };
+  assert.equal(await bundledUvArchive(folder, spec), null);
+  const bundle = path.join(folder, '.bundled-uv/uv.zip');
+  mkdirSync(path.dirname(bundle));
+  writeFileSync(bundle, payload);
+  assert.equal(await bundledUvArchive(folder, spec), bundle);
+  writeFileSync(bundle, 'changed uv');
+  await assert.rejects(bundledUvArchive(folder, spec), /pinned installer manifest/);
+});
 test(
   'a missing private uv is restored by bundled Node; no Node gives an actionable Setup repair error',
   // Cold Windows CI runners can spend over 45s in one guarded native repair.

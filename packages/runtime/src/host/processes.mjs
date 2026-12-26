@@ -1,5 +1,6 @@
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
 import {
   existsSync,
   readFileSync,
@@ -17,8 +18,24 @@ import { environment } from './environment.mjs';
 import { writeJsonAtomic } from '../atomic-json.mjs';
 import { waitFor } from '../http.mjs';
 import { assertPrivatePath } from '../safe-file.mjs';
+import { LIFELINE_ENV } from './lifeline.mjs';
 import { privateLogRecord } from '../privacy-log.mjs';
 const execFileAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
+let darwinProcessUsage;
+
+function darwinProcessStartedAt(pid) {
+  darwinProcessUsage ??= require('koffi')
+    .load('/usr/lib/libproc.dylib')
+    .func('int proc_pid_rusage(int pid, int flavor, void *buffer)');
+  // Darwin <sys/resource.h>, rusage_info_v0: UUID, eight uint64 counters,
+  // then the full-resolution Mach start and exit times. PID reuse changes the start time.
+  const startOffset = 16 + 8 * 8;
+  const usage = Buffer.alloc(startOffset + 2 * 8);
+  if (darwinProcessUsage(pid, 0, usage) !== 0) return null;
+  const start = usage.readBigUInt64LE(startOffset);
+  return start > 0n ? start.toString() : null;
+}
 
 export function markerPath(name) {
   if (!/^[a-z0-9-]{1,64}$/i.test(name)) throw new Error('Invalid managed process name');
@@ -32,8 +49,9 @@ function systemPowerShell() {
 }
 
 export function processStartedAt(pid) {
-  if (!Number.isInteger(pid) || pid < 1) return null;
+  if (!Number.isInteger(pid) || pid < 1 || pid > 0x7fffffff) return null;
   try {
+    if (process.platform === 'darwin') return darwinProcessStartedAt(pid);
     if (process.platform === 'win32')
       return execFileSync(
         systemPowerShell(),
@@ -51,6 +69,53 @@ export function processStartedAt(pid) {
     return null;
   }
 }
+
+export async function readProcessStarts(
+  pids,
+  { signal, platform = process.platform, execute = execFileAsync } = {},
+) {
+  signal?.throwIfAborted();
+  const requested = new Set(
+    pids.filter((pid) => Number.isInteger(pid) && pid > 0 && pid <= 0x7fffffff),
+  );
+  if (!requested.size) return new Map();
+  if (platform !== 'win32')
+    return new Map(
+      [...requested].flatMap((pid) => {
+        const start = processStartedAt(pid);
+        return start ? [[pid, start]] : [];
+      }),
+    );
+  const command =
+    '$capriIds=@(' +
+    [...requested].join(',') +
+    '); ' +
+    'foreach($capriProcess in (Get-Process -Id $capriIds -ErrorAction SilentlyContinue)) {' +
+    "try { [Console]::WriteLine(('{0},{1}' -f $capriProcess.Id,$capriProcess.StartTime.ToUniversalTime().Ticks)) } catch {} }";
+  try {
+    const { stdout } = await execute(
+      systemPowerShell(),
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      {
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 10_000,
+        maxBuffer: 8 * 1024,
+        signal,
+      },
+    );
+    signal?.throwIfAborted();
+    const starts = new Map();
+    for (const line of stdout.split(/\r?\n/)) {
+      const match = /^(\d+),(\d+)$/.exec(line.trim());
+      if (match && requested.has(Number(match[1]))) starts.set(Number(match[1]), match[2]);
+    }
+    return starts;
+  } catch {
+    signal?.throwIfAborted();
+    return new Map();
+  }
+}
 function readMarker(name) {
   const file = markerPath(name);
   if (!existsSync(file)) return null;
@@ -66,12 +131,70 @@ function readMarker(name) {
     return null;
   }
 }
+// Consumers that batch their OS reads must independently match the start stamp.
+export { readMarker as readManagedProcessMarker };
 export function managedProcess(name) {
   const marker = readMarker(name);
   return marker && processStartedAt(marker.pid) === marker.startedAt ? marker : null;
 }
 
+export async function managedProcesses(names, { signal, readStarts = readProcessStarts } = {}) {
+  const markers = new Map(
+    names.flatMap((name) => {
+      const marker = readMarker(name);
+      return marker ? [[name, marker]] : [];
+    }),
+  );
+  const starts = await readStarts(
+    [...markers.values()].map(({ pid }) => pid),
+    { signal },
+  );
+  signal?.throwIfAborted();
+  for (const [name, marker] of markers) {
+    const current = readMarker(name);
+    if (
+      starts.get(marker.pid) !== marker.startedAt ||
+      current?.pid !== marker.pid ||
+      current?.startedAt !== marker.startedAt
+    )
+      markers.delete(name);
+  }
+  return markers;
+}
+
+export async function managedProcessAsync(name, options) {
+  return (await managedProcesses([name], options)).get(name) ?? null;
+}
+
 export const PRIVATE_SERVICE_LOG_SCHEMA = 1;
+
+/** Finder starts the bundled desktop directly, so it has no CLI launcher to publish its PID. */
+export function registerDesktopProcess() {
+  const startedAt = processStartedAt(process.pid);
+  if (!startedAt) throw new Error('Could not identify the running desktop.');
+  const file = markerPath('desktop');
+  assertPrivatePath(file);
+  const existing = managedProcess('desktop');
+  if (existing && existing.pid !== process.pid)
+    throw new Error('Another desktop owns this installation.');
+  writeJsonAtomic(file, {
+    pid: process.pid,
+    startedAt,
+    executable: process.execPath,
+    projectRoot: root,
+    privateLogSchema: PRIVATE_SERVICE_LOG_SCHEMA,
+  });
+  return () => {
+    const marker = readMarker('desktop');
+    if (marker?.pid !== process.pid || marker.startedAt !== startedAt) return;
+    try {
+      unlinkSync(file);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  };
+}
+
 export function requiresPrivacyRestart(marker) {
   return Boolean(marker && marker.privateLogSchema !== PRIVATE_SERVICE_LOG_SCHEMA);
 }
@@ -90,7 +213,7 @@ export function markerBelongsHere(marker) {
       normalize(value).startsWith(normalize(root) + path.sep),
   );
 }
-export function launch(
+export async function launch(
   name,
   executable,
   args,
@@ -99,12 +222,15 @@ export function launch(
     onExit,
     env = {},
     deviceKey,
+    desktopVersion,
     cleanEnv = false,
+    surviveLauncher = false,
+    lifeline = false,
     cwd = root,
-    probeStartedAt = processStartedAt,
+    probeStartedAt = async (pid) => (await readProcessStarts([pid])).get(pid) ?? null,
   } = {},
 ) {
-  const existing = managedProcess(name);
+  const existing = await managedProcessAsync(name);
   if (existing) {
     onExit?.();
     return Promise.resolve(existing);
@@ -154,24 +280,27 @@ export function launch(
       /* Logging must not interrupt service shutdown. */
     }
   };
-  let child;
-  child = spawn(executable, args, {
+  const parentPipe = lifeline && !surviveLauncher && process.platform !== 'win32';
+  const childEnv = { ...(!cleanEnv ? environment(rt) : {}), ...env };
+  // Only hosts explicitly owned by this process receive the pipe, never CLI daemons.
+  if (parentPipe) childEnv[LIFELINE_ENV] = 'stdin';
+  else delete childEnv[LIFELINE_ENV];
+  const child = spawn(executable, args, {
     cwd,
-    env: {
-      ...(!cleanEnv ? environment(rt) : {}),
-      ...env,
-    },
+    env: childEnv,
     windowsHide: true,
-    // The GUI must survive a short-lived launcher. Console services inherit
-    // the windowless GUI instead of requesting a new console process group.
-    detached: process.platform !== 'win32',
-    stdio: 'ignore',
+    // On Windows, Node attaches children to a kill-on-close job unless detached.
+    // Only short-lived launchers opt their services out of that cleanup.
+    detached: process.platform !== 'win32' || surviveLauncher,
+    stdio: parentPipe ? ['pipe', 'ignore', 'ignore'] : 'ignore',
   });
+  child.stdin?.unref();
   child.once('error', (error) => record('stderr', { event: 'spawn-failed', code: error.code }));
-  child.once('exit', (code) =>
-    record(code ? 'stderr' : 'stdout', {
+  child.once('exit', (code, signal) =>
+    record(code || signal ? 'stderr' : 'stdout', {
       event: 'exited',
       ...(Number.isInteger(code) ? { exitCode: code } : {}),
+      ...(signal ? { exitSignal: signal } : {}),
     }),
   );
   return new Promise((resolve, reject) => {
@@ -180,13 +309,13 @@ export function launch(
     child.once('spawn', async () => {
       record('stdout', { event: 'started' });
       try {
-        let startedAt = probeStartedAt(child.pid);
+        let startedAt = await probeStartedAt(child.pid);
         const exited = () => child.exitCode !== null || child.signalCode !== null;
         if (!startedAt) {
           // Give Node a turn to receive a pending native exit and retry a
           // transient lookup failure once before discarding ownership.
           await delay(125);
-          if (!exited()) startedAt = probeStartedAt(child.pid);
+          if (!exited()) startedAt = await probeStartedAt(child.pid);
         }
         if (exited()) {
           const status = child.exitCode === null ? child.signalCode : `exit code ${child.exitCode}`;
@@ -194,6 +323,7 @@ export function launch(
             Object.assign(new Error(`${name} exited during startup (${status}).`), {
               code: 'CAPRI_SERVICE_EXITED',
               exitCode: child.exitCode ?? undefined,
+              servicePid: child.pid,
             }),
           );
           return;
@@ -215,6 +345,8 @@ export function launch(
           args,
           projectRoot: root,
           privateLogSchema: PRIVATE_SERVICE_LOG_SCHEMA,
+          ...(name === 'desktop' && desktopVersion ? { version: desktopVersion } : {}),
+          ...(cleanEnv ? { isolatedEnvironment: true } : {}),
           ...(typeof deviceKey === 'string' && deviceKey.length <= 128 ? { deviceKey } : {}),
         };
         writeJsonAtomic(markerPath(name), marker);
@@ -227,17 +359,24 @@ export function launch(
     });
   });
 }
-export async function stopProcess(name, { expected } = {}) {
+export async function stopProcess(name, { expected, expectedExecutable } = {}) {
   const marker = readMarker(name);
   if (
     !marker ||
-    (expected && (marker.pid !== expected.pid || marker.startedAt !== expected.startedAt))
-  )
+    (expected && (marker.pid !== expected.pid || marker.startedAt !== expected.startedAt)) ||
+    (expectedExecutable &&
+      (!expected ||
+        expected.version !== marker.version ||
+        expected.executable !== marker.executable))
+  ) {
+    if (expectedExecutable) throw new Error('Desktop ownership changed during startup.');
     return;
+  }
   if (marker) {
     const supervised = marker.args?.[0]?.endsWith('gateway-host.mjs');
     const graceful = supervised || ['desktop', 'companion-voice', 'llama'].includes(name);
-    const timeout = supervised ? 350000 : graceful ? 60000 : 20000;
+    const forceDesktop = process.platform === 'win32' && name === 'desktop' && !supervised;
+    const timeout = supervised ? 350000 : forceDesktop ? 15000 : graceful ? 60000 : 20000;
     if (process.platform === 'win32') {
       await execFileAsync(
         systemPowerShell(),
@@ -256,23 +395,46 @@ export async function stopProcess(name, { expected } = {}) {
           path.join(paths.data, 'run', name + '.stop'),
           '-WaitMilliseconds',
           String(timeout),
+          ...(expectedExecutable ? ['-ExpectedExecutable', expectedExecutable] : []),
           ...(graceful ? ['-Graceful'] : []),
+          ...(forceDesktop ? ['-ForceAfterGrace'] : []),
         ],
         { windowsHide: true, timeout: timeout + 10000, maxBuffer: 65536 },
       );
     } else if (processStartedAt(marker.pid) === marker.startedAt) {
       if (graceful) writeFileSync(path.join(paths.data, 'run', name + '.stop'), 'stop\n');
       else process.kill(marker.pid, 'SIGTERM');
-      await waitFor(() => !managedProcess(name), {
-        timeout,
-        interval: 100,
-        label: 'Stopping ' + name,
-      });
+      try {
+        await waitFor(() => !managedProcess(name), {
+          timeout,
+          interval: 100,
+          label: 'Stopping ' + name,
+        });
+      } catch (error) {
+        // A native runner busy in a long computation can ignore SIGTERM for
+        // minutes. Services with their own shutdown keep the reported failure.
+        if (graceful || processStartedAt(marker.pid) !== marker.startedAt) throw error;
+        process.kill(marker.pid, 'SIGKILL');
+        await waitFor(() => !managedProcess(name), {
+          timeout: 5000,
+          interval: 100,
+          label: 'Stopping ' + name,
+        });
+      }
     }
   }
   // A concurrent relaunch must not lose its new marker.
   const latest = readMarker(name);
   if (latest?.pid !== marker.pid || latest?.startedAt !== marker.startedAt) return;
+  if (name === 'desktop') {
+    for (const signal of ['desktop.stop', 'desktop.show']) {
+      try {
+        unlinkSync(path.join(paths.data, 'run', signal));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  }
   try {
     unlinkSync(markerPath(name));
   } catch (error) {

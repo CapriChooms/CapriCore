@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { drawSantaHat } from './new-year/santa.mjs';
 import { drawStartupIntro } from './startup-intro-motion.mjs';
+import { loadAvatarGestureFaces } from './avatar-face-rig.mjs';
+import { withArtKey } from './avatar-colors.mjs';
 
 /** One local presentation, driven by the existing render loop. No model, audio or network. */
 export class StartupIntro {
@@ -8,10 +11,11 @@ export class StartupIntro {
     api,
     eligible,
     readyImage = () => null,
+    getArtKey = () => '',
     interrupted = () => false,
     onChange = () => {},
   }) {
-    Object.assign(this, { canvas, api, eligible, readyImage, interrupted, onChange });
+    Object.assign(this, { canvas, api, eligible, readyImage, getArtKey, interrupted, onChange });
     this.context = canvas.getContext('2d', { alpha: true });
     this.images = [];
     this.pending = true;
@@ -65,17 +69,21 @@ export class StartupIntro {
   async run() {
     const generation = ++this.generation;
     if (!(await this.waitForPortrait(generation))) return;
+    const key = this.getArtKey();
     const images = this.config.frames.map(({ url }) => {
       const image = new Image();
       image.decoding = 'async';
-      image.src = url;
+      image.src = withArtKey(url, key);
       return image;
     });
     this.images = images;
     let timeout;
     try {
       await Promise.race([
-        Promise.all(images.map((image) => image.decode())),
+        Promise.all([
+          ...images.map((image) => image.decode()),
+          loadAvatarGestureFaces(key).then((draw) => { this.drawFace = draw; }).catch(() => {}),
+        ]),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error('Intro artwork unavailable')), 2200);
         }),
@@ -132,6 +140,16 @@ export class StartupIntro {
       width: size,
       height: size,
       images: this.drawings,
+      drawFace: (ctx, index, size) => {
+        // The last drawing may already be the live restored portrait.
+        if (index && this.drawings[index] === this.images[index]) {
+          const id = 'intro:' + this.config.frames[index].id;
+          this.drawFace?.(ctx, id, size);
+          drawSantaHat(ctx, id, size);
+        } else if (index) {
+          drawSantaHat(ctx, this.drawings[index].dataset?.frame ?? 'neutral', size);
+        }
+      },
       seed: 0x43415052,
       durationMs: this.config.durationMs,
     });

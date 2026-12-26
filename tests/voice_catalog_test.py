@@ -19,6 +19,11 @@ class VoiceCatalogTests(unittest.TestCase):
             (root / 'config/tts-catalog.json').write_text(json.dumps(catalog))
             self.assertEqual(selected_voice('en', root)['id'], 'chatterbox-turbo')
             self.assertEqual(selected_voice('ru', root)['id'], 'chatterbox-multilingual-v3')
+            self.assertEqual(selected_voice('en', root, character_id='johnny')['id'], 'chatterbox-turbo')
+            self.assertEqual(selected_voice('ru', root, character_id='johnny', stock_voice=True)['id'],
+                             'chatterbox-multilingual-v3')
+            with self.assertRaisesRegex(ValueError, 'does not support'):
+                selected_voice('ja', root, character_id='johnny', stock_voice=True)
             folder = root / 'data/speech'
             folder.mkdir(parents=True)
             (folder / 'voice-selections.json').write_text(json.dumps({'schemaVersion': 1, 'languages': {'en': 'chatterbox-multilingual-v3'}}))

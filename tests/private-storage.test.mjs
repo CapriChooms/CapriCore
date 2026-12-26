@@ -15,6 +15,7 @@ import {
   privateLog,
   privateLogRecord,
   sanitizeLegacyLogs,
+  writeDesktopFailure,
   writeModelSelectionLog,
 } from '../packages/runtime/src/privacy-log.mjs';
 import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
@@ -24,6 +25,21 @@ function folder() {
   mkdirSync(parent, { recursive: true });
   return mkdtempSync(path.join(parent, 'fixture-'));
 }
+test('desktop startup preserves one failure without renderer text, stacks or private paths', () => {
+  const directory = folder();
+  const file = path.join(directory, 'desktop-startup.jsonl');
+  const error = Object.assign(new TypeError('secret token'), { code: 'ENOENT', path: 'private' });
+  assert.equal(writeDesktopFailure(directory, 'desktop-start', error), true);
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(record.exception, 'TypeError');
+  assert.equal(record.code, 'ENOENT');
+  assert.doesNotMatch(JSON.stringify(record), /secret|private/);
+  assert.equal(writeDesktopFailure(directory, 'companion-load', { code: 'CAPRI_RENDERER_CSP' }), true);
+  const latest = JSON.parse(privateLog(readFileSync(file, 'utf8')));
+  assert.equal(latest.stage, 'companion-load');
+  assert.equal(latest.code, 'CAPRI_RENDERER_CSP');
+  assert.equal(latest.event, 'failure');
+});
 test('model metadata has a bounded identifier syntax and excludes credentials, prose and private paths', () => {
   for (const id of [
     'capri-qwen3.5:0.8b',
@@ -119,6 +135,20 @@ test('model selection logging is bounded, re-exportable and cannot overwrite lin
   assert.equal(readFileSync(outside, 'utf8'), 'Unchanged');
 });
 
+test('model worker diagnostics retain the stop reason and exit code without private request data', () => {
+  const record = {
+    schemaVersion: 1,
+    event: 'llama-worker-stopped',
+    time: '2026-12-06T18:33:24.921Z',
+    role: 'chat',
+    reason: 'worker-exited',
+    exitCode: 17,
+  };
+  const line = JSON.stringify({ ...record, prompt: 'private fixture', path: 'private directory' });
+  assert.deepEqual(JSON.parse(privateLog(line)), record);
+  assert.equal(privateLogRecord(JSON.stringify({ ...record, reason: 'private fixture' })).reason, undefined);
+});
+
 test('private logging retains useful failure classes but drops prose, unknown JSON, tools, keys and paths', () => {
   const canary = 'SYNTHETIC_PRIVATE_CONTENT';
   const raw = `${canary}\nRuntimeError: ${canary} ECONNRESET\n${JSON.stringify({ event: 'stage', stage: 'voice-runtime', prompt: canary, messages: [{ content: canary }], token: canary, path: canary })}`;
@@ -173,15 +203,30 @@ test('diagnostic state omits new arbitrary text fields, but retains technical co
 test('computer diagnostics retain bounded host actions and stop codes without chat or target data', () => {
   const canary = 'PRIVATE_DISCORD_DESTINATION_AND_MESSAGE';
   const state = diagnosticState({
+    desktopActions: [
+      { tool: 'desktop_control', action: 'launch', outcome: 'rejected', errorCode: 'unknown_app_id' },
+      {
+        tool: 'desktop_control',
+        action: 'run_task',
+        outcome: 'failed',
+        errorCode: 'APPLICATION_ACCESS_PAUSED',
+      },
+      { tool: 'application_control', action: 'calculate', outcome: 'completed', query: canary },
+      { tool: canary, action: canary, errorCode: canary },
+    ],
     computerTask: {
       phase: 'stopped',
       status: 'needs_user',
       steps: 1,
       lastFailure: { reason: 'discord_control_unresolved', code: 'COMPUTER_TARGET_COVERED' },
+      lastOutcome: { reason: 'youtube_recommendation_results_unverified', status: 'needs_user' },
       actions: [
         { action: 'launch', outcome: 'applied' },
         { action: 'enter_text', outcome: 'discord_structured_step_required' },
         { action: canary, outcome: canary, reason: canary },
+        { action: 'launch', outcome: 'application_lookup_failed', code: 'application_not_found' },
+        { action: 'open_url', outcome: 'navigation_unverified', url: canary },
+        { action: 'launch', outcome: 'out_of_scope', query: canary },
       ],
       text: canary,
       goal: canary,
@@ -198,11 +243,53 @@ test('computer diagnostics retain bounded host actions and stop codes without ch
     { action: 'launch', outcome: 'applied' },
     { action: 'enter_text', outcome: 'discord_structured_step_required' },
   ]);
+  assert.deepEqual(state.desktopActions.slice(0, 3), [
+    { tool: 'desktop_control', action: 'launch', outcome: 'rejected', errorCode: 'unknown_app_id' },
+    {
+      tool: 'desktop_control',
+      action: 'run_task',
+      outcome: 'failed',
+      errorCode: 'APPLICATION_ACCESS_PAUSED',
+    },
+    {
+      tool: 'application_control',
+      action: 'calculate',
+      outcome: 'completed',
+      query: '[PRIVATE DATA OMITTED]',
+    },
+  ]);
   assert.equal(state.computerTask.status, 'needs_user');
   assert.equal(state.computerTask.lastFailure.reason, 'discord_control_unresolved');
   assert.equal(state.computerTask.lastFailure.code, 'COMPUTER_TARGET_COVERED');
+  assert.equal(state.computerTask.lastOutcome.reason, 'youtube_recommendation_results_unverified');
   assert.equal(JSON.stringify(state).includes(canary), false);
   assert.equal(JSON.stringify(state).includes('ab'.repeat(32)), false);
   assert.equal(state.computerTask.text, '[PRIVATE DATA OMITTED]');
   assert.equal(state.computerTask.actions[2].action, '[PRIVATE TEXT OMITTED]');
+  assert.deepEqual(state.computerTask.actions[3], {
+    action: 'launch',
+    outcome: 'application_lookup_failed',
+    code: 'application_not_found',
+  });
+  assert.equal(state.computerTask.actions[5].outcome, 'out_of_scope');
+  assert.deepEqual(state.computerTask.actions[4], {
+    action: 'open_url',
+    outcome: 'navigation_unverified',
+    url: '[PRIVATE DATA OMITTED]',
+  });
+});
+
+test('triage diagnostics retain bounded speech and Windows sandbox failure fields on export', () => {
+  const expected = [
+    { schemaVersion: 1, service: 'speech-install', stage: 'checking', event: 'failure', step: 'preflight', component: 'voice' },
+    { schemaVersion: 1, event: 'tool-network-blocked', networkOperation: 'FwpmSubLayerAdd0', win32Code: 5 },
+  ];
+  for (const record of expected) {
+    const raw = JSON.stringify({ ...record, detail: 'SYNTHETIC_PRIVATE_INPUT' });
+    assert.deepEqual(JSON.parse(privateLog(raw)), record);
+  }
+  const invalid = privateLog(JSON.stringify({
+    ...expected[1], networkOperation: 'PRIVATE_FIXTURE', win32Code: -5,
+  }));
+  assert.deepEqual(JSON.parse(invalid), { schemaVersion: 1, event: 'tool-network-blocked' });
 });

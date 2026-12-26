@@ -826,6 +826,14 @@
       "Open Brain in Settings.": "Откройте базу знаний в настройках.",
       "Search Brain": "Поиск в базе знаний",
       "No matching knowledge found.": "В базе знаний ничего не найдено.",
+      "Screen references": "Образы для распознавания на экране",
+      "Teach your companion what to call something it sees. Add close crops of the same subject in different poses or views. A transparent background also works.": "Помогите персонажу узнавать объекты на экране. Обрежьте кадры вокруг одного объекта и добавьте несколько поз или ракурсов. Подойдут и изображения с прозрачным фоном.",
+      "Reference images stay on this device. When Brain sharing is enabled, an external API can receive the matched name and description.": "Примеры остаются на этом устройстве. Если разрешить передачу данных из базы знаний, внешний сервис сможет получить имя и описание распознанного объекта.",
+      "Reference images": "Изображения для сравнения",
+      "You can save up to six images per subject and 24 in total.": "Можно сохранить до шести изображений на объект и до 24 изображений всего.",
+      "Save reference": "Сохранить образ",
+      "Enter a name and description and choose at least one image.": "Введите имя и описание и выберите хотя бы одно изображение.",
+      "Choose a PNG, JPEG or WebP under 12 MB.": "Выберите PNG, JPEG или WebP размером до 12 МБ.",
       "Test knowledge search": "Проверить поиск по базе знаний",
       "Desktop presentation": "Отображение на рабочем столе",
       "Out-of-frame appearance": "Вид вне домашней рамки",
@@ -1571,7 +1579,6 @@
     },
     "ta": {
       "Conversational / up to 12 per hour": "அடிக்கடி உரையாடல் / மணிக்கு அதிகபட்சம் 12 முறை",
-      "Accept the organization invitation or ask Overyx for membership with Read access. GitHub fine-grained tokens do not support outside collaborators on organization repositories. Existing GitHub CLI or classic tokens also work; classic token scopes are broader, so organization membership with a read-only token is preferred.": "நிறுவன அழைப்பை ஏற்கவும் அல்லது வாசிப்பு அணுகலுடன் உறுப்பினராக Overyx-ஐக் கேட்கவும். GitHub ஃபைன்-கிரான்ட் டோக்கன்கள், நிறுவன களஞ்சியங்களில் வெளிப்புற கூட்டுப்பணியாளர்களை ஆதரிக்காது. ஏற்கனவே உள்ள GitHub CLI அல்லது கிளாசிக் டோக்கன்களும் வேலை செய்கின்றன; கிளாசிக் டோக்கன் நோக்கங்கள் பரந்தவை, எனவே படிக்க-மட்டும் டோக்கனுடன் நிறுவன உறுப்பினர் விரும்பப்படுகிறது.",
       "Save memory": "ஒரு தகவலை நினைவில் சேமி",
       "VOICE PENDING": "குரல் தயாராகிறது",
       "Use local knowledge": "உள்ளூர் அறிவுத்தளத்தைப் பயன்படுத்து",
@@ -2561,7 +2568,6 @@
       "The logs folder is not available yet.": "Loggmappen är inte tillgänglig än."
     },
     "sr": {
-      "Accept the organization invitation or ask Overyx for membership with Read access. GitHub fine-grained tokens do not support outside collaborators on organization repositories. Existing GitHub CLI or classic tokens also work; classic token scopes are broader, so organization membership with a read-only token is preferred.": "Прихватите позивницу за организацију или затражите од Overyx чланство са приступом за читање. GitHub фини токени не подржавају спољне сараднике у репозиторијумима организације. Постојећи GitHub ЦЛИ или класични токени такође раде; класични опсег токена је шири, тако да је пожељно чланство у организацији са токеном само за читање.",
       "Save memory": "Запамти чињеницу",
       "VOICE PENDING": "ПРИПРЕМА ГЛАСА",
       "Use local knowledge": "Користи локалну базу знања",
@@ -2662,7 +2668,6 @@
       "The logs folder is not available yet.": "Mapa logova još uvijek nije dostupna."
     },
     "hi": {
-      "Accept the organization invitation or ask Overyx for membership with Read access. GitHub fine-grained tokens do not support outside collaborators on organization repositories. Existing GitHub CLI or classic tokens also work; classic token scopes are broader, so organization membership with a read-only token is preferred.": "संगठन के निमंत्रण को स्वीकार करें या रीड एक्सेस के साथ सदस्यता के लिए Overyx से पूछें। GitHub बारीक-बारीक टोकन संगठन रिपॉजिटरी पर बाहरी सहयोगियों का समर्थन नहीं करते हैं। मौजूदा GitHub CLI या क्लासिक टोकन भी काम करते हैं; क्लासिक टोकन का दायरा व्यापक है, इसलिए केवल पढ़ने योग्य टोकन के साथ संगठन की सदस्यता को प्राथमिकता दी जाती है।",
       "Save memory": "कोई तथ्य याद रखें",
       "VOICE PENDING": "आवाज़ तैयार हो रही है",
       "Use local knowledge": "स्थानीय ज्ञान भंडार का उपयोग करें",

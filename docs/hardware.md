@@ -16,7 +16,7 @@ card. Available memory is lower when the OS, games, browsers or editors use it.
 Model weights use dedicated VRAM when Ollama fully offloads inference to a
 supported GPU. CPU inference stores them in RAM; partial offload uses both.
 The GPU-path system RAM targets and the more conservative CPU-fallback targets
-are separate: see the model and optional-component tables in [README](../README.md#hardware-profiles).
+are separate: see the model and optional-component tables in [the technical reference](readme/reference.md#hardware-profiles).
 For example, 16 GiB RAM with a supported 12 GiB GPU is eligible for Qwen 9B.
 The CPU fallback target of 32 GiB RAM is not imposed on that GPU configuration.
 Voice, recognition, other apps and the selected context may still make the

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import {
@@ -12,6 +12,9 @@ import {
   installerCulture,
 } from '../tools/localization/installer-catalog.mjs';
 import { validateLocaleTranslation } from '../tools/localization/interface-locale-validation.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
+
+const scratch = temporaryFolders('capri-installer-locale-unit-', path.join(root, '.runtime'));
 const catalogFile = path.join(root, 'config/installer-text.json');
 const catalog = JSON.parse(readFileSync(catalogFile, 'utf8'));
 const progressCatalog = JSON.parse(
@@ -21,10 +24,35 @@ const uninstallCatalogFile = path.join(root, 'config/uninstaller-text.json');
 const uninstallCatalog = JSON.parse(readFileSync(uninstallCatalogFile, 'utf8'));
 const shellCatalogFile = path.join(root, 'config/installer-shell-text.json');
 const shellCatalog = JSON.parse(readFileSync(shellCatalogFile, 'utf8'));
+const surveyCatalog = JSON.parse(
+  readFileSync(path.join(root, 'config/installer-survey-text.json'), 'utf8'),
+);
 const locales = JSON.parse(
   readFileSync(path.join(root, 'config/interface-locales.json'), 'utf8'),
 ).locales;
 const languages = locales.map(({ id }) => id);
+test('setup and desktop guides have no untranslated glossary markers', () => {
+  for (const id of languages) {
+    const guide = path.join(root, 'apps/desktop/guide-locales', id + '.json');
+    const texts = [catalog[id], surveyCatalog[id]];
+    // English and Russian guides are defined directly in the renderer.
+    if (!['en', 'ru'].includes(id)) texts.push(JSON.parse(readFileSync(guide, 'utf8')));
+    const marker = JSON.stringify(texts).match(/(?:ZXQP|ЗКСКП)\d{3}(?:QQXZ|ККСЗ)/iu);
+    assert.equal(marker?.[0], undefined, id);
+  }
+});
+
+test('all setup choices and their help are localized without English fallbacks', () => {
+  const keys = Object.keys(surveyCatalog.en).sort();
+  for (const id of languages) {
+    assert.deepEqual(Object.keys(surveyCatalog[id]).sort(), keys, id);
+    for (const [key, source] of Object.entries(surveyCatalog.en)) {
+      const translated = surveyCatalog[id][key];
+      assert.doesNotThrow(() => validateLocaleTranslation(source, translated, id), id + '/' + key);
+      if (id !== 'en') assert.notEqual(translated, source, id + '/' + key);
+    }
+  }
+});
 test('installer progress, native update and uninstall messages cover all languages', () => {
   const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort();
   for (const [name, supplemental] of [
@@ -70,6 +98,7 @@ test('all Capri languages have a complete offline installer catalog, ordered pag
     assert.equal(catalog[id].pages.length, 8);
     assert.equal(Object.keys(catalog[id].stages).length, 13);
     assert.ok(catalog[id].accept.includes('GPL-3.0'));
+    assert.ok(catalog[id].privacyPolicy.trim());
     assert.ok(catalog[id].voiceProfileMissing.includes('voice-profile.json'));
     assert.ok(catalog[id].ramLabel.includes('RAM'));
     assert.ok(catalog[id].vramLabel.includes('VRAM'));
@@ -120,9 +149,7 @@ test(
   'native setup, Capri and uninstall launchers read all embedded languages before launching scripts',
   { skip: process.platform !== 'win32' },
   () => {
-    const parent = path.join(root, '.runtime/installer-locale-unit');
-    mkdirSync(parent, { recursive: true });
-    const folder = mkdtempSync(path.join(parent, 'fixture-'));
+    const folder = scratch();
     const harness = path.join(folder, 'harness.cs'),
       executable = path.join(folder, 'harness.exe');
     const settings = path.join(folder, 'data/desktop');
@@ -176,7 +203,7 @@ return 0;}}`,
         .map((line) => JSON.parse(line));
       assert.equal(rows.length, languages.length);
       for (const row of rows) {
-        assert.equal(row.title, messages[row.id].title ?? 'Capri Setup');
+        assert.equal(row.title, messages[row.id].title ?? 'CapriCore Setup');
         assert.equal(row.error, messages[row.id][errorKey]);
       }
     }

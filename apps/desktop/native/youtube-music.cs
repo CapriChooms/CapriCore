@@ -217,7 +217,7 @@ static class YouTubeMusic
         return windows.Where(Browser).ToList();
     }
 
-    static List<Tab> VisibleTabs(IntPtr window, string search, Action onLimit = null)
+    static List<Tab> VisibleTabs(IntPtr window, Func<Uri, bool> matches, Action onLimit = null)
     {
         var tabs = new List<Tab>();
         if (!IsWindowVisible(window) || IsIconic(window)) return tabs;
@@ -232,7 +232,7 @@ static class YouTubeMusic
             var tabKey = windowKey + String.Join(",", document.GetRuntimeId());
             var tab = new Tab { Window = window, Root = root, Document = document, Binding = tabKey };
             tab.Url = CommittedUrl(tab, url);
-            if (tab.Url == null || search != null && !SearchUrl(tab.Url, search)) continue;
+            if (tab.Url == null || matches != null && !matches(tab.Url)) continue;
             tabs.Add(tab);
             if (tabs.Count > 1) break;
         }
@@ -246,13 +246,13 @@ static class YouTubeMusic
             error is ArgumentException || error is InvalidOperationException;
     }
 
-    static List<Tab> Tabs(string search, string binding, out bool incomplete)
+    static List<Tab> Tabs(Func<Uri, bool> matches, string binding, out bool incomplete)
     {
         var tabs = new List<Tab>();
         bool limited;
         foreach (var window in BrowserWindows(binding, false, out limited)) {
             try {
-                tabs.AddRange(VisibleTabs(window, search, () => limited = true));
+                tabs.AddRange(VisibleTabs(window, matches, () => limited = true));
             } catch (Exception error) {
                 if (!AutomationFailure(error)) throw;
                 limited = true;
@@ -716,14 +716,21 @@ static class YouTubeMusic
 
     static AutomationElement SearchField(Tab tab)
     {
-        var field = tab.Document.FindFirst(TreeScope.Descendants, new AndCondition(
+        var candidates = tab.Document.FindAll(TreeScope.Descendants, new AndCondition(
             new OrCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ComboBox)),
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "input"),
-            new PropertyCondition(AutomationElement.ClassNameProperty, "style-scope ytmusic-search-box")));
-        return field != null && !field.Current.IsOffscreen && !field.Current.IsPassword &&
-            field.Current.IsEnabled && Inside(field, tab.Document) ? field : null;
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "input")));
+        if (candidates.Count > 16) return null;
+        AutomationElement field = null;
+        foreach (AutomationElement candidate in candidates) {
+            var info = candidate.Current;
+            if (info.IsOffscreen || info.IsPassword || !info.IsEnabled ||
+                !Classes(candidate, "ytmusic-search-box") || !Inside(candidate, tab.Document)) continue;
+            if (field != null) return null;
+            field = candidate;
+        }
+        return field;
     }
 
     static string SubmitSearch(Tab tab, string query)
@@ -747,19 +754,22 @@ static class YouTubeMusic
             }
         }
         object pattern;
-        if (field == null || !field.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return "control_unavailable";
+        // A missing field may mean a sign-in or consent dialog is blocking the page.
+        if (field == null) return "control_unavailable";
+        if (!field.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return "search_input_unavailable";
         var previousWindow = GetForegroundWindow();
         bool keysSent = false, submitted = false;
         try {
             if (previousWindow != tab.Window) SetForegroundWindow(tab.Window);
-            if (!FocusControl(tab, field)) return "control_unavailable";
+            if (!FocusControl(tab, field)) return "search_input_unavailable";
             var value = (ValuePattern)pattern;
-            if (value.Current.IsReadOnly) return "control_unavailable";
+            if (value.Current.IsReadOnly) return "search_input_unavailable";
             value.SetValue(query);
             var timer = Stopwatch.StartNew();
             while (value.Current.Value != query && timer.ElapsedMilliseconds < 600) Thread.Sleep(35);
             if (!String.Equals(query, value.Current.Value, StringComparison.Ordinal) ||
-                !CanSendKeys(tab, field, 0x0D)) return "control_unverified";
+                !CanSendKeys(tab, field, 0x0D))
+                return "search_input_unavailable"; // Enter has not been sent; a browser fallback is safe.
             keysSent = true;
             if (!SendKeyPresses(0x0D, 1, 0)) return "control_unverified";
             timer.Restart();
@@ -776,14 +786,137 @@ static class YouTubeMusic
         }
     }
 
-    static object Search(string search, string binding, bool play, bool waitForSearch)
+    static string CollectionId(Uri url, bool album)
     {
+        if (url == null) return null;
+        if (url.AbsolutePath == "/playlist") {
+            var list = Parameter(url, "list");
+            if (list == null || !Regex.IsMatch(list, @"^[A-Za-z0-9_-]{2,180}$")) return null;
+            return list.StartsWith("OLAK5uy_", StringComparison.Ordinal) == album ? list : null;
+        }
+        if (!url.AbsolutePath.StartsWith("/browse/", StringComparison.Ordinal)) return null;
+        var browse = url.AbsolutePath.Substring(8);
+        if (!Regex.IsMatch(browse, @"^[A-Za-z0-9_-]{3,182}$")) return null;
+        if (album) return browse.StartsWith("MPRE", StringComparison.Ordinal) ? browse : null;
+        return browse.StartsWith("VL", StringComparison.Ordinal) ? browse.Substring(2) : null;
+    }
+
+    static string NormalTitle(string title)
+    {
+        return Regex.Replace((title ?? "").Normalize(NormalizationForm.FormKC).Trim(), @"\s+", " ");
+    }
+
+    // Only the named collection can be opened. A track, a radio mix or the first
+    // Play button elsewhere on the page is not evidence that the playlist exists.
+    static AutomationElement FindCollection(Tab tab, string title, bool album, out string id, out bool ambiguous)
+    {
+        id = null;
+        ambiguous = false;
+        AutomationElement match = null;
+        var links = tab.Document.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink));
+        foreach (AutomationElement link in links) {
+            if (!IgnoreCase.Equals(NormalTitle(link.Current.Name), title)) continue;
+            var candidate = CollectionId(ReadOnlyUrl(link), album);
+            if (candidate == null || !Inside(link, tab.Document)) continue;
+            if (id != null && id != candidate) { ambiguous = true; return null; }
+            id = candidate;
+            if (match == null || match.Current.IsOffscreen) match = link;
+        }
+        return match;
+    }
+
+    static bool InCollectionHeader(AutomationElement button, Tab tab)
+    {
+        for (var node = button; node != null; node = TreeWalker.RawViewWalker.GetParent(node)) {
+            if (node.Current.ControlType == ControlType.Document) break;
+            if (Classes(node, "ytmusic-responsive-header-renderer") ||
+                Classes(node, "ytmusic-detail-header-renderer") ||
+                Classes(node, "ytmusic-editable-playlist-detail-header-renderer"))
+                return Inside(button, tab.Document);
+        }
+        return false;
+    }
+
+    static object OpenCollection(Tab tab, string title, bool album, bool play)
+    {
+        var clock = Stopwatch.StartNew();
+        var expected = tab.Url;
+        string id = null;
+        title = NormalTitle(title);
+        do {
+            if (!Equals(CurrentUrl(tab), expected)) return Reply(false, "control_unverified");
+            bool ambiguous;
+            AutomationElement link;
+            try {
+                link = FindCollection(tab, title, album, out id, out ambiguous);
+            } catch (ElementNotAvailableException) {
+                Thread.Sleep(150);
+                id = null;
+                continue;
+            }
+            if (ambiguous) return Reply(false, "ambiguous_collection");
+            if (link != null) {
+                object pattern;
+                if (link.Current.IsOffscreen && link.TryGetCurrentPattern(ScrollItemPattern.Pattern, out pattern))
+                    ((ScrollItemPattern)pattern).ScrollIntoView();
+                if (CollectionId(ReadOnlyUrl(link), album) != id ||
+                    !IgnoreCase.Equals(NormalTitle(link.Current.Name), title) ||
+                    !Invoke(tab, link, expected)) return Reply(false, "control_unavailable");
+                break;
+            }
+            Thread.Sleep(180);
+        } while (clock.ElapsedMilliseconds < 5400);
+        if (id == null) return Reply(false, "collection_unavailable");
+
+        clock.Restart();
+        do {
+            Thread.Sleep(150);
+            var url = CurrentUrl(tab);
+            if (Equals(url, expected)) continue;
+            if (CollectionId(url, album) != id) return Reply(false, "control_unverified");
+            if (!play) return Reply(true, "opened", null, null, tab);
+            var buttons = tab.Document.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement button in buttons) {
+                var info = button.Current;
+                if (info.IsOffscreen || !info.IsEnabled) continue;
+                var label = NormalTitle(info.Name);
+                if (!PlayNames.Contains(label) && !PlayNames.Any(verb =>
+                    label.StartsWith(verb + " ", StringComparison.OrdinalIgnoreCase))) continue;
+                if (!InCollectionHeader(button, tab)) continue;
+                var previous = InspectPlayer(tab);
+                if (!Invoke(tab, button, url)) return Reply(false, "control_unavailable");
+                return Verify(tab, "playing", 6500, (now, current) => {
+                    var list = Parameter(now, "list");
+                    if (!album && list != null && list != id) return false;
+                    return NewResultIsPlaying(now, url, previous, current);
+                });
+            }
+        } while (clock.ElapsedMilliseconds < 4400);
+        return Reply(false, "control_unavailable");
+    }
+
+    static object Search(string search, string binding, bool play, bool waitForSearch, string collection)
+    {
+        bool album = collection == "album" || collection == "library_album";
+        bool library = collection == "library_album" || collection == "library_playlist";
+        string libraryPath = album ? "/library/albums" : "/library/playlists";
+        Func<Uri, bool> matches = url => library
+            ? url != null && url.AbsolutePath.TrimEnd('/') == libraryPath
+            : SearchUrl(url, search);
         Tab tab = null;
         bool handledPrompt = false, checkedSearchPrompt = false;
-        if (!waitForSearch) {
+        if (!waitForSearch && !library) {
             string status;
             tab = FindExisting(binding, true, out status);
-            if (tab == null) return Reply(false, status);
+            // Browser accessibility trees can be replaced while a page is loading.
+            // Recheck the same document before falling back. Never repeat a submitted command.
+            if (binding == null && tab == null && status == "control_unavailable") {
+                Thread.Sleep(150);
+                tab = FindExisting(binding, true, out status);
+            }
+            if (tab == null) return Reply(false, status == "control_unavailable" ? "tab_control_unavailable" : status);
             // A toast does not block the search. Leave the search field focused
             // until the query is submitted, then acknowledge any early warning.
             if (play) handledPrompt = ContinueWatching(tab, false);
@@ -794,15 +927,17 @@ static class YouTubeMusic
         do {
             if (tab == null) {
                 bool incomplete;
-                var tabs = Tabs(search, binding, out incomplete);
+                var tabs = Tabs(matches, binding, out incomplete);
                 if (binding != null) tabs.RemoveAll(candidate => candidate.Binding != binding);
-                tab = PreferVisible(tabs);
-                if (tab == null && tabs.Count > 0) return Reply(false, "ambiguous_tab");
+                if (tabs.Count > 1) return Reply(false, "ambiguous_tab");
+                if (tabs.Count == 1) tab = tabs[0];
+                else if (library && !waitForSearch) return Reply(false, "tab_not_found");
             }
             if (tab != null) {
                 var searchUrl = CurrentUrl(tab);
-                if (!SearchUrl(searchUrl, search)) return Reply(false, play ? "playback_unverified" : "control_unverified");
+                if (!matches(searchUrl)) return Reply(false, play ? "playback_unverified" : "control_unverified");
                 tab.Url = searchUrl;
+                if (collection != null) return OpenCollection(tab, search, album, play);
                 if (!play) return Reply(true, "search_opened", null, null, tab);
                 if (!handledPrompt && !checkedSearchPrompt) {
                     ContinueWatching(tab);
@@ -874,39 +1009,57 @@ static class YouTubeMusic
 
     static object Volume(Tab tab, Player player, Dictionary<string, object> command)
     {
+        var control = player.Volume;
+        if (control == null || !player.VolumePercent.HasValue) return Reply(false, "control_unavailable");
+        var controlState = control.Current;
         object pattern;
-        if (player.Volume == null || !player.VolumePercent.HasValue || !player.Volume.Current.IsKeyboardFocusable ||
-            !player.Volume.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) ||
-            !Inside(player.Volume, tab.Document) || !Equals(CurrentUrl(tab), tab.Url))
+        if (controlState.ControlType != ControlType.Slider || controlState.IsOffscreen || !controlState.IsEnabled ||
+            (controlState.AutomationId != "volume-slider" && controlState.AutomationId != "expand-volume-slider") ||
+            !Classes(control, "ytmusic-player-bar") ||
+            !control.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) ||
+            !Inside(control, tab.Document) || !Equals(CurrentUrl(tab), tab.Url))
             return Reply(false, "control_unavailable");
-        object amount;
-        double goal = command.TryGetValue("value", out amount)
-            ? Convert.ToDouble(amount) : player.VolumePercent.Value + Convert.ToDouble(command["delta"]);
-        goal = Math.Round(Math.Max(0, Math.Min(100, goal)));
         var range = (RangeValuePattern)pattern;
         var state = range.Current;
         if (state.Minimum != 0 || state.Maximum != 100) return Reply(false, "control_unavailable");
-        if (Math.Abs(player.VolumePercent.Value - goal) < 0.5) return Reply(true, "volume_set", player, null, tab);
+        object amount;
+        double goal = command.TryGetValue("value", out amount)
+            ? Convert.ToDouble(amount) : state.Value + Convert.ToDouble(command["delta"]);
+        goal = Math.Round(Math.Max(0, Math.Min(100, goal)));
+        if (Math.Abs(state.Value - goal) < 0.5) {
+            player.VolumePercent = state.Value;
+            return Reply(true, "volume_set", player, null, tab);
+        }
+        Func<Uri, Player, bool> reached = (url, current) => Equals(url, tab.Url) && current.Volume != null &&
+            Automation.Compare(control, current.Volume) && current.VolumePercent.HasValue &&
+            Math.Abs(current.VolumePercent.Value - goal) < 0.5;
+
+        // A writable range targets this control directly without inferring which
+        // element the browser's global keyboard-focus provider reports.
+        if (!state.IsReadOnly) {
+            if (!Equals(CurrentUrl(tab), tab.Url) || !Inside(control, tab.Document))
+                return Reply(false, "control_unavailable");
+            range.SetValue(goal);
+            return Verify(tab, "volume_set", 2100, reached);
+        }
 
         var previousWindow = GetForegroundWindow();
         AutomationElement previousFocus = null;
         try {
             if (previousWindow != tab.Window) SetForegroundWindow(tab.Window);
             previousFocus = AutomationElement.FocusedElement;
-            if (!FocusControl(tab, player.Volume)) return Reply(false, "control_unavailable");
-            // The custom slider exposes its value via UIA, but Up/Down are
-            // needed to change it in one-percent increments.
+            if (!FocusControl(tab, control)) return Reply(false, "control_unavailable");
+            // Read-only ranges can still implement the usual one-percent Up/Down keys.
             int steps = (int)Math.Round(goal - range.Current.Value);
             ushort key = steps > 0 ? (ushort)0x26 : (ushort)0x28;
-            if (Math.Abs(steps) > 100 || !CanSendKeys(tab, player.Volume, key)) return Reply(false, "control_unavailable");
+            if (Math.Abs(steps) > 100 || !CanSendKeys(tab, control, key)) return Reply(false, "control_unavailable");
             if (steps != 0 && !SendKeyPresses(key, Math.Abs(steps), 1)) return Reply(false, "control_unverified");
-            return Verify(tab, "volume_set", 2100, (url, current) => Equals(url, tab.Url) &&
-                current.VolumePercent.HasValue && Math.Abs(current.VolumePercent.Value - goal) < 0.5);
+            return Verify(tab, "volume_set", 2100, reached);
         }
         finally {
             try {
                 if (GetForegroundWindow() == tab.Window && previousFocus != null &&
-                    Equals(CurrentUrl(tab), tab.Url) && Automation.Compare(player.Volume, AutomationElement.FocusedElement)) {
+                    Equals(CurrentUrl(tab), tab.Url) && Automation.Compare(control, AutomationElement.FocusedElement)) {
                     if (previousFocus.Current.IsKeyboardFocusable && Inside(previousFocus, tab.Document)) previousFocus.SetFocus();
                     if (previousWindow != tab.Window && IsWindowVisible(previousWindow) && GetForegroundWindow() == tab.Window)
                         SetForegroundWindow(previousWindow);
@@ -959,8 +1112,12 @@ static class YouTubeMusic
         object binding, waitForSearch;
         command.TryGetValue("binding", out binding);
         command.TryGetValue("waitForSearch", out waitForSearch);
-        if (action == "play" || action == "search")
-            return Search(Convert.ToString(command["query"]), binding as string, action == "play", Equals(waitForSearch, true));
+        if (action == "play" || action == "search") {
+            object collection;
+            command.TryGetValue("collection", out collection);
+            return Search(Convert.ToString(command["query"]), binding as string, action == "play",
+                Equals(waitForSearch, true), collection as string);
+        }
         string status;
         var tab = FindExisting(binding as string, action != "status", out status);
         if (tab == null) return Reply(false, status);

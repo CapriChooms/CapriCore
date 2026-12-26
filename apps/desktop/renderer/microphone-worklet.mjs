@@ -11,7 +11,8 @@ export class PCMFramer {
     this.emit = emit;
   }
   accept(channel) {
-    for (const sample of channel) {
+    for (let frame = 0; frame < channel.length; frame++) {
+      const sample = channel[frame];
       let available = 1;
       const value = Number.isFinite(sample) ? Math.max(-1, Math.min(1, sample)) : 0;
       while (available > 1e-8) {
@@ -31,7 +32,7 @@ export class PCMFramer {
             this.pending = new Float32Array(this.length);
             this.index = 0;
             this.energy = 0;
-            this.emit({ pcm: pcm.buffer, rms });
+            this.emit({ pcm: pcm.buffer, rms }, frame + 1 - available);
           }
         }
       }

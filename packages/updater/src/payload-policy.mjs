@@ -21,6 +21,8 @@ const rootFiles = new Set([
   'package-lock.json',
   'pyproject.toml',
   'README.md',
+  'LINUX-PREVIEW.md',
+  'start-capri.sh',
   'ROADMAP.md',
   'LICENSE',
   'CONTRIBUTING.md',
@@ -36,7 +38,7 @@ const rootFiles = new Set([
   '.prettierrc.json',
 ]);
 const privatePath =
-  /(?:^|\/)(?:node_modules|\.runtime|\.git|\.venv|__pycache__)(?:\/|$)|^(?:data|logs|vendor|archive|release)(?:\/|$)|^docs\/audit\/(?!npm-sbom\.cdx\.json$)|^(?:apps|packages|integrations)\/[^/]+\/(?:dist|build)(?:\/|$)|\.local\.(?:json|ps1)$|\.pyc$|(?:^|\/)\.env(?:\.|$)/i;
+  /(?:^|\/)(?:node_modules|\.runtime|\.git|\.venv|__pycache__)(?:\/|$)|^(?:Characters|data|logs|vendor|archive|release)(?:\/|$)|^docs\/audit\/(?!npm-sbom\.cdx\.json$)|^(?:apps|packages|integrations)\/[^/]+\/(?:dist|build)(?:\/|$)|\.local\.(?:json|ps1)$|\.pyc$|(?:^|\/)\.env(?:\.|$)/i;
 const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])[ ]*(?:\.|$)/iu;
 
 export function installerRequired(reason = 'payload_format') {
@@ -72,6 +74,10 @@ export function updateSourcePath(name, { compatibleOnly = true } = {}) {
   if (parts.length > 1 && sourceDirectories.has(parts[0])) return name;
   if (/^assets\/(?:default|fonts)\/.+/u.test(name)) return name;
   if (/^assets\/capri\/.+\.(?:png|json)$/iu.test(name)) return name;
+  if (
+    /^native\/desktop-teleport\/(?:Cargo\.(?:lock|toml)|(?:src|tests)\/[a-z\d_-]+\.rs)$/u.test(name)
+  )
+    return name;
   // Future layouts can be installed by an independently verified full wizard.
   // They are never executed as a validator by the installed updater.
   if (compatibleOnly) throw installerRequired('unsupported_source_path');

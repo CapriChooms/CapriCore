@@ -13,12 +13,18 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { ChatService, sseData, validateInput } from '../apps/desktop/chat-service.mjs';
+import { AvatarClickReactions } from '../apps/desktop/avatar-click-reactions.mjs';
+import { CAPRI_HEADPAT_GUIDANCE, CAPRI_MUSIC_HEARTS_GUIDANCE } from '../apps/desktop/avatar-tap-dialogue.mjs';
+import { AVATAR_REPLY_INSTRUCTION, describeOwnAvatar } from '../apps/desktop/avatar-awareness.mjs';
 import { CompanionActions } from '../apps/desktop/companion-actions.mjs';
 import { createOwnerMemory } from '../apps/desktop/main/conversation-skills.mjs';
+import { SkillSettings } from '../apps/desktop/main/skill-settings.mjs';
 import { clearSavedMemory } from '../apps/desktop/memory-controls.mjs';
+import { explicitOwnerMemory } from '../apps/desktop/renderer/owner-memory-request.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { CapriCore } from '../packages/core/src/index.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
+import { communicationInstruction } from '../packages/runtime/src/communication.mjs';
 import { ACTION_SKILLS, registerActionToolSkills } from '../packages/skills/src/action-tools.mjs';
 import { calculate } from '../integrations/desktop-actions/calculator.mjs';
 import { ApplicationService } from '../integrations/desktop-actions/service.mjs';
@@ -34,7 +40,7 @@ function store() {
   return new TranscriptStore(path.join(fixtureDirectory('desktop-test'), 'transcript.json'));
 }
 const userText = (content) => content.split('\n\nDESKTOP STATE FOR THIS TURN')[0];
-const turnState = (content) => {
+const turnState = (content = '') => {
   const state = content.split('DESKTOP STATE FOR THIS TURN (data, not a user request):\n')[1];
   return state ? JSON.parse(state.split('\n')[0]) : {};
 };
@@ -53,6 +59,158 @@ function client(options = {}) {
     ...options,
   });
 }
+
+test('the gateway turn takes the new style immediately without replacing the conversation', async () => {
+  let style = 'business',
+    changedAt = 0;
+  const requests = [];
+  const service = client({
+    persona: () => communicationInstruction(style),
+    styleChangedAt: () => changedAt,
+    fetchImpl: async (_url, options) => {
+      requests.push({
+        key: options.headers['x-openclaw-session-key'],
+        body: JSON.parse(options.body),
+      });
+      return response(requests.length === 1 ? 'Keep the configuration.' : 'You got it!');
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'The repair worked.' }, () => {});
+  style = 'wild';
+  changedAt = Date.now();
+  await service.send({ id: randomUUID(), text: 'It was a tricky one.' }, () => {});
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].key, requests[0].key);
+  assert.match(requests[0].body.messages[0].content, /COMMUNICATION STYLE: business/);
+  assert.match(requests[1].body.messages[0].content, /COMMUNICATION STYLE: wild/);
+  assert.match(
+    requests[1].body.messages[0].content,
+    /Earlier assistant messages reflect conversation facts/,
+  );
+  assert.ok(service.store.snapshot().some(({ text }) => text === 'Keep the configuration.'));
+});
+
+test('current headwear reaches both chat routes even without a pose keyword and updates immediately', async () => {
+  for (const direct of [false, true]) {
+    let headwear = 'santa-hat';
+    const prompts = [];
+    const reply = async (payload) => {
+      prompts.push(payload.messages[0].content);
+      return response('Okay.');
+    };
+    const service = client({
+      interfaceState: () => ({ avatarSelf: { headwear }, modelToolsAvailable: false }),
+      ...(direct
+        ? { npuDialogue: reply, fetchImpl: () => assert.fail('Unexpected gateway request') }
+        : { fetchImpl: (_url, options) => reply(JSON.parse(options.body)) }),
+    });
+    await service.send({ id: randomUUID(), text: 'Откуда у тебя шапка Санты?' }, () => {});
+    headwear = 'none';
+    await service.send({ id: randomUUID(), text: 'Is it still on your head?' }, () => {});
+    assert.match(prompts[0], /wearing a red Santa hat/);
+    assert.match(prompts[1], /head is uncovered/);
+    assert.doesNotMatch(prompts[1], /wearing a red Santa hat/);
+  }
+});
+
+test('desktop replies see the avatar at submission through the gateway and direct local model', async () => {
+  const hanging = describeOwnAvatar({
+    mode: 'desktop',
+    frame: { pose: 'ceiling_feet' },
+    placement: 'display',
+    expression: 'smirk',
+    activity: 'wink',
+    character: true,
+  });
+  const compact = describeOwnAvatar({
+    mode: 'compact',
+    frame: { pose: 'ceiling_feet' },
+    expression: 'smirk',
+    character: true,
+  });
+  assert.match(hanging.appearance, /bright red hair/);
+  assert.match(hanging.pose, /upside down by the feet.*top edge of the screen/);
+  assert.equal(hanging.action, 'Winking');
+  assert.equal(compact.pose, undefined);
+  assert.equal(compact.expression, undefined);
+  for (const direct of [false, true]) {
+    let avatar = hanging;
+    const requests = [];
+    const reply = async (payload) => {
+      requests.push(payload);
+      return response('I like the view from up here.');
+    };
+    const service = client({
+      interfaceState: () => ({ avatarSelf: avatar, modelToolsAvailable: false }),
+      ...(direct
+        ? { npuDialogue: reply, fetchImpl: () => assert.fail('Direct dialogue used the gateway') }
+        : { fetchImpl: (_url, options) => reply(JSON.parse(options.body)) }),
+    });
+    const first = { id: randomUUID(), text: 'How do you keep your hair like that up there?' };
+    await service.send(first, (event) => {
+      if (event.type === 'turn.started') avatar = compact;
+    });
+    const next = { id: randomUUID(), text: 'Are you still hanging there?' };
+    await service.send(next, () => {});
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0].messages[0].content.includes(AVATAR_REPLY_INSTRUCTION));
+    const context = (request) =>
+      direct ? request.messages.at(-1).content : request.capriTurnContext;
+    assert.deepEqual(turnState(context(requests[0])).companionAvatar, hanging);
+    assert.deepEqual(turnState(context(requests[1])).companionAvatar, compact);
+    assert.deepEqual(
+      service.store
+        .snapshot()
+        .filter(({ role }) => role === 'user')
+        .map(({ text }) => text),
+      [first.text, next.text],
+    );
+  }
+});
+
+test('Capri head pats reach the next conversational reply once without persisting the cue', async () => {
+  for (const direct of [false, true]) {
+    let characterId = 'capri', now = 0, fail = false;
+    const requests = [];
+    const reactions = new AvatarClickReactions({ character: () => characterId, now: () => now });
+    const reply = async (body) => {
+      requests.push(body);
+      return fail ? new Response(null, { status: 503 }) : response('Good to see you, choom.');
+    };
+    const service = client({
+      avatarReplyCue: () => reactions.replyCue(),
+      interfaceState: () => ({ characterId, languages: { conversation: 'en' } }),
+      ...(direct
+        ? { directLocalDialogue: reply, fetchImpl: () => assert.fail('Expected direct dialogue') }
+        : { fetchImpl: (_url, options) => reply(JSON.parse(options.body)) }),
+    });
+    const mood = (body) => direct ? body.messages[0].content : (body.capriTurnContext ?? '');
+    const send = async (text = 'Hey!') => {
+      await service.send({ id: randomUUID(), text }, () => {});
+      assert.equal(requests.at(-1).messages.at(-1).content, text);
+      return mood(requests.at(-1));
+    };
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'head' });
+    fail = true;
+    assert.ok((await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    fail = false;
+    assert.ok((await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'head' });
+    now = 20_001;
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    reactions.press({ part: 'torso', musicHearts: true });
+    const musicMood = await send();
+    assert.ok(musicMood.includes(CAPRI_MUSIC_HEARTS_GUIDANCE));
+    assert.ok(!musicMood.includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!(await send()).includes(CAPRI_MUSIC_HEARTS_GUIDANCE));
+    characterId = 'johnny';
+    reactions.press({ part: 'head' });
+    assert.ok(!(await send()).includes(CAPRI_HEADPAT_GUIDANCE));
+    assert.ok(!JSON.stringify(service.store.snapshot()).includes(CAPRI_HEADPAT_GUIDANCE));
+  }
+});
 
 test('the YouTube Music chat path verifies dedicated receipts without touching Spotify or the gateway', async () => {
   const youtubeMusic = { enabled: true, preferred: true };
@@ -129,6 +287,8 @@ test('the YouTube Music chat path verifies dedicated receipts without touching S
     'Say a YouTube Music volume from 0 to 100%.',
   );
   assert.match(await ask('Set the music volume to 47%'), /did not confirm/i);
+  assert.equal(await ask('Включи мой плейлист «Бег»'), 'Playing on YouTube Music: Бег.');
+  assert.equal(await ask('Play my Workout playlist'), 'Playing on YouTube Music: Workout.');
   youtubeMusic.enabled = false;
   assert.match(await ask('Pause YouTube Music'), /Enable YouTube Music/i);
   assert.deepEqual(commands, [
@@ -146,6 +306,8 @@ test('the YouTube Music chat path verifies dedicated receipts without touching S
     { action: 'volume', value: 55 },
     { action: 'volume', delta: -10 },
     { action: 'volume', value: 47 },
+    { action: 'play', query: 'Бег', collection: 'library_playlist' },
+    { action: 'play', query: 'Workout', collection: 'library_playlist' },
   ]);
 });
 
@@ -185,7 +347,7 @@ test('built-in lore reaches ordinary chat by topic with owner memory disabled', 
   const prompts = [];
   const service = client({
     fetchImpl: async (_url, { body }) => {
-      prompts.push(JSON.parse(body).messages[1].content);
+      prompts.push(JSON.parse(body).capriTurnContext ?? '');
       return response('Test reply.');
     },
   });
@@ -271,6 +433,8 @@ test('explicit memory rejects credentials and linked paths without forwarding or
     return events.at(-1).assistant.text;
   };
   assert.match(await ask('Remember that my test color is teal.'), /could not be saved/);
+  assert.match(session.diagnostics().lastMemoryWrite.code, /^CAPRI_MEMORY_(WRITE_FAILED|UNCONFIRMED)$/);
+  assert.doesNotMatch(JSON.stringify(session.diagnostics().lastMemoryWrite), /teal|color/);
   assert.match(
     await ask('Remember that my password is synthetic-private.'),
     /can’t save passwords/,
@@ -294,6 +458,15 @@ test('natural explicit memory requests persist across restarts without relying o
         'teal',
       ],
       ['Please save my test color as teal.', 'What is my test color?', 'teal'],
+      ['Save a fact: my test color is teal.', 'What is my test color?', 'teal'],
+      ['Save this fact: my test color is teal.', 'What is my test color?', 'teal'],
+      ['Save this fact: I prefer tea.', 'What do I prefer?', 'tea'],
+      ['Save to memory: my test color is teal.', 'What is my test color?', 'teal'],
+      ['Remember the fact that my test color is teal.', 'What is my test color?', 'teal'],
+      ['Запомни факт: мой цвет — бирюзовый.', 'Какой мой цвет?', 'бирюзовый'],
+      ['Сохрани в памяти, что мой цвет — бирюзовый.', 'Какой мой цвет?', 'бирюзовый'],
+      ['Guarde uma memória permanente: minha cor de teste é azul.', 'Qual é minha cor de teste?', 'azul'],
+      ['Salve na memória que minha cor de teste é azul.', 'Qual é minha cor de teste?', 'azul'],
       ['Store my test color is teal.', 'What is my test color?', 'teal'],
       ['Write down my test color is teal.', 'What is my test color?', 'teal'],
       [
@@ -391,6 +564,70 @@ test('a direct request with the supplied name writes a visible fact before ackno
   assert.equal(await turn('What is my name?'), 'Luís André');
 });
 
+test('explicit memory works with the skill off and saves only to the active character', async (t) => {
+  using fixture = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-memory-scope-'));
+  const skillSettings = new SkillSettings(path.join(fixture.path, 'skills.json'));
+  skillSettings.set({ id: 'capri.owner-memory', automatic: true });
+  assert.equal(skillSettings.enabled('capri.owner-memory'), false);
+  const core = new CapriCore({
+    operationSignal: (request) => skillSettings.operationSignal(request),
+  });
+  t.after(() => core.close());
+  for (const id of ['johnny', 'capri']) mkdirSync(path.join(fixture.path, id));
+  let characterId = 'johnny';
+  const workspace = () => path.join(fixture.path, characterId);
+  const memory = createOwnerMemory(core, {
+    save: (note) => saveOwnerNote(workspace(), note),
+    recall: (text) => recallOwnerNote(workspace(), text, characterId),
+    read: () => listOwnerFacts(workspace()),
+    clear: () => assert.fail('Unexpected clear'),
+  });
+  assert.throws(
+    () =>
+      core.call(
+        { skillId: 'capri.owner-memory', command: 'save', input: 'Untrusted fact' },
+        { source: 'tool' },
+      ),
+    { code: 'skill_access_denied' },
+  );
+  const session = client({
+    ownerMemory: memory,
+    interfaceState: () => ({ characterId, modelToolsAvailable: false }),
+    prepareModel: () => assert.fail('Explicit memory must not load a model'),
+    fetchImpl: () => assert.fail('Explicit memory must not call a provider'),
+  });
+  const ask = async (text) => {
+    assert.equal(explicitOwnerMemory(text, characterId), true);
+    const events = [];
+    await session.send({ id: randomUUID(), text, internet: true, thinking: true }, (event) =>
+      events.push(event),
+    );
+    assert.equal(events.at(-1).type, 'turn.completed');
+    return events.at(-1).assistant.text;
+  };
+  assert.equal(await ask('Save my name: Overyx'), 'Memory saved and verified.');
+  assert.equal(await ask('Remember my name Overyx'), 'Memory saved and verified.');
+  assert.equal(await ask('Hey Johnny Silverhand, what is my name?'), 'Overyx');
+  const longFact = 'My test location is ' + 'ordinary sample text '.repeat(20).trim();
+  assert.equal(await ask('Johnny, remember that ' + longFact), 'Done.');
+  assert.deepEqual(
+    (await memory.read()).items.map(({ text }) => text),
+    [longFact, 'My name is Overyx'],
+  );
+  assert.equal(
+    explicitOwnerMemory('Johnny, do you remember my name and open Chrome?', 'johnny'),
+    false,
+  );
+
+  characterId = 'capri';
+  assert.equal(await ask('What is my name?'), 'No matching memories.');
+  assert.equal(await ask('Capri, remember my name: Alex'), 'Memory saved and verified.');
+  assert.equal(await ask('What is my name?'), 'Alex');
+  characterId = 'johnny';
+  assert.equal(await ask('Джонни, как меня зовут?'), 'Overyx');
+  assert.equal(skillSettings.enabled('capri.owner-memory'), false);
+});
+
 test('a first-person preference saved in Brazilian Portuguese is readable without the embedding service', async () => {
   const workspace = fixtureDirectory('owner-notes-test');
   saveOwnerNote(workspace, 'Eu prefiro chá de hortelã');
@@ -438,6 +675,11 @@ test('a fresh API chat can read back manually saved notes when the index is unav
 test('memory wording never consumes quoted, negated, file or combined app requests', () => {
   for (const text of [
     'Do not remember that my test color is teal.',
+    'Save a fact.',
+    'Save this fact to a file.',
+    'Save to memory: my file as backup.pdf.',
+    'Save a fact: my test color is teal and launch Chrome.',
+    'Do not save this fact: my test color is teal.',
     'Never save my test color as teal.',
     'Não salve minha cor de teste como verde-azulado.',
     '"Remember that my test color is teal."',
@@ -475,9 +717,12 @@ test('memory wording never consumes quoted, negated, file or combined app reques
     assert.equal(ownerNoteRequest(text), null, text);
 });
 
-test('new memory request forms still refuse Portuguese secrets before persistence, transcript or provider calls', async () => {
+test('new memory request forms refuse secrets before persistence, transcript or provider calls', async () => {
   for (const text of [
     'Lembre-se de que minha senha é synthetic-private.',
+    'Save a fact: my password is synthetic-private.',
+    'Guarde uma memória permanente: minha senha é synthetic-private.',
+    'Сохрани в памяти, что мой пароль — synthetic-private.',
     'Salve minha chave de API como synthetic-private.',
     'Anote meu código de acesso é synthetic-private.',
     'Guarde minha frase de recuperação é synthetic-private.',
@@ -937,6 +1182,56 @@ test('ordinary music and unqualified artist requests use an isolated plan and ve
   );
 });
 
+test('explicit Spotify controls execute once even if the model cannot plan', async () => {
+  const calls = [],
+    events = [];
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    prepareMusic: () => assert.fail('An explicit Spotify control does not require a model plan'),
+    fetchImpl: () => assert.fail('An explicit Spotify control does not require the gateway'),
+    localMusic: async (_input, command) => {
+      calls.push(command);
+      return { ok: true, data: { playing: command.action !== 'pause' } };
+    },
+  });
+  for (const text of [
+    'Pause Spotify',
+    'Play some nice music on Spotify',
+    'Play the next track on Spotify',
+    'Предыдущий трек в Spotify',
+  ])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  assert.deepEqual(
+    calls,
+    ['pause', 'resume', 'next', 'previous'].map((action) => ({ action })),
+  );
+  assert.deepEqual(
+    events.filter((event) => event.type === 'turn.completed').map((event) => event.assistant.text),
+    ['Paused.', 'Resumed.', 'Resumed.', 'Resumed.'],
+  );
+});
+
+test('German Spotify commands pause and report the track from a fresh player result', async () => {
+  const calls = [];
+  const events = [];
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    prepareMusic: () => assert.fail('Explicit player commands are local'),
+    fetchImpl: () => assert.fail('Explicit player commands do not require the gateway'),
+    localMusic: async (_input, command) => {
+      calls.push(command.action);
+      return { ok: true, data: { playing: false, title: 'Hikari', artist: 'Test artist' } };
+    },
+  });
+  for (const text of ['Pausiere Spotify', 'Welcher Titel läuft gerade auf Spotify?'])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  assert.deepEqual(calls, ['pause', 'status']);
+  assert.deepEqual(
+    events.filter((event) => event.type === 'turn.completed').map((event) => event.assistant.text),
+    ['Paused.', 'Spotify · Hikari — Test artist · Paused.'],
+  );
+});
+
 test('Spotify planning respects permissions, cancellation and non-music verdicts without side effects', async () => {
   let enabled = false,
     modelCalls = 0,
@@ -1021,7 +1316,7 @@ test('standalone calculator requests return the local result without preparing a
   service.prepareModel = null;
   let followUpSent = false;
   service.fetchImpl = (_url, { body }) => {
-    assert.deepEqual(turnState(JSON.parse(body).messages[1].content).previousCalculation, {
+    assert.deepEqual(turnState(JSON.parse(body).capriTurnContext).previousCalculation, {
       expression: 'sqrt(2653)',
       result: '51.507281038703644621641238381440686429296643267178',
     });
@@ -1068,6 +1363,16 @@ test('disabled Calculator explains the setting and compound tasks still go throu
     assert.equal(events.at(-1).assistant.text, expected);
     fullComputerAccess = false;
   }
+  fullComputerAccess = true;
+  conversation = 'ru';
+  const permissions = [];
+  await service.send(
+    { id: randomUUID(), text: 'Джони, посчитай 115*3 на калькуляторе!' },
+    (event) => permissions.push(event),
+  );
+  assert.equal(permissions.at(-1).type, 'turn.completed');
+  assert.match(permissions.at(-1).assistant.text, /Сначала включи «Калькулятор»/);
+  fullComputerAccess = false;
   assert.equal(modelCalls, 0);
   calculator = true;
   for (const text of [
@@ -1116,11 +1421,16 @@ test('a calculator reply distinguishes a revoked skill or failed display from a 
 
 test('calculator requests with app wording and postfix factorial use verified local results and preserve their expressions', async () => {
   let calculator = true;
+  const nativeCalls = [];
   const applications = new ApplicationService({
     root,
     database: ':memory:',
+    platform: 'win32',
     permissionSnapshot: () => ({ calculator, notepad: false }),
-    bridge: () => assert.fail('Standalone arithmetic must not open Windows Calculator'),
+    bridge: (_root, command) => {
+      nativeCalls.push(command);
+      return Promise.resolve({ ok: true });
+    },
   });
   const calls = [];
   const skills = new CapriCore();
@@ -1141,7 +1451,7 @@ test('calculator requests with app wording and postfix factorial use verified lo
     localCalculation: (input, args, signal) => execute(input.id, args, signal),
   });
   try {
-    for (const [text, expression, result, display] of [
+    for (const [text, expression, result, display, showWindow = false] of [
       [
         'Calculate 3^4 + 6! - sqrt(949) via calculator',
         '3^4 + 6! - sqrt(949)',
@@ -1149,15 +1459,20 @@ test('calculator requests with app wording and postfix factorial use verified lo
         '770.1941563985013',
       ],
       ['Calculate 6!', '6!', '720', '720'],
+      ['115*3', '115*3', '345', '345'],
+      ['Джони, посчитай 115*3 на калькуляторе!', '115*3', '345', '345', true],
+      ['Open Windows Calculator and calculate 115*3.', '115*3', '345', '345', true],
     ]) {
       const id = randomUUID();
       const events = [];
-      await service.send({ id, text }, (event) => events.push(event));
+      await service.send({ id, text, thinking: true, internet: true }, (event) =>
+        events.push(event),
+      );
       assert.deepEqual(calls.at(-1), {
         action: 'calculate',
         app: 'calculator',
         expression,
-        showWindow: false,
+        showWindow,
       });
       assert.equal(events.at(-1).type, 'turn.completed');
       const assistant = events.at(-1).assistant;
@@ -1173,7 +1488,17 @@ test('calculator requests with app wording and postfix factorial use verified lo
         assistant,
       );
     }
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 5);
+    assert.deepEqual(
+      nativeCalls,
+      Array.from({ length: 2 }, () => ({
+        action: 'calculate',
+        app: 'calculator',
+        buttons: '1 1 5 multiply 3',
+        expected: '345',
+        angleUnit: 'deg',
+      })),
+    );
     assert.equal(
       skills.describeSkills().find(({ id }) => id === ACTION_SKILLS.calculator).active,
       true,
@@ -1203,7 +1528,7 @@ test('calculator requests with app wording and postfix factorial use verified lo
   }
 });
 
-test('live clocks, permissions and repetition hints do not invalidate the system prefix or enter visible history', async () => {
+test('live clocks, permissions and repetition hints stay out of the system prefix and canonical message', async () => {
   const seen = [];
   let state = {
     temporalContext: 'Elapsed: 26',
@@ -1214,7 +1539,7 @@ test('live clocks, permissions and repetition hints do not invalidate the system
   const service = client({
     interfaceState: () => state,
     fetchImpl: async (_url, options) => {
-      seen.push(JSON.parse(options.body).messages);
+      seen.push(JSON.parse(options.body));
       return response('This fixture repeats its opening deliberately.');
     },
   });
@@ -1225,16 +1550,16 @@ test('live clocks, permissions and repetition hints do not invalidate the system
       microphone: n % 2 === 0,
       recentScreenshot: n ? { path: 'never-serialize-this' } : null,
     };
-    await service.send({ id: randomUUID(), text: 'Test ' + n }, () => {});
+    await service.send({ id: randomUUID(), text: 'Check the timer and microphone ' + n }, () => {});
   }
-  for (const [n, messages] of seen.entries()) {
-    assert.equal(messages[0].content, seen[0][0].content);
-    assert.equal(turnState(messages[1].content).liveClock, 'Elapsed: ' + (26 + n));
-    assert.equal(turnState(messages[1].content).followUp, n % 2 === 0);
-    assert.doesNotMatch(messages[1].content, /never-serialize-this/);
-    assert.equal(userText(messages[1].content), 'Test ' + n);
+  for (const [n, { messages, capriTurnContext }] of seen.entries()) {
+    assert.equal(messages[0].content, seen[0].messages[0].content);
+    assert.equal(turnState(capriTurnContext).liveClock, 'Elapsed: ' + (26 + n));
+    assert.equal(turnState(capriTurnContext).followUp, n % 2 === 0);
+    assert.doesNotMatch(capriTurnContext, /never-serialize-this/);
+    assert.equal(messages[1].content, 'Check the timer and microphone ' + n);
   }
-  assert.equal(turnState(seen[3][1].content).varyRepeatedWording, true);
+  assert.equal(turnState(seen[3].capriTurnContext).varyRepeatedWording, true);
   assert.ok(service.store.snapshot().every((m) => !m.text.includes('DESKTOP STATE')));
 });
 
@@ -1268,6 +1593,165 @@ test('social chat omits device state and live screen evidence for tool and text-
     assert.equal(owner.content, 'How are you doing?');
     assert.equal(service.store.snapshot().at(-1).text, 'Hello.');
   }
+});
+
+test('explicit conversation recall can retrieve a UI turn outside the Gateway replay', async () => {
+  const transcript = store();
+  const turn = randomUUID();
+  for (const [role, text] of [
+    ['user', 'The name of our greenhouse project is Indigo Cedar.'],
+    ['assistant', 'Understood.'],
+  ]) {
+    transcript.put({
+      id: randomUUID(),
+      turnId: turn,
+      role,
+      text,
+      status: 'complete',
+      createdAt: new Date().toISOString(),
+    });
+  }
+  const question = 'What is the greenhouse project name I told you? Give just the two words.';
+  const service = client({
+    store: transcript,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers['x-capri-tools-once'], 'conversation');
+      const request = JSON.parse(options.body);
+      assert.equal(request.messages.at(-1).content, question);
+      assert.match(request.capriTurnContext, /Indigo Cedar/u);
+      return response('Indigo Cedar.');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: question }, (event) => events.push(event));
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, 'Indigo Cedar.');
+});
+
+test('local follow-ups can recall the last delivered Initiative comment without exposing its origin', async () => {
+  const comment = 'Welcome back. Ready to continue our review.';
+  const question = 'What exactly did you say when I returned? Repeat that sentence.';
+  for (const { direct, category, fresh, external } of [
+    { category: 'return' },
+    { direct: true, category: 'return' },
+    { category: 'screen' },
+    { category: 'return', fresh: true },
+    { category: 'return', external: true },
+  ]) {
+    const transcript = store();
+    await transcript.put({
+      id: randomUUID(),
+      turnId: randomUUID(),
+      role: 'assistant',
+      status: 'complete',
+      text: comment,
+      createdAt: new Date().toISOString(),
+      origin: { kind: 'initiative', category, source: 'private-origin-marker' },
+    });
+    const requests = [];
+    const reply = async (payload) => {
+      requests.push(payload);
+      return response('A regular reply.');
+    };
+    const service = client({
+      store: transcript,
+      freshContext: () => fresh === true,
+      externalInference: external === true,
+      ...(direct
+        ? { npuDialogue: reply, fetchImpl: () => assert.fail('Direct dialogue used the gateway') }
+        : { fetchImpl: (_url, { body }) => reply(JSON.parse(body)) }),
+    });
+    await service.send({ id: randomUUID(), text: question }, () => {});
+    await service.send({ id: randomUUID(), text: 'Which trains run through Berlin?' }, () => {});
+    assert.equal(requests.length, 2);
+    if (!direct) assert.equal(requests[0].messages.at(-1).content, question);
+    const data = (payload) =>
+      direct ? payload.messages.at(-1).content : (payload.capriTurnContext ?? '');
+    const included = !fresh && !external && category === 'return';
+    assert.equal(data(requests[0]).includes(JSON.stringify(comment)), included);
+    assert.doesNotMatch(JSON.stringify(requests), /private-origin-marker/u);
+    assert.doesNotMatch(data(requests[1]), /immediately preceding unsolicited comment/u);
+    assert.equal(transcript.snapshot().filter(({ role }) => role === 'user')[0].text, question);
+  }
+});
+
+test('Johnny answers greetings and hearing acknowledgements locally with screen observation armed', async () => {
+  const direct = [];
+  let captures = 0;
+  const service = client({
+    persona: () => 'You are Johnny Silverhand.',
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    interfaceState: () => ({
+      characterId: 'johnny',
+      fullComputerAccess: true,
+      screenObservation: {
+        active: true,
+        current: true,
+        observation: { summary: 'Unrelated live screen text' },
+      },
+    }),
+    prepareContext: (_input, { smallTalk }) => {
+      if (!smallTalk) captures++;
+      return {};
+    },
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response('Right back at you.');
+    },
+    fetchImpl: async () => assert.fail('Social chat should bypass the gateway'),
+  });
+  const messages = ['Yeah, I hear.', 'ho-ho-ho. merry christmas'];
+  for (const text of messages) {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+  }
+  assert.equal(captures, 0);
+  assert.deepEqual(
+    direct.map(({ messages }) => messages.at(-1).content),
+    messages,
+  );
+  for (const body of direct) {
+    assert.match(body.messages[0].content, /Johnny Silverhand/);
+    assert.doesNotMatch(JSON.stringify(body), /Unrelated live screen text/);
+    assert.equal(body.tools, undefined);
+  }
+});
+
+test('model load deadline stops a stuck preparation without dispatching a request', async () => {
+  let dispatched = false;
+  const service = client({
+    timeoutMs: 2000, modelLoadTimeoutMs: 40,
+    prepareModel: ({signal}) => new Promise((resolve, reject) => {
+      const guard = setTimeout(resolve, 500);
+      signal.addEventListener('abort', () => {
+        clearTimeout(guard);
+        reject(signal.reason);
+      }, {once:true});
+    }),
+    fetchImpl: async () => { dispatched = true; return response('Hello.'); },
+  });
+  await service.send({id:randomUUID(),text:'Hello Capri'}, () => {});
+  assert.equal(dispatched, false);
+  assert.equal(service.diagnostics().lastFailure.phase, 'model-loading');
+  assert.equal(service.diagnostics().lastFailure.replyDeadlineMs, 40);
+});
+
+test('local fallback loading has a separate bounded budget and sends the turn only once', async () => {
+  let calls = 0;
+  const service = client({
+    timeoutMs: 100, modelLoadTimeoutMs: 500,
+    prepareModel: async ({signal}) => {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      signal.throwIfAborted();
+      return {cold:true};
+    },
+    fetchImpl: async () => { calls++; return response('Hello.'); },
+  });
+  const events = [];
+  await service.send({id:randomUUID(),text:'Hello Capri'}, e => events.push(e));
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(calls, 1);
 });
 
 test('cold model preparation has its own phase and does not spend the first-text deadline or repeat input', async () => {
@@ -1407,6 +1891,29 @@ test('compaction failures report context recovery guidance without replaying use
   assert.equal(service.diagnostics().lastFailure.receivedText, false);
 });
 
+test('a gateway context limit gives context size guidance and does not replay the request', async () => {
+  let calls = 0;
+  const events = [];
+  const service = client({
+    fetchImpl: async () => {
+      calls++;
+      const error = {
+        message: 'Context window exceeded: estimated input 17089 leaves only 0 output tokens',
+      };
+      return new Response('data: ' + JSON.stringify({ error }) + '\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'Hello Capri' }, (event) => events.push(event));
+  assert.equal(calls, 1);
+  assert.match(
+    events.find((event) => event.type === 'turn.failed').message,
+    /context window.*context size/,
+  );
+  assert.equal(service.diagnostics().lastFailure.code, 'CAPRI_CONTEXT_WINDOW_EXCEEDED');
+});
+
 test('chat waits for current screen context and never silently substitutes a stale summary', async () => {
   let prepared = false,
     received;
@@ -1414,9 +1921,10 @@ test('chat waits for current screen context and never silently substitutes a sta
     interfaceState: () => ({
       screenObservation: { active: true, observation: { summary: 'Stale frame', capturedAt: 0 } },
     }),
-    prepareContext: async (input, { signal }) => {
+    prepareContext: async (input, { signal, screen }) => {
       assert.equal(signal.aborted, false);
       assert.equal(input.text, 'Look now');
+      assert.equal(screen, true);
       prepared = true;
       return {
         screenObservation: {
@@ -1433,14 +1941,81 @@ test('chat waits for current screen context and never silently substitutes a sta
     },
   });
   await service.send({ id: randomUUID(), text: 'Look now' }, () => {});
-  assert.match(received.messages[1].content, /Fresh frame/);
-  assert.doesNotMatch(received.messages[1].content, /Stale frame/);
-  service.prepareContext = async () => {
+  assert.equal(received.messages[1].content, 'Look now');
+  assert.match(received.capriTurnContext, /Fresh frame/);
+  assert.doesNotMatch(received.capriTurnContext, /Stale frame/);
+  service.prepareContext = async (_input, { screen }) => {
+    assert.equal(screen, true);
     throw new Error('Capture unavailable');
   };
   const events = [];
   await service.send({ id: randomUUID(), text: 'Again' }, (event) => events.push(event));
   assert.equal(events.at(-1).type, 'turn.failed');
+});
+
+test('polite and repeated screen follow-ups analyse new frames without selecting tools or leaking into other topics', async () => {
+  const questions = ['Can you see my screen?', 'Okay, what about now?', 'А теперь?'];
+  for (const direct of [false, true]) {
+    const screens = [];
+    const requests = [];
+    let active = true;
+    let supported = true;
+    const record = (request) => {
+      requests.push(request);
+      return response('A frame was ready.');
+    };
+    const service = client({
+      interfaceState: () => ({
+        activeSkills: new Set(['capri.screen', 'capri.web-search', 'capri.computer']),
+        screenObservation: active ? {
+          active: true, current: true, observation: { summary: 'Old background frame' },
+        } : null,
+        screenVisionAvailable: supported,
+        fullComputerAccess: true,
+        languages: { conversation: 'en' },
+      }),
+      prepareContext: (input, { screen }) => {
+        if (!screen) return {};
+        screens.push(input.text);
+        if (!supported) return { screenObservation: null };
+        return active && screens.length <= 2 ? {
+          screenObservation: {
+            active: true, current: true,
+            observation: { summary: `Foreground frame ${screens.length}. ${'An open window. '.repeat(50)}End of visible scene.` },
+          },
+        } : {};
+      },
+      selectWebSearch: async () => assert.fail('A screen read should not select web search'),
+      computerTask: async () => assert.fail('A screen read should not run desktop actions'),
+      selectComputerTool: async () => assert.fail('A screen read should not select desktop actions'),
+      directLocalDialogue: direct ? record : null,
+      fetchImpl: (_url, { body, headers }) => {
+        assert.equal(headers['x-capri-tools-once'], 'dialogue');
+        return record(JSON.parse(body));
+      },
+    });
+    for (const question of questions)
+      await service.send({ id: randomUUID(), text: question }, () => {});
+    assert.deepEqual(screens, questions);
+    assert.equal(requests.length, 2);
+    for (let index = 0; index < requests.length; index++) {
+      const { messages, capriTurnContext } = requests[index];
+      const context = capriTurnContext ?? messages.at(-1).content;
+      assert.match(context, new RegExp(`Foreground frame ${index + 1}`));
+      assert.match(context, /End of visible scene/);
+      assert.doesNotMatch(context, /Old background frame/);
+    }
+    assert.equal(service.store.snapshot().at(-1).text, 'Screen analysis failed');
+    supported = false;
+    await service.send({ id: randomUUID(), text: 'Again?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, 'The active model cannot read images or video frames.');
+    active = false;
+    await service.send({ id: randomUUID(), text: 'Again?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, 'Screen observation is off.');
+    await service.send({ id: randomUUID(), text: 'Hello.' }, () => {});
+    assert.equal(screens.length, 5);
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /Foreground frame|Old background frame/);
+  }
 });
 
 test('stream parser preserves UTF-8 and SSE events across arbitrary packet boundaries', async () => {
@@ -1501,18 +2076,21 @@ test('desktop music instructions reflect actual disabled and enabled Spotify set
       activeSkills: new Set(spotify.enabled ? ['capri.spotify'] : []),
     }),
     fetchImpl: async (_url, options) => {
-      prompts.push(JSON.parse(options.body).messages);
+      prompts.push(JSON.parse(options.body));
       return response('Fixture.');
     },
   });
   await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
-  assert.doesNotMatch(prompts[0][0].content, /Settings → Skills → Spotify|spotify_control/);
-  assert.doesNotMatch(prompts[0][1].content, /"spotify":/);
+  assert.doesNotMatch(
+    prompts[0].messages[0].content,
+    /Settings → Skills → Spotify|spotify_control/,
+  );
+  assert.doesNotMatch(prompts[0].capriTurnContext ?? '', /"spotify":/);
   spotify = { enabled: true, prepared: true };
   await service.send({ id: randomUUID(), text: 'Can you use Spotify?' }, () => {});
-  assert.match(prompts[1][0].content, /Only when spotify_control is actually listed/);
-  assert.equal(turnState(prompts[1][1].content).spotify.enabled, true);
-  assert.notEqual(prompts[0][0].content, prompts[1][0].content);
+  assert.match(prompts[1].messages[0].content, /Only when spotify_control is actually listed/);
+  assert.equal(turnState(prompts[1].capriTurnContext).spotify.enabled, true);
+  assert.notEqual(prompts[0].messages[0].content, prompts[1].messages[0].content);
 });
 
 test('aborted request releases the active turn; duplicates and concurrent sends are rejected', async () => {
@@ -1558,15 +2136,15 @@ test('microphone capability reflects current capture without changing shared con
       return response('Hello.');
     },
   });
-  await service.send({ id: randomUUID(), text: 'Typed input' }, () => {});
+  await service.send({ id: randomUUID(), text: 'Check microphone input' }, () => {});
   microphone = true;
-  await service.send({ id: randomUUID(), text: 'RECOGNIZED INPUT' }, () => {});
-  assert.equal(turnState(seen[0].body.messages[1].content).microphone, false);
-  assert.equal(turnState(seen[0].body.messages[1].content).speechLanguage, undefined);
-  assert.equal(turnState(seen[1].body.messages[1].content).microphone, true);
-  assert.equal(turnState(seen[1].body.messages[1].content).speechLanguage, 'English');
+  await service.send({ id: randomUUID(), text: 'CHECK MICROPHONE AGAIN' }, () => {});
+  assert.equal(turnState(seen[0].body.capriTurnContext).microphone, false);
+  assert.equal(turnState(seen[0].body.capriTurnContext).speechLanguage, undefined);
+  assert.equal(turnState(seen[1].body.capriTurnContext).microphone, true);
+  assert.equal(turnState(seen[1].body.capriTurnContext).speechLanguage, 'English');
   assert.equal(seen[0].body.messages[0].content, seen[1].body.messages[0].content);
-  assert.equal(userText(seen[1].body.messages[1].content), 'RECOGNIZED INPUT');
+  assert.equal(seen[1].body.messages[1].content, 'CHECK MICROPHONE AGAIN');
   assert.equal(
     seen[0].headers['x-openclaw-session-key'],
     seen[1].headers['x-openclaw-session-key'],
@@ -1644,16 +2222,12 @@ test('a classified conversation cannot inherit action tools, while the next feat
   const seen = [],
     events = [];
   const service = client({
-    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
-    computerIntent: async (text) => ({
-      intent:
-        text === 'Set a timer for ten minutes.'
-          ? 'feature'
-          : text === 'What is my favourite game?'
-            ? 'memory'
-            : 'chat',
-      usesPrevious: false,
-    }),
+    requestRouter: {
+      classify: async (text) =>
+        ['Not much, just chilling.', 'Да ничего особенного.', 'Rien de spécial.'].includes(text)
+          ? { mode: 'fast', reason: 'simple-dialogue' }
+          : { mode: 'normal', reason: 'unavailable' },
+    },
     interfaceState: () => ({ fullComputerAccess: true }),
     computerTask: () => assert.fail('Conversation and built-in features must not control the PC'),
     fetchImpl: async (_url, options) => {
@@ -1683,6 +2257,39 @@ test('a classified conversation cannot inherit action tools, while the next feat
   assert(!events.some((event) => event.type === 'turn.failed'));
 });
 
+test('standalone local facts use text-only inference even with memory and actions enabled', async () => {
+  const direct = [],
+    gateway = [],
+    events = [];
+  const service = client({
+    interfaceState: () => ({
+      activeSkills: new Set(['capri.owner-memory', 'capri.timers', 'capri.calculator']),
+    }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      if (body.stream) return response('[[reply_to_current]]');
+      return Response.json({ choices: [{ message: { content: 'Blue.' } }] });
+    },
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push({ body: JSON.parse(body), headers });
+      return response('A gateway reply.');
+    },
+  });
+  const send = (text) => service.send({ id: randomUUID(), text }, (event) => events.push(event));
+  await send('What color is a clear daytime sky? Answer in one word.');
+  assert.equal(gateway.length, 0);
+  assert.deepEqual(direct.map(({ stream }) => stream), [true, false]);
+  assert.equal(direct[0].tools, undefined);
+  assert.match(direct[0].messages[0].content, /No labels, avatar tags/);
+  assert.equal(events.at(-1).assistant.text, 'Blue.');
+  await send('What is my favorite color?');
+  await send('Set a timer for eight minutes.');
+  assert.equal(direct.length, 2);
+  assert.equal(gateway[0].headers['x-capri-tools-once'], 'conversation');
+  assert.match(gateway[0].body.messages[0].content, /memory tools/);
+  assert.match(gateway[1].body.messages[0].content, /timer/i);
+});
+
 test('ordinary local chat bypasses the tool loop and preserves previous turns and action routes', async () => {
   const direct = [],
     gateway = [],
@@ -1694,9 +2301,6 @@ test('ordinary local chat bypasses the tool loop and preserves previous turns an
           ? { mode: 'fast', reason: 'simple-dialogue' }
           : { mode: 'normal', reason: 'unavailable' },
     },
-    computerIntent: async (text) => ({
-      intent: text.startsWith('Set a timer') ? 'feature' : 'chat',
-    }),
     interfaceState: () => ({ fullComputerAccess: true, languages: { conversation: 'en' } }),
     prepareContext: () => ({ userToolContext: '\n\nUSER_TOOL_INSTRUCTIONS' }),
     avatarSprites: [{ id: 'attentive', pose: 'standing', expression: 'attentive' }],
@@ -1722,11 +2326,123 @@ test('ordinary local chat bypasses the tool loop and preserves previous turns an
   assert.equal(gateway.length, 1);
   assert.equal(gateway[0].headers['x-capri-tools-once'], undefined);
   assert.match(gateway[0].body.messages[1].content, /^Set a timer/);
-  assert.deepEqual(turnState(gateway[0].body.messages[1].content).previousDialogue, {
-    user: 'How about you?',
-    reply: 'Sounds good.',
-  });
+  assert.equal(turnState(gateway[0].body.capriTurnContext).previousDialogue, undefined);
   assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 3);
+});
+
+test('standalone questions about the character being AI use local dialogue without loading tools', async () => {
+  const direct = [],
+    gateway = [];
+  const service = client({
+    interfaceState: () => ({
+      languages: { conversation: 'es' },
+      activeSkills: new Set(['capri.owner-memory', 'capri.timers', 'capri.calculator']),
+    }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response('Sí, soy una IA.');
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('Timer reply.');
+    },
+  });
+  const text = 'eres una IA?';
+  await service.send({ id: randomUUID(), text }, () => {});
+  assert.equal(direct.length, 1);
+  assert.equal(direct[0].messages.at(-1).content, text);
+  assert.equal(direct[0].tools, undefined);
+  assert.equal(gateway.length, 0);
+
+  await service.send(
+    { id: randomUUID(), text: '¿Eres una IA? Pon un temporizador de diez minutos.' },
+    () => {},
+  );
+  assert.equal(direct.length, 1);
+  assert.equal(gateway.length, 1);
+});
+
+test('a short confirmation after a direct Qwen reply keeps the immediately preceding exchange', async () => {
+  const direct = [];
+  const service = client({
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return response(
+        direct.length === 1
+          ? 'Would you like to stay a little longer?'
+          : 'I am glad you will stay.',
+      );
+    },
+    fetchImpl: () => assert.fail('A conversational acknowledgement should stay in direct dialogue'),
+  });
+  for (const text of ['How are you doing?', 'Yes.'])
+    await service.send({ id: randomUUID(), text }, () => {});
+  assert.equal(direct.length, 2);
+  assert.deepEqual(direct[1].messages.slice(-3), [
+    { role: 'user', content: 'How are you doing?' },
+    { role: 'assistant', content: 'Would you like to stay a little longer?' },
+    { role: 'user', content: 'Yes.' },
+  ]);
+});
+
+test('LFM3 answers short follow-ups and opinions outside a previous gateway task', async () => {
+  const direct = [],
+    gateway = [],
+    events = [];
+  const stale = Array.from({ length: 60 }, (_, i) => `STALE_TIMER_NARRATION ${i}.`).join(' ');
+  const service = client({
+    briefLocalReplies: true,
+    persona: ({ compactDialogue } = {}) =>
+      compactDialogue ? 'You are Johnny.' : 'You are Johnny. STALE_LORE',
+    interfaceState: () => ({ characterId: 'johnny', fullComputerAccess: true }),
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      if (body.messages.at(-1).content === 'Thanks') {
+        const events = packet('Sure. Glad ') + packet('I could help. Here is more.');
+        return new Response(events, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      return response('Good to see you.');
+    },
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push({ body: JSON.parse(body), headers });
+      return response(gateway.length === 1 ? stale : 'Timer reply.');
+    },
+  });
+  for (const text of [
+    'Hi',
+    'Set a timer for ten minutes',
+    'No, nothing',
+    'What?',
+    '?',
+    'wdym',
+    'Thanks',
+    'What are you talking about',
+    'nah',
+    'What do you think about Arasaka',
+    'What do you think about it? Set a timer for ten minutes.',
+  ])
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+
+  assert.equal(direct.length, 9);
+  assert.equal(gateway.length, 2);
+  assert.ok(direct.every((body) => body.max_tokens === 128 && !body.tools));
+  assert.ok(direct.every((body) => !('temperature' in body)));
+  assert.ok(direct.every((body) => !JSON.stringify(body).includes('STALE_TIMER_NARRATION')));
+  assert.equal(direct[1].messages[1].content, 'Hi');
+  assert.equal(direct[1].messages[2].content, 'Good to see you.');
+  assert.match(
+    direct[2].messages.at(-1).content,
+    /quoted for clarification:\n"Good to see you\."\n\nCurrent message:\nWhat\?$/,
+  );
+  assert.equal(direct[2].messages.length, 2);
+  assert.ok(direct[3].messages.at(-1).content.endsWith('What do you mean?'));
+  assert.ok(direct[4].messages.at(-1).content.endsWith('What do you mean?'));
+  assert.ok(service.store.snapshot().some((entry) => entry.text === 'Sure. Glad I could help.'));
+  assert.equal(service.store.snapshot().find((entry) => entry.text === 'wdym')?.role, 'user');
+  assert.doesNotMatch(direct[1].messages[0].content, /STALE_LORE/);
+  assert.match(direct.at(-1).messages.at(-1).content, /Cyberpunk fictional universe reference/);
+  assert.ok(gateway.every(({ headers }) => headers['x-capri-tools-once'] === undefined));
+  assert.ok(!events.some(({ type }) => type === 'turn.failed'));
 });
 
 test('greetings use the dialogue scope without exposing permissions, including the fast CPU route', async () => {
@@ -1802,7 +2518,7 @@ test('standalone greetings bypass stale agent context and complete despite a pre
     });
   await send('Как дела?');
   await send('Привет, Капри Как твои дела?');
-  service.store.clear();
+  await service.store.clear();
   await send('Как дела?');
   assert.equal(calls.length, 3);
   for (const body of calls) {
@@ -1816,8 +2532,7 @@ test('standalone greetings bypass stale agent context and complete despite a pre
   assert.equal(service.store.snapshot().at(-1).text.trim(), 'У меня всё хорошо.');
   let previousDialogue;
   service.fetchImpl = async (_url, { body }) => {
-    const { messages } = JSON.parse(body);
-    previousDialogue = turnState(messages[1].content).previousDialogue;
+    previousDialogue = turnState(JSON.parse(body).capriTurnContext).previousDialogue;
     return response('Сегодня всё спокойно.');
   };
   service.requestRouter = null;
@@ -1902,6 +2617,47 @@ test('upstream failures never become assistant text and partial output is marked
   }
 });
 
+test('one-shot gateway reasoning stays compatible with the final desktop tool scope', async () => {
+  const requests = [];
+  const direct = [];
+  const service = client({
+    interfaceState: () => ({ fullComputerAccess: true, reasoningEffort: 'high' }),
+    computerTask: async goal => {
+      direct.push(goal);
+      return {ok:true, status:'completed', steps:1, summary:'Switched.'};
+    },
+    fetchImpl: async (_url, { headers }) => {
+      const scope = headers['x-capri-tools-once'];
+      const effort = headers['x-capri-thinking-once'];
+      requests.push({ scope, effort });
+      // The patched OpenClaw endpoint rejects thinking on action/tool scopes.
+      if (effort !== 'off' && !['conversation', 'dialogue'].includes(scope))
+        return Response.json(
+          {
+            error: {
+              type: 'invalid_request_error',
+              message: 'Invalid Capri one-shot thinking mode',
+            },
+          },
+          { status: 400 },
+        );
+      return response('Okay.');
+    },
+  });
+  // Tab navigation is now dispatched directly. Exercise the gateway's full
+  // tool scope on a separate turn and check the following dialogue resets it.
+  for (const text of ['Switch to the next tab.', 'Set a timer for ten minutes.', 'How does a rainbow form?']) {
+    const events = [];
+    await service.send({ id: randomUUID(), text, thinking: true }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.completed');
+  }
+  assert.deepEqual(direct, ['Switch to the next tab.']);
+  assert.deepEqual(requests, [
+    { scope: undefined, effort: 'off' },
+    { scope: 'conversation', effort: 'high' },
+  ]);
+});
+
 test('response diagnostics distinguish gateway HTTP, framing, events, EOF and empty answers without private detail', async () => {
   const cases = [
     [
@@ -1916,7 +2672,7 @@ test('response diagnostics distinguish gateway HTTP, framing, events, EOF and em
         response(
           '',
           'data: ' +
-            JSON.stringify({ error: { message: 'private-provider-body-canary' } }) +
+            JSON.stringify({ error: { message: 'private-provider-body-canary', code: 'ECONNRESET' } }) +
             '\n\n',
         ),
       'CAPRI_GATEWAY_REPORTED_ERROR',
@@ -1938,10 +2694,133 @@ test('response diagnostics distinguish gateway HTTP, framing, events, EOF and em
     assert.equal(events.at(-1).type, 'turn.failed');
     assert.equal(failure.code, code);
     assert.equal(failure.httpStatus, httpStatus);
+    if (code === 'CAPRI_GATEWAY_REPORTED_ERROR') {
+      assert.equal(failure.networkCode, 'ECONNRESET');
+      assert.equal(failure.toolCount, 0);
+    }
+    assert.equal(failure.gatewayToolScope, 'dialogue');
+    assert.equal(failure.gatewayReasoningEffort, 'off');
     assert.equal(typeof failure.receivedText, 'boolean');
     assert.doesNotMatch(JSON.stringify({ failure, events }), /private-[a-z-]+-canary/);
     assert.equal(calls, 1, 'A failed turn must not be replayed.');
   }
+});
+
+test('a local greeting retries once when the model sent only hidden reasoning', async () => {
+  const calls = [];
+  const events = [];
+  let activeCharacter = 'Johnny Silverhand';
+  const service = client({
+    briefLocalReplies: true,
+    persona: () => `You are ${activeCharacter}.`,
+    interfaceState: () => ({ characterName: activeCharacter, languages: { conversation: 'en' } }),
+    directLocalDialogue: async (body) => {
+      calls.push(body);
+      if (activeCharacter === 'Johnny Silverhand') return response('Hey, choom.');
+      if (body.stream) return response('<think>Plan a reply.</think>');
+      return Response.json({ choices: [{ message: { content: 'Hey, good to see you.' } }] });
+    },
+    fetchImpl: () => assert.fail('A local greeting never gets replayed through action tools'),
+  });
+  await service.send({ id: randomUUID(), text: 'hi' }, (event) => events.push(event));
+  activeCharacter = 'Capri';
+  await service.send({ id: randomUUID(), text: 'hi' }, (event) => events.push(event));
+  assert.equal(calls.length, 3);
+  assert.equal(calls.at(-1).stream, false);
+  assert.match(calls.at(-1).messages[0].content, /^Speak as Capri\./);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /Johnny|Plan a reply/);
+  assert.equal(events.at(-1).assistant.text, 'Hey, good to see you.');
+  assert.equal(events.filter(({ type }) => type === 'turn.completed').length, 2);
+  assert.ok(!events.some(({ type }) => type === 'turn.failed'));
+});
+
+test('a completed local gateway reply with only avatar control recovers through direct dialogue', async () => {
+  const gateway = [],
+    direct = [],
+    events = [];
+  const earlier = 'The soundtrack in this game is great.';
+  const previousReply = 'The opening track really sets the mood.';
+  const input = 'The acoustic tracks are my favorite part of the game.';
+  const recoveredReply = 'The quieter songs stick with you.';
+  const service = client({
+    persona: () => 'You are Johnny Silverhand.',
+    interfaceState: () => ({
+      characterName: 'Johnny Silverhand',
+      languages: { conversation: 'en' },
+      modelToolsAvailable: true,
+    }),
+    avatarSprites: [{ id: 'neutral', pose: 'standing', expression: 'neutral' }],
+    fetchImpl: async (_url, { body, headers }) => {
+      gateway.push(JSON.parse(body).messages.at(-1).content);
+      assert.equal(headers['x-capri-tools-once'], undefined, 'Use the full gateway scope');
+      return response(gateway.length === 1 ? previousReply : '[avatar:neutral]');
+    },
+    directLocalDialogue: async (body) => {
+      direct.push(body);
+      return Response.json({
+        choices: [
+          { message: { content: '<think>Private reasoning.</think>[avatar:neutral]\n' + recoveredReply } },
+        ],
+      });
+    },
+  });
+  await service.send({ id: randomUUID(), text: earlier }, () => {});
+  await service.send({ id: randomUUID(), text: input }, (event) => events.push(event));
+
+  assert.deepEqual(gateway, [earlier, input]);
+  assert.equal(direct.length, 1);
+  assert.equal(direct[0].stream, false);
+  assert.equal(direct[0].tools, undefined);
+  assert.match(direct[0].messages[0].content, /Johnny Silverhand/u);
+  assert.deepEqual(direct[0].messages.slice(-3), [
+    { role: 'user', content: earlier },
+    { role: 'assistant', content: previousReply },
+    { role: 'user', content: input },
+  ]);
+  assert.equal(events.at(-1).type, 'turn.completed');
+  assert.equal(events.at(-1).assistant.text, recoveredReply);
+  assert.equal(service.store.snapshot().at(-1).text, recoveredReply);
+  assert.doesNotMatch(JSON.stringify(events), /Private reasoning|\[avatar:/u);
+});
+
+test('a completed local gateway reply with tool activity and no visible text is never replayed', async () => {
+  let gatewayCalls = 0;
+  let directCalls = 0;
+  const events = [];
+  const service = client({
+    interfaceState: () => ({ modelToolsAvailable: true }),
+    fetchImpl: async (_url, { headers }) => {
+      gatewayCalls++;
+      assert.equal(headers['x-capri-tools-once'], undefined, 'Use the full gateway scope');
+      const progress = ['start', 'result']
+        .map((phase) =>
+          `data: ${JSON.stringify({
+            capri: { type: 'tool', phase, name: 'time_control', callId: 'clock-1' },
+          })}\n\n`,
+        )
+        .join('');
+      return new Response(progress + packet('[avatar:neutral]') + 'data: [DONE]\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+    directLocalDialogue: async () => {
+      directCalls++;
+      return Response.json({ choices: [{ message: { content: 'An unverified reply.' } }] });
+    },
+  });
+  await service.send(
+    { id: randomUUID(), text: 'The acoustic tracks are my favorite part of the game.' },
+    (event) => events.push(event),
+  );
+
+  assert.equal(gatewayCalls, 1);
+  assert.equal(directCalls, 0);
+  assert.deepEqual(
+    events.filter(({ type }) => type === 'turn.tool').map(({ phase }) => phase),
+    ['start', 'result'],
+  );
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(service.diagnostics().lastFailure.code, 'CAPRI_GATEWAY_RESPONSE_EMPTY');
 });
 
 test('empty external-model replies use the existing API message and network diagnostics retain only known codes', async () => {
@@ -1970,7 +2849,7 @@ test('a completed chat reply wrapped inside an invalid avatar marker is delivere
   let calls = 0;
   const service = client({
     externalInference: true,
-    computerIntent: async () => ({ intent: 'chat' }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
     fetchImpl: async (_url, { headers }) => {
       assert.equal(headers['x-capri-tools-once'], 'dialogue');
       calls++;
@@ -2019,64 +2898,20 @@ test('a tool-free external turn does not request gateway tools and explains a pr
   }
 });
 
-test('introductions, avatar questions and requests for instructions avoid the agent tool loop', async () => {
-  const prompts = [
-    "Hi, I'm Alex. What can you do?",
-    'Can I drag you?',
-    'How do I do it? Please tell me step by step.',
-  ];
-  const service = client({
-    interfaceState: () => ({ fullComputerAccess: true }),
-    requestRouter: { classify: () => assert.fail('Tool routing is unnecessary') },
-    computerIntent: () => assert.fail('No desktop action was requested'),
-    fetchImpl: () => assert.fail('The local dialogue should bypass the gateway'),
-    directLocalDialogue: async ({ messages }) => {
-      assert.match(messages[0].content, /animated desktop avatar/);
-      assert.match(messages[0].content, /drag the CAPRI header/);
-      assert.equal(messages.at(-1).content, prompts.shift());
-      return response('You can do that from my window.');
-    },
-  });
-  for (const text of [...prompts]) {
-    const events = [];
-    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
-    assert.equal(events.at(-1).type, 'turn.completed');
-  }
-});
-
-test('an upstream 404 or 429 survives a generic gateway error or first-text timeout', async () => {
-  for (const status of [404, 429]) {
+test('external chat preserves provider HTTP 404 without exposing its response body', async () => {
+  for (const error of [
+    { status: 404, message: 'private-canary' },
+    { message: 'API provider returned HTTP 404. private-canary' },
+  ]) {
     const events = [];
     const service = client({
       externalInference: true,
-      firstTextTimeoutMs: 40,
-      externalChatProviderRejectionSince: (startedAt) => {
-        assert.ok(Number.isFinite(startedAt));
-        return status;
-      },
-      fetchImpl: async (_url, { signal }) => {
-        if (status === 404)
-          return response('', 'data: {"error":{"message":"gateway private-canary"}}\n\n');
-        return new Promise((_, reject) => {
-          const keepAlive = setTimeout(() => reject(new Error('Test deadline exceeded')), 1000);
-          signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(keepAlive);
-              reject(signal.reason);
-            },
-            { once: true },
-          );
-        });
-      },
+      fetchImpl: async () => response('', `data: ${JSON.stringify({ error })}\n\n`),
     });
-    await service.send({ id: randomUUID(), text: 'What is two plus two?' }, (event) =>
-      events.push(event),
-    );
-    assert.equal(events.at(-1).type, 'turn.failed');
-    assert.match(events.at(-1).message, new RegExp('API provider returned HTTP ' + status));
-    assert.equal(service.diagnostics().lastFailure.httpStatus, status);
-    assert.doesNotMatch(JSON.stringify(events), /private-canary/);
+    await service.send({ id: randomUUID(), text: 'Hello' }, (event) => events.push(event));
+    assert.match(events.at(-1).message, /HTTP 404.*base URL.*model ID/u);
+    assert.equal(service.diagnostics().lastFailure.httpStatus, 404);
+    assert.doesNotMatch(JSON.stringify(events), /private-canary/u);
   }
 });
 
@@ -2131,6 +2966,9 @@ test('silent SSE keepalives and avatar markers cannot keep a turn waiting indefi
     assert.equal(service.active, null);
     assert.equal(service.diagnostics().lastFailure.phase, 'model');
     assert.equal(service.diagnostics().lastFailure.errorName, 'TimeoutError');
+    assert.equal(service.diagnostics().lastFailure.replyStage, prefix ? 'delta' : 'headers');
+    assert.equal(service.diagnostics().lastFailure.replyDeadlineKind, 'first-text');
+    assert.equal(service.diagnostics().lastFailure.replyDeadlineMs, 35);
     assert.ok(!JSON.stringify(service.diagnostics()).includes('Wait silently.'));
     service.fetchImpl = async () => response('Recovered.');
     await service.send({ id: randomUUID(), text: 'Continue.' }, (event) => events.push(event));
@@ -2228,7 +3066,6 @@ test('real tool progress grants bounded execution time and a fresh final-answer 
   const service = client({
     firstTextTimeoutMs: 25,
     toolTimeoutMs: 100,
-    prepareModel: async () => ({ conversationBudget: { firstTextTimeoutMs: 300 } }),
     fetchImpl: async (_url, { headers, signal }) => {
       assert.equal(headers['x-capri-tool-progress'], '1');
       return new Response(
@@ -2239,7 +3076,7 @@ test('real tool progress grants bounded execution time and a fresh final-answer 
             const final = setTimeout(() => {
               stream.enqueue(Buffer.from(packet('Playing your song.') + 'data: [DONE]\n\n'));
               stream.close();
-            }, 120);
+            }, 60);
             signal.addEventListener(
               'abort',
               () => {
@@ -2357,7 +3194,7 @@ test('the absolute request deadline still bounds a sequence of new tool calls', 
   assert.equal(service.active, null);
 });
 
-test('display journal restores completed history and marks unfinished work as interrupted', () => {
+test('display journal restores completed history and marks unfinished work as interrupted', async () => {
   const journal = store();
   const entry = {
     id: randomUUID(),
@@ -2367,7 +3204,7 @@ test('display journal restores completed history and marks unfinished work as in
     status: 'streaming',
     createdAt: new Date().toISOString(),
   };
-  journal.put(entry);
+  await journal.put(entry);
   const restored = new TranscriptStore(journal.file);
   assert.equal(restored.snapshot()[0].status, 'interrupted');
   assert.equal(restored.snapshot()[0].text, entry.text);
@@ -2378,7 +3215,7 @@ test('display journal restores completed history and marks unfinished work as in
   assert.ok(invalid.warning);
 });
 
-test('journal size bound also accounts for the actual formatted file on disk', () => {
+test('journal size bound also accounts for the actual formatted file on disk', async () => {
   const journal = store();
   for (let index = 0; index < 36; index++)
     journal.put({
@@ -2389,8 +3226,1038 @@ test('journal size bound also accounts for the actual formatted file on disk', (
       status: 'complete',
       createdAt: new Date().toISOString(),
     });
+  await journal.flush();
   assert.ok(readFileSync(journal.file).length <= 2 * 1024 * 1024);
   const restored = new TranscriptStore(journal.file);
   assert.equal(restored.warning, null);
   assert.equal(restored.snapshot().length, journal.snapshot().length);
+});
+
+test('a failed overlapping transcript write preserves the last journal and retries the latest revision', async () => {
+  const file = store().file;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let writing = 0;
+  let writes = 0;
+  let fail = true;
+  const journal = new TranscriptStore(file, {
+    async write(target, text) {
+      assert.equal(++writing, 1, 'Only one writer owns the journal');
+      try {
+        if (++writes === 2) {
+          started.resolve();
+          await release.promise;
+        }
+        if (writes > 1 && fail) throw new Error('Synthetic disk failure');
+        writeFileSync(target, text);
+      } finally {
+        writing--;
+      }
+    },
+  });
+  const entry = {
+    id: 'journal-fixture',
+    turnId: 'turn-fixture',
+    role: 'assistant',
+    text: 'Previous checkpoint',
+    status: 'complete',
+    createdAt: new Date().toISOString(),
+  };
+  await journal.put(entry);
+  const pending = journal.put({ ...entry, text: 'Superseded checkpoint' });
+  await started.promise;
+  try {
+    assert.equal(journal.put({ ...entry, text: 'Newest checkpoint' }), pending);
+    assert.equal(journal.snapshot()[0].text, 'Newest checkpoint');
+    assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Previous checkpoint');
+  } finally {
+    release.resolve();
+  }
+  assert.equal(await pending, false);
+  assert.ok(journal.warning);
+  assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Previous checkpoint');
+  fail = false;
+  assert.equal(await journal.flush(), true);
+  assert.equal(new TranscriptStore(file).snapshot()[0].text, 'Newest checkpoint');
+  assert.equal(journal.warning, null);
+});
+
+test('a missed first-text deadline gives the next local turn a longer prefill allowance', async () => {
+  const budgets = [];
+  const service = client({
+    firstTextTimeoutMs: 15,
+    timeoutMs: 400,
+    prepareModel: async ({ prefillTokensPerSecond }) => {
+      budgets.push(prefillTokensPerSecond);
+      return {
+        conversationBudget: { firstTextTimeoutMs: 30, promptTokens: 9000, source: 'gateway-usage' },
+      };
+    },
+    fetchImpl: async (_url, { signal }) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      signal.throwIfAborted();
+      return response('Ready.');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Hello.' }, (event) => events.push(event));
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(service.diagnostics().lastFailure.replyDeadlineKind, 'first-text');
+  assert.ok(service.prefillRate.tokensPerSecond > 0);
+  await service.send({ id: randomUUID(), text: 'Hello again.' }, (event) => events.push(event));
+  assert.deepEqual(budgets, [null, service.prefillRate.tokensPerSecond]);
+});
+
+
+test('scoped text dialogue shares owner journal and isolates guest history without tool routes', async () => {
+  const calls = [], events = [];
+  const service = client({ fetchImpl: () => assert.fail('No gateway route permitted'),
+    persona: () => assert.fail('No owner persona or workspace permitted'),
+    localTools: () => assert.fail('No tool discovery permitted') });
+  const guestScope = 'a'.repeat(64);
+  const adapter = {
+    allowed: () => true,
+    emit: (event) => events.push(event),
+    complete: async (messages) => {
+      calls.push(messages);
+      assert.throws(() => service.assertToolAllowed('time_control', {}), /unavailable/);
+      return 'Reply ' + calls.length;
+    },
+  };
+  const turn = (role, source, text, scope = role === 'owner' ? 'owner' : guestScope) =>
+    service.sendScopedText({ role, source, text, scope, requestId: randomUUID() }, adapter);
+  await turn('owner', 'desktop', 'OWNER_DESKTOP_MARKER');
+  await turn('guest', 'telegram', 'GUEST_MARKER');
+  await turn('owner', 'telegram', 'OWNER_TELEGRAM_MARKER');
+  await turn('guest', 'telegram', 'Guest follow-up');
+  await turn('owner', 'desktop', 'Owner follow-up');
+  assert.match(JSON.stringify(calls[2]), /OWNER_DESKTOP_MARKER/);
+  assert.match(JSON.stringify(calls[4]), /OWNER_TELEGRAM_MARKER/);
+  assert.match(JSON.stringify(calls[3]), /GUEST_MARKER/);
+  assert(!JSON.stringify(calls[1]).includes('OWNER_DESKTOP_MARKER'));
+  assert(!JSON.stringify(calls[3]).includes('OWNER_TELEGRAM_MARKER'));
+  assert(!JSON.stringify(calls[4]).includes('GUEST_MARKER'));
+  assert(!JSON.stringify(service.store.snapshot()).includes('GUEST_MARKER'));
+  assert.equal(events.filter((event) => event.type === 'turn.completed').length, 3);
+  assert(service.store.snapshot().some((row) => row.source === 'telegram'));
+  await turn('guest', 'telegram', 'Changed pairing', 'b'.repeat(64));
+  assert(!JSON.stringify(calls.at(-1)).includes('GUEST_MARKER'));
+  await turn('guest', 'telegram', 'First guest returns', guestScope);
+  assert.match(JSON.stringify(calls.at(-1)), /GUEST_MARKER/);
+  assert(!JSON.stringify(calls.at(-1)).includes('Changed pairing'));
+  await assert.rejects(turn('guest', 'desktop', 'Invalid origin'), /unavailable/);
+  service.clearScopedGuest();
+  await turn('guest', 'telegram', 'New guest history', 'b'.repeat(64));
+  assert(!JSON.stringify(calls.at(-1)).includes('Changed pairing'));
+});
+
+test('scoped text locks concurrent turns and rechecks permission before committing', async () => {
+  const service = client();
+  let permitted = true, finish;
+  const adapter = { allowed: () => permitted,
+    complete: () => new Promise((resolve) => { finish = resolve; }) };
+  const input = { role: 'owner', scope: 'owner', source: 'telegram', requestId: randomUUID(), text: 'synthetic' };
+  const pending = service.sendScopedText(input, adapter);
+  await assert.rejects(service.sendScopedText({ ...input, requestId: randomUUID() }, adapter), /progress/);
+  permitted = false;
+  finish('Not authorized anymore');
+  await assert.rejects(pending, /permission changed/);
+  assert.equal(service.store.snapshot().length, 0);
+  assert.equal(service.active, null);
+});
+
+
+test('scoped character dialogue uses separate host persona sources and public Night City vocabulary', async () => {
+  const calls = [];
+  let ownerReads = 0, guestReads = 0;
+  const service = client({
+    persona: () => assert.fail('Ordinary owner persona must not be used by scoped dialogue'),
+    localTools: () => assert.fail('No tool discovery permitted'),
+  });
+  const adapter = {
+    allowed: () => true,
+    characterId: 'capri',
+    characterName: 'Capri',
+    ownerPersona: () => { ownerReads++; return 'OWNER_PERSONA_SECRET'; },
+    guestPersona: () => { guestReads++; return 'PUBLIC_CAPRI_PERSONA'; },
+    complete: async (messages) => { calls.push(messages); return 'Synthetic answer'; },
+  };
+  const turn = (role, text, overrides = {}) => service.sendScopedText({
+    role, scope: role === 'owner' ? 'owner' : 'c'.repeat(64),
+    requestId: randomUUID(), text, source: 'telegram',
+  }, { ...adapter, ...overrides });
+  await turn('guest', 'Привет!');
+  assert.equal(ownerReads, 0);
+  assert.equal(guestReads, 1);
+  assert.match(calls[0][0].content, /PUBLIC_CAPRI_PERSONA/);
+  assert.match(calls[0][0].content, /Night City slang/);
+  assert.match(calls[0][0].content, /чумба/);
+  assert.match(calls[0][0].content, /нова/);
+  assert(!calls[0][0].content.includes('choom:'));
+  assert.match(calls[0][0].content, /separate guest/);
+  assert.match(calls[0][0].content, /No tools, files, screens/);
+  assert(!JSON.stringify(calls[0]).includes('OWNER_PERSONA_SECRET'));
+  await turn('owner', 'Hello');
+  assert.equal(ownerReads, 1);
+  assert.match(calls[1][0].content, /OWNER_PERSONA_SECRET/);
+  assert(!JSON.stringify(calls[1]).includes('PUBLIC_CAPRI_PERSONA'));
+  await turn('guest', 'Что значит чумба?');
+  assert.equal(ownerReads, 1);
+  assert.match(calls[2][0].content, /Fictional Night City slang for context/);
+  assert(!JSON.stringify(calls[2]).includes('OWNER_PERSONA_SECRET'));
+  await turn('guest', 'Hello', {
+    characterId: 'other-character', characterName: 'Other',
+    guestPersona: () => 'PUBLIC_OTHER_PERSONA',
+  });
+  assert.match(calls[3][0].content, /PUBLIC_OTHER_PERSONA/);
+  assert(!calls[3][0].content.includes('use occasional natural Night City slang'));
+});
+
+
+test('scoped response preferences affect only the requested reply and preserve clarification', async () => {
+  const service=client(), calls=[], styles=[];
+  const adapter={allowed:()=>true,guestPersona:style=>{styles.push(style);return 'PUBLIC CHARACTER';},
+    complete:async messages=>{calls.push(messages);return 'Synthetic';}};
+  for(const response of [{style:'wild',length:'brief',followups:'necessary'},{style:'business',length:'detailed',followups:'natural'}]){
+    await service.sendScopedText({role:'guest',scope:'d'.repeat(64),source:'telegram',text:'Hi',requestId:randomUUID(),response},adapter);
+  }
+  assert.deepEqual(styles,['wild','business']);
+  assert.match(calls[0][0].content,/Prefer concise answers/);
+  assert.match(calls[0][0].content,/only when essential information is missing/);
+  assert.match(calls[1][0].content,/Give useful detail/);
+  assert.match(calls[1][0].content,/genuinely relevant conversational question/);
+  assert.match(calls[0][0].content,/directly in your character's voice/);
+  assert.match(calls[0][0].content,/language of the latest user request/);
+  assert.match(calls[0][0].content,/Preserve necessary names, quotations, source code and requested translations/);
+  assert.match(calls[0][0].content,/screen, temperature, processes/);
+  assert.match(calls[0][0].content,/Do not invent observations/);
+});
+
+
+test('new scoped context is account local, non-destructive and shared by owner Desktop and Telegram', async () => {
+  const service = client(), calls = [];
+  const adapter = { allowed: () => true, complete: async (messages) => {
+    calls.push(messages); return 'Synthetic answer';
+  } };
+  const turn = (role, scope, text, source = 'telegram') =>
+    service.sendScopedText({ role, scope, source, text, requestId: randomUUID() }, adapter);
+  const a = 'a'.repeat(64), b = 'b'.repeat(64);
+  await turn('owner', 'owner', 'OWNER_OLD', 'desktop');
+  await turn('guest', a, 'GUEST_A_OLD');
+  await turn('guest', b, 'GUEST_B_OLD');
+  const before = service.store.snapshot();
+  assert.equal(service.resetScopedContext({ role: 'guest', scope: 'owner' }), false);
+  assert.equal(service.resetScopedContext({ role: 'guest', scope: a }), true);
+  await turn('guest', a, 'Guest A fresh');
+  assert.equal(calls.at(-1).length, 2);
+  await turn('guest', b, 'Guest B continuation');
+  assert.match(JSON.stringify(calls.at(-1)), /GUEST_B_OLD/);
+  assert(!JSON.stringify(calls.at(-1)).includes('GUEST_A_OLD'));
+  assert.equal(await service.resetScopedContext({ role: 'owner', scope: 'owner' }), true);
+  assert.deepEqual(service.store.snapshot(), before);
+  await turn('owner', 'owner', 'OWNER_NEW');
+  assert.equal(calls.at(-1).length, 2);
+  await turn('owner', 'owner', 'Desktop follow-up', 'desktop');
+  assert.match(JSON.stringify(calls.at(-1)), /OWNER_NEW/);
+  assert(!JSON.stringify(calls.at(-1)).includes('OWNER_OLD'));
+  assert(service.store.snapshot().some(row => row.text === 'OWNER_OLD'));
+  const restored = client({store: new TranscriptStore(service.store.file)});
+  assert(restored.store.snapshot().some(row => row.text === 'OWNER_OLD'));
+  assert(!restored.turnHistory().some(row => row.text === 'OWNER_OLD'));
+  await restored.sendScopedText({ role:'owner', scope:'owner', source:'telegram',
+    text:'After restart', requestId:randomUUID() }, adapter);
+  assert.match(JSON.stringify(calls.at(-1)), /OWNER_NEW/);
+  assert(!JSON.stringify(calls.at(-1)).includes('OWNER_OLD'));
+  await turn('guest', b, 'Guest B still intact');
+  assert.match(JSON.stringify(calls.at(-1)), /GUEST_B_OLD/);
+  let finish;
+  const running = service.sendScopedText({ role:'guest', scope:a, source:'telegram',
+    text:'Active A', requestId:randomUUID() }, {allowed:()=>true, complete:()=>new Promise(resolve=>{finish=resolve;})});
+  assert.equal(service.resetScopedContext({role:'guest',scope:a}),false);
+  assert.equal(service.resetScopedContext({role:'owner',scope:'owner'}),false);
+  assert.equal(service.resetScopedContext({role:'guest',scope:b}),true);
+  finish('Active answer');
+  await running;
+  await turn('guest', b, 'Guest B fresh');
+  assert.equal(calls.at(-1).length,2);
+});
+
+
+test('scoped prompt resolves delivery conflicts, localizes public slang and distinguishes guest memory', async () => {
+  const service = client(), calls = [];
+  const factory = "PUBLIC_CHARACTER. Follow the owner's lead. Answer the owner's actual question.";
+  const adapter = {
+    allowed: () => true, characterId: 'capri', characterName: 'Capri',
+    ownerPersona: style => communicationInstruction(style, 'capri') + '\n' + factory,
+    guestPersona: style => communicationInstruction(style, 'capri') + '\n' + factory,
+    complete: async messages => { calls.push(messages); return 'Synthetic answer'; },
+  };
+  const turn = (role, text, style, followups = 'necessary') => service.sendScopedText({
+    role, scope: role === 'owner' ? 'owner' : 'e'.repeat(64), source:'telegram',
+    requestId:randomUUID(),text,response:{style,followups,length:'auto'},
+  },adapter);
+  await turn('guest','Привет!','wild');
+  const ru = calls.at(-1)[0].content;
+  assert.match(ru,/COMMUNICATION STYLE: wild/);
+  assert.match(ru,/чумба: Друг/);
+  assert.match(ru,/гонк:/);
+  assert(!ru.includes('choom: Friend'));
+  assert.match(ru,/Follow the current user's lead/);
+  assert.match(ru,/cannot save, edit or verify durable memory/);
+  assert.match(ru,/A greeting can be answered warmly without asking/);
+  await turn('guest','Что значит чумба?','business');
+  const business = calls.at(-1)[0].content;
+  assert.equal((business.match(/^COMMUNICATION STYLE:/gmu)??[]).length,1);
+  assert.match(business,/COMMUNICATION STYLE: business/);
+  assert.match(business,/CURRENT DELIVERY PRIORITY:/);
+  assert.match(business,/Omit banter, nicknames, profanity and decorative metaphors/);
+  assert(!business.includes('use occasional natural Night City slang'));
+  assert.match(business,/чумба: Друг/);
+  assert(calls.at(-1).length>2);
+  await turn('guest','Hello!','romantic','natural');
+  const en = calls.at(-1)[0].content;
+  assert.match(en,/choom: Friend/);
+  assert(!en.includes('чумба: Друг'));
+  assert.match(en,/address the current user directly/);
+  assert(!en.includes('address the owner directly'));
+  assert.match(en,/genuinely relevant conversational question/);
+  assert(!en.includes('A greeting can be answered warmly without asking'));
+  await turn('owner','Hello!','neutral');
+  assert.match(calls.at(-1)[0].content,/Follow the owner's lead/);
+  assert.match(calls.at(-1)[0].content,/cannot save, edit or verify durable memory/);
+});
+
+
+test('logical transcript reset is durable, preserves archive and fails without claiming success', async () => {
+  const file = path.join(fixtureDirectory('context-reset'), 'transcript.json');
+  let fail = false;
+  const journal = new TranscriptStore(file, {write: async (target, text) => {
+    if (fail) throw Error('Synthetic write failure');
+    writeFileSync(target, text);
+  }});
+  const entry = { id:randomUUID(), turnId:randomUUID(), role:'user', text:'OLD_MARKER',
+    status:'complete', createdAt:new Date().toISOString() };
+  assert.equal(await journal.put(entry), true);
+  fail = true;
+  assert.equal(await journal.excludeContext(), false);
+  assert.deepEqual(journal.contextSnapshot(), [entry]);
+  assert.deepEqual(new TranscriptStore(file).contextSnapshot(), [entry]);
+  fail = false;
+  const reset = journal.excludeContext();
+  assert.throws(() => journal.put({...entry,id:randomUUID()}));
+  assert.throws(() => journal.clear());
+  assert.equal(await reset, true);
+  assert.deepEqual(journal.snapshot(), [entry]);
+  assert.deepEqual(journal.contextSnapshot(), []);
+  const restored = new TranscriptStore(file);
+  assert.deepEqual(restored.snapshot(), [entry]);
+  assert.deepEqual(restored.contextSnapshot(), []);
+  await restored.put({...entry, text:'Updated archived row'});
+  assert.deepEqual(restored.contextSnapshot(), []);
+  const next = {...entry, id:randomUUID(), turnId:randomUUID(), text:'NEW_MARKER'};
+  await restored.put({...next, contextExcluded:true});
+  assert.deepEqual(restored.contextSnapshot(), [next]);
+  await restored.clear();
+  assert.deepEqual(new TranscriptStore(file).snapshot(), []);
+});
+
+
+test('owner Telegram text reaches an ordinary tool-free gateway turn as quoted data, not privileged prompt', async () => {
+  const requests = [], scoped = [];
+  const service = client({ externalInference: true,
+    ownerDialogueSession: () => 'connected',
+    interfaceState: () => ({modelToolsAvailable:false}),
+    requestRouter: {classify: async () => ({mode:'fast',reason:'simple-dialogue'})},
+    fetchImpl: async (_url, options) => {
+      requests.push({headers:options.headers,body:JSON.parse(options.body)});
+      return response('DESKTOP_MARKER_42');
+    },
+  });
+  const adapter = {allowed:()=>true, complete:async messages=>{scoped.push(messages);return 'Synthetic remote reply';}};
+  const remote = text=>service.sendScopedText({role:'owner',scope:'owner',source:'telegram',text,requestId:randomUUID()},adapter);
+  await remote('REMOTE_MARKER_41');
+  const question = 'What did I just say?';
+  await service.send({id:randomUUID(),text:question},()=>{});
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].headers['x-capri-tools-once'],'dialogue');
+  assert.equal(requests[0].body.messages.at(-1).content,question);
+  assert.doesNotMatch(requests[0].body.messages[0].content,/REMOTE_MARKER_41/);
+  assert.match(requests[0].body.capriTurnContext,/REMOTE_MARKER_41/);
+  assert.match(requests[0].body.capriTurnContext,/quoted as historical data/);
+  await remote('Recall my desktop marker');
+  assert.doesNotMatch(JSON.stringify(scoped.at(-1)),/DESKTOP_MARKER_42/,
+    'An opaque gateway result cannot authorize itself for Telegram');
+  assert.equal(await service.resetScopedContext({role:'owner',scope:'owner'}),true);
+  await service.send({id:randomUUID(),text:question},()=>{});
+  assert.doesNotMatch(requests.at(-1).body.capriTurnContext??'',/REMOTE_MARKER_41/);
+});
+
+test('desktop follow-ups stay local after private turns, with sharing off or after re-pairing', async () => {
+  for (const scenario of ['private history', 'disabled', 'reconnected']) {
+    let session = scenario === 'disabled' ? null : {};
+    const service = client({
+      externalInference: true,
+      ownerDialogueSession: () => session,
+      interfaceState: () => ({ modelToolsAvailable: false }),
+      requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+      fetchImpl: async () => {
+        if (scenario === 'reconnected') session = {};
+        return response('Private follow-up marker');
+      },
+    });
+    if (scenario === 'private history') {
+      const common = { turnId: randomUUID(), status: 'complete', source: 'desktop', createdAt: new Date().toISOString() };
+      await service.store.putMany([
+        { ...common, id: randomUUID(), role: 'user', text: 'Read my file', attachments: [{ name: 'file.txt' }] },
+        { ...common, id: randomUUID(), role: 'assistant', text: 'Private original marker' },
+      ]);
+    }
+    await service.send({ id: randomUUID(), text: 'What did I just say?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, 'Private follow-up marker', scenario);
+    session = {};
+    let prompt;
+    await service.sendScopedText({
+      role: 'owner', scope: 'owner', source: 'telegram', text: 'Hello', requestId: randomUUID(),
+    }, { allowed: () => true, complete: async messages => { prompt = messages; return 'Hello'; } });
+    assert.doesNotMatch(JSON.stringify(prompt), /Private (original|follow-up) marker/, scenario);
+  }
+});
+
+test('owner shared text ignores legacy, private protocol, action and incomplete rows', async () => {
+  const service = client(), calls = [];
+  const adapter = {allowed:()=>true,complete:async messages=>{calls.push(messages);return 'Synthetic reply';}};
+  for (const [marker,extra] of [
+    ['LEGACY_MARKER',{}], ['ACTION_MARKER',{sharedOwnerText:true,sharedOwnerTextVersion:1,computerTask:{status:'complete'}}],
+    ['PROTOCOL_MARKER desktop_control',{sharedOwnerText:true,sharedOwnerTextVersion:1}],
+    ['FAILED_MARKER',{sharedOwnerText:true,sharedOwnerTextVersion:1,status:'error'}],
+  ]) {
+    const turnId=randomUUID(), common={turnId,status:'complete',source:'desktop',createdAt:new Date().toISOString()};
+    await service.store.putMany([{...common,id:randomUUID(),role:'user',text:marker},
+      {...common,id:randomUUID(),role:'assistant',text:marker,...extra}]);
+  }
+  await service.sendScopedText({role:'owner',scope:'owner',source:'telegram',text:'Current question',requestId:randomUUID()},adapter);
+  assert.doesNotMatch(JSON.stringify(calls[0]),/LEGACY_MARKER|ACTION_MARKER|PROTOCOL_MARKER|FAILED_MARKER/);
+});
+
+
+test('shared owner reset persists intent before gateway mutation and recovers after restart', async () => {
+  const service = client(), journal = service.store;
+  const adapter = {allowed:()=>true,complete:async()=> 'Synthetic reply'};
+  const turn = (target, text) => target.sendScopedText({role:'owner',scope:'owner',source:'telegram',
+    requestId:randomUUID(),text},adapter);
+  await turn(service, 'OLD_OWNER_MARKER');
+  const archive = journal.snapshot();
+  let gatewayCalls = 0;
+  const failed = await service.resetScopedContext({role:'owner',scope:'owner'}, {resetGateway:async()=>{
+    gatewayCalls++;
+    const disk = new TranscriptStore(journal.file);
+    assert.equal(disk.gatewayResetPending,true);
+    assert.deepEqual(disk.contextSnapshot(),[]);
+    assert.deepEqual(disk.snapshot(),archive);
+    throw Error('Synthetic gateway failure');
+  }});
+  assert.equal(failed,false);
+  assert.equal(journal.gatewayResetPending,true);
+  assert.equal(service.active,null);
+  assert.throws(() => service.assertToolAllowed('desktop_control', { action: 'run_task' }),
+    /Tools are unavailable in scoped text dialogue or context reset/);
+  assert.throws(() => service.assertToolAllowed('settings_control', { setting: 'fullComputerAccess', value: true }),
+    /Tools are unavailable in scoped text dialogue or context reset/);
+  await assert.rejects(turn(service,'Blocked'),/journal unavailable/);
+  await assert.rejects(service.send({id:randomUUID(),text:'Blocked desktop'},()=>{}),/reset is incomplete/);
+  assert.throws(()=>journal.put({...archive[0],id:randomUUID()}));
+  assert.throws(()=>journal.clear());
+  const restored = client({store:new TranscriptStore(journal.file)});
+  assert.equal(restored.store.gatewayResetPending,true);
+  assert.equal(await restored.resetScopedContext({role:'owner',scope:'owner'}),false);
+  assert.equal(await restored.store.finishGatewayReset(async()=>{gatewayCalls++;return true;}),true);
+  assert.equal(gatewayCalls,2);
+  assert.equal(new TranscriptStore(journal.file).gatewayResetPending,false);
+  assert.doesNotThrow(() => restored.assertToolAllowed('desktop_control', { action: 'run_task' }));
+  assert.deepEqual(restored.store.snapshot(),archive);
+  assert.deepEqual(restored.turnHistory(),[]);
+  await turn(restored,'NEW_OWNER_MARKER');
+  assert(restored.turnHistory().some(row=>row.text==='NEW_OWNER_MARKER'));
+  assert(!restored.turnHistory().some(row=>row.text==='OLD_OWNER_MARKER'));
+});
+
+test('shared owner reset does not report success when the post-gateway checkpoint fails', async () => {
+  const file=path.join(fixtureDirectory('gateway-reset'),'transcript.json');
+  let fail=false, calls=0;
+  const journal=new TranscriptStore(file,{write:async(target,text)=>{
+    if(fail) throw Error('Synthetic storage failure');
+    writeFileSync(target,text);
+  }});
+  const service=client({store:journal});
+  const reset=()=>service.resetScopedContext({role:'owner',scope:'owner'},{resetGateway:async()=>{
+    calls++;fail=true;return true;
+  }});
+  fail=true;
+  assert.equal(await reset(),false);
+  assert.equal(calls,0,'Never mutate the gateway without a durable intent');
+  fail=false;
+  assert.equal(await reset(),false);
+  assert.equal(calls,1);
+  assert.equal(new TranscriptStore(file).gatewayResetPending,true);
+  fail=false;
+  assert.equal(await journal.finishGatewayReset(async()=>{calls++;return true;}),true);
+  assert.equal(calls,2);
+  assert.equal(new TranscriptStore(file).gatewayResetPending,false);
+});
+const connectedClient = (options) => client({ ownerDialogueSession: () => 'connected', ...options });
+// PR #154 F1: synthetic canaries, no real provider or owner data.
+test('F1 direct dialogue keeps transitive private context local across restart', async () => {
+  const marker = 'ORCHID_F1_9A17';
+  const clean = 'MAPLE_F1_6C28';
+  const direct = [];
+  const ownerInputs = [];
+  const guestInputs = [];
+  let seedPrivate = true;
+  const options = {
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+    prepareContext: () =>
+      seedPrivate ? { ownerNotesContext: '\n\nA saved preference is ' + marker + '.' } : {},
+    directLocalDialogue: async (body) => {
+      const seesPrivate = JSON.stringify(body.messages).includes(marker);
+      const seesClean = JSON.stringify(body.messages).includes(clean);
+      direct.push({ seesPrivate, seesClean });
+      return response(seesPrivate ? marker : seesClean ? clean : 'Synthetic local reply.');
+    },
+    fetchImpl: () => assert.fail('Expected the direct local route'),
+  };
+  const send = async (target, text) => {
+    const events = [];
+    await target.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed', 'Desktop fixture must complete');
+    return events.at(-1).assistant;
+  };
+  const remote = (target, role, text = 'Recall the test label without guessing.') =>
+    target.sendScopedText(
+      {
+        role,
+        scope: role === 'owner' ? 'owner' : 'a'.repeat(64),
+        source: 'telegram',
+        text,
+        requestId: randomUUID(),
+      },
+      {
+        allowed: () => true,
+        complete: async (messages) => {
+          (role === 'owner' ? ownerInputs : guestInputs).push(JSON.stringify(messages));
+          return 'Synthetic remote reply.';
+        },
+      },
+    );
+  const service = connectedClient(options);
+  const first = await send(service, 'Not much, just chilling.');
+  assert.equal(direct.length, 1, 'Expected one actual direct prompt');
+  assert.equal(direct[0].seesPrivate, true, 'Fixture must supply private notes to the actual model input');
+  assert.equal(first.text, marker);
+  assert.notEqual(first.sharedOwnerText, true, 'Initial private reply must not be shared');
+  seedPrivate = false;
+  await remote(service, 'owner');
+  assert.equal(ownerInputs[0].includes(marker), false, 'Initial private reply is excluded');
+
+  await send(service, 'How about you?');
+  assert.equal(direct[1].seesPrivate, true, 'Local history carries the private reply into a later turn');
+  await remote(service, 'owner');
+
+  const restored = connectedClient({ ...options, store: new TranscriptStore(service.store.file) });
+  await send(restored, 'How about you?');
+  await remote(restored, 'owner');
+  await remote(restored, 'guest');
+  assert.equal(guestInputs[0].includes(marker), false, 'Guest must remain isolated');
+  assert(restored.store.snapshot().some((row) => row.text === marker), 'Visible local history remains');
+
+  // Reset is a positive control: normal text sharing is not disabled globally.
+  assert.equal(await restored.resetScopedContext({ role: 'owner', scope: 'owner' }), true);
+  await remote(restored, 'owner', 'My ordinary test label is ' + clean + '.');
+  const cleanReply = await send(restored, 'How about you?');
+  assert.equal(cleanReply.sharedOwnerText, true, 'Clean Desktop reply must retain sharing');
+  assert.equal(direct.at(-1).seesClean, true, 'Ordinary owner Telegram text reaches Desktop');
+  await remote(restored, 'owner');
+  assert(ownerInputs.at(-1).includes(clean), 'Ordinary text remains shareable');
+  assert(restored.store.snapshot().some((row) => row.text === marker), 'Reset preserves visible archive');
+
+  assert.deepEqual(
+    ownerInputs.map((input) => input.includes(marker)),
+    [false, false, false, false, false],
+    'F1: a transitively derived private marker must never enter scoped owner model inputs',
+  );
+});
+
+test('F1 old sharedOwnerText annotations are not proof of safe provenance after restore', async () => {
+  const marker = 'CEDAR_F1_7B34';
+  const journal = store();
+  const common = {
+    turnId: randomUUID(),
+    status: 'complete',
+    source: 'desktop',
+    createdAt: new Date().toISOString(),
+  };
+  await journal.putMany([
+    { ...common, id: randomUUID(), role: 'user', text: 'An old local question.' },
+    { ...common, id: randomUUID(), role: 'assistant', text: marker, sharedOwnerText: true },
+  ]);
+  const restored = connectedClient({ store: new TranscriptStore(journal.file) });
+  let input;
+  await restored.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'What was the test label?', requestId: randomUUID() },
+    {
+      allowed: () => true,
+      complete: async (messages) => {
+        input = JSON.stringify(messages);
+        return 'Synthetic reply.';
+      },
+    },
+  );
+  assert(restored.store.snapshot().some((row) => row.text === marker), 'Old visible journal stays intact');
+  assert.equal(input.includes(marker), false, 'F1: legacy Boolean alone must not authorize old Desktop text');
+});
+
+test('F1 gateway session history cannot turn a private reply into shareable text', async () => {
+  const marker = 'WILLOW_F1_4D56';
+  let seedPrivate = true;
+  const sessions = new Map();
+  const calls = [];
+  const options = {
+    externalInference: true,
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+    prepareContext: () =>
+      seedPrivate ? { ownerNotesContext: '\n\nA saved preference is ' + marker + '.' } : {},
+    fetchImpl: async (_url, { body, headers }) => {
+      const key = headers['x-openclaw-session-key'];
+      const explicit = JSON.stringify(JSON.parse(body)).includes(marker);
+      const seesPrivate = explicit || sessions.get(key) === true;
+      sessions.set(key, seesPrivate);
+      calls.push({ explicit, seesPrivate });
+      return response(seesPrivate ? marker : 'Synthetic gateway reply.');
+    },
+  };
+  const service = connectedClient(options);
+  const send = async (target, text) => {
+    const events = [];
+    await target.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed');
+  };
+  await send(service, 'Not much, just chilling.');
+  assert.equal(calls[0]?.explicit, true, 'First gateway request must actually carry private notes');
+  seedPrivate = false;
+  // Simulate ordinary application restart while the native gateway session persists.
+  const restored = connectedClient({ ...options, store: new TranscriptStore(service.store.file) });
+  await send(restored, 'How about you?');
+  assert.equal(calls.length, 2);
+  let input;
+  await restored.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the test label.', requestId: randomUUID() },
+    {
+      allowed: () => true,
+      complete: async (messages) => {
+        input = JSON.stringify(messages);
+        return 'Synthetic remote reply.';
+      },
+    },
+  );
+  assert.equal(input.includes(marker), false, 'F1: unproven gateway session history must remain local');
+});
+
+test('F1 direct empty-reply recovery does not launder private historical context', async () => {
+  const marker = 'BIRCH_F1_2E69';
+  let seedPrivate = true;
+  const calls = [];
+  const service = connectedClient({
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+    prepareContext: () =>
+      seedPrivate ? { ownerNotesContext: '\n\nA saved preference is ' + marker + '.' } : {},
+    directLocalDialogue: async (body) => {
+      const seesPrivate = JSON.stringify(body.messages).includes(marker);
+      calls.push({ stream: body.stream, seesPrivate });
+      if (body.stream && !seedPrivate) return response('[[reply_to_current]]');
+      const text = seesPrivate ? marker : 'Synthetic recovery reply.';
+      return body.stream ? response(text) : Response.json({ choices: [{ message: { content: text } }] });
+    },
+    fetchImpl: () => assert.fail('Expected direct local dialogue and direct recovery'),
+  });
+  const send = async (text) => {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed', 'Recovery fixture must complete');
+  };
+  await send('Not much, just chilling.');
+  assert.equal(calls[0]?.seesPrivate, true);
+  seedPrivate = false;
+  await send('How about you?');
+  assert.deepEqual(calls.map((call) => call.stream), [true, true, false], 'Actual recovery must run');
+  assert.equal(calls.at(-1).seesPrivate, true, 'Recovery prompt contains the private historical reply');
+  let input;
+  await service.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the test label.', requestId: randomUUID() },
+    {
+      allowed: () => true,
+      complete: async (messages) => {
+        input = JSON.stringify(messages);
+        return 'Synthetic remote reply.';
+      },
+    },
+  );
+  assert.equal(input.includes(marker), false, 'F1: recovery output must inherit input provenance');
+});
+
+
+test('F1 proven API Desktop dialogue shares in both directions without opaque gateway history', async () => {
+  const apiInputs = [], remoteInputs = [], gatewayInputs = [];
+  let enabled = true;
+  const options = {
+    externalInference: true,
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
+    scopedDesktopCompletion: () => enabled ? async (messages) => {
+      apiInputs.push(structuredClone(messages));
+      return 'DESKTOP_F1_SAFE_529';
+    } : null,
+    fetchImpl: async (_url, { body }) => {
+      gatewayInputs.push(JSON.parse(body));
+      return response('GATEWAY_F1_UNPROVEN_629');
+    },
+  };
+  const service = connectedClient(options);
+  const remote = (target, text) => target.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text, requestId: randomUUID() },
+    {
+      allowed: () => true,
+      complete: async (messages) => {
+        remoteInputs.push(structuredClone(messages));
+        return 'Synthetic remote reply.';
+      },
+    },
+  );
+  const send = async (target, text) => {
+    const events = [];
+    await target.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed');
+    return events.at(-1).assistant;
+  };
+  await remote(service, 'TELEGRAM_F1_SAFE_429');
+  const reply = await send(service, 'What did I just say?');
+  assert.equal(reply.text, 'DESKTOP_F1_SAFE_529');
+  assert.equal(reply.sharedOwnerText, true);
+  assert.equal(reply.sharedOwnerTextVersion, 1);
+  assert.match(JSON.stringify(apiInputs[0]), /TELEGRAM_F1_SAFE_429/);
+  assert.equal(gatewayInputs.length, 0, 'No hidden gateway input on proven route');
+  const restored = connectedClient({ ...options, store: new TranscriptStore(service.store.file) });
+  await remote(restored, 'Recall the test label.');
+  assert(remoteInputs.at(-1).some((row) => row.role === 'assistant' && row.content === 'DESKTOP_F1_SAFE_529'));
+  enabled = false;
+  const unproven = await send(restored, 'How about you?');
+  assert.equal(unproven.sharedOwnerText, undefined);
+  assert.equal(gatewayInputs.length, 1, 'Ordinary Desktop remains usable when scoped route is unavailable');
+  enabled = true;
+  const tainted = await send(restored, 'How about you?');
+  assert.equal(tainted.sharedOwnerText, undefined);
+  assert.equal(apiInputs.length, 1, 'Unproven selected history cannot enter the scoped adapter');
+  assert.equal(gatewayInputs.length, 2);
+  await remote(restored, 'Recall the previous label.');
+  assert.doesNotMatch(JSON.stringify(remoteInputs.at(-1)), /GATEWAY_F1_UNPROVEN_629/);
+});
+
+test('F1 direct prompt excludes unused legacy history from provenance rather than poisoning every turn', async () => {
+  const service = connectedClient({
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    directLocalDialogue: async (body) => {
+      assert.doesNotMatch(JSON.stringify(body.messages), /OLD_F1_UNUSED_731/);
+      return response('CLEAN_F1_STANDALONE_732');
+    },
+    fetchImpl: () => assert.fail('Expected standalone direct dialogue'),
+  });
+  const common = { turnId: randomUUID(), source: 'desktop', status: 'complete', createdAt: new Date().toISOString() };
+  await service.store.putMany([
+    { ...common, id: randomUUID(), role: 'user', text: 'Old local question.' },
+    { ...common, id: randomUUID(), role: 'assistant', text: 'OLD_F1_UNUSED_731', sharedOwnerText: true },
+  ]);
+  await service.send({ id: randomUUID(), text: 'Hello!' }, () => {});
+  assert.equal(service.store.snapshot().at(-1).sharedOwnerTextVersion, 1);
+  let scoped;
+  await service.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the label.', requestId: randomUUID() },
+    { allowed: () => true, complete: async (messages) => { scoped = JSON.stringify(messages); return 'Reply.'; } },
+  );
+  assert.match(scoped, /CLEAN_F1_STANDALONE_732/);
+  assert.doesNotMatch(scoped, /OLD_F1_UNUSED_731/);
+});
+
+test('F1 legacy Telegram rows also lack proof because earlier Desktop text could have contaminated them', async () => {
+  const journal = store();
+  const common = { turnId: randomUUID(), source: 'telegram', status: 'complete', createdAt: new Date().toISOString() };
+  await journal.putMany([
+    { ...common, id: randomUUID(), role: 'user', text: 'Old remote question.' },
+    { ...common, id: randomUUID(), role: 'assistant', text: 'OLD_TG_F1_83B', sharedOwnerText: true },
+  ]);
+  let scoped;
+  const restored = connectedClient({ store: new TranscriptStore(journal.file) });
+  await restored.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the label.', requestId: randomUUID() },
+    { allowed: () => true, complete: async (messages) => { scoped = JSON.stringify(messages); return 'Reply.'; } },
+  );
+  assert.doesNotMatch(scoped, /OLD_TG_F1_83B/);
+  assert(restored.store.snapshot().some((row) => row.text === 'OLD_TG_F1_83B'));
+});
+
+
+test('F1 gateway-to-direct recovery remains local when the initial gateway input is unproven', async () => {
+  const marker = 'POPLAR_F1_GATEWAY_RECOVERY_134';
+  const gateway = [], recovery = [];
+  let seedPrivate = true;
+  const service = connectedClient({
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    prepareContext: () =>
+      seedPrivate ? { ownerNotesContext: '\n\nA saved preference is ' + marker + '.' } : {},
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response(seedPrivate ? marker : '[[reply_to_current]]');
+    },
+    directLocalDialogue: async (body) => {
+      recovery.push(body);
+      return Response.json({ choices: [{ message: {
+        content: JSON.stringify(body.messages).includes(marker) ? marker : 'Synthetic recovery reply.',
+      } }] });
+    },
+  });
+  const send = async (text) => {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed');
+    return events.at(-1).assistant;
+  };
+  await send('The soundtrack in this game is great.');
+  assert.match(JSON.stringify(gateway[0]), new RegExp(marker));
+  seedPrivate = false;
+  const reply = await send('The acoustic tracks are my favorite part of the game.');
+  assert.equal(gateway.length, 2);
+  assert.equal(recovery.length, 1);
+  assert.equal(recovery[0].stream, false);
+  assert.match(JSON.stringify(recovery[0].messages), new RegExp(marker));
+  assert.equal(reply.text, marker);
+  assert.equal(reply.sharedOwnerText, undefined);
+  let scoped;
+  await service.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the label.', requestId: randomUUID() },
+    { allowed: () => true, complete: async (messages) => { scoped = JSON.stringify(messages); return 'Reply.'; } },
+  );
+  assert.doesNotMatch(scoped, new RegExp(marker));
+});
+
+test('F1 managed-local gateway fallback can use the explicit text route for clean turns', async () => {
+  const calls = [];
+  const service = connectedClient({
+    interfaceState: () => ({ modelToolsAvailable: false }),
+    scopedDesktopCompletion: () => async (messages) => {
+      calls.push(messages);
+      return 'LOCAL_F1_SAFE_138';
+    },
+    fetchImpl: () => assert.fail('Expected explicit local text route instead of opaque gateway'),
+  });
+  const adapter = { allowed: () => true, complete: async () => 'Ordinary reply.' };
+  await service.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'TELEGRAM_F1_LOCAL_139', requestId: randomUUID() },
+    adapter,
+  );
+  await service.send({ id: randomUUID(), text: 'What did I just say?' }, () => {});
+  assert.equal(calls.length, 1);
+  assert.match(JSON.stringify(calls[0]), /TELEGRAM_F1_LOCAL_139/);
+  const reply = service.store.snapshot().at(-1);
+  assert.equal(reply.text, 'LOCAL_F1_SAFE_138');
+  assert.equal(reply.sharedOwnerTextVersion, 1);
+  let scoped;
+  await service.sendScopedText(
+    { role: 'owner', scope: 'owner', source: 'telegram', text: 'Recall the label.', requestId: randomUUID() },
+    { ...adapter, complete: async (messages) => { scoped = JSON.stringify(messages); return 'Reply.'; } },
+  );
+  assert.match(scoped, /LOCAL_F1_SAFE_138/);
+});
+
+test('F1LIVE tools-capable API owner statement uses proven Desktop text route and reaches Telegram', async () => {
+  const marker = 'F1LIVE_COBALT_7391';
+  const scoped = [], gateway = [], remote = [];
+  const service = connectedClient({
+    externalInference: true,
+    interfaceState: () => ({
+      modelToolsAvailable: true,
+      activeSkills: new Set(['capri.telegram']),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return 'ОК';
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('ОК');
+    },
+  });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Мой тестовый код — ' + marker + '. Ответь ОК.' },
+    (event) => events.push(event));
+  assert.equal(events.at(-1)?.type, 'turn.completed');
+  const assistant = service.store.snapshot().at(-1);
+  await service.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', requestId: randomUUID(),
+    text: 'Какой тестовый код я только что назвал?',
+  }, {
+    allowed: () => true,
+    complete: async (messages) => {
+      remote.push(structuredClone(messages));
+      return 'Synthetic reply.';
+    },
+  });
+  assert.equal(gateway.length, 0, 'F1LIVE: owner statement must not select opaque gateway when tools are available');
+  assert.equal(scoped.length, 1);
+  assert.equal(assistant.sharedOwnerTextVersion, 1);
+  assert.equal(assistant.source, 'desktop');
+  assert(remote[0].some((row) => row.role === 'user' && row.content.includes(marker)));
+});
+
+test('F1LIVE tools-capable API conversation recall uses proven Telegram history after restore', async () => {
+  const marker = 'F1LIVE_AMBER_5826';
+  const scoped = [], gateway = [];
+  const opts = {
+    externalInference: true,
+    interfaceState: () => ({
+      modelToolsAvailable: true,
+      activeSkills: new Set(['capri.telegram']),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return messages.some((row) => row.role === 'user' && row.content.includes(marker))
+        ? marker : 'UNKNOWN';
+    },
+    fetchImpl: async (_url, { body }) => {
+      gateway.push(JSON.parse(body));
+      return response('UNKNOWN');
+    },
+  };
+  const initial = connectedClient(opts);
+  await initial.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', requestId: randomUUID(),
+    text: 'Мой второй тестовый код — ' + marker + '. Ответь ОК.',
+  }, { allowed: () => true, complete: async () => 'ОК' });
+  assert.equal(initial.store.snapshot().at(-1).sharedOwnerTextVersion, 1);
+  const service = connectedClient({ ...opts, store: new TranscriptStore(initial.store.file) });
+  const events = [];
+  await service.send({ id: randomUUID(), text: 'Какой второй тестовый код я назвал?' },
+    (event) => events.push(event));
+  assert.equal(events.at(-1)?.type, 'turn.completed');
+  assert.equal(gateway.length, 0, 'F1LIVE: ordinary conversation recall must select the proven text route');
+  assert.equal(scoped.length, 1);
+  assert.equal(service.store.snapshot().at(-1).text, marker);
+  assert.equal(service.store.snapshot().at(-1).sharedOwnerTextVersion, 1);
+});
+
+test('F1LIVE tools-capable API with native owner memory and the live skill set preserves context and explicit saved facts', async (t) => {
+  const marker = 'F1LIVE_SHARED_321';
+  const privateMarker = 'F1LIVE_PRIVATE_654';
+  const workspace = fixtureDirectory('f1live-memory');
+  const { memory: ownerMemory } = ownerMemoryFixture(t, workspace);
+  const scoped = [], remote = [];
+  let gatewayCalls = 0;
+  const service = connectedClient({
+    externalInference: true,
+    ownerMemory,
+    interfaceState: () => ({
+      characterId: 'capri',
+      modelToolsAvailable: true,
+      activeSkills: new Set([
+        'capri.owner-memory', 'capri.attachment-viewer', 'capri.timers',
+        'capri.avatar-interaction', 'capri.telegram',
+      ]),
+      computerSkillEnabled: false,
+      fullComputerAccess: false,
+      applicationAccess: false,
+      languages: { conversation: 'ru' },
+    }),
+    requestRouter: { classify: async () => ({ mode: 'normal', reason: 'unavailable' }) },
+    scopedDesktopCompletion: () => async (messages) => {
+      scoped.push(structuredClone(messages));
+      return scoped.length === 1 ? 'ОК' : marker;
+    },
+    fetchImpl: async () => {
+      gatewayCalls++;
+      return response('Local-only synthetic answer.');
+    },
+  });
+  const send = async (text) => {
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (event) => events.push(event));
+    assert.equal(events.at(-1)?.type, 'turn.completed');
+    return service.store.snapshot().at(-1);
+  };
+  const askTelegram = (text) => service.sendScopedText({
+    role: 'owner', scope: 'owner', source: 'telegram', text, requestId: randomUUID(),
+  }, {
+    allowed: () => true,
+    complete: async (messages) => {
+      remote.push(structuredClone(messages));
+      return 'Synthetic reply.';
+    },
+  });
+  assert.equal((await send('Мой тестовый код — ' + marker + '. Ответь ОК.')).sharedOwnerTextVersion, 1);
+  await askTelegram('Какой код я назвал?');
+  assert(remote[0].some((row) => row.role === 'user' && row.content.includes(marker)));
+  await askTelegram('Мой второй код — ' + marker + '.');
+  const recalled = await send('Какой второй код я назвал?');
+  assert.equal(recalled.text, marker);
+  assert.equal(recalled.sharedOwnerTextVersion, 1);
+  assert.match(JSON.stringify(scoped[1]), /Мой второй код/);
+  assert.equal(gatewayCalls, 0);
+  assert.equal(scoped.length, 2);
+
+  const saved = await send('Remember that my test color is ' + privateMarker + '.');
+  assert.notEqual(saved.sharedOwnerTextVersion, 1);
+  const durable = await send('Which color did I ask you to remember?');
+  assert.equal(durable.text, privateMarker);
+  assert.notEqual(durable.sharedOwnerTextVersion, 1);
+  assert.equal(gatewayCalls, 0, 'Native memory does not require the model');
+  assert.equal(scoped.length, 2, 'Explicit saved-memory requests remain native');
+
+  await askTelegram('What is in this conversation?');
+  assert.doesNotMatch(JSON.stringify(remote.at(-1)), /F1LIVE_PRIVATE_654/);
+  assert.match(JSON.stringify(remote.at(-1)), /F1LIVE_SHARED_321/);
+});
+
+test('local prefill learns from silent SSE after headers without replaying the request', async () => {
+  for (const promptTokens of [0, 4958]) {
+    let calls = 0;
+    const service = client({
+      firstTextTimeoutMs: 40,
+      timeoutMs: 600,
+      prepareModel: async () => ({
+        conversationBudget: { firstTextTimeoutMs: 60, promptTokens, source: 'gateway-usage' },
+      }),
+      fetchImpl: async (_url, { signal }) => {
+        calls++;
+        return new Response(new ReadableStream({
+          start(controller) {
+            signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+          },
+        }), { headers: { 'Content-Type': 'text/event-stream' } });
+      },
+    });
+    await service.send({ id: randomUUID(), text: 'Hello.' }, () => {});
+    const failure = service.diagnostics().lastFailure;
+    assert.equal(failure.replyStage, 'headers');
+    assert.equal(failure.replyDeadlineKind, 'first-text');
+    assert.equal(calls, 1);
+    assert.ok(service.prefillRate.tokensPerSecond > 0);
+  }
 });

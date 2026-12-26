@@ -56,7 +56,7 @@ test('picker appends residency only to the active local row and preserves its re
         menu: new Element(),
         ui: { text: (key) => key },
         value: {
-          localModel: 'selected-model',
+          localModel: 'qwen4:35b-a3b',
           localResidency: { status: 'partial' },
           activeId: remote ? 'provider' : null,
           profiles: [{ id: 'provider', name: 'Saved API', model: 'api-model', canConnect: true }],
@@ -69,6 +69,7 @@ test('picker appends residency only to the active local row and preserves its re
       const choices = picker.menu.children.filter(
         (row) => row.className === 'inference-picker-choice',
       );
+      assert.equal(choices[0].children[1].textContent, 'qwen4:35b-a3b');
       assert.equal(choices[0].children[2].textContent, remote ? '' : 'Active · GPU + CPU');
       assert.equal(choices[1].children[2].textContent, remote ? 'Active' : '');
       assert(choices.every((row) => row.disabled === true));

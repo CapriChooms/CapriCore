@@ -12,7 +12,7 @@ import {
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/index.mjs';
 import { DesktopCatalog } from '../../apps/desktop/desktop-catalog.mjs';
 import { FilePermissions } from '../../integrations/filesystem/permissions.mjs';

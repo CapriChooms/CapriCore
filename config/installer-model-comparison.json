@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "qwen",
+      "name": "Qwen",
+      "descriptionKey": "modelCompare.familyQwen",
+      "logo": "config/installer-model-logos/qwen.png",
+      "models": ["minimal", "balanced", "desktop", "quality", "qwen4-35b-a3b"],
+      "source": "https://huggingface.co/Qwen"
+    },
+    {
+      "id": "mistral",
+      "name": "Ministral 3",
+      "descriptionKey": "modelCompare.familyMistral",
+      "logo": "config/installer-model-logos/mistral.png",
+      "models": ["ministral-3-3b"],
+      "source": "https://docs.mistral.ai/models/ministral-3b-latest"
+    },
+    {
+      "id": "gemma",
+      "name": "Gemma 4",
+      "descriptionKey": "modelCompare.familyGemma",
+      "logo": "config/installer-model-logos/gemma.png",
+      "models": ["gemma4-e2b"],
+      "source": "https://huggingface.co/google/gemma-4-E2B-it"
+    },
+    {
+      "id": "liquid",
+      "name": "Liquid AI LFM3",
+      "descriptionKey": "modelCompare.familyLiquid",
+      "logo": "config/installer-model-logos/liquid.png",
+      "models": ["lfm3-1.7b", "lfm3-1.7b-qad", "lfm3-vl-2b"],
+      "source": "https://www.liquid.ai/blog/lfm3"
+    }
+  ],
+  "models": {
+    "minimal": {
+      "name": "Qwen3.5 0.8B",
+      "size": "0.8B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeMinimal",
+      "qualityKey": "modelCompare.qualityBasic",
+      "speedKey": "modelCompare.speedLightestQwen"
+    },
+    "balanced": {
+      "name": "Qwen3.5 2B",
+      "size": "2B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeBalanced",
+      "qualityKey": "modelCompare.qualityEveryday",
+      "speedKey": "modelCompare.speedBalanced"
+    },
+    "desktop": {
+      "name": "Qwen3.5 4B",
+      "size": "4B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeDesktop",
+      "qualityKey": "modelCompare.qualityDetailed",
+      "speedKey": "modelCompare.speedGpu"
+    },
+    "quality": {
+      "name": "Qwen3.5 9B",
+      "size": "9B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeQuality",
+      "qualityKey": "modelCompare.qualityComplex",
+      "speedKey": "modelCompare.speedHeaviestQwen"
+    },
+    "qwen4-35b-a3b": {
+      "name": "Qwen4-35B-A3B",
+      "size": "Qwen4 35B",
+      "parameters": "35B / A3B",
+      "inputKey": "modelCompare.text",
+      "purposeKey": "modelCompare.purposeQuality",
+      "qualityKey": "modelCompare.qualityComplex",
+      "speedKey": "modelCompare.speedVaries"
+    },
+    "ministral-3-3b": {
+      "name": "Ministral 3 3B",
+      "size": "3B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeMistral",
+      "qualityKey": "modelCompare.qualityEveryday",
+      "speedKey": "modelCompare.speedVaries"
+    },
+    "gemma4-e2b": {
+      "name": "Gemma 4 E2B",
+      "size": "E2B",
+      "parametersKey": "modelCompare.gemmaParameters",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeGemma",
+      "qualityKey": "modelCompare.qualityReasoning",
+      "speedKey": "modelCompare.speedGpu"
+    },
+    "lfm3-1.7b": {
+      "name": "LFM3 1.7B",
+      "size": "1.7B",
+      "inputKey": "modelCompare.text",
+      "purposeKey": "modelCompare.purposeLiquid",
+      "qualityKey": "modelCompare.qualitySimple",
+      "speedKey": "modelCompare.speedCompact"
+    },
+    "lfm3-1.7b-qad": {
+      "name": "LFM3 1.7B QAD",
+      "size": "1.7B (QAD)",
+      "inputKey": "modelCompare.text",
+      "purposeKey": "modelCompare.purposeLiquidQad",
+      "qualityKey": "modelCompare.qualitySimple",
+      "speedKey": "modelCompare.speedCompact"
+    },
+    "lfm3-vl-2b": {
+      "name": "LFM3-VL 2B",
+      "size": "2B",
+      "inputKey": "modelCompare.textImages",
+      "purposeKey": "modelCompare.purposeLiquidVl",
+      "qualityKey": "modelCompare.qualityVision",
+      "speedKey": "modelCompare.speedImage"
+    }
+  }
+}

@@ -2,6 +2,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { waitForOwnedService } from '../packages/runtime/src/host/readiness.mjs';
+import { checkLinuxLlama } from '../packages/runtime/src/providers/services.mjs';
+
+test('Linux llama.cpp preflight distinguishes an incompatible glibc from a missing runtime', async () => {
+  const executable = '/opt/capri/llama-server';
+  await checkLinuxLlama(executable, {
+    execute: async (file, args) => {
+      assert.equal(file, executable);
+      assert.deepEqual(args, ['--version']);
+    },
+  });
+  await assert.rejects(
+    checkLinuxLlama(executable, {
+      execute: async () => {
+        throw Object.assign(new Error('loader failure'), {
+          stderr: "/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found",
+        });
+      },
+    }),
+    { code: 'CAPRI_LLAMA_LINUX_GLIBC' },
+  );
+  await assert.rejects(
+    checkLinuxLlama(executable, {
+      execute: async () => {
+        throw new Error('ENOENT');
+      },
+    }),
+    { code: 'CAPRI_LLAMA_BUNDLE_INCOMPLETE' },
+  );
+});
 const owner = { pid: 1234, startedAt: 'fixture-creation-time' };
 function clock(overrides = {}) {
   let elapsed = 0;

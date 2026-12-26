@@ -3,27 +3,55 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { AvatarDetach, avatarDragCanTeleport } from '../apps/desktop/main/avatar-detach.mjs';
+import {
+  AvatarDetach,
+  avatarDragCanTeleport,
+  detachedAvatarScale,
+} from '../apps/desktop/main/avatar-detach.mjs';
 import {
   avatarDockFrame,
+  avatarDockHasRoom,
   avatarDockPoint,
+  avatarFloorDropPoint,
+  avatarRestPoint,
+  findNativeAvatarDock,
   nearestAvatarDock,
   nearestDisplayAvatarDock,
+  nearestWindowAvatarDock,
   pointInReservedDesktop,
   visibleAvatarDock,
 } from '../apps/desktop/avatar-docking.mjs';
+import {
+  johnnyDesktopSeats,
+  johnnyFloorGuitarBounds,
+  johnnySeatCanvas,
+} from '../apps/desktop/renderer/johnny-desktop-seats.mjs';
 import { avatarDropOutside, spriteGrabPoint } from '../apps/desktop/geometry.mjs';
 import { DesktopTeleportMenu } from '../apps/desktop/main/desktop-teleport-menu.mjs';
+import {
+  JohnnyPoseTeleport,
+  johnnyAssemblyStart,
+  johnnyTeleportStage,
+  johnnyTeleportViewport,
+} from '../apps/desktop/renderer/johnny-teleport-motion.mjs';
 import {
   arrivalStart,
   boltOnlyFrames,
   draw,
+  fps,
   frames,
+  lightningFrameAt,
   prepareTeleportMotion,
+  teleportBackingSize,
   teleportViewport,
   transitStart,
 } from '../apps/desktop/renderer/avatar-teleport-motion.mjs';
-import { TELEPORT_LIGHTNING_DEFAULTS } from '../apps/desktop/renderer/teleport-effects.mjs';
+import {
+  DRAG_LIGHTNING_COLOR,
+  DRAG_LIGHTNING_DEFAULTS,
+  TELEPORT_EFFECT_DEFAULTS,
+  TELEPORT_LIGHTNING_DEFAULTS,
+} from '../apps/desktop/renderer/teleport-effects.mjs';
 
 const area = { x: -1600, y: -180, width: 1600, height: 900 };
 const geometry = {
@@ -33,11 +61,80 @@ const geometry = {
 const sprite = { anchor: { x: 620, y: 1160 }, url: 'capri://desktop/sprites/neutral.png' };
 const canvas = { width: 1254, height: 1254 };
 
+test('Johnny uses local strip canvases and remains invisible between departure and assembly', () => {
+  const motion = { travelMs: 650 };
+  assert.deepEqual(johnnyTeleportStage(motion, 0), { arrival: false, split: 0 });
+  assert.equal(johnnyTeleportStage(motion, 200).arrival, false);
+  assert.equal(johnnyTeleportStage(motion, 310), null);
+  assert.equal(johnnyTeleportStage(motion, 450).arrival, true);
+  assert.deepEqual(johnnyTeleportStage(motion, 650), { arrival: true, split: 0 });
+  const view = { width: 1200, height: 800 };
+  const anchor = { x: 0.5, y: 0.9 };
+  const pose = { x: 2320, y: 450, scale: 190 };
+  assert.deepEqual(johnnyTeleportViewport(pose, anchor, view), { x: 0, y: 0, width: 1, height: 1 });
+  const clip = { x: 40, y: 55, width: 160, height: 140 };
+  assert.deepEqual(johnnyTeleportViewport({ x: 120, y: 190, scale: 190, clip }, anchor, view), clip);
+});
+
+test('a prop assembly uses only the arrival stage and leaves the live mesh opacity alone', (t) => {
+  let nextFrame;
+  const context = {
+    clearRect() {},
+    drawImage() {},
+    fillRect() {},
+    restore() {},
+    save() {},
+  };
+  const layer = {
+    classList: { add() {} },
+    dataset: {},
+    getContext: () => context,
+    setAttribute() {},
+    remove() {},
+  };
+  const globals = {
+    document: { createElement: () => layer },
+    requestAnimationFrame: (frame) => { nextFrame = frame; return 1; },
+    cancelAnimationFrame: () => { nextFrame = undefined; },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
+    t.after(() => {
+      if (saved) Object.defineProperty(globalThis, name, saved);
+      else delete globalThis[name];
+    });
+  }
+  const mesh = { style: { opacity: '0.8' }, after: (overlay) => assert.equal(overlay, layer) };
+  const motion = {
+    travelMs: 650,
+    bands: [{ x: 120, top: 120, width: 3, height: 10, delay: 0.1, shift: 0.2, drift: 0, streak: 0.1 }],
+    texture: {},
+  };
+  let completions = 0;
+  const effect = new JohnnyPoseTeleport(mesh, 'character-guitar-arrival');
+  effect.startArrival(motion, () => true, () => completions++);
+  const finish = effect.run.started + motion.travelMs * (1 - johnnyAssemblyStart);
+  assert.equal(layer.dataset.stage, 'arrive');
+  assert.equal(layer.hidden, false);
+  assert.equal(mesh.style.opacity, '0.8');
+  nextFrame(finish - 20);
+  assert.equal(layer.dataset.stage, 'arrive');
+  nextFrame(finish + 20);
+  assert.equal(layer.hidden, true);
+  assert.equal(effect.run, null);
+  assert.equal(mesh.style.opacity, '0.8');
+  assert.equal(completions, 1);
+});
+
 function fixture({
   prepare = () => true,
   play = () => true,
+  settle = () => false,
   getEffects,
+  getCharacterId,
   getSleeping,
+  getSizePercent,
   getPortraitGeometry,
   onReturnPlacement,
   onClick,
@@ -68,6 +165,10 @@ function fixture({
         assert.deepEqual(handler(), { action: 'deny' });
       this.webContents.executeJavaScript = (source) => {
         if (/^globalThis\.capriAvatarDetach\.play\(\d*\)$/.test(source)) return play(source);
+        const settling = /^globalThis\.capriAvatarDetach\.settleFlight\((true|false)\)$/.exec(source);
+        if (settling) return settle(settling[1] === 'true');
+        const tetherCall = /^globalThis\.capriAvatarTether\((.*)\)$/.exec(source);
+        if (tetherCall) return Promise.resolve(parked('setTether', JSON.parse(tetherCall[1]), this));
         if (source.startsWith('globalThis.capriAvatarDetach.headpat(')) {
           this.headpat = JSON.parse(
             source.slice('globalThis.capriAvatarDetach.headpat('.length, -1),
@@ -75,7 +176,7 @@ function fixture({
           return Promise.resolve();
         }
         const parkedCall =
-          /^globalThis\.capriAvatarDetach\.(park|setFrame|setTether|setReply|toggleReply|stepReply|setReplyNear|setMouth|setStatus|waitForMotionChange|finishArrival|whenSettled|playSurface|stopSurface)\((.*)\)$/.exec(
+          /^globalThis\.capriAvatarDetach\.(park|setFrame|setPlacement|setTether|setReply|toggleReply|stepReply|setReplyNear|setMouth|setStatus|setTapReaction|waitForMotionChange|finishArrival|whenSettled|playSurface|stopSurface|pickPart)\((.*)\)$/.exec(
             source,
           );
         if (parkedCall)
@@ -136,7 +237,9 @@ function fixture({
     owner: { getContentBounds: () => content },
     onPhase: (phase) => phases.push(phase),
     getEffects,
+    getCharacterId,
     getSleeping,
+    getSizePercent,
     getPortraitGeometry,
     onReturnPlacement,
     onClick,
@@ -149,6 +252,84 @@ function fixture({
   return { controller, content, display, phases, overlays, commands };
 }
 
+test('desktop Capri keeps the same screen proportion across resolutions and DPI settings', async () => {
+  const work1080 = { x: -1920, y: -180, width: 1920, height: 1040 };
+  const work1440 = { x: 0, y: 0, width: 2560, height: 1400 };
+  const work1440at125 = { width: 2048, height: 1120 };
+  const { controller, commands } = fixture({
+    homeArea: work1080,
+    targetDisplay: { id: 8, workArea: work1440 },
+  });
+  try {
+    const desktopScale = detachedAvatarScale(work1440);
+    assert.equal(desktopScale, (240 * work1440.height) / work1080.height);
+    assert.ok(Math.abs(detachedAvatarScale(work1440at125) * 1.25 - desktopScale) < 1e-8);
+    assert.ok(await controller.leave(geometry, sprite, canvas));
+    assert.equal(commands[0].from.scale, 370);
+    assert.equal(controller.session.point.scale, 240);
+    assert.ok(await controller.hop({ x: 500, y: 800 }));
+    assert.equal(controller.session.point.scale, desktopScale);
+    assert.ok(await controller.hop({ x: -800, y: 500 }));
+    assert.equal(controller.session.point.scale, 240);
+  } finally {
+    controller.reset();
+  }
+});
+
+test('a larger portrait crop on a 4K display can teleport without exceeding its visible clip', async () => {
+  const work4K = { x: -3840, y: -180, width: 3840, height: 2120 };
+  const { controller, commands } = fixture({ homeArea: work4K });
+  const expanded = { ...geometry, rect: { ...geometry.rect, width: 3200, height: 3200 } };
+  try {
+    assert.ok(await controller.leave(expanded, sprite, canvas));
+    const { from } = commands[0];
+    assert.equal(from.scale, 3200);
+    assert.equal(from.clip.width, geometry.clip.width);
+    assert.equal(from.clip.height, geometry.clip.height);
+  } finally {
+    controller.reset();
+  }
+});
+
+test('resizing a parked sprite waits for arrival and a held drag, then refreshes the hit area', async () => {
+  const arrival = Promise.withResolvers();
+  let sizePercent = 100;
+  const placements = [];
+  const mask = { alpha: new Uint8Array(16).fill(255), imageSize: { width: 4, height: 4 } };
+  const { controller } = fixture({
+    verification: false,
+    getSizePercent: () => sizePercent,
+    parked(method, value) {
+      if (method === 'whenSettled') return arrival.promise;
+      if (method === 'setPlacement') placements.push(value);
+      return true;
+    },
+  });
+  try {
+    assert.ok(await controller.leave(geometry, sprite, canvas, mask, { x: -1000, y: 450 }));
+    const { point, anchor } = controller.session;
+    const press = { x: point.x, y: point.y - 0.5 * anchor.y * point.scale };
+    controller.mouse({ type: 'mouseDown', button: 'left', ...press });
+    assert.ok(controller.press);
+    sizePercent = 175;
+    assert.equal(controller.refreshSize(), false);
+    arrival.resolve(true);
+    await new Promise(setImmediate);
+    assert.equal(controller.session.point, point);
+    assert.equal(placements.length, 0);
+    controller.mouse({ type: 'mouseUp', button: 'left', ...press });
+    controller.updatePointer();
+    await new Promise(setImmediate);
+    const resized = controller.session.point;
+    assert.deepEqual([resized.x, resized.y], [point.x, point.y]);
+    assert.equal(resized.scale, detachedAvatarScale(area, 175));
+    assert.equal(placements.at(-1).point.scale, resized.scale);
+    assert.ok(controller.canGrab({ x: resized.x, y: resized.y - 1.2 * anchor.y * point.scale }));
+  } finally {
+    controller.reset();
+  }
+});
+
 test('leave frame accepts DPI rounding of one logical pixel but rejects a mispositioned layer', async () => {
   const rounded = fixture({ overlayBounds: (bounds) => ({ ...bounds, width: bounds.width - 1 }) });
   assert.equal(await rounded.controller.leave(geometry, sprite, canvas), true);
@@ -160,36 +341,41 @@ test('leave frame accepts DPI rounding of one logical pixel but rejects a mispos
     clipped.controller.leave(geometry, sprite, canvas),
     /could not cover the display/,
   );
+  assert.equal(clipped.controller.lastTravelFailure.code, 'CAPRI_TELEPORT_BOUNDS');
   assert.equal(clipped.controller.phase, 'attached');
 });
 
-test('surface performance waits for the end of teleport and rechecks the lease before playback', async () => {
+test('surface performance starts during the teleport tail and still respects lease changes', async () => {
   const actions = [];
-  let settlement;
+  const tail = Promise.withResolvers();
+  let playback;
   const { controller } = fixture({
     parked(method, value) {
-      if (method === 'whenSettled' && settlement) return settlement.promise;
-      if (method === 'playSurface') actions.push(value);
+      if (method === 'whenSettled') return tail.promise;
+      if (method === 'playSurface' || method === 'stopSurface') actions.push([method, value]);
+      if (method === 'playSurface' && playback) return playback.promise;
       return true;
     },
   });
   try {
     assert.equal(await controller.leave(geometry, sprite, canvas), true);
-    settlement = Promise.withResolvers();
-    const next = controller.playSurface('hang-pullup', 'left');
-    assert.deepEqual(actions, []);
-    settlement.resolve(true);
-    assert.equal(await next, true);
-    assert.deepEqual(actions, [{ action: 'hang-pullup', side: 'left' }]);
+    assert.equal(await controller.playSurface('hang-pullup', 'left'), true);
+    assert.deepEqual(actions, [['playSurface', { action: 'hang-pullup', side: 'left' }]]);
+    assert.equal(await controller.playSurface('hang-catch', 'left', () => false), false);
+    assert.equal(actions.length, 1);
 
-    settlement = Promise.withResolvers();
+    playback = Promise.withResolvers();
     let allowed = true;
     const cancelled = controller.playSurface('hang-catch', 'left', () => allowed);
     allowed = false;
-    settlement.resolve(true);
+    playback.resolve(true);
     assert.equal(await cancelled, false);
-    assert.equal(actions.length, 1);
+    assert.deepEqual(actions.slice(1), [
+      ['playSurface', { action: 'hang-catch', side: 'left' }],
+      ['stopSurface', null],
+    ]);
   } finally {
+    tail.resolve(true);
     controller.reset();
   }
 });
@@ -238,6 +424,26 @@ test('drag dead zone measures the final cursor vector in logical pixels', () => 
   assert.equal(avatarDragCanTeleport(from, { x: Infinity, y: 0 }, settings), false);
 });
 
+test('a sulking avatar keeps the reaction when leaving the frame and can recover on the desktop', async () => {
+  const updates = [];
+  const { controller, overlays } = fixture({
+    parked(method, value, overlay) {
+      if (method === 'setTapReaction') updates.push([overlay, value]);
+      return true;
+    },
+  });
+  try {
+    controller.sendTapReaction(3);
+    assert.deepEqual(updates, []);
+    assert.equal(await controller.leave(geometry, sprite, canvas), true);
+    assert.deepEqual(updates, [[overlays[0], 3]]);
+    controller.sendTapReaction(0);
+    assert.deepEqual(updates, [[overlays[0], 3], [overlays[0], 0]]);
+  } finally {
+    controller.reset();
+  }
+});
+
 test('avatar leaves on its current display, hops to fresh points and returns to the moved portrait', async () => {
   const { controller, content, phases, overlays, commands } = fixture();
   assert.equal(await controller.leave(geometry, sprite, canvas), true);
@@ -265,6 +471,7 @@ test('avatar leaves on its current display, hops to fresh points and returns to 
   assert.deepEqual(phases.slice(0, 4), ['leaving', 'detached', 'teleporting', 'detached']);
   assert.deepEqual(phases.slice(-2), ['returning', 'attached']);
   assert.equal(overlays.length, 1);
+  await new Promise(setImmediate);
   assert.ok(overlays[0].isDestroyed());
 });
 
@@ -416,7 +623,7 @@ test('a teleport from the frame can land at the cursor on another monitor', asyn
   assert.deepEqual({ x: to.x + targetArea.x, y: to.y + targetArea.y }, cursor);
   assert.deepEqual(phases, ['leaving', 'detached']);
   assert.equal(await controller.returnToFrame(), true);
-  assert.equal(target.commands.at(-1).interactiveArrival, false);
+  assert.equal(target.commands.at(-1).interactiveArrival, true);
   assert.deepEqual(phases, ['leaving', 'detached', 'returning', 'attached']);
 });
 
@@ -475,25 +682,27 @@ test('reset removes outgoing effect layers and stale completion cannot close a n
   controller.reset();
 });
 
-test('Sandevistan returns Capri to the frame before discarding the trail overlay', async () => {
-  const tail = Promise.withResolvers();
-  const { controller, overlays, phases } = fixture({
-    getEffects: () => ({ teleportStyle: 'sandevistan', sandevistanHoldMs: 2000 }),
-    parked: (method) => (method === 'whenSettled' ? tail.promise : true),
+for (const teleportStyle of ['lightning', 'sandevistan', 'digital'])
+  test(`${teleportStyle} returns Capri to the frame while the effect finishes`, async () => {
+    const tail = Promise.withResolvers();
+    const { controller, overlays, phases, commands } = fixture({
+      getEffects: () => ({ teleportStyle }),
+      parked: (method) => (method === 'whenSettled' ? tail.promise : true),
+    });
+
+    await controller.leave(geometry, sprite, canvas);
+    assert.equal(commands[0].effects.teleportStyle, teleportStyle);
+    assert.equal(await controller.returnToFrame(), true);
+    assert.equal(phases.at(-1), 'attached');
+    assert.equal(controller.overlay, null);
+    assert.equal(overlays[0].isDestroyed(), false);
+    assert.ok(controller.settlingOverlays.has(overlays[0]));
+
+    tail.resolve(true);
+    await new Promise(setImmediate);
+    assert.equal(overlays[0].isDestroyed(), true);
+    assert.equal(controller.settlingOverlays.size, 0);
   });
-
-  await controller.leave(geometry, sprite, canvas);
-  assert.equal(await controller.returnToFrame(), true);
-  assert.equal(phases.at(-1), 'attached');
-  assert.equal(controller.overlay, null);
-  assert.equal(overlays[0].isDestroyed(), false);
-  assert.ok(controller.settlingOverlays.has(overlays[0]));
-
-  tail.resolve(true);
-  await new Promise(setImmediate);
-  assert.equal(overlays[0].isDestroyed(), true);
-  assert.equal(controller.settlingOverlays.size, 0);
-});
 
 test('an echoed standing frame does not interrupt the active arrival effect', async () => {
   const updates = [];
@@ -598,6 +807,7 @@ test('a cursor on another display moves the detached avatar there and returns to
     focus: { ...initialPortrait.focus, x: initialPortrait.focus.x - 30 },
     clip: { ...initialPortrait.clip, x: initialPortrait.clip.x - 30 },
   });
+  await new Promise(setImmediate);
   assert.ok(overlays.every((overlay) => overlay.isDestroyed()));
   assert.deepEqual(phases, [
     'leaving',
@@ -611,6 +821,7 @@ test('a cursor on another display moves the detached avatar there and returns to
 
 test('a subsequent teleport uses the currently saved effect controls', async () => {
   let effects = {
+    teleportStyle: 'lightning',
     teleportIntensity: 12,
     teleportJaggedness: 52,
     teleportBranches: 92,
@@ -621,9 +832,11 @@ test('a subsequent teleport uses the currently saved effect controls', async () 
     teleportSparkAmount: 100,
     teleportSparkTravel: 80,
   };
-  const { controller, commands } = fixture({ getEffects: () => effects });
+  const { controller, commands } = fixture({
+    getEffects: () => ({ ...effects, avatarDragTetherBloom: 165, avatarDragTetherReducedFlash: true }),
+  });
   assert.equal(await controller.leave(geometry, sprite, canvas), true);
-  assert.deepEqual(commands[0].effects, effects);
+  assert.deepEqual(commands[0].effects, { ...TELEPORT_EFFECT_DEFAULTS, ...effects });
   effects = {
     ...effects,
     teleportBranches: 0,
@@ -632,7 +845,7 @@ test('a subsequent teleport uses the currently saved effect controls', async () 
     teleportSparkAmount: 0,
   };
   assert.equal(await controller.hop(), true);
-  assert.deepEqual(commands[1].effects, effects);
+  assert.deepEqual(commands[1].effects, { ...TELEPORT_EFFECT_DEFAULTS, ...effects });
   assert.equal(commands[0].effects.teleportBranches, 92);
   assert.equal(commands[0].effects.teleportColor, '#28c5ff');
   controller.reset();
@@ -771,7 +984,11 @@ test('a transparent gap accepts a tethered desktop drag but never a tap', async 
       intensity: 65,
       chaos: 55,
       seed,
-      effects: TELEPORT_LIGHTNING_DEFAULTS,
+      effects: {
+        ...TELEPORT_LIGHTNING_DEFAULTS,
+        ...DRAG_LIGHTNING_DEFAULTS,
+        teleportColor: DRAG_LIGHTNING_COLOR,
+      },
     },
     null,
     'drop',
@@ -944,19 +1161,64 @@ test('native pointer picks the independently drawn right grip through a padded g
   assert.equal(preferences.length, 2);
 });
 
+test('detached 3D reactions use the drawn part, including covered head and transparent gaps', async () => {
+  const reactions = [];
+  const pending = [];
+  const { controller } = fixture({
+    onClick: (part) => reactions.push(part),
+    onHeadpat: () => { reactions.push('head'); return false; },
+    parked(method) {
+      if (method !== 'pickPart') return true;
+      const request = Promise.withResolvers();
+      pending.push(request);
+      return request.promise;
+    },
+  });
+  const mask = {
+    alpha: new Uint8Array([255]),
+    imageSize: { width: 1, height: 1 },
+    visibleBounds: { x: 0, y: 0, width: 1, height: 1 },
+  };
+  await controller.leave(geometry, {
+    ...sprite, url: 'capri://desktop/characters/johnny/1.0.6/sprite-neutral.png',
+  }, canvas, mask);
+  const { x, y, width, height } = controller.spriteRect();
+  const point = { x: x + width * 0.5, y: y + height * 0.55 };
+  const tap = async (part) => {
+    controller.mouse({ type: 'mouseDown', button: 'left', ...point });
+    controller.mouse({ type: 'mouseUp', button: 'left', ...point });
+    pending.shift().resolve({ part });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await tap('hair');
+  await tap('left-hand');
+  await tap(null);
+  assert.deepEqual(reactions, ['head', 'left-hand']);
+  controller.reset();
+});
+
 test('desktop drag draws the same tether across a second monitor and clears the click-through layer on release', async () => {
   const target = { id: 8, workArea: { x: 0, y: -640, width: 1000, height: 1450 } };
   const paints = [];
   const drops = [];
   const effects = {
     ...TELEPORT_LIGHTNING_DEFAULTS,
+    ...DRAG_LIGHTNING_DEFAULTS,
     teleportColor: '#1269cb',
     teleportSparkTravel: 82,
+    avatarDragTetherClassicSparkTravel: 66,
+    avatarDragTetherGlowColor: '#0db8ff',
   };
   const { controller, commands, overlays } = fixture({
     targetDisplay: target,
     onDragDrop: (cursor) => drops.push(cursor),
-    getEffects: () => ({ ...effects, avatarDragTether: true, avatarDragTetherIntensity: 70 }),
+    getEffects: () => ({
+      ...effects,
+      teleportColor: '#f01408',
+      avatarDragTetherColor: effects.teleportColor,
+      avatarDragTether: true,
+      avatarDragTetherIntensity: 70,
+    }),
     parked: (method, value, view) => {
       if (method === 'setTether') paints.push({ view, value });
       return true;
@@ -1001,7 +1263,7 @@ test('desktop drag draws the same tether across a second monitor and clears the 
   controller.reset();
 });
 
-test('a portrait drag moves its preview to desktop layers outside the companion and clears on re-entry', async () => {
+test('a portrait drag hides and reuses its desktop preview layers until release', async () => {
   const paints = [];
   const { controller, content, overlays } = fixture({
     targetDisplay: { id: 8, workArea: { x: 0, y: -180, width: 1000, height: 900 } },
@@ -1020,6 +1282,8 @@ test('a portrait drag moves its preview to desktop layers outside the companion 
   await new Promise(setImmediate);
   assert.equal(overlays.length, 2);
   assert.ok(overlays.every((overlay) => overlay.isVisible() && overlay.clickThrough));
+  assert.ok(overlays.every((overlay) => overlay.url.endsWith('/avatar-tether.html')));
+  assert.ok(overlays.every((overlay) => overlay.options.webPreferences.backgroundThrottling));
   assert.equal(paints[0].seed, paints[1].seed);
   assert.deepEqual(paints[0].exclude, {
     x: content.x + 1600,
@@ -1028,12 +1292,55 @@ test('a portrait drag moves its preview to desktop layers outside the companion 
     height: content.height,
   });
   controller.trackAttachedTether(press, inside, content, 80);
-  assert.ok(overlays.every((overlay) => overlay.isDestroyed()));
+  assert.ok(overlays.every((overlay) => !overlay.isVisible() && !overlay.isDestroyed()));
+  await new Promise(setImmediate);
+  assert.deepEqual(paints.slice(-2), [null, null]);
   controller.trackAttachedTether(press, outside, content, 120);
+  await new Promise(setImmediate);
+  assert.equal(overlays.length, 2);
+  assert.ok(overlays.every((overlay) => overlay.isVisible()));
+  const inset = 95;
+  const visible = { ...content, y: content.y + inset, height: content.height - inset };
+  const transparent = { x: content.x + 300, y: content.y + 24 };
+  controller.trackAttachedTether(press, transparent, content, 160, visible);
+  await new Promise(setImmediate);
+  const tether = paints.findLast(Boolean);
+  assert.equal(tether.exclude.height, visible.height);
+  assert.equal(tether.from.y - tether.to.y, press.point.y - 24);
   controller.trackAttachedTether();
   await new Promise(setImmediate);
-  assert.equal(overlays.length, 4);
   assert.ok(overlays.every((overlay) => overlay.isDestroyed()));
+});
+
+test('Johnny’s automatic drag uses realistic lightning in both views and keeps an explicit classic choice', () => {
+  let style = 'auto', characterId = 'johnny';
+  const { controller, content } = fixture({
+    getCharacterId: () => characterId,
+    getEffects: () => ({
+      avatarDragTether: true,
+      avatarDragTetherStyle: style,
+      avatarDragTetherIntensity: 60,
+    }),
+  });
+  const paint = [];
+  controller.drawDesktopTether = (command) => paint.push(command.style);
+  const attachedDrag = () => controller.trackAttachedTether(
+    { point: { x: 300, y: 200 } }, { x: 120, y: 160 }, content, 45,
+  );
+  const desktopDrag = () => {
+    controller.session = { area, spriteUrl: 'capri://desktop/characters/johnny/sprites/portrait.png' };
+    controller.press = { x: 30, y: 30, at: 1 };
+    controller.trackPress({ x: 85, y: 160 });
+  };
+  attachedDrag();
+  desktopDrag();
+  style = 'classic';
+  attachedDrag();
+  desktopDrag();
+  style = 'auto';
+  characterId = 'capri';
+  attachedDrag();
+  assert.deepEqual(paint, ['realistic', 'realistic', undefined, undefined, undefined]);
 });
 
 test('drag lightning is silent inside its configured dead zone and stops when a drag moves back into it', async () => {
@@ -1059,6 +1366,8 @@ test('drag lightning is silent inside its configured dead zone and stops when a 
   assert.equal(overlays.length, 1);
   assert.equal(paints[0].chaos, 85);
   controller.trackAttachedTether(press, cursor(42), content, 120);
+  assert.equal(overlays[0].isVisible(), false);
+  controller.trackAttachedTether();
   assert.equal(overlays[0].isDestroyed(), true);
 });
 
@@ -1374,6 +1683,17 @@ test('teleport reuses its curve and draws a distinct interpolated position insid
   assert.notDeepEqual(render(transitStart + 1.45), render(transitStart + 2));
 });
 
+test('large HiDPI teleports cap their effect canvas without reducing small effects', () => {
+  assert.deepEqual(teleportBackingSize({ width: 240, height: 320 }, 1.5), {
+    width: 360,
+    height: 480,
+  });
+  assert.deepEqual(teleportBackingSize({ width: 3840, height: 2160 }, 2), {
+    width: 1920,
+    height: 1080,
+  });
+});
+
 test('teleport keeps seeded sparks paired, bounded, and optional', () => {
   const options = {
     from: { x: 120, y: 510, scale: 180 },
@@ -1432,6 +1752,108 @@ test('docking geometry uses the nearest allowed edge and preserves its fractiona
   );
   assert.equal(avatarDockFrame(art, { kind: 'ceiling', edge: 'bottom' }), 'ceiling');
   assert.equal(avatarDockFrame(art, dock), 'sit-edge');
+});
+
+test('a drag snapshot resolves the final drop coordinates against window edges in stack order', () => {
+  const front = { x: -600, y: 300, width: 450, height: 200 };
+  const behind = { ...front, width: 480 };
+  const adjacent = { ...front, x: -110 };
+  const windows = [front, behind, adjacent];
+  assert.equal(nearestWindowAvatarDock({ x: -375, y: 290 }, windows, 36)?.target, front);
+  assert.equal(nearestWindowAvatarDock({ x: 100, y: 490 }, windows, 36)?.dock.kind, 'ceiling');
+  assert.equal(nearestWindowAvatarDock({ x: -375, y: 400 }, windows, 36), null);
+});
+
+test('a seated-only avatar ignores sides and undersides when selecting a window top', () => {
+  const above = { x: -720, y: 240, width: 440, height: 160 };
+  const seat = { x: -720, y: 414, width: 440, height: 200 };
+  const drop = { x: -500, y: 401 };
+  assert.equal(nearestWindowAvatarDock(drop, [above, seat], 36)?.dock.edge, 'bottom');
+  const kinds = ['seat'];
+  assert.equal(nearestWindowAvatarDock(drop, [above, seat], 36, { kinds })?.target, seat);
+  assert.equal(nearestWindowAvatarDock({ x: -720, y: 515 }, [seat], 36, { kinds }), null);
+  assert.equal(nearestWindowAvatarDock({ x: -500, y: 614 }, [seat], 36, { kinds }), null);
+  assert.equal(
+    nearestWindowAvatarDock(drop, [seat], 36, { kinds, usable: () => false }),
+    null,
+  );
+});
+
+test('seated artwork needs room above and below an exact window contact', () => {
+  const area = { x: -1920, y: -1080, width: 1920, height: 1040 };
+  const frame = {
+    anchor: { x: 625, y: 825 },
+    visibleBounds: { x: 410, y: 310, width: 430, height: 840 },
+  };
+  const canvas = { width: 1254, height: 1254 };
+  const scale = 240;
+  assert.ok(avatarDockHasRoom(frame, { x: -960, y: -775 }, area, scale, canvas));
+  assert.equal(avatarDockHasRoom(frame, { x: -960, y: area.y }, area, scale, canvas), false);
+  assert.equal(avatarDockHasRoom(frame, { x: -960, y: -42 }, area, scale, canvas), false);
+});
+
+test('a window rest lets the entire pose fit across the window top and work area', () => {
+  const frame = {
+    anchor: { x: 620, y: 820 },
+    visibleBounds: { x: 80, y: 470, width: 1100, height: 350 },
+  };
+  const canvas = { width: 1254, height: 1254 };
+  const scale = 240;
+  const area = { x: -960, y: 20, width: 960, height: 680 };
+  const bounds = { x: -1040, y: 300, width: 740, height: 320 };
+  const rest = (x, windowBounds = bounds, y = bounds.y) =>
+    avatarRestPoint(frame, { x, y }, windowBounds, area, scale, canvas);
+  assert.deepEqual(rest(-620), { x: -620, y: 300 });
+  assert.deepEqual(rest(-1020), { x: -856, y: 300 });
+  assert.deepEqual(rest(-320), { x: -408, y: 300 });
+  assert.equal(rest(-900, { ...bounds, width: 240 }), null);
+  assert.equal(rest(-600, bounds, 20), null);
+});
+
+test('a Johnny floor rest leaves room to start playing guitar near either screen edge', () => {
+  const area = { x: -960, y: 20, width: 960, height: 680 };
+  const frame = {
+    anchor: johnnyDesktopSeats['pose-sit-floor'].anchor,
+    visibleBounds: johnnyFloorGuitarBounds,
+  };
+  const bottom = area.y + area.height;
+  const canvas = { width: johnnySeatCanvas, height: johnnySeatCanvas };
+  const left = avatarRestPoint(frame, { x: -950, y: bottom }, area, area, 240, canvas);
+  const right = avatarRestPoint(frame, { x: -10, y: bottom }, area, area, 240, canvas);
+  assert.deepEqual(left, { x: -905, y: bottom });
+  assert.deepEqual(right, { x: -83, y: bottom });
+});
+
+test('a release above the taskbar can place the standing boots on the floor', () => {
+  const bounds = { x: -1920, y: -50, width: 1920, height: 1080 };
+  const workArea = { ...bounds, height: 1032 };
+  const display = { bounds, workArea };
+  const drop = { x: -960, y: 864 };
+  const frame = { visibleBounds: { x: 452, y: 115, width: 422, height: 1052 } };
+  const feet = avatarFloorDropPoint(
+    drop,
+    { y: 0.4 },
+    frame,
+    { width: 1254, height: 1254 },
+    240,
+    workArea,
+  );
+  const kinds = ['floor'];
+  assert.equal(nearestDisplayAvatarDock(drop, display, 36, kinds), null);
+  const dock = nearestDisplayAvatarDock(feet, display, 36, kinds);
+  assert.deepEqual(avatarDockPoint(dock.bounds, dock), { x: -960, y: 982 });
+  assert.equal(nearestDisplayAvatarDock({ x: -960, y: -50 }, display, 36, kinds), null);
+  assert.equal(nearestDisplayAvatarDock({ x: -1920, y: 425 }, display, 36, kinds), null);
+});
+
+test('lightning reaches the target at the selected travel time and uses a fixed-speed tail', () => {
+  assert.ok(lightningFrameAt(649) < arrivalStart);
+  assert.equal(lightningFrameAt(650), arrivalStart);
+  for (const travelMs of [250, 1000, 1500]) {
+    assert.equal(lightningFrameAt(travelMs / 2, travelMs), arrivalStart / 2);
+    assert.equal(lightningFrameAt(travelMs, travelMs), arrivalStart);
+    assert.equal(lightningFrameAt(travelMs + 1000 / fps, travelMs), arrivalStart + 1);
+  }
 });
 
 test('the display floor uses the seated pose above the bottom taskbar', () => {
@@ -1954,6 +2376,27 @@ test('an unresponsive flight times out, removes the overlay and restores the por
   assert.equal(controller.available, false);
 });
 
+test('a responsive overlay completes its handoff when animation stops producing frames', async () => {
+  let settled = 0;
+  const { controller, phases, overlays } = fixture({
+    play: () => new Promise(() => {}),
+    settle(willPark) {
+      assert.equal(willPark, true);
+      return Boolean(++settled);
+    },
+    timeoutMs: 20,
+  });
+  try {
+    assert.equal(await controller.leave(geometry, sprite, canvas), true);
+    assert.equal(settled, 1);
+    assert.deepEqual(phases, ['leaving', 'detached']);
+    assert.equal(overlays[0].isDestroyed(), false);
+    assert.equal(controller.available, true);
+  } finally {
+    controller.reset();
+  }
+});
+
 test('return removes the desktop layer even when the companion has moved out of the work area', async () => {
   const { controller, content, phases, overlays } = fixture();
   assert.equal(await controller.leave(geometry, sprite, canvas), true);
@@ -2127,4 +2570,26 @@ test('arrival retracts opaque lightning and reveals the fixed destination sprite
       assert.deepEqual(sprites, [{ point: to, tint: 0, mask: undefined }]);
     }
   }
+});
+
+test('free avatar drops skip native window lookup on macOS and Linux', async () => {
+  const request = {
+    point: { x: 300, y: 310 },
+    display: { scaleFactor: 2 },
+    radius: 30,
+    screen: {},
+    avatarWindow: () => assert.fail('Unexpected window scan'),
+  };
+  for (const platform of ['darwin', 'linux']) {
+    assert.deepEqual(await findNativeAvatarDock({ ...request, platform, dragPress: {} }), {});
+    assert.deepEqual(await findNativeAvatarDock({ ...request, platform }), {});
+  }
+  let query;
+  await findNativeAvatarDock({
+    ...request,
+    platform: 'win32',
+    screen: { dipToScreenPoint: ({ x, y }) => ({ x: x * 2, y: y * 2 }) },
+    avatarWindow: async (value) => { query = value; },
+  });
+  assert.deepEqual(query, { nearX: '600', nearY: '620', nearRadius: '60' });
 });

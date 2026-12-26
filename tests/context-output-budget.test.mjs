@@ -8,19 +8,17 @@ import {
   localTurnOutputBudget,
   modelForLocalTurn,
 } from '../packages/runtime/src/config/context-policy.mjs';
+import { applyInferenceProfile } from '../packages/runtime/src/config/inference-profile.mjs';
 import { applyOpenClawCompatibility } from '../scripts/openclaw-compat.mjs';
 import { root } from '../packages/runtime/src/index.mjs';
 
 applyOpenClawCompatibility(root);
-const { r: applySettings } = await import(
-  '../node_modules/openclaw/dist/agent-settings-CZ8x5-4D.mjs'
-);
-const { p: precheck } = await import(
-  '../node_modules/openclaw/dist/context-engine-lifecycle-CV3kXMrz.mjs'
-);
-const { createOllamaStreamFn } = await import(
-  '../node_modules/openclaw/dist/stream.runtime-DVVOeOOt.mjs'
-);
+const { r: applySettings } =
+  await import('../node_modules/openclaw/dist/agent-settings-Cd93QvEL.mjs');
+const { l: precheck } =
+  await import('../node_modules/openclaw/dist/preemptive-compaction-CuIHDyof.mjs');
+const { createOllamaStreamFn } =
+  await import('../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs');
 
 const aliases = [
   'capri-qwen3.5:0.8b',
@@ -29,6 +27,9 @@ const aliases = [
   'capri-qwen3.5:9b',
   'gemma4:e2b',
   'ministral-3:3b',
+  'lfm3:1.7b-qad',
+  'lfm3:1.7b',
+  'lfm3-vl:2b',
   'capri-hf-0123456789abcdef01234567:latest',
 ];
 const model = (id = 'gemma4:e2b') => ({
@@ -91,9 +92,9 @@ test('custom providers, other agents and unknown local profiles retain their bud
   }
 });
 
-const reserveFor = (original, thinkingLevel) => {
+const reserveFor = (original, thinkingLevel, config) => {
   let reserve = 20000;
-  const cfg = {
+  const cfg = config ?? {
     agents: {
       defaults: { model: { primary: 'ollama/' + original.id } },
       entries: { capri: {} },
@@ -119,6 +120,90 @@ const reserveFor = (original, thinkingLevel) => {
   assert.deepEqual(cfg, snapshot);
   return reserve;
 };
+
+test('loopback OpenAI profiles compact on prompt pressure and reserve the actual output budget', () => {
+  const profile = (baseUrl, contextTokens, outputTokenLimit) =>
+    applyInferenceProfile(
+      {
+        agents: { defaults: { compaction: { memoryFlush: { enabled: true } } } },
+        models: { providers: {} },
+      },
+      {
+        inferenceUrl: 'http://127.0.0.1:18791',
+        remote: {
+          enabled: true,
+          baseUrl,
+          model: 'fixture',
+          contextTokens,
+          outputTokenLimit,
+          tools: false,
+        },
+      },
+      { agentId: 'capri' },
+    );
+
+  for (const context of [8192, 16384, 32768]) {
+    const cfg = profile('http://127.0.0.1:5001/v1', context);
+    const policy = cfg.agents.defaults.compaction;
+    const original = { ...cfg.models.providers['capri-api'].models[0], provider: 'capri-api' };
+    const ordinary = modelForLocalTurn(original, mode());
+    assert.equal(ordinary.maxTokens, 2048);
+    assert.deepEqual(ordinary.params, original.params);
+    assert.equal(modelForLocalTurn(original, mode('medium')).maxTokens, context / 4);
+    assert.equal(original.maxTokens, context / 4);
+    assert.equal(policy.maxActiveTranscriptBytes, 0);
+    assert.equal(policy.enabled, true);
+    assert.equal(policy.midTurnPrecheck.enabled, true);
+    assert.equal(policy.memoryFlush.enabled, true);
+    assert.equal(modelForLocalTurn(original, { agentId: 'other' }), original);
+
+    const reserveTokens = reserveFor(original, 'off', cfg);
+    assert.equal(reserveTokens, 2048);
+    const check = (estimatedPromptTokens) =>
+      precheck({
+        messages: [],
+        prompt: '',
+        contextTokenBudget: context,
+        reserveTokens,
+        llmBoundaryTokenPressure: { estimatedPromptTokens, source: 'synthetic_fixed_boundary' },
+      });
+    assert.equal(check(context - 3000).route, 'fits');
+    assert.equal(check(context - 1999).route, 'compact_only');
+
+    applyInferenceProfile(
+      cfg,
+      { remote: { enabled: false } },
+      {
+        agentId: 'capri',
+        model: 'capri-qwen3.5:9b',
+        contextTokens: 32768,
+      },
+    );
+    assert.equal(cfg.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
+  }
+
+  const cloud = profile('https://example.com/v1', 32768);
+  const cloudModel = { ...cloud.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(cloud.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
+  assert.equal(modelForLocalTurn(cloudModel, mode()), cloudModel);
+  assert.equal(reserveFor(cloudModel, 'off', cloud), 8192);
+
+  const strata = profile('http://127.0.0.1:5001/v1', 131072, 12288);
+  const strataModel = { ...strata.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(strataModel, mode()).maxTokens, 12288);
+  assert.equal(reserveFor(strataModel, 'off', strata), 12288);
+  assert.equal(modelForLocalTurn(strataModel, mode('medium')).maxTokens, 8192);
+  assert.equal(reserveFor(strataModel, 'medium', strata), 8192);
+
+  const small = profile('http://127.0.0.1:5001/v1', 8192, 8192);
+  const smallModel = { ...small.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(smallModel, mode()).maxTokens, 4096);
+  assert.equal(modelForLocalTurn(smallModel, mode('medium')).maxTokens, 2048);
+  const hosted = profile('https://example.com/v1', 32768, 12288);
+  const hostedModel = { ...hosted.models.providers['capri-api'].models[0], provider: 'capri-api' };
+  assert.equal(modelForLocalTurn(hostedModel, mode()).maxTokens, 12288);
+  assert.equal(modelForLocalTurn(hostedModel, mode('high')).maxTokens, 8192);
+});
 
 test('native preflight no longer compacts a fitting ordinary Gemma/Ministral prompt for unused output', () => {
   for (const id of aliases) {
@@ -148,7 +233,7 @@ test('native preflight no longer compacts a fitting ordinary Gemma/Ministral pro
 
 test('the pinned foreground dispatcher and settings path carry the same transient budget', () => {
   const runner = readFileSync(
-    new URL('../node_modules/openclaw/dist/embedded-agent-CPls2oXD.mjs', import.meta.url),
+    new URL('../node_modules/openclaw/dist/embedded-agent-D8Zlpjxc.mjs', import.meta.url),
     'utf8',
   );
   const start = runner.indexOf(
@@ -167,11 +252,11 @@ test('the pinned foreground dispatcher and settings path carry the same transien
   assert.equal(original.maxTokens, 8192);
   for (const [file, source] of [
     [
-      'builtin-openclaw-CcrkVuBH.mjs',
+      'builtin-openclaw-BbTLAxC_.mjs',
       'model: attempt.model, agentId: attempt.agentId, thinkLevel: attempt.thinkLevel',
     ],
     [
-      'attempt-system-prompt-prepare-BIe9Jay8.mjs',
+      'agent-project-settings-BC7thQ_K.mjs',
       'model: params.model, agentId: params.agentId, thinkLevel: params.thinkLevel',
     ],
   ])

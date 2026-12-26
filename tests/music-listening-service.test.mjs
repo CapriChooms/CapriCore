@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { MusicDecision, MusicListeningService } from '../apps/desktop/music-listening-service.mjs';
 import { MusicAnimation } from '../apps/desktop/renderer/music-animation.mjs';
-import { musicAnimationReady } from '../apps/desktop/music-listening-settings.mjs';
+import { guitarMusicActive, musicAnimationReady } from '../apps/desktop/music-listening-settings.mjs';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const score = (music = 0.85, speech = 0.02, rms = 0.1) => ({ music, speech, rms });
@@ -25,6 +25,36 @@ test('a reliable beat acquired before the music gate starts animation on the fir
   decision.update(score(0.1, 0.9));
   for (let i = 0; i < 3; i++) decision.update(score());
   assert.equal(ready(), false, 'A rejected music candidate cannot seed a later track');
+});
+
+test('music mood follows audio tags over tempo, holds through brief changes and resets after silence', () => {
+  const decision = new MusicDecision();
+  const fast = { ...score(), tempo: 160, tempoConfidence: 0.9 };
+  const calm = { ...fast, activityScore: -0.5 };
+  const energetic = { ...score(), tempo: 90, tempoConfidence: 0.9, activityScore: 0.5 };
+  for (let i = 0; i < 3; i++) decision.update(calm);
+  assert.equal(decision.musicMood, 'calm', 'Fast ambient music still uses the quieter style');
+  decision.update(energetic);
+  decision.update(energetic);
+  assert.equal(decision.musicMood, 'calm');
+  decision.update(calm);
+  for (let i = 0; i < 3; i++) decision.update(energetic);
+  assert.equal(decision.musicMood, 'active', 'Strong guitar or dance tags can override slow BPM');
+
+  for (let i = 0; i < 3; i++) decision.update(score(0, 0, 0));
+  assert.equal(decision.musicMood, null);
+  for (let i = 0; i < 3; i++) decision.update(fast);
+  assert.equal(decision.musicMood, 'active', 'A reliable tempo can classify music with unclear tags');
+  assert.throws(() => decision.update({ ...fast, activityScore: 1.1 }), /Invalid music activity/);
+});
+
+test('beatless calm music starts Johnny guitar without changing Capri beat readiness', () => {
+  const music = { enabled: true, hearingMusic: true, musicMood: 'calm', tempo: 0, tempoConfidence: 0 };
+  assert.equal(guitarMusicActive(music), true);
+  assert.equal(musicAnimationReady(music), false);
+  assert.equal(guitarMusicActive({ ...music, hearingMusic: false }), false);
+  assert.equal(guitarMusicActive({ ...music, settings: { motion: false } }), false);
+  assert.equal(guitarMusicActive({ ...music, motion: false }), false);
 });
 
 test('music poses wait for the first reliable BPM, retain it through dropouts and reset between tracks', () => {
@@ -59,6 +89,23 @@ test('music poses wait for the first reliable BPM, retain it through dropouts an
       false,
     );
 });
+test('continuous playback does not retain the old tempo when a new track has no detected pulse', () => {
+  const decision = new MusicDecision();
+  const oldTrack = { ...score(), tempo: 86, tempoConfidence: 0.8, beatPhase: 0.25 };
+  for (const capturedAt of [10000, 11000, 12000]) decision.update(oldTrack, capturedAt);
+  for (const capturedAt of [13000, 17000, 24000]) {
+    decision.update(score(), capturedAt);
+    assert.equal(decision.tempo, 86);
+  }
+  decision.update(score(), 25000);
+  assert.equal(decision.hearingMusic, true);
+  assert.equal(decision.tempo, 0);
+  assert.equal(decision.beatAt, 0);
+  decision.update({ ...oldTrack, tempo: 172, beatPhase: 0.5 }, 26000);
+  assert.equal(decision.tempo, 172);
+  assert.equal(decision.beatAt, 26000 - 30000 / 172);
+});
+
 function fixture(t, options = {}) {
   const events = [],
     writes = [],
@@ -308,7 +355,7 @@ test('only confident audible music acquires a BPM; continuous music holds it acr
   state.update({ ...rhythm, tempoConfidence: 0.2 }, 13000);
   assert.equal(state.tempo, 120, 'An uncertain packet preserves the last reliable tempo');
   assert.equal(state.tempoConfidence, 0.8);
-  state.update(score());
+  state.update(score(), 14000);
   assert.equal(state.beatAt, 11875, 'The held beat anchor is not replaced by an unknown packet');
   for (const change of [
     { tempo: 39 },

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { modelPreparationErrors } from './model-residency.mjs';
+import { assistantChoice } from './chat-reply.mjs';
+import { isLfm3Model, LFM3_CHAT_SAMPLING } from '../config/context-policy.mjs';
 
 const invalid = (message) => Object.assign(new Error(message), { status: 400 });
 const unavailable = (message) => Object.assign(new Error(message), { status: 503 });
 const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
+const nativeReadFailures = new Set(['CAPRI_LLAMA_CPU_LOAD_FAILED', 'CAPRI_LLAMA_GPU_LOAD_FAILED']);
 
 function json(response, value, status = 200) {
   response.writeHead(status, jsonHeaders).end(JSON.stringify(value));
@@ -106,6 +109,7 @@ function nativeMessages(messages) {
 
 export function llamaChatBody(input, { legacy, config, model }) {
   const options = input.options ?? {};
+  const sampling = isLfm3Model(model.name) ? LFM3_CHAT_SAMPLING : {};
   const body = {
     model: model.name,
     messages: nativeMessages(input.messages),
@@ -127,7 +131,7 @@ export function llamaChatBody(input, { legacy, config, model }) {
     'frequency_penalty',
     'presence_penalty',
   ]) {
-    const value = options[key] ?? input[key] ?? config.generation?.[key];
+    const value = options[key] ?? input[key] ?? sampling[key] ?? config.generation?.[key];
     if (Number.isFinite(value)) body[key] = value;
   }
   const stop = options.stop ?? input.stop;
@@ -153,9 +157,21 @@ export function llamaChatBody(input, { legacy, config, model }) {
 
 function metrics(packet) {
   const { usage, timings } = packet;
+  const processed = timings?.prompt_n;
+  const cached = usage?.prompt_tokens_details?.cached_tokens ?? timings?.cache_n;
+  const hasProcessed = Number.isSafeInteger(processed) && processed >= 0;
+  const hasCached = Number.isSafeInteger(cached) && cached >= 0;
   return {
-    prompt_eval_count: usage?.prompt_tokens ?? timings?.prompt_n ?? 0,
-    eval_count: usage?.completion_tokens ?? timings?.predicted_n ?? 0,
+    ...(Number.isSafeInteger(usage?.prompt_tokens)
+      ? { prompt_eval_count: usage.prompt_tokens }
+      : hasProcessed && hasCached
+        ? { prompt_eval_count: processed + cached }
+        : {}),
+    ...(hasProcessed ? { prompt_processed_count: processed } : {}),
+    ...(hasCached ? { prompt_eval_cached_count: cached } : {}),
+    ...(Number.isSafeInteger(usage?.completion_tokens ?? timings?.predicted_n)
+      ? { eval_count: usage?.completion_tokens ?? timings.predicted_n }
+      : {}),
     ...(Number.isFinite(timings?.prompt_ms)
       ? { prompt_eval_duration: Math.round(timings.prompt_ms * 1e6) }
       : {}),
@@ -194,6 +210,10 @@ async function writeLine(res, value, signal) {
 
 async function legacyStream(upstream, res, model, signal, generate) {
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+  // LFM can emit an orphan </think> after an apparent answer. OpenClaw's final
+  // scrub then drops the prefix, which an append-only chat stream cannot undo.
+  const holdVisible = !generate && isLfm3Model(model);
+  let visible = '';
   let buffer = '',
     finish,
     info = {};
@@ -228,6 +248,12 @@ async function legacyStream(upstream, res, model, signal, generate) {
           throw unavailable('Local tool arguments exceed their limit.');
       }
       const message = legacyMessage({ ...delta, tool_calls: undefined });
+      if (holdVisible && message.content) {
+        visible += message.content;
+        if (visible.length > 2 * 1024 ** 2)
+          throw unavailable('Local model reply exceeds its limit.');
+        message.content = '';
+      }
       if (message.content || message.thinking)
         await writeLine(
           res,
@@ -240,6 +266,15 @@ async function legacyStream(upstream, res, model, signal, generate) {
     }
   }
   if (!finish) throw unavailable('The local model stream ended early.');
+  if (visible) {
+    if (visible.includes('<')) {
+      const { stripReasoningTagsFromText } = await import('openclaw/plugin-sdk/text-chunking');
+      visible = stripReasoningTagsFromText(visible, { recoverUnclosed: false });
+    }
+    if (visible) await writeLine(res, stamp(model, {
+      message: legacyMessage({ content: visible }), done: false,
+    }), signal);
+  }
   if (tools.length)
     await writeLine(
       res,
@@ -258,6 +293,41 @@ async function legacyStream(upstream, res, model, signal, generate) {
   );
 }
 
+// Native error bodies can contain the prompt. Inspect only a short JSON
+// response, and export a fixed category rather than any provider text.
+async function rejectionReason(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return 'request_rejected';
+  let timer;
+  try {
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 300);
+    });
+    const chunks = [];
+    let size = 0;
+    for (;;) {
+      const part = await Promise.race([reader.read(), deadline]);
+      if (!part) break;
+      if (part.done) {
+        const error = JSON.parse(Buffer.concat(chunks).toString('utf8')).error;
+        if (error?.type === 'exceed_context_size_error' ||
+            (Number.isSafeInteger(error?.n_ctx) && error.n_ctx > 0 &&
+             Number.isSafeInteger(error.n_prompt_tokens) && error.n_prompt_tokens > error.n_ctx))
+          return 'context_limit';
+        break;
+      }
+      if ((size += part.value.byteLength) > 8192) break;
+      chunks.push(part.value);
+    }
+  } catch {
+    // Keep the original HTTP failure on malformed or interrupted responses.
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+  }
+  return 'request_rejected';
+}
+
 async function nativeRequest(worker, endpoint, body, signal) {
   let response;
   try {
@@ -273,18 +343,21 @@ async function nativeRequest(worker, endpoint, body, signal) {
     throw unavailable('llama.cpp stopped while processing the request.');
   }
   if (!response.ok) {
-    await response.body?.cancel();
+    const rejection = response.status === 400 ? await rejectionReason(response) : undefined;
+    if (!rejection) await response.body?.cancel();
     throw Object.assign(
-      new Error(`llama.cpp could not complete the request (HTTP ${response.status}).`),
-      { status: response.status >= 400 && response.status < 500 ? response.status : 503 },
+      new Error(rejection === 'context_limit' ? 'Context window exceeded (HTTP 400).' :
+        `llama.cpp could not complete the request (HTTP ${response.status}).`),
+      { rejection, status: response.status >= 400 && response.status < 500 ? response.status : 503 },
     );
   }
   return response;
 }
 
-export function createLlamaBridge({ store, workers, config, version, configuration }) {
+export function createLlamaBridge({ store, workers, config, version, configuration, adminToken }) {
   const started = Date.now();
   const instance = randomUUID();
+  const admin = adminToken ? Buffer.from('Bearer ' + adminToken) : null;
   return createServer({ requestTimeout: 180000, headersTimeout: 15000 }, async (req, res) => {
     // This service is private to loopback. Reject browser cross-origin and
     // DNS-rebinding requests before accepting any model data or operations.
@@ -294,8 +367,11 @@ export function createLlamaBridge({ store, workers, config, version, configurati
     )
       return json(res, { error: 'Local inference is restricted to Capri.' }, 403);
     const abort = new AbortController();
-    res.on('close', () => abort.abort());
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
     const { signal } = abort;
+    let model;
     try {
       const method = req.method,
         route = req.url;
@@ -314,11 +390,17 @@ export function createLlamaBridge({ store, workers, config, version, configurati
       }
       if (!['POST', 'DELETE'].includes(method))
         return json(res, { error: 'Unknown local endpoint.' }, 404);
+      const authorization = Buffer.from(req.headers.authorization ?? '');
+      const canManage =
+        admin && authorization.length === admin.length && timingSafeEqual(authorization, admin);
+      if (['/api/create', '/api/delete', '/api/pull'].includes(route) && !canManage)
+        return json(res, { error: 'This operation requires Capri local model access.' }, 401);
       const input = await readJson(req);
       if (route === '/api/pull' && method === 'POST') {
         res.writeHead(200, { 'content-type': 'application/x-ndjson' });
         res.flushHeaders();
         await store.pull(input.model ?? input.name, {
+          repair: input.repair === true,
           signal,
           onProgress: (progress) => {
             if (!signal.aborted) res.write(JSON.stringify(progress) + '\n');
@@ -342,10 +424,12 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         !input.prompt &&
         input.keep_alive === 0
       ) {
+        if (!canManage)
+          return json(res, { error: 'This operation requires Capri local model access.' }, 401);
         await workers.unload(input.model);
         return json(res, stamp(input.model, { done: true, done_reason: 'unload' }));
       }
-      const model = store.get(input.model);
+      model = store.get(input.model);
       if (route === '/api/show') return json(res, store.describe(model));
       if (['/api/embed', '/api/embeddings', '/v1/embeddings'].includes(route)) {
         const source = input.input ?? input.prompt;
@@ -359,30 +443,23 @@ export function createLlamaBridge({ store, workers, config, version, configurati
           )
         )
           throw invalid('Invalid local embedding request.');
-        return await workers.use(
-          model,
-          'embedding',
-          input,
-          signal,
-          async (worker, active) => {
-            const upstream = await nativeRequest(
-              worker,
-              '/v1/embeddings',
-              { model: model.name, input: source },
-              active,
-            );
-            const packet = await upstream.json();
-            if (route === '/v1/embeddings') return json(res, packet);
-            const embeddings = packet.data.map((entry) => entry.embedding);
-            return json(
-              res,
-              route === '/api/embeddings'
-                ? { embedding: embeddings[0] }
-                : { model: model.name, embeddings, prompt_eval_count: packet.usage?.prompt_tokens },
-            );
-          },
-          () => !res.headersSent && !res.destroyed,
-        );
+        return await workers.use(model, 'embedding', input, signal, async (worker, active) => {
+          const upstream = await nativeRequest(
+            worker,
+            '/v1/embeddings',
+            { model: model.name, input: source },
+            active,
+          );
+          const packet = await upstream.json();
+          if (route === '/v1/embeddings') return json(res, packet);
+          const embeddings = packet.data.map((entry) => entry.embedding);
+          return json(
+            res,
+            route === '/api/embeddings'
+              ? { embedding: embeddings[0] }
+              : { model: model.name, embeddings, prompt_eval_count: packet.usage?.prompt_tokens },
+          );
+        }, () => !res.headersSent && !res.destroyed);
       }
       if (
         !['/api/chat', '/api/generate', '/v1/chat/completions'].includes(route) ||
@@ -394,49 +471,61 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         input.messages = [{ role: 'user', content: input.prompt ?? '', images: input.images }];
       const body = llamaChatBody(input, { legacy, config, model });
       if (legacy && body.stream) body.stream_options = { include_usage: true };
-      await workers.use(
-        model,
-        'chat',
-        input,
-        signal,
-        async (worker, active) => {
-          const upstream = await nativeRequest(worker, '/v1/chat/completions', body, active);
-          if (body.stream) {
-            if (legacy)
-              await legacyStream(upstream, res, model.name, active, route === '/api/generate');
-            else {
-              res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
-              await pipeline(Readable.fromWeb(upstream.body), res, { signal: active });
-            }
-            return;
+      await workers.use(model, 'chat', input, signal, async (worker, active) => {
+        const upstream = await nativeRequest(worker, '/v1/chat/completions', body, active);
+        if (body.stream) {
+          if (legacy)
+            await legacyStream(upstream, res, model.name, active, route === '/api/generate');
+          else {
+            res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+            await pipeline(Readable.fromWeb(upstream.body), res, { signal: active });
           }
-          const packet = await upstream.json();
-          if (!legacy) return json(res, packet);
-          const choice = packet.choices?.[0];
-          if (!choice?.message) throw unavailable('The local model returned no answer.');
-          const message = legacyMessage(choice.message);
-          return json(
-            res,
-            stamp(model.name, {
-              ...(route === '/api/generate'
-                ? { response: message.content, thinking: message.thinking }
-                : { message }),
-              done: true,
-              done_reason: choice.finish_reason,
-              ...metrics(packet),
-            }),
-          );
-        },
-        () => !res.headersSent && !res.destroyed,
-      );
+          return;
+        }
+        const packet = await upstream.json();
+        if (!legacy) return json(res, packet);
+        const choice = assistantChoice(packet, { tools: Boolean(body.tools?.length) });
+        if (!choice) {
+          res.setHeader('x-capri-rejection', 'invalid_response');
+          return json(res, { error: 'The local model returned an invalid answer.' }, 502);
+        }
+        const message = legacyMessage(choice.message);
+        return json(
+          res,
+          stamp(model.name, {
+            ...(route === '/api/generate'
+              ? { response: message.content, thinking: message.thinking }
+              : { message }),
+            done: true,
+            done_reason: choice.finish_reason,
+            ...metrics(packet),
+          }),
+        );
+      }, () => !res.headersSent && !res.destroyed);
     } catch (error) {
       if (signal.aborted || res.destroyed) return;
+      if (
+        !res.headersSent && model && typeof store.verify === 'function' &&
+        (nativeReadFailures.has(error.code) ||
+          (req.url === '/api/show' && /GGUF (?:header|metadata|array|value)/.test(error.message)))
+      ) {
+        const verification = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+        const verified = await store.verify(model, { signal: verification }).catch(() => null);
+        if (signal.aborted || res.destroyed) return;
+        if (verified && model.files.some(({ sha256 }) => !verified.has(sha256)))
+          error = Object.assign(new Error(modelPreparationErrors.CAPRI_LOCAL_MODEL_CORRUPT), {
+            code: 'CAPRI_LOCAL_MODEL_CORRUPT', status: 503,
+          });
+      }
       const status = Number.isInteger(error.status) ? error.status : 503;
       const message = routeError(error, status, req.url);
       if (res.headersSent) res.end(JSON.stringify({ error: message }) + '\n');
       else {
         const code = Object.hasOwn(modelPreparationErrors, error.code) ? error.code : undefined;
         if (code) res.setHeader('x-capri-model-error', code);
+        if (status === 400) res.setHeader('x-capri-rejection',
+          error.rejection === 'context_limit' ? 'context_limit' :
+          error.rejection === 'request_rejected' ? 'request_rejected' : 'bridge_validation');
         json(res, { error: message }, status);
       }
     }

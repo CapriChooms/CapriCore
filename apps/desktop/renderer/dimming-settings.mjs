@@ -1,8 +1,8 @@
 /** Window-local backdrop settings shared by the main process and renderer. */
 export const DIMMING_DEFAULTS = Object.freeze({ enabled: true, level: 35, softness: 140 });
 
-// Persist softness in tenths of a pixel to retain the existing slider positions.
-export const dimmingFeatherWidth = (softness) => softness / 10;
+// Keep the persisted slider positions, now expressed in tenths of a percent.
+export const dimmingFeatherRatio = (softness) => softness / 1000;
 
 /** Bounds for the layer and the native compact footprint, not a solid fill. */
 export function shadeBounds(rectangles, viewport, compact = false, floatY = 0) {

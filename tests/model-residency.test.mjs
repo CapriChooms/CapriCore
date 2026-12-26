@@ -2,8 +2,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ensureLanguageModelReady } from '../packages/runtime/src/providers/model-residency.mjs';
 import { MutedVoiceResidency } from '../apps/desktop/voice-residency.mjs';
+
+test('one cold worker request can outlast automatic GPU startup and CPU fallback', async () => {
+  const { AUTO_GPU_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS } =
+    await import('../packages/runtime/src/providers/llama-workers.mjs');
+  let requests = 0;
+  await ensureLanguageModelReady(
+    {url:'http://127.0.0.1:11435', model:'capri-qwen3.5:9b', acceleration:'auto', contextTokens:32768},
+    {requestImpl:async (url, options) => {
+      if (url.endsWith('/api/ps')) return {models:[]};
+      requests++;
+      assert.ok(options.timeout > AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS);
+      assert.ok(options.timeout < 300000);
+      return {done:true};
+    }},
+  );
+  assert.equal(requests, 1);
+});
 
 test('CPU preparation never warms Qwen on the GPU or mistakes a GPU runner for a CPU runner', async () => {
   let prepared;
@@ -209,4 +227,41 @@ test('preview/unmute wins a startup race, large-memory policy stays warm and unl
   service.stop = async () => {};
   assert.equal(await service.release(), true);
   assert.equal(service.diagnostics().lastError, null);
+});
+
+test('idle TTS leaves voice enabled and waits for active playback before releasing', async () => {
+  let ready = true;
+  let playback = true;
+  let stops = 0;
+  let idleDelay = 10;
+  const delays = [];
+  const capable = new MutedVoiceResidency({
+    enabled: true,
+    needed: () => true,
+    resident: () => ready,
+    cancel: () => {
+      ready = false;
+      capable.scheduleIdle();
+    },
+    starting: () => null,
+    stop: async () => stops++,
+    idleEligible: () => ready,
+    idleBusy: () => playback,
+    idleMs: () => {
+      delays.push(idleDelay);
+      return idleDelay;
+    },
+  });
+  capable.scheduleIdle();
+  await delay(25);
+  assert.equal(stops, 0);
+  assert.equal(ready, true);
+  playback = false;
+  idleDelay = 25;
+  capable.scheduleIdle();
+  for (let i = 0; i < 20 && !stops; i++) await delay(10);
+  assert.equal(ready, false);
+  assert.equal(stops, 1);
+  assert.equal(delays.at(-1), 25);
+  assert.equal(capable.needed(), true);
 });

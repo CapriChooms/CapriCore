@@ -55,15 +55,9 @@ body {
 }
 .preview-brand {
   display: block;
+  inline-size: min(100%, 82px);
+  block-size: auto;
   margin-bottom: 5px;
-  color: var(--cyan);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 2px;
-}
-.preview-brand i {
-  color: var(--pink);
-  font-style: normal;
 }
 h1 {
   overflow: hidden;

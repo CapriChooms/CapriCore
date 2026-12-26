@@ -37,6 +37,23 @@ test('voice latency is measured separately from model completion and stays attac
   assert.equal(result.events.at(-1).decoderMs, 100);
 });
 
+test('web selection and retrieval are timed separately without retaining search text', () => {
+  const [timeline] = responseTimelines([
+    row('received', 0),
+    row('web_search_selection_start', 10, 'desktop', { prompt: 'private conversation' }),
+    row('web_search_selection_ready', 50),
+    row('web_search_retrieval_start', 60, 'desktop', { query: 'private query' }),
+    row('web_search_retrieval_ready', 360, 'desktop', { snippet: 'search engine response' }),
+    row('completed', 460),
+  ]);
+  assert.equal(timeline.phases.find((phase) => phase.id === 'web_search_selection').durationMs, 40);
+  assert.equal(timeline.phases.find((phase) => phase.id === 'web_search_retrieval').durationMs, 300);
+  assert.doesNotMatch(JSON.stringify(timeline), /private|search engine response/u);
+
+  const [ordinary] = responseTimelines([row('received', 0), row('completed', 50)]);
+  assert(!ordinary.phases.some((phase) => phase.id.startsWith('web_search_')));
+});
+
 test('joins correlated events without subtracting clocks from different processes', () => {
   const result = responseTimelines([
     row('received', 0),

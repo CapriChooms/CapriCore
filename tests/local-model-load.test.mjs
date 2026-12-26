@@ -255,3 +255,123 @@ test('invalid native telemetry stops control with a visible warning instead of f
   assert.equal(control.snapshot().state, 'unavailable');
   assert.match(control.snapshot().warning, /unavailable/);
 });
+
+test('Linux CPU lists parse ranges and the limit keeps a share of the allowed CPUs', async () => {
+  const { parseCpuList, limitedCpus } = await import('../apps/desktop/local-model-load.mjs');
+  assert.deepEqual(parseCpuList('0-3,8,10-11\n'), [0, 1, 2, 3, 8, 10, 11]);
+  for (const bad of ['', '3-1', 'a', '0,,1']) assert.throws(() => parseCpuList(bad), /CPU list/);
+  const eight = [0, 1, 2, 3, 4, 5, 6, 7];
+  assert.deepEqual(limitedCpus(eight, 50), [0, 1, 2, 3]);
+  assert.deepEqual(limitedCpus(eight, 85), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(limitedCpus(eight, 10), [0]);
+  assert.deepEqual(limitedCpus(eight, 100), eight);
+  assert.deepEqual(limitedCpus([5], 10), [5]);
+});
+
+function linuxControl(t, { starts = new Map([[321, '99']]), runImpl, realpath } = {}) {
+  const root = folder(t);
+  const file = path.join(root, 'data/run/llama-chat.json');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      pid: 321,
+      startedAt: '99',
+      executable: path.join(root, 'llama-server'),
+      projectRoot: root,
+    }),
+  );
+  const pins = [];
+  let clock = 0;
+  const control = new LocalModelLoad({
+    root,
+    platform: 'linux',
+    now: () => (clock += 2000),
+    startedAt: (pid) => starts.get(pid) ?? null,
+    readText: (file) => {
+      assert.equal(file, '/proc/321/status');
+      return 'Name:\tllama-server\nCpus_allowed_list:\t0-7\n';
+    },
+    realpath:
+      realpath ?? ((file) => (file === '/proc/321/exe' ? path.join(root, 'llama-server') : file)),
+    runImpl: runImpl ?? (async (command, args) => pins.push([command, ...args])),
+  });
+  return { control, pins, file, starts };
+}
+
+test('Linux applies the load limit live by pinning the managed runner to a share of CPUs', async (t) => {
+  const { control, pins, starts } = linuxControl(t);
+  assert.equal(control.snapshot().supported, true);
+  assert.equal(control.snapshot().state, 'idle');
+  control.set({ enabled: true, percent: 50 });
+  control.synchronize(true);
+  await control.syncing;
+  assert.deepEqual(pins, [['taskset', '-a', '-p', '-c', '0,1,2,3', '321']]);
+  assert.equal(control.snapshot().state, 'active');
+  control.synchronize(true);
+  await control.syncing;
+  assert.equal(pins.length, 1, 'an unchanged limit is not re-applied');
+  control.set({ enabled: true, percent: 25 });
+  control.synchronize(false);
+  await control.syncing;
+  assert.deepEqual(pins.at(-1), ['taskset', '-a', '-p', '-c', '0,1', '321']);
+  control.set({ enabled: false, percent: 25 });
+  control.synchronize(true);
+  await control.syncing;
+  assert.deepEqual(pins.at(-1), ['taskset', '-a', '-p', '-c', '0,1,2,3,4,5,6,7', '321']);
+  assert.equal(control.snapshot().state, 'idle');
+  control.set({ enabled: true, percent: 50 });
+  control.synchronize(true);
+  await control.syncing;
+  starts.set(321, '100');
+  control.synchronize(true);
+  await control.syncing;
+  assert.equal(pins.length, 4, 'a different process with a reused PID is never changed');
+});
+
+test('Linux close restores all CPUs and failures report the control as unavailable', async (t) => {
+  const { control, pins } = linuxControl(t);
+  control.set({ enabled: true, percent: 50 });
+  control.synchronize(true);
+  await control.syncing;
+  await control.close();
+  assert.deepEqual(pins.at(-1), ['taskset', '-a', '-p', '-c', '0,1,2,3,4,5,6,7', '321']);
+  control.synchronize(true);
+  assert.equal(control.syncing ?? null, null, 'a closed control does no more work');
+
+  const failing = linuxControl(t, {
+    runImpl: async () => {
+      throw new Error('taskset missing');
+    },
+  }).control;
+  failing.set({ enabled: true, percent: 50 });
+  failing.synchronize(true);
+  await failing.syncing;
+  assert.equal(failing.snapshot().state, 'unavailable');
+  assert.equal(failing.snapshot().warning, 'Local model load control is unavailable.');
+  await failing.close();
+
+  const missing = linuxControl(t, { starts: new Map() }).control;
+  missing.synchronize(true);
+  await missing.syncing;
+  assert.equal(missing.snapshot().state, 'idle');
+});
+
+test('a tampered Linux runner marker cannot pin an unrelated executable', async (t) => {
+  const { control, pins } = linuxControl(t, {
+    realpath: (file) => (file === '/proc/321/exe' ? '/usr/bin/unrelated' : file),
+  });
+  control.set({ enabled: true, percent: 50 });
+  control.synchronize(true);
+  await control.syncing;
+  assert.deepEqual(pins, []);
+});
+
+test('other platforms report the limit as unsupported', () => {
+  const control = new LocalModelLoad({
+    root: path.join(tmpdir(), 'capri-none'),
+    platform: 'darwin',
+  });
+  assert.equal(control.snapshot().supported, false);
+  assert.equal(control.snapshot().state, 'unsupported');
+});

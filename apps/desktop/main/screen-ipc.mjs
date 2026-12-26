@@ -10,6 +10,19 @@ import {
 } from '../screen-observation.mjs';
 import { validateInput } from '../chat-service.mjs';
 
+const screenWatchCaptureErrors = new Map([
+  ['NotAllowedError', 'NOT_ALLOWED'],
+  ['NotReadableError', 'NOT_READABLE'],
+  ['AbortError', 'ABORTED'],
+  ['InvalidStateError', 'INVALID_STATE'],
+  ['NotFoundError', 'NOT_FOUND'],
+  ['TypeError', 'INVALID_CONSTRAINTS'],
+]);
+const liveWatchFailures = new Map([
+  ['sample', 'CAPRI_SCREEN_WATCH_UPDATE_FAILED'],
+  ['stream', 'CAPRI_SCREEN_WATCH_STREAM_ENDED'],
+]);
+
 /** Register screen capabilities behind the main frame's authenticated IPC gate. */
 export function registerScreenIpc(
   handle,
@@ -17,6 +30,7 @@ export function registerScreenIpc(
     root,
     requireEnabled = () => {},
     screenVisionAvailable = true,
+    visionRequired = SCREEN_VISION_REQUIRED,
     capturePolicy,
     screenObservation,
     screenPreviews,
@@ -80,11 +94,23 @@ export function registerScreenIpc(
     return capturePolicy.monitorFrames(id, frame);
   });
   handle('capri:screen-watch-prepare', (value) => {
-    requireEnabled();
-    if (!screenVisionAvailable) throw new Error(SCREEN_VISION_REQUIRED);
-    const options = observationOptions(value);
-    screenPreviews.clear();
-    return capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options });
+    let code = 'CAPRI_SCREEN_WATCH_DISABLED';
+    try {
+      requireEnabled();
+      code = 'CAPRI_SCREEN_WATCH_VISION_UNAVAILABLE';
+      if (!screenVisionAvailable) throw new Error(visionRequired);
+      code = 'CAPRI_SCREEN_WATCH_INVALID_OPTIONS';
+      const options = observationOptions(value);
+      code = 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE';
+      screenPreviews.clear();
+      const capture = value.retryId === undefined
+        ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
+        : capturePolicy.retryWatch(value.retryId, value.sourceId);
+      code = 'CAPRI_SCREEN_WATCH_ARMED';
+      return capture;
+    } finally {
+      capturePolicy.recordWatchStart?.(code);
+    }
   });
   handle('capri:screen-watch-sample', async (value) => {
     if (!screenVisionAvailable) return { active: false, analyse: false };
@@ -107,13 +133,28 @@ export function registerScreenIpc(
     if (!validImage(png)) throw new Error('Invalid observation image');
     return screenObservation.frame({ ...value, png });
   });
-  handle('capri:screen-watch-stop', (id) => {
-    if (capturePolicy.capture?.mode === 'watch') capturePolicy.release(id, 'cancelled');
+  handle('capri:screen-watch-stop', (value) => {
+    const capture = capturePolicy.capture;
+    if (capture?.mode !== 'watch') return true;
+    const id = typeof value === 'string' ? value : value?.id;
+    const stage = value?.failure?.stage;
+    const liveFailure = liveWatchFailures.get(stage);
+    const code =
+      liveFailure ?? (stage === 'first-frame'
+        ? 'CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED'
+        : stage === 'capture'
+          ? 'CAPRI_SCREEN_WATCH_CAPTURE_' +
+            (screenWatchCaptureErrors.get(value.failure.name) ?? 'FAILED')
+          : null);
+    if (capturePolicy.release(id, code ? 'failed' : 'cancelled') && code) {
+      if (liveFailure) capturePolicy.recordWatchFailure(code, capture);
+      else capturePolicy.recordWatchStart(code, capture);
+    }
     return true;
   });
   handle('capri:screen-watch-ask', (value) => {
     requireEnabled();
-    if (!screenVisionAvailable) throw new Error(SCREEN_VISION_REQUIRED);
+    if (!screenVisionAvailable) throw new Error(visionRequired);
     const capture = capturePolicy.capture;
     if (
       !capture ||

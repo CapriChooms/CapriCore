@@ -103,12 +103,12 @@ export function speakerSelectionAllowed({
 }) {
   return Boolean(
     active &&
-      owner &&
-      contents === owner &&
-      permission === 'speaker-selection' &&
-      owner.getURL() === url &&
-      details?.isMainFrame !== false &&
-      (!details?.requestingUrl || details.requestingUrl === url) &&
-      ['capri://desktop', 'capri://desktop/'].includes(origin),
+    owner &&
+    contents === owner &&
+    permission === 'speaker-selection' &&
+    owner.getURL() === url &&
+    details?.isMainFrame !== false &&
+    (!details?.requestingUrl || details.requestingUrl === url) &&
+    ['capri://desktop', 'capri://desktop/'].includes(origin),
   );
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { wantsVoiceFollowUp } from '../apps/desktop/voice-follow-up.mjs';
+import { endsVoiceConversation, wantsVoiceFollowUp } from '../apps/desktop/voice-follow-up.mjs';
 import { settingsBounds, settingsHelpBounds } from '../apps/desktop/main/settings-window.mjs';
 import {
   INITIATIVE_DEFAULTS,
@@ -58,6 +58,40 @@ test('a final question opens follow-up only for the current trusted voice sessio
   ])
     assert.equal(wantsVoiceFollowUp({ ...valid, ...delta }), false);
   assert.equal(wantsVoiceFollowUp({ ...valid, text: 'هل تبقى؟' }), true);
+  const spokenReply = { ...valid, text: 'The answer is forty-two.', afterAnyReply: true };
+  assert.equal(wantsVoiceFollowUp(spokenReply), true);
+  assert.equal(wantsVoiceFollowUp({ ...spokenReply, text: '' }), false);
+  assert.equal(wantsVoiceFollowUp({ ...spokenReply, ended: true }), false);
+  assert.equal(wantsVoiceFollowUp({ ...spokenReply, origin: 'text' }), false);
+  assert.equal(wantsVoiceFollowUp({ ...spokenReply, activeSessionId: 'mic2' }), false);
+});
+
+test('standalone thanks and goodbyes close the voice conversation', () => {
+  for (const text of [
+    'Thank you.',
+    'Capri, thank you!',
+    'Thank you, that’s all.',
+    'No, thanks.',
+    'Bye, Capri.',
+    'Спасибо!',
+    'Капри, спасибо, на этом всё.',
+    'Пока, Капри!',
+    'Danke schön!',
+    'Dziękuję.',
+    'Спасибо большое.',
+    'ありがとう。',
+    '谢谢！',
+    'धन्यवाद।',
+  ])
+    assert.ok(endsVoiceConversation(text), text);
+  for (const text of [
+    'Thank you, what else should I try?',
+    'Thanks for explaining that. Open Settings.',
+    'What does goodbye mean?',
+    'Спасибо, а сколько сейчас времени?',
+    'Пока загружается модель, расскажи что-нибудь.',
+  ])
+    assert.equal(endsVoiceConversation(text), false, text);
 });
 test('settings docking stays within a monitor, including negative coordinates and high DPI work areas', () => {
   for (const area of [
@@ -137,6 +171,7 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
       webContents: { mainFrame: { url: 'capri://desktop/settings.html' } },
     };
   let state = { value: 1 };
+  let epoch = 0;
   const handle = createIpcHandler(
     { handle: (name, fn) => handlers.set(name, fn) },
     {
@@ -146,6 +181,7 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
       settingsUrl: settings.webContents.mainFrame.url,
       settingsChannels: ['capri:edit'],
       revisionReaders: { 'capri:edit': () => state },
+      epoch: () => epoch,
     },
   );
   handle('capri:edit', async (value) => {
@@ -160,6 +196,12 @@ test('simultaneous settings writes serialize and reject the stale revision', asy
     second = invoke(event, { payload: { value: 3 }, expectedRevision });
   assert.deepEqual((await first).settings, { value: 2 });
   await assert.rejects(second, /changed elsewhere/);
+  const previousRevision = settingsVersion(state, epoch);
+  epoch++;
+  await assert.rejects(
+    invoke(event, { payload: { value: 3 }, expectedRevision: previousRevision }),
+    /changed elsewhere/,
+  );
   assert.equal(state.value, 2);
 });
 test('spontaneous initiative needs no Windows event and reports why a candidate cannot run', async (t) => {

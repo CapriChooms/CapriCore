@@ -1,7 +1,8 @@
-# SPDX-License-Identifier: GPL-3.0-only
-# Fixed above navigation: estimates stay visible while the component list scrolls.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Refresh the shared resource card and storage totals from the same selection.
 $budgetPanel=New-Object Capri.Setup.Cyberpunk.Panel
 $budgetPanel.BackColor=[Drawing.Color]::FromArgb(231,241,243)
+$budgetPanel.Visible=$false
 $form.Controls.Add($budgetPanel)
 $budgetTitle=New-Object Capri.Setup.Cyberpunk.Label;$budgetPanel.Controls.Add($budgetTitle)
 $budgetHelp=New-Object Capri.Setup.Cyberpunk.Label;$budgetPanel.Controls.Add($budgetHelp)
@@ -33,45 +34,100 @@ foreach($kind in @('ram','vram')){
     })
     $budgetRows[$kind]=@{label=$label;detail=$detail;bar=$bar}
 }
-function Get-CapriMemoryBudgetLayout([int]$Width) {
-    $column=[Math]::Max(1,[int][Math]::Floor(($Width-(D 72))/2))
-    $unknown=$script:memoryBudget -and $script:memoryBudget.mode -eq 'unknown'
-    $flags=[Windows.Forms.TextFormatFlags]::WordBreak -bor [Windows.Forms.TextFormatFlags]::NoPrefix
-    $detailsHeight=D 55
-    if(-not $unknown){
-        foreach($kind in @('ram','vram')){
-            $detail=$budgetRows[$kind].detail
-            $height=[Windows.Forms.TextRenderer]::MeasureText($detail.Text,$detail.Font,(New-Object Drawing.Size($column,10000)),$flags).Height+(D 5)
-            $detailsHeight=[Math]::Max($detailsHeight,$height)
+$hardwareLine=New-Object Capri.Setup.Cyberpunk.Label
+$hardwareLine.AutoEllipsis=$true
+$hardwareLine.ForeColor=[Drawing.Color]::FromArgb(154,173,190)
+$budgetPanel.Controls.Add($hardwareLine)
+$budgetPanel.AutoScroll=$true
+$budgetRefresh.PreviewRole='link'
+$budgetRefresh.Text='↻'
+$budgetRefresh.Font=New-CapriFont 16
+$budgetInfo.Add_MouseEnter({$script:infoTips.SetToolTip($this,$this.AccessibleName)})
+function Layout-CapriMemoryBudget {
+    $geometry=@($budgetPanel.ClientSize.ToString(),$script:displayDpi,$installerLanguage,$budgetHelp.Text) -join '|'
+    if($budgetPanel.Tag -ceq $geometry){return}
+    $budgetPanel.Tag=$geometry
+    $budgetPanel.AutoScrollPosition=[Drawing.Point]::Empty
+    $width=$budgetPanel.ClientSize.Width
+    $pad=D 17
+    $column=$width-2*$pad
+    $budgetTitle.SetBounds($pad,(D 16),($column-(D 43)),(D 27))
+    $budgetRefresh.SetBounds(($width-$pad-(D 34)),(D 8),(D 38),(D 38))
+    $hardwareLine.SetBounds($pad,(D 46),$column,(D 28))
+    $y=D 80
+    foreach($kind in @('ram','vram')){
+        $row=$budgetRows[$kind]
+        $row.label.SetBounds($pad,$y,$column,(D 24))
+        $row.bar.SetBounds($pad,($y+(D 28)),$column,(D 7))
+        $row.detail.SetBounds($pad,($y+(D 40)),$column,(D 36))
+        $y+=D $(if($script:memoryBudget -and $script:memoryBudget.mode -eq 'unknown'){37}else{81})
+    }
+    $height=[Math]::Max((D 48),[Windows.Forms.TextRenderer]::MeasureText($budgetHelp.Text,$budgetHelp.Font,[Drawing.Size]::new($column,2000),'NoPrefix,WordBreak').Height)
+    $budgetHelp.SetBounds($pad,$y,$column,$height)
+    $budgetInfo.SetBounds($pad,($y+$height+(D 6)),$column,(D 34))
+    $budgetPanel.AutoScrollMinSize=[Drawing.Size]::new(0,($budgetInfo.Bottom+(D 9)))
+}
+# The model page keeps the estimates and their localized labels together.
+# Never reuse a snapshot from another installation target or hardware refresh.
+function New-CapriBudgetPreview($Selection) {
+    $unknown=$Selection.inferenceMode -ne 'api' -and ($Selection.modelSource -eq 'huggingface' -or $Selection.profile -match '^hf-[a-f0-9]{24}$')
+    $budget=if($unknown){@{mode='unknown'}}else{Get-CapriMemoryBudget $Selection $hardware $memoryEstimates}
+    $estimate=Get-CapriNavigationStorageEstimate $Selection
+    $preview=@{
+        budget=$budget
+        storage=(Format-CapriStorageEstimate $estimate)
+        totals=((Text-Afterglow '↓  Download' '↓  Загрузка')+' ≈ '+(Format-CapriGiB $estimate.downloadBytes)+'     |     '+(Text-Afterglow 'On disk' 'На диске')+' ≈ '+(Format-CapriGiB $estimate.requiredBytes))
+    }
+    foreach($kind in @('ram','vram')){
+        if($unknown){
+            $preview[$kind]=@{label=($kind.ToUpperInvariant()+'    —')}
+            continue
+        }
+        $row=$budget[$kind]
+        $knownUsage=$null -ne $row.available -and $null -ne $row.total -and $row.total -gt 0
+        $occupied=if($knownUsage){[Math]::Max(0.0,($row.total-$row.available)).ToString('0.0')+' GiB'}else{Text-Capri 'unknown'}
+        $free=if($knownUsage){$row.available.ToString('0.0')+' / '+$row.total.ToString('0.0')+' GiB'}elseif($null -ne $row.available){$row.available.ToString('0.0')+' GiB'}else{Text-Capri 'unknown'}
+        $after=if($null -eq $row.remaining){Text-Capri 'unknown'}else{Format-CapriMemoryRange $row.remaining}
+        $preview[$kind]=@{
+            label=($kind.ToUpperInvariant()+'     '+(Format-CapriMemoryRange $row.estimate))
+            detail=((Text-Capri 'budgetInUse')+': '+$occupied+"`n"+(Text-Capri 'budgetFree')+': '+$free+"`n"+(Text-Capri 'budgetAfter')+': '+$after)
+            free=((Text-Capri 'budgetFree')+'  '+$free)
         }
     }
-    $rowsBottom=if($unknown){D 67}else{(D 85)+$detailsHeight}
-    $helpHeight=0
-    if($budgetHelp.Text){
-        $helpWidth=[Math]::Max((D 100),($Width-(D 56)))
-        $helpHeight=[Windows.Forms.TextRenderer]::MeasureText($budgetHelp.Text,$budgetHelp.Font,(New-Object Drawing.Size($helpWidth,10000)),$flags).Height+(D 5)
-    }
-    return @{column=$column;detailsHeight=$detailsHeight;rowsBottom=$rowsBottom;helpHeight=$helpHeight;height=$rowsBottom+$helpHeight+(D 10)}
+    return $preview
 }
-function Layout-CapriMemoryBudget($Layout) {
-    $width=$budgetPanel.Width;$column=$Layout.column
-    $refreshWidth=[Math]::Max((D 145),([Windows.Forms.TextRenderer]::MeasureText($budgetRefresh.Text,$budgetRefresh.Font).Width+(D 20)))
-    $refreshWidth=[Math]::Min($refreshWidth,[int]($width*0.42))
-    $refreshLeft=$width-(D 28)-$refreshWidth
-    $infoLeft=$refreshLeft-(D 31)
-    $budgetTitle.SetBounds((D 28),(D 8),([Math]::Max(1,($infoLeft-(D 34)))),(D 26))
-    $budgetInfo.SetBounds($infoLeft,(D 6),(D 26),(D 26))
-    $budgetRefresh.SetBounds($refreshLeft,(D 5),$refreshWidth,(D 29))
-    $i=0
-    foreach($kind in @('ram','vram')){
-        $x=(D 28)+$i*($column+(D 16));$row=$budgetRows[$kind]
-        $row.label.SetBounds($x,(D 37),$column,(D 28))
-        $row.bar.SetBounds($x,(D 67),$column,(D 8))
-        $row.detail.SetBounds($x,(D 85),$column,$Layout.detailsHeight);$i++
+
+function Get-CapriBudgetPreview($Selection) {
+    if($script:page -ne 'model'){return New-CapriBudgetPreview $Selection}
+    $f=$script:fields
+    $key=@($Selection.target,$Selection.characterId,$Selection.languageDevice,$Selection.conversationLanguage,
+        $Selection.voiceMode,[bool]$Selection.voicePack,$Selection.recognition,$Selection.asrModel,$Selection.repair,
+        $Selection.reuseDependencies,$hardware.ramGiB,$hardware.vramGiB,$hardware.availableRamGiB,$hardware.availableVramGiB) -join '|'
+    if($f['budgetKey'] -cne $key -or $f['budgetStorage'] -ne $script:navigationStorageEstimate){
+        $local=$Selection.Clone()
+        $local.inferenceMode='local'
+        $local.modelSource='catalog'
+        $local.downloadModels=$true
+        $f.budgetCache=@{}
+        for($i=0;$i -lt $script:modelComparisonFamilies.Count;$i++){
+            $local.profile=$script:modelComparisonFamilies[$i].models[$f.modelComparison.GetVariant($i)]
+            $f.budgetCache[$local.profile]=New-CapriBudgetPreview $local
+        }
+        # A deferred download and an API connection use the same local runtime.
+        $local.downloadModels=$false
+        $local.profile='minimal'
+        $f.budgetCache.deferred=New-CapriBudgetPreview $local
+        $local.modelSource='huggingface'
+        $f.budgetCache.huggingface=New-CapriBudgetPreview $local
+        $f.budgetKey=$key
+        $f.budgetStorage=$script:navigationStorageEstimate
     }
-    $budgetHelp.SetBounds((D 28),$Layout.rowsBottom,($width-(D 56)),$Layout.helpHeight)
+    $id=if($Selection.modelSource -eq 'huggingface'){'huggingface'}elseif($Selection.profile -match '^hf-[a-f0-9]{24}$' -or $Selection.downloadModels){$Selection.profile}else{'deferred'}
+    if(-not $f.budgetCache.ContainsKey($id)){$f.budgetCache[$id]=New-CapriBudgetPreview $Selection}
+    return $f.budgetCache[$id]
 }
-function Update-CapriMemoryBudgetView {
+
+function Update-CapriMemoryBudgetView([switch]$DeferLayout) {
     if($script:page -notin @('device','model','voice','components','review')){return}
     $selection=$options.Clone()
     $selection.router=$true
@@ -79,7 +135,6 @@ function Update-CapriMemoryBudgetView {
         $selection.languageDevice=Selected-Capri 'languageDevice'
     }
     if(-not $selection['languageDevice'] -or $selection.languageDevice -eq 'keep'){$selection.languageDevice=$script:currentLanguageDevice}
-    if($script:fields.ContainsKey('profile') -and $script:fields.profile.SelectedIndex -ge 0){$selection.profile=Selected-Capri 'profile'}
     if($script:fields.ContainsKey('conversationLanguage') -and $script:fields.conversationLanguage.Enabled){
         $selection.conversationLanguage=Selected-Capri 'conversationLanguage'
     }
@@ -87,45 +142,64 @@ function Update-CapriMemoryBudgetView {
     if($script:fields.ContainsKey('huggingface')){$selection.modelSource=if($script:fields.huggingface.Checked){'huggingface'}else{'catalog'}}
     if($script:fields.ContainsKey('models')){$selection.downloadModels=$script:fields.models.Checked}
     if($script:fields.ContainsKey('recognition')){$selection.recognition=$script:fields.recognition.Checked}
+    if($script:fields.ContainsKey('asrModel')){$selection.asrModel=Selected-Capri 'asrModel'}
     if($script:fields.ContainsKey('voiceMode') -and $script:fields.voiceMode.SelectedIndex -ge 0){
         $selection.voiceMode=Selected-Capri 'voiceMode'
         $selection.voicePack=$selection.voiceMode -in @('bundled','custom')
     }
     if($selection.inferenceMode -eq 'api'){$selection.profile='minimal'}
     if($selection.inferenceMode -eq 'api' -or $selection.modelSource -eq 'huggingface'){$selection.downloadModels=$false}
-    $selection.installedModel=$selection.profile -match '^hf-[a-f0-9]{24}$'
-    if($script:fields.ContainsKey('storageEstimate')){
-        $script:fields.storageEstimate.Text=Format-CapriStorageEstimate (Get-CapriStorageEstimate $selection $manifest $storageCatalog $rocmVoice $hardware)
+    $preview=Get-CapriBudgetPreview $selection
+    $script:memoryBudget=$preview.budget
+    $unknown=$script:memoryBudget.mode -eq 'unknown'
+    if($script:fields.ContainsKey('storageEstimate')){$script:fields.storageEstimate.Text=$preview.storage}
+    if($totals.Text -cne $preview.totals){
+        $totals.Text=$preview.totals
+        $script:infoTips.SetToolTip($totals,$preview.storage)
     }
-    $unknown=$selection.inferenceMode -ne 'api' -and ($selection.modelSource -eq 'huggingface' -or $selection.installedModel)
-    $script:memoryBudget=if($unknown){@{mode='unknown'}}else{Get-CapriMemoryBudget $selection $hardware $memoryEstimates}
-    $budgetTitle.Text=(Text-Capri 'budgetTitle')+$(if($selection.inferenceMode -eq 'api'){' | API'}elseif($unknown){' | Hugging Face'}else{' | 32K | '+$script:memoryBudget.mode.ToUpperInvariant()})
-    $budgetRefresh.Text=Text-Capri 'budgetRefresh'
-    foreach($kind in @('ram','vram')){
-        $controls=$budgetRows[$kind]
-        $controls.bar.Visible=-not $unknown
-        $controls.detail.Visible=-not $unknown
-        if($unknown){$controls.label.Text=$kind.ToUpperInvariant()+' | '+(Text-Capri 'budgetUse')+': ?';continue}
-        $row=$script:memoryBudget[$kind]
-        $controls.label.Text=$kind.ToUpperInvariant()+' | '+(Text-Capri 'budgetUse')+': '+(Format-CapriMemoryRange $row.estimate)
-        $knownUsage=$null -ne $row.available -and $null -ne $row.total -and $row.total -gt 0
-        $occupied=if($knownUsage){[Math]::Max(0.0,($row.total-$row.available)).ToString('0.0')+' GiB'}else{Text-Capri 'unknown'}
-        $free=if($knownUsage){$row.available.ToString('0.0')+' / '+$row.total.ToString('0.0')+' GiB'}elseif($null -ne $row.available){$row.available.ToString('0.0')+' GiB'}else{Text-Capri 'unknown'}
-        $after=if($null -eq $row.remaining){Text-Capri 'unknown'}else{Format-CapriMemoryRange $row.remaining}
-        $controls.detail.Text=(Text-Capri 'budgetInUse')+': '+$occupied+"`n"+(Text-Capri 'budgetFree')+': '+$free+"`n"+(Text-Capri 'budgetAfter')+': '+$after
-        $controls.detail.ForeColor=if($row.exceedsAvailable){[Drawing.Color]::FromArgb(155,57,20)}else{[Drawing.Color]::FromArgb(23,49,58)}
-        $controls.bar.Tag=$row;$controls.bar.Invalidate()
-        $controls.bar.AccessibleName=$controls.label.Text+'; '+$controls.detail.Text
-    }
-    $warning=-not $unknown -and ($script:memoryBudget.ram.exceedsAvailable -or $script:memoryBudget.vram.exceedsAvailable)
-    $budgetInfo.AccessibleName=Text-Capri 'info.memoryTitle'
-    $budgetInfo.AccessibleDescription=Text-Capri $(if($unknown){'budgetHuggingFaceUnknown'}else{'budgetHelp'})
-    $budgetHelp.Text=if($unknown){Text-Capri 'budgetHuggingFaceUnknown'}elseif($warning){Text-Capri 'budgetWarning'}else{''}
-    $budgetHelp.ForeColor=if($warning){[Drawing.Color]::FromArgb(155,57,20)}else{[Drawing.Color]::FromArgb(45,69,77)}
-    Layout-CapriWizard
+    $budgetPanel.SuspendLayout()
+    try{
+        $budgetTitle.Text=Text-Capri 'budgetTitle'
+        $gpu=if($hardware['selectedGpu']){$hardware.selectedGpu.name}else{$hardware.gpu}
+        $hardwareLine.Text=($gpu+' · '+$hardware.ramGiB+' GiB RAM').TrimStart(' ·'.ToCharArray())
+        $budgetRefresh.AccessibleName=Text-Capri 'budgetRefresh'
+        $script:infoTips.SetToolTip($budgetRefresh,$budgetRefresh.AccessibleName)
+        foreach($kind in @('ram','vram')){
+            $controls=$budgetRows[$kind]
+            $controls.bar.Visible=-not $unknown
+            $controls.detail.Visible=-not $unknown
+            $controls.label.Text=$preview[$kind].label
+            if($unknown){continue}
+            $row=$script:memoryBudget[$kind]
+            $controls.detail.Text=$preview[$kind].free
+            $controls.detail.ForeColor=if($row.exceedsAvailable){[Drawing.Color]::FromArgb(155,57,20)}else{[Drawing.Color]::FromArgb(23,49,58)}
+            $controls.bar.Tag=$row;$controls.bar.Invalidate()
+            $controls.bar.AccessibleName=$controls.label.Text+'; '+$preview[$kind].detail
+            $script:infoTips.SetToolTip($controls.bar,$preview[$kind].detail)
+        }
+        $warning=-not $unknown -and ($script:memoryBudget.ram.exceedsAvailable -or $script:memoryBudget.vram.exceedsAvailable)
+        $budgetInfo.AccessibleName=Text-Capri 'info.memoryTitle'
+        $budgetInfo.Name='memory-details'
+        $budgetInfo.PreviewRole='link'
+        $budgetInfo.Text=Text-Afterglow 'About the estimate  ›' 'Подробнее о расчёте  ›' (Text-Capri 'info.memoryTitle')
+        $budgetInfo.Font=$form.Font
+        $budgetInfo.AccessibleDescription=if($unknown){Text-Capri 'budgetHuggingFaceUnknown'}else{
+            (@($hardwareLine.Text,$script:memoryBudget.mode,$budgetRows.ram.bar.AccessibleName,$budgetRows.vram.bar.AccessibleName,(Text-Capri 'budgetHelp')) -join ([Environment]::NewLine+[Environment]::NewLine))
+        }
+        $budgetHelp.Text=if($unknown){Text-Capri 'budgetHuggingFaceUnknown'}elseif($warning){Text-Capri 'budgetWarning'}elseif($null -eq $script:memoryBudget.ram.available -or ($script:memoryBudget.vram.estimate[1] -gt 0 -and $null -eq $script:memoryBudget.vram.available)){Text-Afterglow 'Free memory could not be verified' 'Не удалось проверить свободную память'}else{Text-Afterglow '✓  Enough memory' '✓  Памяти достаточно'}
+        $budgetHelp.ForeColor=if($warning){[Drawing.Color]::FromArgb(155,57,20)}elseif($budgetHelp.Text.StartsWith('✓')){[Drawing.Color]::FromArgb(0,248,120)}else{[Drawing.Color]::FromArgb(45,69,77)}
+    }finally{$budgetPanel.ResumeLayout($true)}
+    if(-not $DeferLayout){Layout-CapriWizard}elseif(-not $script:syncingPage){Layout-CapriMemoryBudget}
 }
 $budgetRefresh.Add_Click({
     $budgetRefresh.Enabled=$false
-    try{Update-CapriMemorySnapshot $hardware;Update-CapriHardwareLabel;Update-CapriModelRecommendations;Update-CapriMemoryBudgetView;Update-CapriDiskReview;Fit-CapriPage}
+    try{
+        $script:navigationStorageEstimate=$null
+        Update-CapriMemorySnapshot $hardware
+        Update-CapriHardwareLabel
+        if($script:page -eq 'model'){Update-CapriModelRecommendations;$script:fields.boundModel=Get-SetupModelState}
+        Update-CapriMemoryBudgetView -DeferLayout
+        Fit-CapriPage
+    }
     finally{$budgetRefresh.Enabled=$true}
 })

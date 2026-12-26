@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { llamaAdminHeaders } from './llama-admin.mjs';
 class PullPaused extends Error {}
 /** Upstream errors can contain temporary signed CDN URLs. Keep the host/path only. */
 export function modelPullMessage(value) {
@@ -54,6 +55,7 @@ export async function pullModel(
     fetchImpl = fetch,
     emit = console.log,
     signal,
+    repair = false,
     onProgress = () => {},
     pollMs = 200,
     sleep = (ms) => delay(ms, undefined, { signal }),
@@ -84,8 +86,8 @@ export async function pullModel(
     try {
       const response = await fetchImpl(`${rt.ollamaUrl}/api/pull`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, stream: true }),
+        headers: { 'content-type': 'application/json', ...llamaAdminHeaders(rt.ollamaUrl) },
+        body: JSON.stringify({ model, stream: true, ...(repair && { repair: true }) }),
         redirect: 'error',
         signal: AbortSignal.any([
           controller.signal,

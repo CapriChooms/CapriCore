@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 
 const parent = path.join(root, '.runtime/avatar-composer-verification');
@@ -304,7 +304,7 @@ try {
   assert.equal(fading.interactive, false);
   assert.equal(fading.nativeVisible, true, 'Native hiding must wait for the CSS transition.');
   const lastIgnore = fading.calls.filter((item) => item.method === 'setIgnoreMouseEvents').at(-1);
-  assert.deepEqual(lastIgnore.args, [true, { forward: true }]);
+  assert.deepEqual(lastIgnore.args, [true, { forward: false }]);
   await page.waitForTimeout(60);
   const fadingOpacity = await page.evaluate(() =>
     Number(getComputedStyle(document.querySelector('#mini-composer')).opacity),

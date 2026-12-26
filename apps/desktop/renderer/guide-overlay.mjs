@@ -51,13 +51,86 @@ function visibleTarget(selectors) {
   return null;
 }
 
+function patchNoteText(line) {
+  return line
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(
+      /\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`/g,
+      (_all, bold, strong, code) => bold ?? strong ?? code,
+    )
+    .trim();
+}
+
+function renderPatchNoteBody(container, body) {
+  const content = document.createDocumentFragment();
+  let section, list;
+  const newSection = () => {
+    const section = document.createElement('section');
+    section.className = 'guide-patch-section';
+    content.append(section);
+    return section;
+  };
+  for (const source of body.replace(/<!--[\s\S]*?-->/gu, '').split(/\r?\n/u)) {
+    const line = source.trim();
+    if (!line || /^(?:[-*_]{3,}|```.*)$/u.test(line)) {
+      list = null;
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.+)$/u.exec(line);
+    const bullet = /^([-*+]|\d+\.)\s+(.+)$/u.exec(line);
+    const text = patchNoteText(heading?.[1] ?? bullet?.[2] ?? line);
+    if (!text) continue;
+    const element = document.createElement(heading ? 'h3' : bullet ? 'li' : 'p');
+    element.textContent = text;
+    element.dir = 'auto';
+    if (heading || !section) section = newSection();
+    if (bullet) {
+      const type = /^\d/u.test(bullet[1]) ? 'ol' : 'ul';
+      if (list?.localName !== type) {
+        list = document.createElement(type);
+        section.append(list);
+      }
+      list.append(element);
+    } else {
+      list = null;
+      section.append(element);
+    }
+  }
+  container.replaceChildren(content);
+}
+
 /** Only the guide's controls are interactive while it presents the real interface. */
 export class GuideOverlay {
-  constructor({ language, faq, onActive, onPanel, openSettings, openLink, blocked }) {
-    Object.assign(this, { language, faq, onActive, onPanel, openSettings, openLink, blocked });
+  constructor({
+    language,
+    faq,
+    ui,
+    patchNotes,
+    onActive,
+    onPanel,
+    openSettings,
+    openLink,
+    blocked,
+  }) {
+    Object.assign(this, {
+      language,
+      faq,
+      ui,
+      patchNotes,
+      onActive,
+      onPanel,
+      openSettings,
+      openLink,
+      blocked,
+    });
     this.root = byId('capri-guide');
     this.opener = byId('guide-open');
     this.companion = byId('companion');
+    this.panels = this.companion.querySelectorAll(
+      '#handle, #quick-actions, #subtitle-stage, #portrait-panel, #input-dock, .dock-telemetry, #history-panel',
+    );
     this.dialog = this.root.querySelector('.guide-dialog');
     this.masks = this.root.querySelectorAll('.guide-mask');
     this.spotlight = byId('guide-spotlight');
@@ -83,6 +156,10 @@ export class GuideOverlay {
     this.faqResults = byId('guide-faq-results');
     this.faqEmpty = byId('guide-faq-empty');
     this.faqError = byId('guide-faq-error');
+    this.notesPanel = byId('guide-patch-notes-panel');
+    this.notesButton = byId('guide-patch-notes');
+    this.notesContent = byId('guide-patch-notes-content');
+    this.notesShowing = false;
     this.faqShowing = false;
     this.faqGroups = [];
     this.index = -1;
@@ -92,15 +169,19 @@ export class GuideOverlay {
     this.next.onclick = () => this.advance();
     this.skip.onclick = () => this.go(this.index + 1);
     this.back.onclick = () => this.go(this.index - 1);
-    this.closeButton.onclick = () => this.close();
+    this.closeButton.onclick = () => this.dismiss();
     this.action.onclick = () => void this.openSection();
     this.faqButton.onclick = () => this.showFaq(true);
     this.faqBack.onclick = () => this.showFaq(false);
     this.faqSearch.oninput = () => this.filterFaq();
+    this.notesButton.onclick = () => this.showNotes(true);
+    byId('guide-patch-notes-back').onclick = () => this.showNotes(false);
+    byId('guide-patch-notes-close').onclick = () => this.close();
     window.addEventListener('keydown', (event) => this.key(event), true);
     const resize = new ResizeObserver(() => this.scheduleLayout());
     resize.observe(this.dialog);
     resize.observe(document.body);
+    for (const panel of this.panels) resize.observe(panel);
     this.refresh();
   }
 
@@ -119,14 +200,25 @@ export class GuideOverlay {
   }
 
   maybeStart() {
-    if (this.startupPending && !document.hidden) this.open({ beginner: true });
+    if (document.hidden || this.active || this.blocked()) return;
+    if (this.notesPending) this.open({ notes: true });
+    else if (this.startupPending) this.open({ beginner: true });
   }
 
-  open({ beginner = false } = {}) {
+  setInstalledRelease(tag, pending) {
+    this.releaseTag = tag;
+    this.notesPending = pending;
+    this.maybeStart();
+  }
+
+  open({ beginner = false, notes = false } = {}) {
     if (this.active || this.blocked()) return;
-    this.presented = true;
-    this.startupPending = false;
-    setGuideFlag('sessionStorage');
+    if (!notes) {
+      this.presented = true;
+      this.startupPending = false;
+      setGuideFlag('sessionStorage');
+    }
+    this.notesShowing = notes;
     if (beginner) this.index = 0;
     this.previousInert = this.companion.inert;
     this.companion.inert = true;
@@ -135,7 +227,13 @@ export class GuideOverlay {
     this.onActive(true);
     this.pendingEntrance = 'open';
     this.refresh();
-    (beginner ? this.title : this.start).focus({ preventScroll: true });
+    (beginner || notes ? this.title : this.start).focus({ preventScroll: true });
+    if (notes) {
+      const tag = this.notesPending;
+      this.notesPending = null;
+      void this.patchNotes(tag).catch(() => {});
+      this.loadNotes();
+    }
   }
 
   close() {
@@ -144,6 +242,7 @@ export class GuideOverlay {
     this.pendingEntrance = null;
     this.cancelEntrance();
     this.index = -1;
+    this.notesShowing = false;
     this.faqShowing = false;
     this.faqSearch.value = '';
     this.faqError.hidden = true;
@@ -163,12 +262,20 @@ export class GuideOverlay {
     this.opener.setAttribute('aria-expanded', 'false');
     this.onActive(false);
     if (!this.blocked()) this.opener.focus({ preventScroll: true });
+    if (this.notesPending) this.maybeStart();
   }
 
   advance() {
     if (!this.active || !this.step) return;
     if (this.index < this.content.steps.length - 1) return this.go(this.index + 1);
     setGuideFlag('localStorage');
+    this.close();
+  }
+
+  // X ends the tour the same way Finish does, so it is not shown again on the next launch.
+  // The patch-notes view is not the tour, so closing it leaves the flag alone.
+  dismiss() {
+    if (this.active && !this.notesShowing) setGuideFlag('localStorage');
     this.close();
   }
 
@@ -187,8 +294,13 @@ export class GuideOverlay {
 
   refresh() {
     const locale = this.language();
-    this.content = guideContent(locale);
-    this.tourLanguage = /^ru(?:-|$)/i.test(locale) ? 'ru' : 'en';
+    const { characterName, wakeName } = this.wakeIdentity ?? {};
+    const russian = locale === 'ru';
+    const name = russian && characterName === 'Capri' ? 'Капри' : characterName;
+    const wake = russian ? ({ Capri: 'Капри', Johnny: 'Джонни' }[wakeName] ?? wakeName) : wakeName;
+    this.content = guideContent((source, values) => this.ui.text(source, values), name, wake, {
+      voiceInput: this.voiceInput !== false,
+    });
     this.faqText = this.faq();
     this.opener.title = this.faqText.menuTitle;
     this.opener.setAttribute('aria-label', this.faqText.menuTitle);
@@ -199,17 +311,32 @@ export class GuideOverlay {
     const text = this.content;
     const step = this.step;
     const faq = this.faqText;
-    this.root.dataset.view = step ? 'tour' : this.faqShowing ? 'faq' : 'menu';
-    this.root.lang = step ? this.tourLanguage : faq.lang;
-    this.root.dir = step ? 'ltr' : faq.direction;
+    this.root.dataset.view = step
+      ? 'tour'
+      : this.faqShowing
+        ? 'faq'
+        : this.notesShowing
+          ? 'patch-notes'
+          : 'menu';
+    this.root.lang = faq.lang;
+    this.root.dir = faq.direction;
     if (step) this.root.dataset.step = step.id;
-    this.title.textContent = step?.title ?? (this.faqShowing ? faq.title : faq.menuTitle);
-    byId('guide-kicker').textContent = step ? text.kicker : 'CAPRI';
-    byId('guide-step').textContent = step ? text.stepLabel(this.index + 1, text.steps.length) : '';
-    byId('guide-list').hidden = Boolean(step) || this.faqShowing;
+    const notesTitle = this.ui.text('Patch notes');
+    this.title.textContent =
+      step?.title ?? (this.faqShowing ? faq.title : this.notesShowing ? notesTitle : faq.menuTitle);
+    byId('guide-kicker').textContent = step ? text.kicker : 'CapriCore';
+    byId('guide-step').textContent = step
+      ? text.stepLabel(this.index + 1, text.steps.length)
+      : this.notesShowing
+        ? this.releaseTag
+        : '';
+    byId('guide-list').hidden = Boolean(step) || this.faqShowing || this.notesShowing;
     byId('guide-body').hidden = !step;
     this.faqPanel.hidden = !this.faqShowing;
-    this.start.lang = this.tourLanguage;
+    this.notesPanel.hidden = !this.notesShowing;
+    byId('guide-patch-notes-menu').hidden = !this.releaseTag;
+    byId('guide-patch-notes-title').textContent = notesTitle;
+    this.start.lang = faq.lang;
     byId('guide-start-title').textContent = text.beginnerTitle;
     byId('guide-start-description').textContent = text.beginnerDescription;
     byId('guide-faq-title').textContent = faq.title;
@@ -234,8 +361,49 @@ export class GuideOverlay {
       this.error.textContent = this.settingsFailed ? text.statusUnavailable : '';
     }
     if (this.faqShowing) this.renderFaq();
+    if (this.notesShowing) this.renderNotes();
     this.syncPanel();
     this.scheduleLayout();
+  }
+
+  showNotes(show) {
+    if (!this.active || this.step || this.faqShowing || show === this.notesShowing) return;
+    this.notesShowing = show;
+    this.pendingEntrance = 'panel';
+    this.render();
+    this.notesContent.scrollTop = 0;
+    (show ? this.title : this.notesButton).focus({ preventScroll: true });
+    if (show) this.loadNotes();
+  }
+
+  loadNotes() {
+    if (this.notesRequest || this.notesBody) return;
+    this.notesBody = undefined;
+    this.renderNotes();
+    this.notesRequest = this.patchNotes()
+      .then((body) => {
+        this.notesBody = typeof body === 'string' ? body : '';
+      })
+      .catch(() => {
+        this.notesBody = '';
+      })
+      .finally(() => {
+        this.notesRequest = null;
+        if (this.active && this.notesShowing) this.renderNotes();
+      });
+  }
+
+  renderNotes() {
+    byId('guide-patch-notes-back').textContent = this.faqText.back;
+    byId('guide-patch-notes-close').textContent = this.ui.text('Close');
+    this.notesContent.setAttribute('aria-busy', String(this.notesBody === undefined));
+    if (this.notesBody) renderPatchNoteBody(this.notesContent, this.notesBody);
+    else
+      this.notesContent.textContent = this.ui.text(
+        this.notesBody === undefined
+          ? 'Loading patch notes…'
+          : 'No patch notes are available for this version.',
+      );
   }
 
   showFaq(show) {
@@ -370,12 +538,14 @@ export class GuideOverlay {
 
   key(event) {
     if (!this.active || this.blocked() || event.isComposing) return;
+    const forward = this.root.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const backward = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
     if (event.key === 'Escape') this.close();
-    else if (this.step && event.key === 'ArrowRight') this.advance();
-    else if (this.step && event.key === 'ArrowLeft') this.go(this.index - 1);
+    else if (this.step && event.key === forward) this.advance();
+    else if (this.step && event.key === backward) this.go(this.index - 1);
     else if (event.key === 'Tab') {
       const controls = [
-        ...this.dialog.querySelectorAll('button:enabled, input:enabled, summary'),
+        ...this.dialog.querySelectorAll('button:enabled, input:enabled, summary, [tabindex="0"]'),
       ].filter(
         (control) =>
           control.checkVisibility() &&
@@ -489,9 +659,12 @@ export class GuideOverlay {
       }
     } else if (this.faqShowing) {
       reveal(this.faqPanel, 155);
+    } else if (this.notesShowing) {
+      reveal(this.notesPanel, 155);
     } else {
       reveal(this.start, 160);
       reveal(this.faqButton, 205);
+      reveal(this.notesButton, 250);
     }
   }
 
@@ -509,7 +682,24 @@ export class GuideOverlay {
     this.spotlight.hidden = !target;
     const [topMask, rightMask, bottomMask, leftMask] = this.masks;
     if (!target) {
-      setBox(topMask, 0, 0, innerWidth, innerHeight);
+      // The transparent host reserves space above the dock for replies and the avatar.
+      // Keep the modal input shield intact, but paint only over the visible panels.
+      let left = innerWidth, top = innerHeight, right = 0, bottom = 0;
+      for (const panel of this.panels) {
+        if (!panel.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const r = panel.getBoundingClientRect();
+        if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 ||
+            r.left >= innerWidth || r.top >= innerHeight) continue;
+        left = Math.min(left, Math.ceil(r.left));
+        top = Math.min(top, Math.ceil(r.top));
+        right = Math.max(right, Math.floor(r.right));
+        bottom = Math.max(bottom, Math.floor(r.bottom));
+      }
+      left = Math.max(0, left);
+      top = Math.max(0, top);
+      right = Math.min(innerWidth, right);
+      bottom = Math.min(innerHeight, bottom);
+      setBox(topMask, left, top, Math.max(0, right - left), Math.max(0, bottom - top));
       for (const mask of [rightMask, bottomMask, leftMask]) setBox(mask, 0, 0, 0, 0);
       delete this.dialog.dataset.positioned;
       this.dialog.style.removeProperty('left');

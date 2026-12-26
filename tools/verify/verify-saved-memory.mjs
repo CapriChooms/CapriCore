@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // All notes are synthetic and live in an isolated verification workspace.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { LANGUAGE_DEFAULTS } from '../../apps/desktop/renderer/language-settings.mjs';
 import { settingsView } from './settings-view.mjs';
@@ -20,8 +20,10 @@ writeFileSync(
   `await import(${JSON.stringify(pathToFileURL(path.join(root, 'apps/desktop/main.mjs')).href)});`,
 );
 let requests = 0;
+let gatewayAvailable = true;
 const server = createServer((request, response) => {
   if (request.method !== 'GET') requests++;
+  if (!gatewayAvailable && request.url === '/v1/models') response.statusCode = 503;
   response.setHeader('Content-Type', 'application/json');
   response.end('{"data":[]}');
 });
@@ -37,6 +39,13 @@ mkdirSync(path.join(folder, 'desktop'), { recursive: true });
 writeFileSync(
   path.join(folder, 'desktop/languages.json'),
   JSON.stringify({ schemaVersion: 1, settings: { ...LANGUAGE_DEFAULTS, interface: 'ru' } }),
+);
+writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    settings: { 'capri.owner-memory': { enabled: false, automatic: false } },
+  }),
 );
 writeFileSync(
   path.join(rt.workspace, 'USER.md'),
@@ -114,17 +123,51 @@ try {
   await settings.waitForFunction(
     () => document.querySelectorAll('#saved-memory-list > li').length === 3,
   );
-  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.owner-memory', enabled: true }));
-  const savedName = 'My name is Veridian';
-  const sent = await owner.evaluate(() =>
-    window.capri.send({ id: crypto.randomUUID(), text: 'Remember my name. Veridian' }),
-  );
-  assert.equal(sent.ok, true);
-  await settings.locator('#saved-memory-list').getByText(savedName, { exact: true }).waitFor();
-  assert.equal(await settings.locator('#saved-memory-list > li').count(), 4);
+  const memorySettings = () =>
+    owner.evaluate(async () => {
+      const { enabled, automatic } = (await window.capri.bootstrap()).skills['capri.owner-memory'];
+      return { enabled, automatic };
+    });
+  const backendPhase = () =>
+    owner.evaluate(async () => (await window.capri.bootstrap()).backend.phase);
+  const send = async (text, replyText) => {
+    const { sent, reply } = await owner.evaluate(async (text) => {
+      const id = crypto.randomUUID();
+      const sent = await window.capri.send({ id, text });
+      const { messages } = await window.capri.bootstrap();
+      return { sent, reply: messages.find((row) => row.turnId === id && row.role === 'assistant') };
+    }, text);
+    assert.equal(sent.ok, true);
+    assert.equal(reply?.status, 'complete');
+    assert.equal(reply.text, replyText, text);
+  };
+  const savedFact = (text) =>
+    settings.locator('#saved-memory-list').getByText(text, { exact: true });
+  const memoryDisabled = { enabled: false, automatic: false };
+  assert.deepEqual(await memorySettings(), memoryDisabled);
+  assert.equal(await settings.locator('#memory-automatic').isChecked(), false);
+  await send('Save my name: Veridian', 'Memory saved and verified.');
+  await savedFact('My name is Veridian').waitFor();
+  await send('Remember my name Marigold', 'Memory saved and verified.');
+  await savedFact('My name is Marigold').waitFor();
   await owner.waitForFunction(
     () => document.getElementById('subtitle-text').textContent === 'Memory saved and verified.',
   );
+  await send('What is my name?', 'Marigold');
+  const manual = 'My favorite test color is teal';
+  await settings.locator('#saved-memory-new').fill(manual);
+  await settings.locator('#saved-memory-add').click();
+  await savedFact(manual).waitFor();
+  const longFact = Array(7).fill('My project notes describe the fixture garden sensor').join('. ');
+  await send('Remember that ' + longFact, 'Done.');
+  await savedFact(longFact).waitFor();
+  assert.equal(await settings.locator('#saved-memory-list > li').count(), 7);
+  const stored = readFileSync(notes, 'utf8');
+  for (const fact of ['My name is Veridian', 'My name is Marigold', manual, longFact])
+    assert.ok(stored.includes(JSON.stringify(fact)));
+  await send('What is my favorite test color?', 'teal');
+  assert.deepEqual(await memorySettings(), memoryDisabled);
+  assert.equal(await settings.locator('#memory-automatic').isChecked(), false);
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
       .find((view) => view.webContents.getURL() === 'capri://desktop/settings.html')
@@ -165,10 +208,30 @@ try {
     owner.evaluate(() => window.capri.readSavedMemory()),
     /Memory controls/,
   );
-  assert.equal(requests, 0, 'Viewing and filtering memory must never call the model');
+  gatewayAvailable = false;
+  await assert.rejects(owner.evaluate(() => window.capri.reconnect()), /HTTP 503/);
+  assert.equal(await backendPhase(), 'offline');
+  await send('What is my name?', 'No matching memories.');
+  const prompt = owner.locator('#message');
+  const sendButton = owner.locator('#send');
+  await prompt.fill('How are you?');
+  assert.equal(await sendButton.isDisabled(), true);
+  await prompt.fill('Save my name: Aurelia');
+  assert.equal(await sendButton.isEnabled(), true);
+  await sendButton.evaluate((button) => button.click());
+  await owner.waitForFunction(
+    () => document.getElementById('subtitle-text').textContent === 'Memory saved and verified.',
+    undefined,
+    { polling: 50, timeout: 8000 },
+  );
+  await savedFact('My name is Aurelia').waitFor();
+  await send('What is my name?', 'Aurelia');
+  assert.equal(await backendPhase(), 'offline');
+  assert.deepEqual(await memorySettings(), memoryDisabled);
+  assert.equal(requests, 0, 'Local saved-memory operations must never call the model');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS real Settings: saved facts, literal markup, search, manual and chat refresh, empty state, narrow layout and tab cleanup.',
+    'PASS real Settings: saved facts, literal markup, search, manual save, chat save and recall with memory disabled and gateway offline, empty state, narrow layout and tab cleanup.',
   );
   console.log('Screenshots: ' + folder);
 } finally {

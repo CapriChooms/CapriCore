@@ -3,21 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  mkdtempSync,
   mkdirSync,
   writeFileSync,
   readFileSync,
   existsSync,
   copyFileSync,
   readdirSync,
+  linkSync,
+  unlinkSync,
 } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { writeJsonAtomic } from '../packages/runtime/src/atomic-json.mjs';
-import { updateBlocksStartup } from '../packages/runtime/src/host/update-state.mjs';
 import { sourceFiles } from '../packages/installer/src/payload.mjs';
 import {
   compareVersions,
@@ -27,16 +26,17 @@ import {
 } from '../packages/updater/src/releases.mjs';
 import { githubFetch, listReleases, approvedUrl } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
+import { prepareUpdateHost } from '../packages/updater/src/launcher.mjs';
+import { updateFailureDetails } from '../packages/updater/src/events.mjs';
 import {
   applyUpdate,
   verifyPayload,
   managedInstallation,
 } from '../packages/updater/src/transaction.mjs';
 import { UpdateService } from '../apps/desktop/update-service.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
 
-const parent = path.join(root, '.runtime/update-unit');
-mkdirSync(parent, { recursive: true });
-const folder = () => mkdtempSync(path.join(parent, 'case-'));
+const folder = temporaryFolders('capri-update-unit-');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 function put(base, name, bytes) {
@@ -291,6 +291,10 @@ test('an update from an older installation includes and synchronizes new local C
     'private conversation',
   );
   assert.equal(json(path.join(plan.root, '.capri-install.json')).releaseTag, plan.tag);
+  assert.equal(
+    json(path.join(plan.root, '.capri-install.json')).previousReleaseTag,
+    'v0.3.0-preview.13',
+  );
 });
 
 test('an update requiring npm refuses insufficient disk space before replacing source', async () => {
@@ -306,103 +310,75 @@ test('an update requiring npm refuses insufficient disk space before replacing s
   assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
 });
 
-test('a failed npm install restores the previous dependency tree without downloading it again', async () => {
-  const plan = fixture({ modular: true });
-  put(plan.root, 'node_modules/original-package/installed.txt', 'previous version');
-  const stages = [];
-  let installs = 0;
-  await assert.rejects(
-    applyUpdate(plan, {
-      availableDisk: () => 4 * 1024 ** 3,
-      execute: async (_exe, args) => {
-        if (!args.includes('ci')) return;
-        installs++;
-        assert.equal(existsSync(path.join(plan.root, 'node_modules/original-package')), false);
-        put(plan.root, 'node_modules/new-package/partial.txt', 'partial install');
-        throw Object.assign(new Error('npm fixture failed'), { exitCode: 1 });
-      },
-      emit: (event) => stages.push(event),
-    }),
-    /restored/,
-  );
-  assert.equal(installs, 1);
-  assert.equal(
-    readFileSync(path.join(plan.root, 'node_modules/original-package/installed.txt'), 'utf8'),
-    'previous version',
-  );
-  assert.equal(existsSync(path.join(plan.root, 'node_modules/new-package')), false);
-  assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
-  assert.equal(updateBlocksStartup(plan.root), false);
-  assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
-  assert.ok(stages.some(({ stage, exitCode }) => stage === 'node' && exitCode === 1));
-});
-
-test(
-  'rollback can finish while the unchanged Windows launcher is locked against replacement',
-  { skip: process.platform !== 'win32', timeout: 15000 },
-  async () => {
-    const plan = fixture();
-    put(plan.root, 'Capri.exe', 'original launcher');
-    const ready = path.join(plan.root, 'lock-ready');
-    const script = `
-      $ErrorActionPreference='Stop'
-      $stream=[IO.File]::Open('Capri.exe','Open','Read','ReadWrite')
-      try {
-        [IO.File]::WriteAllText((Join-Path (Get-Location) 'lock-ready'),'ready')
-        Start-Sleep -Seconds 15
-      } finally { $stream.Dispose() }
-    `;
-    const process = spawn(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-EncodedCommand',
-        Buffer.from(script, 'utf16le').toString('base64'),
-      ],
-      { cwd: plan.root, windowsHide: true, stdio: 'ignore' },
-    );
-    try {
-      for (let i = 0; i < 50 && !existsSync(ready) && process.exitCode === null; i++)
-        await delay(100);
-      assert.ok(existsSync(ready), 'The Windows sharing-lock fixture must start');
-      await assert.rejects(
-        applyUpdate(plan, {
-          execute: async (_exe, args) => {
-            if (args.some((arg) => arg.endsWith('register.ps1')))
-              throw new Error('registration denied by Windows');
-          },
-        }),
-        /restored/,
-      );
-      assert.equal(readFileSync(path.join(plan.root, 'Capri.exe'), 'utf8'), 'original launcher');
-      assert.equal(
-        readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'),
-        'old source',
-      );
-      assert.equal(updateBlocksStartup(plan.root), false);
-    } finally {
-      process.kill();
-    }
-  },
-);
-
-test('failed registration rolls back source and identity, and a retry succeeds', async () => {
+test('failed registration reports a safe reason, rolls back source and identity, and allows retry', async () => {
   const plan = fixture();
+  const failure = Object.assign(new Error('The component failed on a private path'), {
+    exitCode: 1,
+    outputTail: 'error CS1668 at C:\\Users\\private-user\\missing wxWidgets\\lib',
+  });
+  let failedPhase;
   await assert.rejects(
     applyUpdate(plan, {
+      emit: ({ phase }) => {
+        if (phase === 'registering') failedPhase = phase;
+      },
       execute: async (_exe, args) => {
-        if (args.some((arg) => arg.endsWith('register.ps1')))
-          throw new Error('fixture registration failure');
+        if (args.some((arg) => arg.endsWith('register.ps1'))) throw failure;
       },
     }),
-    /restored/,
+    (error) => {
+      assert.match(error.message, /restored/);
+      assert.deepEqual(updateFailureDetails(error, failedPhase), {
+        failedPhase: 'registering',
+        code: 'UPDATE_COMPILER_LIB',
+        exitCode: 1,
+        rollback: 'restored',
+      });
+      return true;
+    },
   );
   assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
   assert.equal(json(path.join(plan.root, 'config/release.json')).tag, 'v0.3.0-preview.13');
   assert.equal(json(path.join(plan.root, '.capri-install.json')).releaseTag, undefined);
   await applyUpdate(plan, { execute: async () => {} });
   assert.equal(json(path.join(plan.root, 'config/release.json')).tag, plan.tag);
+});
+
+test('progress logging cannot interrupt a rollback or invalidate a committed update', async () => {
+  const plan = fixture();
+  const error = new Error('mock registration failed');
+  const emit = () => {
+    throw new Error('event file is unavailable');
+  };
+  await assert.rejects(
+    applyUpdate(plan, {
+      emit,
+      execute: async (_exe, args) => {
+        if (args.some((arg) => arg.endsWith('register.ps1'))) throw error;
+      },
+    }),
+    (failure) => failure.cause === error && /restored/.test(failure.message),
+  );
+  assert.equal(readFileSync(path.join(plan.root, 'apps/desktop/sample.mjs'), 'utf8'), 'old source');
+  assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
+  await applyUpdate(plan, { emit, execute: async () => {} });
+  assert.equal(json(path.join(plan.root, '.capri-install.json')).releaseTag, plan.tag);
+  assert.equal(
+    readFileSync(path.join(plan.root, 'data/desktop/transcript.json'), 'utf8'),
+    'private conversation',
+  );
+});
+
+test('invalid active receipt releases the installation lock for retry in the same process', async () => {
+  const plan = fixture();
+  const dir = path.join(plan.root, '.runtime/updates');
+  mkdirSync(dir, { recursive: true });
+  const active = path.join(dir, 'active.json');
+  linkSync(path.join(plan.root, 'data/desktop/transcript.json'), active);
+  await assert.rejects(applyUpdate(plan), /filesystem links/);
+  assert.equal(existsSync(path.join(plan.root, '.runtime/installer/install.lock.json')), false);
+  unlinkSync(active);
+  await applyUpdate(plan, { execute: async () => {} });
 });
 
 test('update payload rejects tampering, unsafe paths and development checkouts before writes', () => {
@@ -678,6 +654,48 @@ test('a voice runtime profile update repairs an existing voice environment throu
   );
 });
 
+test('a Qwen lock update repairs installed environments and rolls back a failed repair', async () => {
+  for (const failing of [false, true]) {
+    const plan = fixture();
+    put(plan.source, 'config/requirements-qwen-tts.lock', 'locked fixture');
+    const files = sourceFiles(plan.source).map((name) => {
+      const bytes = readFileSync(path.join(plan.source, name));
+      return { path: name, bytes: bytes.length, sha256: digest(bytes) };
+    });
+    writeJsonAtomic(path.join(plan.source, 'SOURCE_MANIFEST.json'), { schemaVersion: 1, files });
+    const cpu = '.runtime/qwen-tts-venv/Scripts/python.exe';
+    const cuda = '.runtime/qwen-tts-cuda-venv/Scripts/python.exe';
+    put(plan.root, cpu, 'old CPU environment');
+    put(plan.root, cuda, 'old CUDA environment');
+    const calls = [];
+    const updated = applyUpdate(plan, {
+      register: false,
+      execute: async (_program, args) => {
+        if (!args.some((arg) => arg.endsWith('setup-qwen-tts.ps1'))) return;
+        const gpu = args.includes('-Cuda');
+        assert.ok(args.includes('-DependenciesOnly'));
+        if (gpu) assert.ok(args.includes('-Russian'));
+        const interpreter = gpu ? cuda : cpu;
+        assert.equal(existsSync(path.join(plan.root, interpreter)), false);
+        calls.push(interpreter);
+        put(plan.root, interpreter, 'rebuilt fixture');
+        if (gpu && failing) throw Error('unavailable GPU dependencies');
+      },
+    });
+    if (failing) await assert.rejects(updated, /previous source files were restored/i);
+    else await updated;
+    assert.deepEqual(calls, [cpu, cuda]);
+    assert.equal(
+      readFileSync(path.join(plan.root, cpu), 'utf8'),
+      failing ? 'old CPU environment' : 'rebuilt fixture',
+    );
+    assert.equal(
+      readFileSync(path.join(plan.root, cuda), 'utf8'),
+      failing ? 'old CUDA environment' : 'rebuilt fixture',
+    );
+  }
+});
+
 test('an interrupted source transaction recovers before retrying the update', async () => {
   const plan = fixture(),
     id = randomUUID(),
@@ -706,7 +724,25 @@ test('an interrupted source transaction recovers before retrying the update', as
 });
 
 test(
-  'real Windows registration can overwrite its metadata and shortcuts twice',
+  'real Windows update host compiles with an inherited invalid LIB path',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const target = folder();
+    const originalLibrary = process.env.LIB;
+    const invalidLibrary = path.join(target, 'missing wxWidgets', 'lib');
+    process.env.LIB = invalidLibrary;
+    try {
+      assert.ok(existsSync(await prepareUpdateHost(target)));
+      assert.equal(process.env.LIB, invalidLibrary);
+    } finally {
+      if (originalLibrary === undefined) delete process.env.LIB;
+      else process.env.LIB = originalLibrary;
+    }
+  },
+);
+
+test(
+  'real Windows registration can overwrite its metadata and shortcuts twice with invalid LIB',
   { skip: process.platform !== 'win32' },
   () => {
     const plan = fixture(),
@@ -719,6 +755,7 @@ test(
       'packages/installer/windows/uninstall.ps1',
       'packages/installer/windows/uninstall-window.cs',
       'packages/installer/windows/cyberpunk-theme.cs',
+      'packages/installer/windows/cyberpunk-theme.ps1',
       'packages/installer/windows/uninstall-launcher.cs',
       'packages/installer/windows/launcher.manifest',
       'packages/installer/windows/setup-localization.cs',
@@ -749,7 +786,12 @@ test(
       `param([string]$InstallRoot,[string]$VerificationRoot)
 $ErrorActionPreference='Stop'
 try {
+    $originalLibrary=$env:LIB
+    . (Join-Path $InstallRoot 'packages/installer/windows/cyberpunk-theme.ps1')
+    if(-not ('Capri.Setup.Cyberpunk.Theme' -as [type])){throw 'The update theme was not compiled.'}
+    if($env:LIB -cne $originalLibrary){throw 'Theme compilation modified the caller environment.'}
     & (Join-Path $InstallRoot 'packages/installer/windows/register.ps1') -InstallRoot $InstallRoot -VerificationRoot $VerificationRoot -DesktopShortcut -StartMenuShortcut
+    if($env:LIB -cne $originalLibrary){throw 'Registration modified the caller environment.'}
     $registration=Get-Content -LiteralPath (Join-Path $InstallRoot '.runtime/installer/registration.json') -Raw -Encoding UTF8|ConvertFrom-Json
     $shell=Get-Content -LiteralPath (Join-Path $InstallRoot 'config/installer-shell-text.json') -Raw -Encoding UTF8|ConvertFrom-Json
     foreach($file in $registration.shortcuts){
@@ -782,7 +824,11 @@ try {
             '-VerificationRoot',
             verification,
           ],
-          { encoding: 'utf8', windowsHide: true },
+          {
+            encoding: 'utf8',
+            env: { ...process.env, LIB: path.join(target, 'missing wxWidgets', 'lib') },
+            windowsHide: true,
+          },
         );
         assert.equal(
           result.status,

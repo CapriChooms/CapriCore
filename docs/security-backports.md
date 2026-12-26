@@ -41,3 +41,11 @@ idempotence and rejection of unknown source. Independent bounded before/after
 checks reduced the amplification fixture from 256 to 64 patterns at a limit of
 64, and aborted traversal from 40 directory reads to one, with no new reads
 after rejection. These fixtures contain no user files or model requests.
+
+## Dependency updates in 1.4.0
+
+The OpenClaw dependency graph uses `cross-spawn` 7.1.0, `ws` 8.23.0 and `tar`
+8.0.2. The versions are pinned in the npm lock and verified in the installed
+graph. The `tar` copy bundled with npm 12.2.2 remains at 7.5.22. The registry
+also lists npm 12.2.3 with the 7.5.x tar range. Keep the bundled copy visible in
+the advisory results until a compatible npm release contains a verified fix.

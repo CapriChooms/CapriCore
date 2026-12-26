@@ -7,6 +7,7 @@ export class TimeConversation extends TimerConversation {
     super({
       ...options,
       formatElapsed: (time) => uiText('Elapsed time: {time}.', language(), { time }),
+      formatClock: (text, values) => uiText(text, language(), values),
     });
   }
 }

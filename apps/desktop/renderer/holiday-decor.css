@@ -1,0 +1,83 @@
+#holiday-decor {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+#holiday-light-cycle {
+  position: fixed;
+  z-index: 6;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid #6ccdb371;
+  border-radius: 2px 6px 2px 2px;
+  background: #10232bf0;
+  box-shadow:
+    inset 0 0 8px #177b602c,
+    0 1px 5px #03161e96;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#holiday-light-cycle[hidden] {
+  display: none;
+}
+
+#holiday-light-cycle:is(:hover, :focus-visible) {
+  border-color: #b7ffe8;
+  background: #183c41;
+}
+
+#holiday-light-cycle > i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  color: #ffa55c;
+  background: currentColor;
+  box-shadow:
+    -6px 1px #ff5b83,
+    6px 1px #6fffc9,
+    0 0 5px currentColor;
+}
+
+#holiday-light-cycle[data-mode='steady'] > i {
+  color: #ffd2a2;
+  box-shadow:
+    -6px 1px currentColor,
+    6px 1px currentColor,
+    0 0 5px currentColor;
+}
+
+#holiday-light-cycle[data-mode='chase'] > i {
+  color: #64d9ff;
+  box-shadow:
+    -6px 1px #739acc,
+    6px 1px #d4ffff,
+    0 0 5px currentColor;
+}
+
+#holiday-light-cycle[data-mode='aurora'] > i {
+  color: #7dffe7;
+  box-shadow:
+    -6px 1px #b79bff,
+    6px 1px #abffd9,
+    0 0 5px currentColor;
+}
+
+#holiday-light-cycle[data-mode='music'] > i {
+  height: 9px;
+  width: 3px;
+  border-radius: 1px;
+  color: #b5cfff;
+  box-shadow:
+    -5px 2px #8f76fb,
+    5px 2px #65e9ef,
+    0 0 5px currentColor;
+}

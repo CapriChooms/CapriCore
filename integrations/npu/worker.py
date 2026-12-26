@@ -33,6 +33,17 @@ def emit(value):
         PROTOCOL.flush()
 
 
+def monitor_request(identifier):
+    finished = threading.Event()
+
+    def heartbeat():
+        while not finished.wait(5):
+            emit({"id": identifier, "type": "heartbeat"})
+
+    threading.Thread(target=heartbeat, daemon=True).start()
+    return finished
+
+
 def runtime(backend):
     try:
         if backend == "openvino":
@@ -227,7 +238,7 @@ def generate(request, cancelled):
     return {"finishReason": "cancelled" if cancelled.is_set() else "stop", "outputCharacters": total}
 
 
-def work(request, cancelled):
+def work(request, cancelled, finished):
     global ACTIVE, PIPELINE, IDENTITY
     identifier = request["id"]
     try:
@@ -251,6 +262,7 @@ def work(request, cancelled):
         packet = {"id": identifier, "type": "result", "ok": False,
                   "code": error.code if isinstance(error, NpuError) else "CAPRI_NPU_EXECUTION_FAILED"}
     finally:
+        finished.set()
         with STATE_LOCK:
             if ACTIVE and ACTIVE[0] == identifier:
                 ACTIVE = None
@@ -263,6 +275,7 @@ def main():
     for raw in sys.stdin:
         if len(raw) > 1024 * 1024:
             break
+        finished = None
         try:
             request = json.loads(raw)
             identifier = request.get("id")
@@ -273,6 +286,7 @@ def main():
             # the main thread, before it waits on a pipe. Generation remains
             # cancellable in the job thread; the parent can kill a hung import.
             if operation in ("probe", "load") and ACTIVE is None:
+                finished = monitor_request(identifier)
                 try:
                     runtime(request.get("backend"))
                 except NpuError as error:
@@ -290,9 +304,15 @@ def main():
                     continue
                 cancelled = threading.Event()
                 ACTIVE = (identifier, cancelled)
-                threading.Thread(target=work, args=(request, cancelled), daemon=True).start()
+                if finished is None:
+                    finished = monitor_request(identifier)
+                threading.Thread(target=work, args=(request, cancelled, finished), daemon=True).start()
+                finished = None
         except Exception:
             emit({"type": "protocol-error", "code": "CAPRI_NPU_PROTOCOL_INVALID"})
+        finally:
+            if finished is not None:
+                finished.set()
     if ACTIVE:
         ACTIVE[1].set()
 

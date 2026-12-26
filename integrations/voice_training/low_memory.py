@@ -83,7 +83,9 @@ def _empty_multilingual_t3(native, folder, *, cpu_inference):
     rotary = t3.tfmr.rotary_emb
     if type(rotary) is not LlamaRotaryEmbedding:
         raise ValueError('Unknown multilingual rotary embedding')
-    t3.tfmr.rotary_emb = LlamaRotaryEmbedding(rotary.config, device=torch.device('cpu'))
+    # Transformers 5.24 constructs this buffer on the default device.
+    with torch.device('cpu'):
+        t3.tfmr.rotary_emb = LlamaRotaryEmbedding(rotary.config)
     with safe_open(folder / 't3_mtl23ls_v3.safetensors', framework='pt', device='cpu') as file:
         state = {}
         for key in file.keys():

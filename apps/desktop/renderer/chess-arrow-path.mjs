@@ -12,7 +12,7 @@ export function chessArrowPath(value) {
   const path = [];
   let command;
   let drawing = false;
-  for (let i = 0; i < parts.length; ) {
+  for (let i = 0; i < parts.length;) {
     if (Object.hasOwn(ARITY, parts[i])) command = parts[i++];
     if (!command || (!drawing && command !== 'M')) throw new Error('Invalid chess arrow path');
     const count = ARITY[command];

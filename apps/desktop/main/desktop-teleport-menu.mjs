@@ -18,13 +18,29 @@ const runRegistry = (args) =>
 const startHelper = (helper, token) =>
   spawn(helper, ['--watch', token], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
 
-export async function prepareDesktopTeleport(root) {
-  const source = path.join(root, 'packages/installer/windows/desktop-teleport.cs');
+export const TELEPORT_HELPER = 'capri-teleport.exe';
+const teleportProtocol = 'capri-teleport/1';
+
+async function probeTeleportProtocol(helper) {
+  try {
+    const result = await promisify(execFile)(helper, ['--protocol-version'], {
+      windowsHide: true,
+      timeout: 2000,
+      maxBuffer: 1024,
+    });
+    return result.stdout.trim() === teleportProtocol;
+  } catch {
+    return false;
+  }
+}
+
+export async function prepareDesktopTeleport(root, { probe = probeTeleportProtocol } = {}) {
   const directory = path.join(root, '.runtime/desktop-teleport');
-  const digest = createHash('sha256')
-    .update(await readFile(source))
-    .digest('hex')
-    .slice(0, 16);
+  const rustHelper = path.join(directory, TELEPORT_HELPER);
+  if (existsSync(rustHelper) && await probe(rustHelper)) return rustHelper;
+  // A source install or in-app update can use the polling C# helper without Cargo.
+  const source = path.join(root, 'packages/installer/windows/desktop-teleport.cs');
+  const digest = createHash('sha256').update(await readFile(source)).digest('hex').slice(0, 16);
   const helper = path.join(directory, 'CapriDesktopTeleport-' + digest + '.exe');
   if (existsSync(helper)) return helper;
   await mkdir(directory, { recursive: true });

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempDisposableSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { STOCKFISH_VERSION } from '../../apps/desktop/chess/engine-install.mjs';
 import { settingsView } from './settings-view.mjs';
@@ -74,6 +74,10 @@ try {
     }, image.toString('base64'));
   }
   const page = await settingsView(app, 'chess');
+  const apply = async () => {
+    await page.locator('#settings-apply').click();
+    await page.locator('#settings-apply').waitFor({ state: 'hidden' });
+  };
   page.on('pageerror', (error) => errors.push(error.message));
   await page.evaluate(() => window.capri.setSkill({ id: 'capri.chess', enabled: true }));
   await page.locator('#chess-frame-editor summary').click();
@@ -84,6 +88,11 @@ try {
   }
   const checkDirection = async (enabled) => {
     await outward.setChecked(enabled);
+    assert.equal(
+      await page.evaluate(async () => (await window.capri.chess('status')).frameStyle.particlesOutward),
+      !enabled,
+    );
+    await apply();
     await page.waitForFunction(async (expected) => {
       const { frameStyle } = await window.capri.chess('status');
       return frameStyle.particlesOutward === expected;
@@ -101,10 +110,19 @@ try {
   const remove = page.locator('#chess-remove');
   const installed = page.locator('#chess-engine-status').filter({ hasText: '· Installed' });
   assert.equal(await remove.isHidden(), true);
-  await download.click();
+  await page.locator('#chess-input').fill('1. e4 e5 2. Nf3');
+  await page.locator('#chess-import').click();
+  await page.waitForFunction(() => document.querySelectorAll('#chess-board button').length === 64);
+  const downloadByBoard = page.locator('#chess-download-analysis');
+  assert.equal(await page.locator('#chess-analyse').isEnabled(), false);
+  assert.equal(await page.locator('#chess-deep').isEnabled(), false);
+  assert.equal(await downloadByBoard.isVisible(), true);
+  await downloadByBoard.click();
   await installed.waitFor({ timeout: 120000 });
   assert.equal(await download.isHidden(), true);
   assert.equal(await remove.isVisible(), true);
+  assert.equal(await downloadByBoard.isHidden(), true);
+  assert.equal(await page.locator('#chess-deep').isEnabled(), true);
   const executable = path.join(stage, 'chess', `stockfish-${STOCKFISH_VERSION}.exe`);
   const receipt = `${executable}.json`;
   const installedAt = statSync(receipt).mtimeMs;
@@ -119,9 +137,6 @@ try {
   assert.equal(await remove.isVisible(), true);
   assert.equal(await download.isHidden(), true);
   console.log('PASS Stockfish download, installed state, reopening and duplicate install');
-  await page.locator('#chess-input').fill('1. e4 e5 2. Nf3');
-  await page.locator('#chess-import').click();
-  await page.waitForFunction(() => document.querySelectorAll('#chess-board button').length === 64);
   await page.locator('#chess-analyse').click();
   await page.locator('#chess-result:not([hidden]):not([data-provisional])').waitFor();
   assert.match(await page.locator('#chess-result').textContent(), /d\d+/);
@@ -131,6 +146,7 @@ try {
   assert.equal(await autoMove.isChecked(), false);
   assert.equal(await page.locator('#chess-turn').inputValue(), 'b');
   await autoMove.check();
+  await apply();
   await page.waitForFunction(() => !document.getElementById('chess-auto-move').disabled);
   assert.equal(
     await page.evaluate(async () => (await window.capri.chess('status')).autoMove),
@@ -142,6 +158,7 @@ try {
   assert.equal(await page.locator('#chess-board button[data-square="d7"]').textContent(), '♟');
   assert.equal(await page.locator('#chess-input').inputValue(), '1. e4 e5 2. Nf3');
   await autoMove.uncheck();
+  await apply();
   await page.waitForFunction(() => !document.getElementById('chess-auto-move').disabled);
   await page.locator('#chess-analyse').click();
   await page.locator('#chess-result:not([hidden]):not([data-provisional])').waitFor();
@@ -172,13 +189,23 @@ try {
       .waitFor({ state: 'attached' });
     assert.equal(await page.locator('#chess-board-arrow').getAttribute('hidden'), '');
     assert.equal(await page.locator('#chess-watch').count(), 0);
-    assert.ok(app.windows().every((window) => !window.url().endsWith('/chess-overlay.html')));
-    console.log('PASS Selected-window recognition and no arrow over an unsupported source');
+    const visibleOverlay = await app.evaluate(async ({ BrowserWindow }) => {
+      const overlay = BrowserWindow.getAllWindows().find(
+        (window) =>
+          window.isVisible() && window.webContents.getURL().endsWith('/chess-overlay.html'),
+      );
+      return overlay?.webContents.executeJavaScript(
+        "['#board-frame', '#arrow'].map(selector => !document.querySelector(selector).hidden)",
+      );
+    });
+    assert.deepEqual(visibleOverlay, [true, true]);
+    console.log('PASS Selected-window recognition, frame and arrow without a browser site');
     const previousTurn = await page.locator('#chess-turn').inputValue();
     await autoMove.check();
+    await apply();
     await page.waitForFunction(() => !document.getElementById('chess-auto-move').disabled);
     const outline = page.locator('#chess-board-frame');
-    await outline.check();
+    assert.equal(await outline.isChecked(), true);
     await page.waitForFunction(() => !document.getElementById('chess-board-frame').disabled);
     assert.equal(
       await page.evaluate(async () => (await window.capri.chess('status')).boardFrame),
@@ -203,6 +230,8 @@ try {
   );
   assert.equal(await download.isVisible(), true, await page.locator('#chess-status').textContent());
   assert.equal(await download.isEnabled(), true);
+  assert.equal(await downloadByBoard.isVisible(), true);
+  assert.equal(await page.locator('#chess-analyse').isEnabled(), false);
   assert.equal(await remove.isHidden(), true);
   assert.equal(await installed.count(), 0);
   assert.equal(existsSync(executable), false);

@@ -1,10 +1,16 @@
-param([string]$VerificationDirectory,[string]$BundledVoicePack,[string]$Language,[string]$VerificationLanguages,[string]$VerificationSessionRoot,[int]$VerificationDpi,[string]$VerificationFault,[string]$UiLogPath,[ValidatePattern('^[a-f0-9]{32}$')][string]$ReconnectSession)
+﻿param([string]$VerificationDirectory,[string]$BundledVoicePack,[string]$Language,[string]$VerificationLanguages,[string]$VerificationSessionRoot,[int]$VerificationDpi,[string]$VerificationFault,[string]$UiLogPath,[ValidatePattern('^[a-f0-9]{32}$')][string]$ReconnectSession)
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
+$setupUpdateTarget=$env:CAPRI_SETUP_UPDATE_TARGET
+Remove-Item Env:CAPRI_SETUP_UPDATE_TARGET -ErrorAction SilentlyContinue
 $sourceRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $script:uiDiagnostics=$null;$script:uiLease=$null;$script:session=$null;$script:worker=$null
 $script:lastDiagnosticSession=$null;$script:lastDiagnosticReport=$null
+$script:setupLoading=$null
+$savedCompilerLibraryPath=$env:LIB
 try {
+    # Also handle direct script invocation from a developer's PowerShell session.
+    $env:LIB=$null
     . (Join-Path $PSScriptRoot 'sessions.ps1')
     if($VerificationDirectory){
         $VerificationDirectory=[IO.Path]::GetFullPath($VerificationDirectory)
@@ -25,6 +31,7 @@ try {
     if($VerificationDirectory -and $VerificationFault -eq 'initialization'){throw 'Injected installer UI initialization failure.'}
     . (Join-Path $PSScriptRoot 'wizard-ui.ps1')
 }catch{
+    if($script:setupLoading){$script:setupLoading.Dispose()}
     if($script:uiDiagnostics){$script:uiDiagnostics.Record('ui-script-exception',($_|Out-String));$script:uiDiagnostics.ExitReason('ui-script-exception')}
     if($script:session -and $script:uiLease -and $script:uiLease.IsOwner()){[Capri.Setup.SessionIO]::Pause($script:session,'ui-script-exception')}
     $uiTimer=Get-Variable timer -Scope Script -ErrorAction SilentlyContinue
@@ -33,7 +40,7 @@ try {
     if(-not $VerificationDirectory){
         Add-Type -AssemblyName System.Windows.Forms
         $capriFatalMessage=$_.Exception.Message
-        $fatalTitle='Capri Setup'
+        $fatalTitle='CapriCore Setup'
         $fatalHeading='The setup wizard could not finish.'
         $fatalDetails='Technical details'
         $reportQuestion='Save a diagnostic ZIP to Downloads? No files will be uploaded.'
@@ -64,6 +71,8 @@ try {
     }
     throw
 }finally{
+    if($script:setupLoading){$script:setupLoading.Dispose()}
+    $env:LIB=$savedCompilerLibraryPath
     if($script:session -and $script:uiLease -and $script:uiLease.IsOwner() -and (Test-CapriWorker $script:session)){
         [Capri.Setup.SessionIO]::Pause($script:session,'ui-ended-with-active-worker')
     }

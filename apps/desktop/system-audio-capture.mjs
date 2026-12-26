@@ -33,10 +33,10 @@ export class SystemAudioCapture {
     const grant = this.grant;
     return Boolean(
       grant &&
-        grant.expiresAt > this.now() &&
-        grant.id === this.sessionId() &&
-        grant.frame === this.ownerFrame() &&
-        grant.frame.url === companionUrl,
+      grant.expiresAt > this.now() &&
+      grant.id === this.sessionId() &&
+      grant.frame === this.ownerFrame() &&
+      grant.frame.url === companionUrl,
     );
   }
 

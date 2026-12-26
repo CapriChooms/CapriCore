@@ -12,29 +12,50 @@ const reference = [...lore.world, ...lore.characters].map((entry) => ({
   ...entry,
   keys: entry.aliases.map(normalize),
 }));
-const self = lore.characters.find(({ name }) => name === 'Capri (Capricorn)');
-const selfName = /^(?:capri|капри|カプリ|卡普里)$/u;
+const companionLoreNames = new Map([
+  ['capri', 'Capri (Capricorn)'],
+  ['johnny', 'Johnny Silverhand'],
+]);
+const capriName = /^(?:capri|капри|カプリ|卡普里)$/u;
+const capriTopic =
+  /(?:\b(?:who is|about) capri\b|\bcapri s (?:origins?|backstory|past)\b|кто такая капри|истори[яию] капри|происхождение капри|(?:про|об?) капри|カプリ(?:とは|は誰)|卡普里是谁)/u;
 const selfTopic =
-  /(?:\b(?:who are you|your origins?|your (?:backstory|past)|who is capri|qui es tu|quién eres|chi sei|quem é você|wer bist du)\b|кто ты(?: такая)?|откуда ты|тво[ёе] прошлое|тво[яю] истори[яю]|кто такая капри|истори[яию] капри|происхождение капри|あなたは誰|你是谁)/u;
+  /(?:\b(?:who are you|your origins?|your (?:backstory|past)|qui es tu|quién eres|chi sei|quem é você|wer bist du)\b|кто ты|откуда ты|тво[ёе] прошлое|тво[яю] истори[яю]|あなたは誰|你是谁)/u;
 const vTopic =
   /(?:\b(?:cyberpunk|phantom liberty|night city)\b|киберпанк|фантом либерти|призрачная свобода|найт сити)/u;
 
+/** A possible public title for voice searches with a fragmented franchise name. */
+export function cyberpunkSeriesTitleHint(query) {
+  if (typeof query !== 'string') return '';
+  const input = normalize(query.replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/gu, ' '));
+  if (!/\b(?:netflix|anime|trailer|teaser)\b/u.test(input)) return '';
+  const fragment = /\bcyber(?:\s+punk|punk)?(?:\s+\p{L}+){0,3}\s+(?:edge\s*)?runners?\b/u.exec(
+    input,
+  );
+  if (!fragment) return '';
+  const sequel = /^\s+(?:(?:uh|um|season)\s+){0,2}(?:2|two|too)\b/u.test(
+    input.slice(fragment.index + fragment[0].length),
+  );
+  return sequel ? 'Cyberpunk: Edgerunners 2' : 'Cyberpunk: Edgerunners';
+}
+
 /** Release data stays available across conversations and owner memory resets. */
-export function cyberpunkLoreContext(query) {
+export function cyberpunkLoreContext(query, characterId = 'capri') {
   if (typeof query !== 'string') return '';
   const input = normalize(query);
   if (!input) return '';
   const padded = ' ' + input + ' ';
-  const aboutCapri = selfTopic.test(input);
+  const self = selfTopic.test(input) ? companionLoreNames.get(characterId) : null;
+  const aboutCapri = capriTopic.test(input);
   const aboutV = vTopic.test(input) && (padded.includes(' v ') || padded.includes(' ви '));
   const ranked = reference
     .map((entry) => {
       const matched = entry.keys.filter((key) => {
-        if (selfName.test(key) && !aboutCapri) return false;
+        if (capriName.test(key) && !aboutCapri) return false;
         return unsegmentedScript.test(key) ? input.includes(key) : padded.includes(' ' + key + ' ');
       });
       const specificity = Math.max(
-        (aboutCapri && entry.name === self.name) || (aboutV && entry.name === 'V') ? 16 : 0,
+        entry.name === self || (aboutV && entry.name === 'V') ? 16 : 0,
         ...matched.map((key) => key.length),
       );
       return { entry, specificity };

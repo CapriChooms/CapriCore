@@ -17,20 +17,20 @@ const attachmentList = document.getElementById('attachment-list');
 const status = document.getElementById('composer-status');
 const messageLabel = document.getElementById('message-label');
 const defaultLabels = Object.freeze({
-  message: 'Message Capri',
-  placeholder: 'Talk to Capri…',
+  message: 'Send a message',
+  placeholder: 'Write a message…',
   attach: 'Attach files',
   attachments: 'Attached files',
   microphone: 'Enable microphone',
   send: 'Send message',
   sendHint: 'Send (Enter)',
   remove: 'Remove attachment',
-  working: 'Capri is replying…',
+  working: 'Preparing a reply…',
   microphoneLoading: 'Starting microphone…',
   actionFailed: 'Could not complete this action. Please try again.',
-  unavailable: 'The input bar is unavailable. Open Capri to reconnect.',
-  keyboard: 'Message Capri',
-  menu: 'Show Capri',
+  unavailable: 'The input bar is unavailable. Open CapriCore to reconnect.',
+  keyboard: 'Send a message',
+  menu: 'Show companion',
 });
 const themeTokens = [
   'cyan',
@@ -220,6 +220,7 @@ function applyState(value) {
   localError = '';
   root.setAttribute('aria-busy', String(Boolean(state.busy)));
   root.setAttribute('aria-label', labels.message);
+  document.title = labels.message;
   messageLabel.textContent = labels.message;
   message.placeholder = labels.placeholder;
   keyboard.title = labels.keyboard;
@@ -253,10 +254,10 @@ function applyState(value) {
   internet.hidden = state.internet?.visible === false;
   internet.disabled = !connected || internetPending || Boolean(state.busy);
   internet.setAttribute('aria-pressed', String(state.internet?.enabled === true));
-  internet.setAttribute('aria-label', state.internet?.label || 'Internet mode: Off');
+  const internetLabel = state.internet?.label || 'Prioritize web search';
+  internet.setAttribute('aria-label', internetLabel);
   internet.setAttribute('aria-busy', String(internetPending));
-  internet.title =
-    (state.internet?.label || 'Internet mode: Off') + '\n' + (state.internet?.hint || '');
+  internet.title = [internetLabel, state.internet?.hint].filter(Boolean).join('\n');
   updateSend();
   renderAttachments();
   showStatus();

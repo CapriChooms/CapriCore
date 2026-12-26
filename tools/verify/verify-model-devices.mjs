@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** Visual/component QA only. Never starts models or changes real device preferences. */
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -65,6 +65,78 @@ try {
       .evaluate((el) => el.classList.contains('model-device-error')),
   );
   await page.screenshot({ path: path.join(folder, 'unavailable.png') });
+  await page.evaluate(() => {
+    window.panel.show({
+      ...window.value,
+      options: {
+        ...window.value.options,
+        voice: [
+          ...window.value.options.voice.slice(0, 2),
+          {
+            id: 'setup-cuda:0123456789abcdef',
+            name: 'NVIDIA GPU',
+            backend: 'cuda',
+            voiceSetup: 'cuda',
+            available: false,
+            reason: 'CapriCore will install NVIDIA acceleration in the background.',
+          },
+        ],
+      },
+    });
+  });
+  await language.selectOption('vulkan:1:fedcba9876543210');
+  await voice.selectOption('setup-cuda:0123456789abcdef');
+  const apply = page.locator('#model-device-apply');
+  assert.equal(await apply.textContent(), 'Install NVIDIA acceleration');
+  await apply.click();
+  assert.deepEqual(await page.evaluate(() => window.applied.at(-1)), {
+    voice: 'setup-cuda:0123456789abcdef',
+  });
+  await page.evaluate(() => window.panel.voiceSetupStatus({ phase: 'installing' }, true));
+  assert.equal(await voice.isDisabled(), true);
+  assert.equal(await apply.isDisabled(), true);
+  assert.match(await page.locator('#model-device-voice-setup').textContent(), /close this panel/);
+  await page.evaluate(() => {
+    window.value.current.voice = 'cuda:0:0123456789abcdef';
+    window.value.voiceDeviceSetup = { phase: 'ready' };
+    window.panel.voiceSetupStatus(window.value.voiceDeviceSetup, true);
+  });
+  await page.waitForFunction(() => window.panel.get('voice').value === 'cuda:0:0123456789abcdef');
+  assert.equal(
+    await language.inputValue(),
+    'vulkan:1:fedcba9876543210',
+    'language device draft survives GPU setup',
+  );
+  await page.evaluate(() => {
+    window.value.current.voice = 'cpu';
+    delete window.value.voiceDeviceSetup;
+  });
+  await page.evaluate(() => {
+    const current = window.value;
+    window.panel.show({
+      ...current,
+      voiceModel: 'breeze-tts-2-q4-k',
+      options: {
+        ...current.options,
+        voice: [
+          ...current.options.voice.slice(0, 2),
+          {
+            id: 'vulkan:1:fedcba9876543210',
+            name: 'AMD Radeon RX 7700 XT',
+            backend: 'vulkan',
+            available: true,
+          },
+        ],
+      },
+    });
+  });
+  await voice.selectOption('vulkan:1:fedcba9876543210');
+  assert.equal(await page.locator('#model-device-apply').isEnabled(), true);
+  await page.locator('#model-device-apply').click();
+  assert.deepEqual(await page.evaluate(() => window.applied.at(-1)), {
+    voice: 'vulkan:1:fedcba9876543210',
+  });
+  await page.evaluate(() => window.panel.show(window.value));
   for (const locale of ['en', 'ru']) {
     await page.evaluate((locale) => {
       window.locale = locale;
@@ -119,7 +191,6 @@ try {
   await page.locator('#model-device-apply').click();
   assert.deepEqual(await page.evaluate(() => window.applied.at(-1)), {
     language: 'npu-setup-vitis',
-    voice: 'cpu',
   });
   await language.selectOption('npu-setup-openvino');
   assert.equal(await page.locator('#model-device-apply').isDisabled(), true);
@@ -135,6 +206,8 @@ try {
       checked: [
         'independent selection',
         'unavailable device',
+        'NVIDIA setup in background and preserved language device draft',
+        'Breeze Vulkan AMD GPU selection',
         'English/Russian',
         '420/680 width',
         'NPU setup and driver guidance',

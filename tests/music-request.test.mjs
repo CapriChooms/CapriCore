@@ -15,6 +15,12 @@ test('YouTube Music routes only scoped player requests and respects the selected
   };
   for (const [text, command] of [
     ['Open YouTube Music', { action: 'open' }],
+    ['Play my playlist Workout', { action: 'play', query: 'Workout', collection: 'library_playlist' }],
+    ['Включи мой плейлист «Утро и кофе» в ютуб музыке', { action: 'play', query: 'Утро и кофе', collection: 'library_playlist' }],
+    ['Play the album "Blue" on YouTube Music', { action: 'play', query: 'Blue', collection: 'album' }],
+    ['Поставь мне мой альбом «Дом»', { action: 'play', query: 'Дом', collection: 'library_album' }],
+    ['Find my Night Drive playlist', { action: 'search', query: 'Night Drive', collection: 'library_playlist' }],
+    ['Запусти плейлист под названием «Бег»', { action: 'play', query: 'Бег', collection: 'playlist' }],
     ['Search YouTube Music for C418', { action: 'search', query: 'C418' }],
     ['Play "Fire and Rain" on YouTube Music.', { action: 'play', query: 'Fire and Rain' }],
     ['Open YouTube Music and play Believer', { action: 'play', query: 'Believer' }],
@@ -55,6 +61,10 @@ test('YouTube Music routes only scoped player requests and respects the selected
   for (const text of [
     'Play music on YouTube',
     'Pause Spotify',
+    'Play my playlist Workout on Spotify',
+    'Не включай мой плейлист Workout',
+    'Play my playlist Workout and set a timer',
+    'Tell me about my Workout playlist',
     'Say "pause YouTube Music"',
     'Play chess',
     'Do not play music on YouTube Music',

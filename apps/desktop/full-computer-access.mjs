@@ -17,20 +17,22 @@ const valid = (value) => {
 
 /** UI and chat may request access; only the current host confirmation can grant it. */
 export class FullComputerAccess {
-  constructor({ file, discover, confirm, onChange = () => {} }) {
-    Object.assign(this, { discover, confirm, onChange });
+  constructor({ file, discover, confirm, onChange = () => {}, supported = true, windowsOnly = false }) {
+    this.windowsOnly = windowsOnly;
+    Object.assign(this, { discover, confirm, onChange, supported });
     this.preferences = new Preferences(file, { enabled: false, drives: [] }, valid);
     this.epoch = 0;
     this.enabling = false;
   }
   get enabled() {
-    return this.preferences.value.enabled;
+    return this.supported && this.preferences.value.enabled;
   }
   snapshot() {
+    if (!this.supported) return { enabled: false, drives: [], enabling: false };
     return { ...this.preferences.snapshot(), enabling: this.enabling };
   }
   scopes() {
-    if (!this.enabled) return [];
+    if (this.windowsOnly || !this.enabled) return [];
     return this.preferences.value.drives.map((root) => ({
       id: 'fa11acc0-0000-4000-8000-' + createHash('sha256').update(root).digest('hex').slice(0, 12),
       root,
@@ -42,6 +44,10 @@ export class FullComputerAccess {
   async configure(enabled, { signal } = {}) {
     signal?.throwIfAborted();
     if (typeof enabled !== 'boolean') throw new Error('Invalid access choice.');
+    if (!this.supported) {
+      if (enabled) throw new Error('This skill is available on Windows.');
+      return this.snapshot();
+    }
     if (!enabled) {
       ++this.epoch;
       this.preferences.set({ ...this.preferences.snapshot(), enabled: false });
@@ -55,8 +61,8 @@ export class FullComputerAccess {
     try {
       if (
         !(await this.confirm({
-          title: 'Give access to the whole computer?',
-          detail:
+          title: this.windowsOnly ? 'Allow voice control of windows?' : 'Give access to the whole computer?',
+          detail: this.windowsOnly ? 'During voice sessions Capri can open, resize and close application windows. Closing windows may discard work. No file access is granted.' :
             'Capri will be able to use supported file, application, keyboard and mouse actions on your local drives without repeated confirmation. Requested actions can change your files and applications. You can revoke this access here at any time. Windows permissions and separate remote-provider settings still apply.',
           confirmLabel: 'Give full computer access',
           danger: true,
@@ -67,10 +73,10 @@ export class FullComputerAccess {
       )
         return this.snapshot();
       signal?.throwIfAborted();
-      const drives = await this.discover();
+      const drives = this.windowsOnly ? [] : await this.discover();
       signal?.throwIfAborted();
       if (epoch !== this.epoch) return this.snapshot();
-      if (!drives.length) throw new Error('No local drives were detected.');
+      if (!this.windowsOnly && !drives.length) throw new Error('No local drives were detected.');
       this.preferences.set(valid({ enabled: true, drives }));
     } finally {
       this.enabling = false;

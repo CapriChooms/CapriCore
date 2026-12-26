@@ -1,6 +1,16 @@
 /** All geometry is in Electron's device-independent pixels. */
 import { screenSample } from './renderer/screen-geometry.mjs';
+import { REPLY_SPACE_MAX } from './renderer/reply-geometry.mjs';
 import { avatarBodyPartAt } from './avatar-body-regions.mjs';
+// Preserve the bottom-right corner from fixed-size versions. Resolve
+// against the actual startup layout, without migrating twice on reopen.
+export function restoredWindowPosition(saved, size) {
+  const previous =
+    saved.schemaVersion === 1 ? [380, 680] : saved.schemaVersion === 2 ? [460, 580] : null;
+  if (!previous || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return saved;
+  return { x: saved.x + previous[0] - size.width, y: saved.y + previous[1] - size.height };
+}
+
 export function placeInWorkArea(saved, workArea, size, margin = 16) {
   const width = Math.min(size.width, workArea.width);
   const height = Math.min(size.height, workArea.height);
@@ -24,23 +34,32 @@ export function placeInWorkArea(saved, workArea, size, margin = 16) {
 export const WINDOW_RESIZE_EDGES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 
 export function resizeWindowBounds(bounds, edge, movement, workArea, minimum) {
-  const start = placeInWorkArea(bounds, workArea, bounds);
-  const minWidth = Math.min(minimum.width, start.width);
-  const minHeight = Math.min(minimum.height, start.height);
-  let { x, y, width, height } = start;
+  let { x, y, width, height } = bounds;
+  const right = x + width;
+  const bottom = y + height;
+  const minWidth = Math.min(minimum.width, width);
+  const minHeight = Math.min(minimum.height, height);
   const dx = Math.round(movement.x);
   const dy = Math.round(movement.y);
+  // The transparent window can already extend past the work area. Preserve
+  // the stationary edges and let the dragged edges return without snapping.
   if (edge.includes('w')) {
-    x = Math.max(workArea.x, Math.min(start.x + dx, start.x + start.width - minWidth));
-    width = start.x + start.width - x;
+    x = Math.max(Math.min(workArea.x, x), Math.min(x + dx, right - minWidth));
+    width = right - x;
   } else if (edge.includes('e')) {
-    width = Math.max(minWidth, Math.min(start.width + dx, workArea.x + workArea.width - x));
+    width = Math.max(
+      minWidth,
+      Math.min(width + dx, Math.max(right, workArea.x + workArea.width) - x),
+    );
   }
   if (edge.includes('n')) {
-    y = Math.max(workArea.y, Math.min(start.y + dy, start.y + start.height - minHeight));
-    height = start.y + start.height - y;
+    y = Math.max(Math.min(workArea.y, y), Math.min(y + dy, bottom - minHeight));
+    height = bottom - y;
   } else if (edge.includes('s')) {
-    height = Math.max(minHeight, Math.min(start.height + dy, workArea.y + workArea.height - y));
+    height = Math.max(
+      minHeight,
+      Math.min(height + dy, Math.max(bottom, workArea.y + workArea.height) - y),
+    );
   }
   return { x, y, width, height };
 }
@@ -135,32 +154,50 @@ export function spriteDragHit(point, rect, { alpha, imageSize, visibleBounds }) 
   });
 }
 
-export function spritePressKind(point, rect, { alpha, imageSize, poseId }, headpat = true, pose) {
+export function spritePressKind(
+  point,
+  rect,
+  { alpha, imageSize, poseId, characterRig, characterGeometry },
+  headpat = true,
+  pose,
+) {
   if (rect.enabled === false || !pointInRect(point, rect.lens ?? rect)) return null;
   const { x: u, y: v } = spriteGrabPoint(point, rect);
   const part = avatarBodyPartAt(u, v, (x, y) => opaquePixel(x, y, alpha, imageSize, 16), {
     ...pose,
     ...(poseId && { poseId }),
+    ...(characterRig && { characterRig }),
+    ...(characterGeometry && { characterGeometry }),
   });
   return part && (headpat ? part : 'body');
 }
 
-export function validateRegions(value, bounds) {
-  if (!value || !Array.isArray(value.controls) || value.controls.length > 48)
+export function validateRegions(value, bounds, zoom = 1) {
+  if (
+    !Number.isFinite(zoom) ||
+    zoom <= 0 ||
+    !value ||
+    !Array.isArray(value.controls) ||
+    value.controls.length > 48
+  )
     throw new Error('Invalid hit regions');
   const rect = (item) => {
     if (!item || !['x', 'y', 'width', 'height'].every((key) => Number.isFinite(item[key])))
       throw new Error('Invalid hit region');
+    const x = item.x * zoom;
+    const y = item.y * zoom;
+    const width = item.width * zoom;
+    const height = item.height * zoom;
     if (
-      item.x < 0 ||
-      item.y < 0 ||
-      item.width <= 0 ||
-      item.height <= 0 ||
-      item.x + item.width > bounds.width + 2 ||
-      item.y + item.height > bounds.height + 2
+      x < 0 ||
+      y < 0 ||
+      width <= 0 ||
+      height <= 0 ||
+      x + width > bounds.width + 2 ||
+      y + height > bounds.height + 2
     )
       throw new Error('Hit region outside window');
-    return { x: item.x, y: item.y, width: item.width, height: item.height };
+    return { x, y, width, height };
   };
   const sprite = rect(value.sprite);
   if (value.sprite.enabled !== undefined) {
@@ -189,19 +226,33 @@ export function validateRegions(value, bounds) {
     sprite.lens = { ...rect(lens), curve: lens.curve };
   }
   const regions = { controls: value.controls.map(rect), sprite };
-  if (value.replyCollapsed !== undefined) {
-    if (typeof value.replyCollapsed !== 'boolean') throw new Error('Invalid reply window state');
-    regions.replyCollapsed = value.replyCollapsed;
+  if (value.santaHatReady === true) regions.santaHatReady = true;
+  if (value.historyOpen !== undefined) {
+    if (typeof value.historyOpen !== 'boolean') throw new Error('Invalid history window state');
+    regions.historyOpen = value.historyOpen;
   }
-  if (value.replyMotion !== undefined) {
-    if (typeof value.replyMotion !== 'boolean') throw new Error('Invalid reply motion preference');
-    regions.replyMotion = value.replyMotion;
+  if (value.replyInset !== undefined) {
+    const inset = value.replyInset;
+    if (
+      !Number.isInteger(inset) ||
+      inset < 0 ||
+      inset > REPLY_SPACE_MAX ||
+      Math.round(inset * zoom) >= bounds.height
+    )
+      throw new Error('Invalid reply window inset');
+    regions.replyInset = Math.round(inset * zoom);
   }
   if (value.footprint !== undefined) {
     const footprint = rect(value.footprint);
-    // CSS and native content dimensions can differ by one pixel on fractional DPI.
-    footprint.width = Math.min(footprint.width, bounds.width - footprint.x);
-    footprint.height = Math.min(footprint.height, bounds.height - footprint.y);
+    if (!['x', 'y', 'width', 'height'].every((key) => Number.isSafeInteger(value.footprint[key])))
+      throw new Error('Invalid visible window bounds');
+    // Keep an integer DIP footprint enclosing all painted CSS pixels at fractional zoom.
+    const right = Math.min(Math.ceil(footprint.x + footprint.width), bounds.width);
+    const bottom = Math.min(Math.ceil(footprint.y + footprint.height), bounds.height);
+    footprint.x = Math.floor(footprint.x);
+    footprint.y = Math.floor(footprint.y);
+    footprint.width = right - footprint.x;
+    footprint.height = bottom - footprint.y;
     if (!validWindowFootprint(footprint, bounds)) throw new Error('Invalid visible window bounds');
     regions.footprint = footprint;
   }

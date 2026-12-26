@@ -7,9 +7,11 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { uiText } from '../../apps/desktop/interface-translations.mjs';
+import { WEB_SEARCH_DESCRIPTION } from '../../packages/skills/src/settings-catalog.mjs';
+import { settingsView } from './settings-view.mjs';
 
 const parent = path.join(root, '.runtime/internet-mode-verification');
 mkdirSync(parent, { recursive: true });
@@ -42,6 +44,13 @@ await import(${moduleUrl('apps/desktop/main.mjs')});
 `,
 );
 mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    settings: { 'capri.web-search': { enabled: true, turnMode: false } },
+  }),
+);
 writeFileSync(
   path.join(folder, 'desktop/languages.json'),
   JSON.stringify({
@@ -119,13 +128,11 @@ try {
   const globe = page.locator('#internet-toggle');
   await globe.waitFor({ state: 'visible' });
   assert.equal(await globe.getAttribute('aria-pressed'), 'false');
-  assert.equal(await globe.getAttribute('aria-label'), uiText('Internet mode: Off', 'ru'));
+  assert.equal(await globe.getAttribute('aria-label'), uiText('Prioritize web search', 'ru'));
+  assert((await globe.getAttribute('title')).includes(uiText(WEB_SEARCH_DESCRIPTION, 'ru')));
   assert(
     (await globe.getAttribute('title')).includes(
-      uiText(
-        'Search the web for the current request only. Chat history, screenshots and files are not sent automatically.',
-        'ru',
-      ),
+      uiText('Chat history, screenshots and files are not sent automatically.', 'ru'),
     ),
   );
   await globe.click();
@@ -171,8 +178,15 @@ try {
   );
   assert.equal(await globe.evaluate((node) => getComputedStyle(node).color), 'rgb(255, 237, 82)');
   report.checks.push(
-    'main globe is localized, defaults off, and turns yellow after the real host toggle',
+    'main globe exposes the localized search priority and turns yellow after the real host toggle',
   );
+  const searchSettings = await settingsView(application, 'web-search');
+  assert.equal(
+    await searchSettings.locator('#skill-settings-description').innerText(),
+    uiText(WEB_SEARCH_DESCRIPTION, 'ru'),
+  );
+  await searchSettings.locator('#settings-window-close').click();
+  report.checks.push('Web search Settings explains automatic search independently of the globe');
   for (const width of [490, 320]) {
     await application.evaluate(
       ({}, width) => globalThis.internetFixtureOwner.setContentSize(width, 760),
@@ -255,7 +269,7 @@ try {
   );
   assert.equal(
     await mini.locator('#internet-toggle').getAttribute('aria-label'),
-    uiText('Internet mode: On', 'ru'),
+    uiText('Prioritize web search', 'ru'),
   );
   await mini.waitForFunction(
     () =>

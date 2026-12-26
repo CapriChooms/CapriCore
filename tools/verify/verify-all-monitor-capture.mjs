@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { skillPreferences } from '../../packages/skills/src/settings-catalog.mjs';
 import { settingsView } from './settings-view.mjs';
@@ -21,8 +21,8 @@ writeFileSync(
   `
 import { app, desktopCapturer, nativeImage, screen, session } from 'electron';
 import { ScreenFrameWorker } from ${JSON.stringify(
-    pathToFileURL(path.join(root, 'apps/desktop/screen-frame-worker.mjs')).href,
-  )};
+  pathToFileURL(path.join(root, 'apps/desktop/screen-frame-worker.mjs')).href,
+)};
 const width = 960, height = 540;
 const displays = [1171001, 1171002].map((id, index) => ({
   id, bounds: { x: index * width, y: 0, width, height }, scaleFactor: 1, rotation: 0,
@@ -285,21 +285,13 @@ try {
     freshColors,
   );
   const turnId = randomUUID();
-  await companion.evaluate(
-    (id) => window.capri.send({ id, text: 'What colors can you see now?' }),
-    turnId,
-  );
-  await companion.waitForFunction(
-    async (id) =>
-      (await window.capri.bootstrap()).messages.some(
-        (message) =>
-          message.turnId === id &&
-          message.role === 'assistant' &&
-          message.status === 'complete' &&
-          message.text === 'I can see the two colors.',
-      ),
-    turnId,
-  );
+  await companion.evaluate((id) => window.capri.send({ id, text: 'What colors can you see now?' }), turnId);
+  await companion.waitForFunction(async (id) =>
+    (await window.capri.bootstrap()).messages.some(
+      (message) => message.turnId === id && message.role === 'assistant' &&
+        message.status === 'complete' && message.text === 'I can see the two colors.',
+    ),
+  turnId);
   const foreground = analysisRequests.find((request) => request.options.num_predict > 192);
   assert.ok(foreground, 'An ordinary question should trigger a fresh mosaic');
   await checkAnalysis(foreground, freshColors, true);

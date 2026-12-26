@@ -22,7 +22,7 @@ Chatterbox requires compatible NVIDIA CUDA hardware or one of the supported AMD 
 (experimental); it does not support every AMD card. For compatible languages,
 **Hugging Face · Qwen3-TTS (CPU, BETA)** provides a separate CPU voice option using
 Capri's included reference. It needs additional system RAM and may synthesize slower
-than real time. See [speech requirements](../README.md#optional-speech-and-local-components)
+than real time. See [speech requirements](readme/reference.md#optional-speech-and-local-components)
 and [AMD voice compatibility](amd-voice.md). Text replies and microphone recognition remain available on other
 supported hardware. English Turbo and the shared multilingual model each contain
 about 3 GB of weights. Setup also budgets for the selected Python/GPU runtime,

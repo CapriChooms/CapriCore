@@ -1,8 +1,10 @@
 node_modules/
+/native/desktop-teleport/target/
 .runtime/
 .downloads/
 /vendor/
 /data/
+/Characters/
 /logs/
 .env
 *.local.json

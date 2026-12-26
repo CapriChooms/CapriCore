@@ -78,6 +78,32 @@ export function matchesPlannerSchema(value, schema, depth = 0) {
   return true;
 }
 
+// Wire copy only. The observation already lists the targets and allowed
+// actions. Keep the complete enums in the host validator and local grammar.
+export function liveWireSchema(schema) {
+  if (!schema.anyOf) return schema;
+  const anyOf = schema.anyOf.map((branch) => {
+    const properties = { ...branch.properties };
+    for (const key of ['targetId', 'toTargetId', 'evidence']) {
+      if (properties[key]?.enum?.length > 8) properties[key] = { type: 'string' };
+    }
+    const proof = properties.verifiedCheckpoints;
+    if (proof?.items?.properties?.evidence?.enum?.length > 8) {
+      // Only shorten the provider's copy. Retain the pending IDs and the
+      // complete host-side evidence vocabulary for local verification.
+      properties.verifiedCheckpoints = {
+        ...proof,
+        items: {
+          ...proof.items,
+          properties: { ...proof.items.properties, evidence: { type: 'string', maxLength: 240 } },
+        },
+      };
+    }
+    return { ...branch, properties };
+  });
+  return { ...schema, anyOf };
+}
+
 /** Avoid duplicating large target/evidence enums already present in the observation. */
 export function plannerJsonHint(schema) {
   const shapes = (schema.anyOf ?? [schema]).map((branch) => ({

@@ -17,13 +17,16 @@ export async function prepareUpdateHost(root) {
   noLinks(executable);
   if (!existsSync(executable)) {
     mkdirSync(folder, { recursive: true });
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'LIB'),
+    );
     await runCommand(
       path.join(
         process.env.SystemRoot ?? 'C:\\Windows',
         'Microsoft.NET/Framework64/v4.0.30319/csc.exe',
       ),
       ['/nologo', '/target:winexe', '/optimize+', '/out:' + executable, source],
-      { cwd: folder, windowsHide: true, timeoutMs: 30000 },
+      { cwd: folder, env, windowsHide: true, timeoutMs: 30000 },
     );
   }
   return executable;

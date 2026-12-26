@@ -20,7 +20,7 @@ test('Windows application identity is stable per installation, independent of le
 });
 
 test(
-  'private desktop executable has Capri metadata and never modifies the original Electron',
+  'private desktop branding works with an invalid inherited LIB and preserves Electron',
   { skip: process.platform !== 'win32' },
   async () => {
     // Never rebuild the owner's running desktop or its identity receipt.
@@ -31,8 +31,12 @@ test(
       'packages/installer/windows/desktop-branding.cs',
       'tools/setup/prepare-desktop-identity.ps1',
       'packages/runtime/src/host/desktop-identity.mjs',
+      'packages/runtime/src/host/windows-activation.mjs',
       'packages/runtime/src/host/paths.mjs',
+      'packages/runtime/src/host/llama-bundle.mjs',
       'packages/runtime/src/atomic-json.mjs',
+      'packages/runtime/src/huggingface/artifacts.mjs',
+      'packages/runtime/src/huggingface/transport.mjs',
     ]) {
       const target = path.join(fixture, name);
       mkdirSync(path.dirname(target), { recursive: true });
@@ -49,13 +53,36 @@ test(
     );
     const hash = () => createHash('sha256').update(readFileSync(original)).digest('hex');
     const before = hash();
-    const executable = await ensureDesktopIdentity(original);
+    const previousLibraryPath = process.env.LIB;
+    const invalidLibraryPath = path.join(fixture, 'missing wxWidgets', 'lib');
+    let executable;
+    process.env.LIB = invalidLibraryPath;
+    try {
+      executable = await ensureDesktopIdentity(original);
+      assert.equal(process.env.LIB, invalidLibraryPath);
+    } finally {
+      if (previousLibraryPath === undefined) delete process.env.LIB;
+      else process.env.LIB = previousLibraryPath;
+    }
     assert.equal(path.basename(executable), 'Capri.exe');
     assert.equal(path.dirname(executable), path.dirname(original));
     const modified = statSync(executable).mtimeMs;
     assert.equal(await ensureDesktopIdentity(original), executable);
     assert.equal(statSync(executable).mtimeMs, modified, 'A normal launch reuses the receipt');
     assert.equal(hash(), before);
+    // Installed copies must also handle Windows launching Capri.exe with
+    // no application argument. A receipt hit must repair a missing entry.
+    const app = path.join(path.dirname(original), 'resources/app');
+    assert.equal(existsSync(app), false);
+    copyFileSync(executable, path.join(fixture, 'Capri.exe'));
+    await ensureDesktopIdentity(original);
+    const entry = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8')).main;
+    assert.equal(entry, 'windows-activation.mjs');
+    assert.equal(
+      readFileSync(path.join(app, entry), 'utf8'),
+      readFileSync(path.join(root, 'packages/runtime/src/host', entry), 'utf8'),
+    );
+    assert.equal(statSync(executable).mtimeMs, modified);
     const encoded = Buffer.from(executable, 'utf16le').toString('base64');
     const command = `$file=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${encoded}')); (Get-Item -LiteralPath $file).VersionInfo | Select-Object FileDescription,ProductName | ConvertTo-Json -Compress`;
     const info = JSON.parse(
@@ -64,7 +91,7 @@ test(
         encoding: 'utf8',
       }),
     );
-    assert.equal(info.FileDescription, 'Capri');
-    assert.equal(info.ProductName, 'Capri');
+    assert.equal(info.FileDescription, 'CapriCore');
+    assert.equal(info.ProductName, 'CapriCore');
   },
 );

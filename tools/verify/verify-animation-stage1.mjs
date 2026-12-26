@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { ACTIVE_AVATAR_CATALOG, loadAvatarCatalog } from '../../apps/desktop/avatar-catalog.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 

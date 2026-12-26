@@ -1,6 +1,6 @@
 /** Conservative planning estimates, not promises of measured latency or GPU support. */
-import { profileRamRequirement } from './memory-budget.mjs';
-import { PROFILE_CPU_DEFAULTS } from './cpu-execution.mjs';
+import { fitsAvailableModelRam, profileRamRequirement } from './memory-budget.mjs';
+import { PROFILE_CPU_DEFAULTS, profileCpuThreads } from './cpu-execution.mjs';
 export const PROFILES = Object.freeze([
   {
     id: 'minimal',
@@ -22,7 +22,8 @@ export const PROFILES = Object.freeze([
     contextTokens: 32768,
     cpuThreads: PROFILE_CPU_DEFAULTS.balanced,
     voice: 'optional',
-    description: 'Text-first default. Ollama may accelerate it when a supported GPU is available.',
+    description:
+      'Text-first default. The local runtime may accelerate it when a supported GPU is available.',
   },
   {
     id: 'desktop',
@@ -75,32 +76,49 @@ export function recommendProfile(hardware) {
       .filter((gpu) => gpu.memoryKind === 'dedicated' && Number.isFinite(gpu.vramMiB))
       .map((gpu) => gpu.vramMiB / 1024),
   );
+  const fits = (profile) =>
+    meetsProfileRam(ram, profileRamRequirement(profile, hardware)) &&
+    fitsAvailableModelRam(profile, hardware);
   const id =
-    meetsProfileRam(ram, profileRamRequirement(PROFILES[3], hardware)) && vram >= 12 - 0.125
+    fits(PROFILES[3]) && vram >= 12 - 0.125
       ? 'quality'
-      : meetsProfileRam(ram, profileRamRequirement(PROFILES[2], hardware)) && vram >= 8 - 0.125
+      : fits(PROFILES[2]) && vram >= 8 - 0.125
         ? 'desktop'
-        : meetsProfileRam(ram, profileRamRequirement(PROFILES[1], hardware))
+        : fits(PROFILES[1])
           ? 'balanced'
           : 'minimal';
   const profile = PROFILES.find((item) => item.id === id);
+  // CapriCore.app seeds Macs with 8 GiB or less at 16K context because 32K
+  // timed out there. Recommend the same so doctor and the app agree.
+  const smallMac = hardware.platform === 'darwin' && hardware.ramBytes <= MAC_SMALL_MEMORY_BYTES;
   return {
     supported: true,
     profile: {
       ...profile,
-      cpuThreads: Math.max(
-        1,
-        Math.min(profile.cpuThreads, Math.floor((hardware.cpuThreads ?? 1) / 2) || 1),
-      ),
+      ...(smallMac ? { contextTokens: MAC_SMALL_CONTEXT_TOKENS } : {}),
+      cpuThreads: profileCpuThreads(profile, hardware.cpuThreads),
     },
     reasons: [
       `Detected ${ram.toFixed(1)} GiB RAM.`,
       vram
         ? `Largest confirmed dedicated GPU: ${vram.toFixed(1)} GiB.`
         : 'Dedicated VRAM is unknown; a conservative text profile is selected.',
-      'Ollama decides actual text acceleration. CUDA speech must be installed and checked separately.',
+      ...(smallMac ? ['Macs with 8 GiB or less use a 16K context.'] : []),
+      accelerationReason(hardware.platform),
     ],
   };
+}
+
+export const MAC_SMALL_MEMORY_BYTES = 8 * 2 ** 30;
+export const MAC_SMALL_CONTEXT_TOKENS = 16384;
+
+/** Which local runtime decides text acceleration on this platform. */
+export function accelerationReason(platform) {
+  if (platform === 'darwin')
+    return 'llama.cpp decides actual text acceleration (Metal on Apple Silicon).';
+  if (platform === 'linux')
+    return 'llama.cpp decides actual text acceleration (Vulkan when a supported GPU is available). Speech acceleration is checked separately.';
+  return 'Ollama decides actual text acceleration. CUDA speech must be installed and checked separately.';
 }
 export function selectProfile(id, hardware) {
   const profile = PROFILES.find((item) => item.id === id);
@@ -112,9 +130,6 @@ export function selectProfile(id, hardware) {
     );
   return {
     ...profile,
-    cpuThreads: Math.max(
-      1,
-      Math.min(profile.cpuThreads, Math.floor((hardware.cpuThreads ?? 1) / 2) || 1),
-    ),
+    cpuThreads: profileCpuThreads(profile, hardware.cpuThreads),
   };
 }

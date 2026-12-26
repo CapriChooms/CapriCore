@@ -163,6 +163,30 @@ class TempoTests(unittest.TestCase):
                 result = feed(TempoTracker(), audio)
                 self.assertAlmostEqual(result["tempo"], bpm, delta=bpm * 0.015)
 
+    def test_strong_alternating_accents_do_not_hide_the_faster_kick_grid(self):
+        time = np.arange(1280) / RATE
+        noise = np.random.default_rng(74471).normal(0, 1, time.size)
+        kick = 0.17 * np.sin(2 * np.pi * 60 * time) * np.exp(-45 * time)
+        accent = 0.75 * (
+            np.sin(2 * np.pi * 620 * time) * np.exp(-27 * time)
+            + 0.45 * noise * np.exp(-75 * time)
+        )
+        for bpm in (84, 120, 144, 180):
+            for alternating in (False, True):
+                with self.subTest(bpm=bpm, alternating=alternating):
+                    audio = np.zeros(20 * RATE, dtype=np.float32)
+                    for index, onset in enumerate(np.arange(0.173, 19.9, 60 / bpm)):
+                        offset = round(onset * RATE)
+                        audio[offset:offset + time.size] += (
+                            kick + (accent if not alternating or index % 2 == 0 else 0)
+                        )
+                    tracker = TempoTracker()
+                    if alternating and bpm >= 120:
+                        tracker.locked = bpm / 2
+                    result = feed(tracker, audio)
+                    self.assertAlmostEqual(result["tempo"], bpm, delta=0.02 * bpm)
+                    self.assertGreaterEqual(result["tempoConfidence"], 0.72)
+
     def test_offbeat_onsets_do_not_cancel_observed_beat_phase(self):
         beats = np.arange(8, dtype=np.float64)
         times = np.column_stack((beats, beats + 0.5)).ravel()
@@ -170,6 +194,24 @@ class TempoTests(unittest.TestCase):
         offset, confidence = TempoTracker._phase(times, weights, period=1.0)
         self.assertLess(abs((offset + 0.5) % 1 - 0.5), 0.02)
         self.assertGreater(confidence, 0.6)
+
+    def test_soft_attacks_can_support_every_beat_but_weak_offbeats_do_not(self):
+        for soft_gain, raw_gain, bpm in [(0.15, 0.12, 75.0), (0.57, 0.20, 150.0), (0.57, 0.55, 75.0)]:
+            with self.subTest(soft_gain=soft_gain, raw_gain=raw_gain, bpm=bpm):
+                tracker = TempoTracker()
+                for second in range(1, 13):
+                    times = np.arange((second - 1) * 100, second * 100) / 100
+                    nearest = np.rint((times - 0.16) / 0.4).astype(int)
+                    distance = times - (0.16 + 0.4 * nearest)
+                    attacks = np.exp(-0.5 * (distance / 0.025) ** 2)
+                    tracker.times.extend(times)
+                    tracker.onsets.extend(attacks * np.where(nearest % 2, raw_gain, 1))
+                    tracker.soft_onsets.extend(attacks * np.where(nearest % 2, soft_gain, 1))
+                    tracker.sample_count = second * RATE
+                    result = tracker._soft_tempo()
+                self.assertAlmostEqual(result["tempo"], bpm, delta=0.25)
+                expected_phase = ((12 - 0.16) * bpm / 60) % 1
+                self.assertAlmostEqual(result["beatPhase"], expected_phase, delta=0.02)
 
     def test_small_timing_jitter_does_not_lock_to_a_third_of_the_beat(self):
         for bpm in [90, 120, 150]:

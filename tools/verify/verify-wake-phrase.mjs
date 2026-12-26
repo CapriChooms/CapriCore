@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempDisposableSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { saveSettings, settingsView } from './settings-view.mjs';
 import {
@@ -13,7 +13,10 @@ import {
   companionVoiceHeaders,
   companionVoiceUrl,
 } from '../../integrations/voice_runtime/host.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
 
+if (!process.argv.includes('--preview-only'))
+  requireWindowsVerification('Native wake phrase verification');
 const parent = path.join(root, '.runtime/wake-verification');
 mkdirSync(parent, { recursive: true });
 if (process.argv.includes('--preview-only')) {

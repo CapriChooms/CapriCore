@@ -16,7 +16,7 @@ const descriptions = {
   minimal: 'Lowest memory use; simpler replies. A practical choice for a basic PC.',
   balanced: 'A balance between memory use, speed and conversation quality.',
   desktop: 'More capable replies; uses more memory than the smaller models.',
-  quality: 'Largest Qwen option. Uses more memory; voice needs additional resources.',
+  quality: 'More capable replies; uses more memory than the smaller models.',
 };
 const contextLabel = (tokens) => `${tokens / 1024}K${tokens === 16384 ? ' · BETA' : ''}`;
 export class ModelsPanel {
@@ -49,7 +49,7 @@ export class ModelsPanel {
           <label for="models-context">Context window</label>
           <p id="models-context-current" class="settings-help"></p>
           <select id="models-context" aria-describedby="models-context-help"></select>
-          <p id="models-context-help" class="settings-help">32K is recommended. Larger context uses more RAM and VRAM and may slow replies.</p>
+          <p id="models-context-help" class="settings-help" data-untranslated></p>
           <div class="settings-actions"><button type="button" id="models-context-apply">Apply and restart</button></div>
         </div>
       </div>`;
@@ -96,7 +96,11 @@ export class ModelsPanel {
         button.disabled = false;
       }
     };
-    this.get('context').onchange = () => this.contextDetails();
+    this.get('context').onchange = () => {
+      const selected = Number(this.get('context').value);
+      this.contextDraft = selected === this.value?.contextTokens ? undefined : selected;
+      this.contextDetails();
+    };
     for (const [id, work] of [
       ['refresh', () => api.refreshModels()],
       ['prepare', () => api.prepareModel(this.get('choice').value)],
@@ -122,6 +126,77 @@ export class ModelsPanel {
         }
       };
   }
+  setIdleUnload(policy = { unloadIdle: false, idleMinutes: 5 }) {
+    if (!this.idleUnload) return;
+    this.idlePolicy = policy;
+    const shown = this.idleSelection ?? policy;
+    this.idleUnload.checked = shown.unloadIdle;
+    this.idleTimeout.value = shown.idleMinutes;
+    this.idleTimeout.disabled = !shown.unloadIdle;
+  }
+  bindIdleUnload(raw) {
+    const card = document.createElement('section');
+    card.className = 'settings-card';
+    card.innerHTML = `
+      <label><input id="models-idle-unload" type="checkbox" /> Unload models when idle</label>
+      <label for="models-idle-timeout">Idle timeout (minutes)</label>
+      <input id="models-idle-timeout" type="number" min="1" max="60" step="1" value="5" required disabled />
+      <p class="settings-help">Frees local model memory after inactivity. The next request may take longer.</p>
+    `;
+    this.panel.querySelector('.preferences-content').prepend(card);
+    this.idleApi = raw;
+    const control = (this.idleUnload = card.querySelector('#models-idle-unload'));
+    const timeout = (this.idleTimeout = card.querySelector('#models-idle-timeout'));
+    control.oninput = timeout.oninput = () => {
+      const { checked: unloadIdle } = control;
+      const idleMinutes = timeout.valueAsNumber;
+      this.idleSelection =
+        this.idlePolicy?.unloadIdle === unloadIdle && this.idlePolicy.idleMinutes === idleMinutes
+          ? undefined
+          : { unloadIdle, idleMinutes };
+      timeout.disabled = !unloadIdle;
+    };
+  }
+  idleDraft() {
+    return this.idleSelection ?? null;
+  }
+  async applyIdleDraft() {
+    if (!this.idleSelection) return true;
+    if (
+      !Number.isInteger(this.idleSelection.idleMinutes) ||
+      this.idleSelection.idleMinutes < 1 ||
+      this.idleSelection.idleMinutes > 60 ||
+      !this.idleTimeout.reportValidity()
+    ) {
+      this.onError('Enter an idle timeout between 1 and 60 minutes.');
+      return false;
+    }
+    const saved = await this.idleApi.setModelIdleUnload(this.idleSelection);
+    this.idleSelection = undefined;
+    this.setIdleUnload(saved);
+    return true;
+  }
+  discardIdleDraft() {
+    this.idleSelection = undefined;
+    this.setIdleUnload(this.idlePolicy);
+  }
+  bindRestartDraft(spokenDevices) {
+    this.devices.shareDraftWith(spokenDevices);
+    this.get('context-apply').hidden = true;
+  }
+  restartDraft() {
+    const devices = this.devices.draft();
+    return {
+      ...(this.contextDraft > 0 && { contextTokens: this.contextDraft }),
+      ...(Object.keys(devices).length && { devices }),
+    };
+  }
+  discardRestartDraft() {
+    this.contextDraft = undefined;
+    if (this.value) this.get('context').value = String(this.value.contextTokens);
+    this.contextDetails();
+    this.devices.discardDraft();
+  }
   show(value) {
     if (!value) return;
     this.value = value;
@@ -133,8 +208,8 @@ export class ModelsPanel {
         : active?.source === 'huggingface'
           ? active.family
           : (value.current?.replace('capri-', '') ?? '');
-    const context = this.get('context'),
-      draft = context.value;
+    const context = this.get('context');
+    if (!(value.contextChoices ?? []).includes(this.contextDraft)) this.contextDraft = undefined;
     context.replaceChildren(
       ...(value.contextChoices ?? []).map((tokens) => {
         const option = document.createElement('option');
@@ -143,9 +218,7 @@ export class ModelsPanel {
         return option;
       }),
     );
-    context.value = (value.contextChoices ?? []).includes(Number(draft))
-      ? draft
-      : String(value.contextTokens);
+    context.value = String(this.contextDraft ?? value.contextTokens);
     this.get('context-current').textContent = this.ui.text('Active context: {size}', {
       size: contextLabel(value.contextTokens),
     });
@@ -180,6 +253,7 @@ export class ModelsPanel {
     if (!this.value) return;
     this.renderChoices();
     this.details();
+    this.contextDetails();
   }
   renderChoices() {
     this.choicesLocale = this.ui.language;
@@ -231,6 +305,13 @@ export class ModelsPanel {
     const busy =
       Boolean(this.localSwitchOperation) ||
       ['checking', 'downloading', 'preparing', 'applying'].includes(this.value?.phase);
+    const active = this.value?.profiles?.find(
+      (profile) => profile.id === 'qwen4-35b-a3b' && profile.alias === this.value.current,
+    );
+    this.get('context-help').textContent = this.ui.text(
+      '{size} is recommended. Larger context uses more RAM and VRAM and may slow replies.',
+      { size: contextLabel(active?.contextTokens ?? 32768) },
+    );
     this.get('context').disabled = busy;
     this.get('context-apply').disabled =
       busy ||
@@ -252,9 +333,12 @@ export class ModelsPanel {
           { size: this.size(profile) },
         )
       : '';
-    this.get('description').textContent = profile
+    const description = profile
       ? this.ui.text(descriptions[profile.id] ?? profile.description)
       : '';
+    this.get('description').textContent = profile?.quantization
+      ? `${profile.quantization} · ${description}`
+      : description;
     this.get('requirement').textContent = profile
       ? profile.source === 'huggingface'
         ? this.ui.text(
@@ -373,20 +457,23 @@ export class ModelsPanel {
     this.panel.hidden = !open;
     if (!open) void this.voices.stopPreview();
     if (open) {
-      if (this.api.inferenceApiStatus) {
-        try {
-          this.setupRequired = (await this.api.inferenceApiStatus()).setupRequired === true;
-        } catch (error) {
-          this.onError(error.message);
-        }
-      }
-      this.show(await this.api.refreshModels());
-      void this.devices.refresh();
-      void this.npu.refresh();
-      if (this.api.huggingFaceStatus) await this.hub.refresh();
-      if (this.api.voiceCatalog) await this.voices.refresh(this.conversationLanguage);
-      this.ui.apply(this.ui.language);
+      await this.refresh();
+      this.ui.apply(this.ui.language, this.panel);
     }
     return true;
+  }
+  async refresh({ voice = true } = {}) {
+    if (this.api.inferenceApiStatus) {
+      try {
+        this.setupRequired = (await this.api.inferenceApiStatus()).setupRequired === true;
+      } catch (error) {
+        this.onError(error.message);
+      }
+    }
+    this.show(await this.api.refreshModels());
+    void this.devices.refresh();
+    void this.npu.refresh();
+    if (this.api.huggingFaceStatus) await this.hub.refresh();
+    if (voice && this.api.voiceCatalog) await this.voices.refresh(this.conversationLanguage);
   }
 }

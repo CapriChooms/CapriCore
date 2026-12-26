@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 
 const parent = path.join(root, '.runtime/desktop-verification');
@@ -249,7 +249,16 @@ try {
     const expected = document.createElement('canvas');
     expected.width = expected.height = intro.width;
     const ctx = expected.getContext('2d');
-    ctx.drawImage(sprite, 0, 0, intro.width, intro.height);
+    const plate = document.querySelector('#sprite-region .avatar-mouth-plate:not([hidden])');
+    if (plate) {
+      const full = document.createElement('canvas');
+      full.width = full.height = sprite.naturalWidth;
+      const composite = full.getContext('2d');
+      const position = (axis) => Math.round((parseFloat(plate.style[axis]) * full.width) / 100);
+      composite.drawImage(sprite, 0, 0);
+      composite.drawImage(plate, position('left'), position('top'));
+      ctx.drawImage(full, 0, 0, intro.width, intro.height);
+    } else ctx.drawImage(sprite, 0, 0, intro.width, intro.height);
     return {
       frame: sprite.dataset.frame,
       identical: expected.toDataURL() === intro.toDataURL(),

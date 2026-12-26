@@ -15,7 +15,9 @@ export const avatarSkill = {
         sources: ['host'],
       },
       react: {
-        input: (value) => typeof value === 'string',
+        input: (value) =>
+          typeof value === 'string' ||
+          (isRecord(value) && typeof value.part === 'string' && value.musicHearts === true),
         output: noInput,
         sources: ['host'],
       },

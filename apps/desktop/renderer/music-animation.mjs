@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Music moves rigid, held drawings on twos. Floating notes use their own smooth
-// display clock; speech mouth plates remain entirely independent of this layer.
+import { drawSantaHat, santaHat, SantaTexture } from './new-year/santa.mjs';
+import { createRenderer, deformPoint, POSE_RIGS } from './idle-gesture-rig.mjs';
+import { MusicBeatClock } from './music-beat-clock.mjs';
+import { beatPoseChannels, musicRig } from './music-beat-motion.mjs';
+import { gripArt } from './music-grip-art.mjs';
+import { GripBeatLayer } from './music-grip-motion.mjs';
+// Body drawings are held on twos. Particles advance at the display clock.
 export const MUSIC_POSES = Object.freeze({
   'music-window': Object.freeze({
     anchor: [628, 771],
@@ -36,74 +41,25 @@ const cubic = (a, b, c, d, t) => {
   const u = 1 - t;
   return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
 };
-const turn = (beats) => ((beats % 1) + 1) % 1;
-const nearestBeat = (beats) => turn(beats + 0.5) - 0.5;
 const holdMs = 1000 / 12;
-const tempoSmoothingMs = 600;
-
-function advanceTempo(bpm, target, milliseconds) {
-  const decay = Math.exp(-milliseconds / tempoSmoothingMs);
-  return {
-    bpm: target + (bpm - target) * decay,
-    beats: (target * milliseconds + (bpm - target) * tempoSmoothingMs * (1 - decay)) / 60000,
-  };
-}
-
-// Integrate a bounded correction exactly, including the transition from a
-// constant correction speed to exponential convergence near the beat.
-function correctPhase(error, milliseconds, confidence) {
-  const seconds = milliseconds / 1000;
-  const speed = 0.18 * confidence;
-  if (!speed || !seconds || !error) return 0;
-  const tau = 0.9;
-  const threshold = speed * tau;
-  const magnitude = Math.abs(error);
-  const linear = Math.max(0, (magnitude - threshold) / speed);
-  const remaining =
-    seconds <= linear
-      ? magnitude - speed * seconds
-      : Math.min(magnitude, threshold) * Math.exp(-(seconds - linear) / tau);
-  return Math.sign(error) * (magnitude - remaining);
-}
-
-function positionAt(clock, milliseconds) {
-  return (
-    clock.beats +
-    advanceTempo(clock.bpm, clock.target, milliseconds).beats +
-    correctPhase(clock.correction, milliseconds, clock.confidence)
-  );
-}
-
-function beatDelay(clock, beat, milliseconds) {
-  let low = 0,
-    high = milliseconds;
-  for (let iteration = 0; iteration < 20; iteration++) {
-    const middle = (low + high) / 2;
-    if (positionAt(clock, middle) < beat) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
-}
 
 /** A bounded visual envelope. It never detects music or makes audio/network calls. */
 export class MusicAnimation {
   constructor() {
+    this.clock = new MusicBeatClock();
     this.reset();
   }
+  get targetBpm() {
+    return this.clock.targetBpm;
+  }
   reset() {
+    this.clock.reset();
     this.startedAt = null;
     this.lastAt = null;
     this.amount = 0;
     this.bodyStep = '';
     this.bodyAngle = 0;
-    this.rhythmAmount = 0;
-    this.clockStarted = false;
-    this.beats = 0;
-    this.bpm = 0;
-    this.targetBpm = 0;
-    this.correction = 0;
-    this.anchorConfidence = 0;
-    this.anchorKey = '';
+    this.channels = null;
     this.nextBeat = 1;
     this.noteBirths = [];
     this.noteIndex = 0;
@@ -123,7 +79,7 @@ export class MusicAnimation {
       frameId = 'music-floor',
     } = {},
   ) {
-    if (!Number.isFinite(now) || !Object.hasOwn(MUSIC_POSES, frameId))
+    if (!Number.isFinite(now) || !musicRig(frameId))
       return { active: false, amount: 0, angle: 0, dy: 0, notes: [], frameId, frame: 0 };
     if (this.lastAt !== null && (now < this.lastAt || now - this.lastAt > 5000)) this.reset();
     if (this.reduced !== reduced) {
@@ -141,67 +97,20 @@ export class MusicAnimation {
       return { active: false, amount: 0, angle: 0, dy: 0, notes: [], frameId, frame: 0 };
     }
     const strengthValue = Number.isFinite(strength) ? clamp(strength) : 0.5;
-    const legacy = autoBpm === false || tempo === undefined;
-    const confidence = Number.isFinite(tempoConfidence) ? clamp(tempoConfidence) : 0;
-    const measured =
-      !legacy && Number.isFinite(tempo) && tempo >= 40 && tempo <= 240 && confidence > 0;
-    const rhythmic = !reduced && active && (legacy || measured);
-    const bpm = legacy ? 110 : measured ? tempo : 0;
-    const freshAnchor =
-      measured &&
-      Number.isFinite(wallTime) &&
-      Number.isFinite(beatAt) &&
-      beatAt > 0 &&
-      wallTime - beatAt >= -100 &&
-      wallTime - beatAt <= 5000;
-    const anchorPhase = freshAnchor ? turn(((wallTime - beatAt) * bpm) / 60000) : 0;
-    const rhythmTarget = rhythmic ? (legacy ? 1 : confidence) : 0;
-    this.rhythmAmount += (rhythmTarget - this.rhythmAmount) * (1 - Math.exp(-dt / 260));
-    const previous = {
-      started: this.clockStarted,
-      beats: this.beats,
-      bpm: this.bpm,
-      target: this.targetBpm,
-      correction: this.correction,
-      confidence: this.anchorConfidence,
-    };
-    if (!reduced && this.clockStarted) {
-      const step = advanceTempo(this.bpm, this.targetBpm, dt);
-      const correction = correctPhase(this.correction, dt, this.anchorConfidence);
-      this.beats += step.beats + correction;
-      this.bpm = step.bpm;
-      this.correction -= correction;
-    }
-    if (rhythmic) {
-      if (!this.clockStarted) {
-        this.clockStarted = true;
-        this.beats = freshAnchor ? anchorPhase : 0;
-        this.bpm = bpm;
-        this.nextBeat = Math.floor(this.beats) + 1;
-      }
-      this.targetBpm = bpm;
-      const anchorKey = freshAnchor ? `${beatAt}:${bpm}` : '';
-      if (anchorKey && anchorKey !== this.anchorKey) {
-        this.correction = nearestBeat(anchorPhase - this.beats);
-      }
-      if (freshAnchor) this.anchorConfidence = confidence;
-      this.anchorKey = anchorKey;
-    } else if (this.rhythmAmount < 0.003) {
-      this.clockStarted = false;
-      this.correction = 0;
-      this.anchorKey = '';
-    }
-    if (!freshAnchor) this.correction = 0;
+    const clock = this.clock;
+    const beat = clock.sample(now, { active, autoBpm, tempo, tempoConfidence, beatAt, wallTime, reduced });
+    const { legacy, phase: beatPhase, beatLocked } = beat;
+    const { position, previous, rhythmAmount } = clock;
     const age = Math.max(0, now - (this.startedAt ?? now));
-    if (rhythmic && previous.started && this.beats > previous.beats) {
-      while (this.nextBeat <= this.beats) {
-        const at = now - dt + beatDelay(previous, this.nextBeat, dt);
+    if (beat.beats !== null && previous && position > previous.beats) {
+      while (this.nextBeat <= position) {
+        const at = now - dt + clock.beatDelay(this.nextBeat, dt);
         this.noteBirths = this.noteBirths.filter((birth) => at - birth.at < 3150);
         if (now - at < 3150 && this.noteBirths.length < 7)
           this.noteBirths.push({ index: this.noteIndex++, at });
         this.nextBeat++;
       }
-    } else if (!rhythmic) this.nextBeat = Math.floor(this.beats) + 1;
+    } else if (beat.beats === null || !previous) this.nextBeat = Math.floor(position) + 1;
     this.noteBirths = this.noteBirths.filter((birth) => now - birth.at < 3150);
     if (reduced) this.noteBirths = [];
     const holdTime = !legacy && Number.isFinite(wallTime) ? wallTime : age;
@@ -210,12 +119,15 @@ export class MusicAnimation {
     const stepKey = `${frameId}:${held}:${reduced}`;
     if (stepKey !== this.bodyStep) {
       this.bodyStep = stepKey;
-      let heldBeats = this.beats;
-      if (previous.started && overshoot <= dt) {
-        const heldDt = dt - overshoot;
-        heldBeats = positionAt(previous, heldDt);
-      }
+      const heldBeats = previous && overshoot <= dt ? clock.positionAt(dt - overshoot) : position;
       const phase = heldBeats * 2 * Math.PI;
+      this.channels = reduced
+        ? null
+        : beatPoseChannels(
+            frameId,
+            heldBeats,
+            this.amount * rhythmAmount * (0.55 + 0.45 * strengthValue),
+          );
       const sway = legacy
         ? Math.sin(phase) * 0.85 + Math.sin(phase / 2) * 0.22
         : Math.sin(phase) * 0.85 + Math.sin(phase * 2) * 0.12;
@@ -223,7 +135,7 @@ export class MusicAnimation {
       this.bodyAngle = reduced
         ? 0
         : this.amount *
-          ((1 - this.rhythmAmount) * calm + this.rhythmAmount * sway * (0.5 + strengthValue * 0.5));
+          ((1 - rhythmAmount) * calm + rhythmAmount * sway * (0.5 + strengthValue * 0.5));
     }
     const angle = this.bodyAngle;
     const notes =
@@ -243,10 +155,11 @@ export class MusicAnimation {
       amount: this.amount,
       frameId,
       frame: held,
-      tempo: bpm,
-      beatLocked: Boolean(rhythmic && freshAnchor),
-      beatPhase: rhythmic ? turn(this.beats) : null,
+      tempo: beat.tempo,
+      beatLocked,
+      beatPhase,
       angle,
+      channels: this.channels,
       dy: 0,
       notes,
     };
@@ -259,9 +172,14 @@ export function musicNoteParticles(
   frameId,
   { amount = 1, strength = 0.5, birthsUntil = time, births } = {},
 ) {
-  const pose = MUSIC_POSES[frameId];
-  if (!pose || !Number.isFinite(time) || time < 0 || !Number.isFinite(amount) || amount <= 0)
+  const poseId = musicRig(frameId);
+  if (!poseId || poseId === 'sleep' || !Number.isFinite(time) || time < 0 || !Number.isFinite(amount) || amount <= 0)
     return [];
+  const [headX, headY] = POSE_RIGS[poseId].neck;
+  const above = POSE_RIGS[poseId].inverted ? 1 : -1;
+  const emitters = MUSIC_POSES[frameId]?.emitters ?? [
+    [headX - 104, headY + above * 67], [headX + 108, headY + above * 101],
+  ];
   const interval = 0.48,
     last = Math.floor(Math.min(time, birthsUntil) / interval),
     first = Math.max(0, Math.floor((time - 3.15) / interval));
@@ -279,7 +197,7 @@ export function musicNoteParticles(
     if (progress <= 0 || progress >= 1) continue;
     const side = n % 2,
       direction = side ? 1 : -1,
-      [x, y] = pose.emitters[side];
+      [x, y] = emitters[side];
     const dx = direction * (270 + 60 * noise(n, 2)),
       dy = -(185 + 65 * noise(n, 3));
     const rise = cubic(0, -14, dy * 0.52, dy, progress);
@@ -328,31 +246,104 @@ export function drawMusicNotes(
 
 /** Body-only texture at 12FPS. Notes must not force a 1254px GL upload at 60FPS. */
 export class MusicPoseLayer {
+  constructor(size = extent) {
+    this.size = size;
+  }
+  gripFor(id) {
+    if (this.grip?.id !== id) this.grip = new GripBeatLayer(id, this.size);
+    return this.grip;
+  }
   image(source, state) {
-    const pose = MUSIC_POSES[state?.frameId];
-    if (!pose || !state?.active || !state.angle) return source;
-    const identity = [source, source.avatarTextureRevision, state.frame, state.angle, state.dy];
-    if (this.source?.every((value, i) => value === identity[i])) return this.canvas;
+    if (!source || !state?.active || !(state.channels || state.angle)) return source;
+    const pose = POSE_RIGS[musicRig(state.frameId)];
+    if (!pose) return source;
+    const identity = [
+      source,
+      source.currentSrc,
+      source.avatarTextureRevision,
+      santaHat(),
+      state.frameId,
+      state.frame,
+      state.channels,
+      state.angle,
+      state.dy,
+    ];
+    if (this.source?.every((value, i) => value === identity[i])) return this.output;
+    if (!state.mannequin && Object.hasOwn(gripArt, state.frameId)) {
+      if (!state.channels) return source;
+      const image = this.gripFor(state.frameId).image(source, state.channels);
+      return image === source ? source : this.record(image, identity);
+    }
+    if (state.channels && this.mesh !== false) {
+      if (!this.mesh) {
+        this.meshCanvas = document.createElement('canvas');
+        this.meshCanvas.width = this.meshCanvas.height = this.size;
+        try {
+          this.mesh = createRenderer(this.meshCanvas, {}, { grid: 56, preboundedStream: true });
+        } catch {
+          this.mesh = false;
+        }
+      }
+      if (this.mesh && !this.meshCanvas.getContext('webgl').isContextLost()) {
+        this.mesh.draw(source, state.channels);
+        const body = this.record(this.meshCanvas, identity);
+        if (!santaHat() || state.mannequin) return body;
+        this.hat ??= new SantaTexture();
+        this.output = this.hat.compose(body, state.frameId,
+          (x, y) => deformPoint(x, y, this.mesh.channels ?? state.channels));
+        return this.output;
+      }
+    }
     this.canvas ??= document.createElement('canvas');
     const canvas = this.canvas;
-    if (canvas.width !== extent) canvas.width = canvas.height = extent;
+    if (canvas.width !== this.size) canvas.width = canvas.height = this.size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return source;
     ctx.resetTransform();
-    ctx.clearRect(0, 0, extent, extent);
+    ctx.clearRect(0, 0, this.size, this.size);
     ctx.save();
-    const [x, y] = pose.anchor;
+    if (this.size !== extent) ctx.scale(this.size / extent, this.size / extent);
+    const [x, y] = state.mannequin && state.anchor
+      ? [state.anchor.x, state.anchor.y]
+      : MUSIC_POSES[state.frameId]?.anchor ?? pose.anchor;
     ctx.translate(x, y + (state.dy ?? 0));
-    ctx.rotate((state.angle * Math.PI) / 180);
+    if (state.channels) {
+      // Software fallback anchors an entire floor/ceiling/wall contact line.
+      const c = state.channels;
+      const tilt = (((c.lean ?? 0) + (c.head ?? 0) * 0.45) * Math.PI) / 180;
+      if (pose.grip === 'left' || pose.grip === 'right') {
+        const direction = pose.grip === 'left' ? 1 : -1;
+        ctx.transform(
+          1 + (direction * c.bodyX) / 650,
+          (direction * c.bodyY) / 650 + tilt,
+          0,
+          1,
+          0,
+          0,
+        );
+      } else {
+        const delta = pose.neck[1] - y;
+        const dy = (c.lift ?? 0) + (c.headY ?? 0) + (c.bodyY ?? 0) - (c.breath ?? 0) * 2;
+        ctx.transform(1, 0, -tilt + (c.bodyX ?? 0) / delta, 1 + dy / delta, 0, 0);
+      }
+    } else ctx.rotate((state.angle * Math.PI) / 180);
     ctx.translate(-x, -y);
     ctx.drawImage(source, 0, 0, extent, extent);
+    if (!state.mannequin) drawSantaHat(ctx, state.frameId, extent);
     ctx.restore();
+    return this.record(canvas, identity);
+  }
+  record(canvas, identity) {
     canvas.avatarTextureRevision = (canvas.avatarTextureRevision ?? 0) + 1;
     this.source = identity;
+    this.output = canvas;
     return canvas;
   }
   clear() {
+    if (this.mesh) this.mesh.dispose();
+    this.meshCanvas = this.mesh = this.output = null;
     this.source = null;
+    this.grip = this.hat = null;
     this.canvas = null;
   }
 }

@@ -4,8 +4,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { prepareNativeHelper } from '../../apps/desktop/native-helper.mjs';
 
 const home = 'https://music.youtube.com/';
+const libraryPaths = new Map([
+  ['library_playlist', 'library/playlists'],
+  ['library_album', 'library/albums'],
+]);
+export const youtubeMusicCollections = Object.freeze(['playlist', 'album', ...libraryPaths.keys()]);
 const windowBinding = /^\d{1,14}:\d{1,10}:\d{16,20}:-?\d+(?:,-?\d+){0,20}$/;
 const navigationActions = new Set(['open', 'search', 'play']);
+const searchFallbackReceipts = new Set(['tab_control_unavailable', 'search_input_unavailable']);
 const browserLaunchGraceMs = 4_000;
 const actions = new Set([
   'open',
@@ -33,18 +39,21 @@ const receipts = new Set([
   'volume_set',
   'player_unavailable',
   'no_results',
+  'ambiguous_collection',
+  'collection_unavailable',
   'playback_unverified',
   'control_unavailable',
   'control_unverified',
+  ...searchFallbackReceipts,
 ]);
 
 export function validateYouTubeMusicCommand(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || !actions.has(input.action))
     throw new Error('Invalid YouTube Music command.');
-  const { action, query, value, delta } = input;
+  const { action, query, value, delta, collection } = input;
   const allowed =
     action === 'search' || action === 'play'
-      ? ['query']
+      ? ['query', 'collection']
       : action === 'volume'
         ? ['value', 'delta']
         : [];
@@ -58,7 +67,9 @@ export function validateYouTubeMusicCommand(input) {
       /[\x00-\x1f\x7f]/.test(query)
     )
       throw new Error('Enter a YouTube Music search query of up to 180 characters.');
-    return { action, query: query.trim() };
+    if (collection !== undefined && !youtubeMusicCollections.includes(collection))
+      throw new Error('Invalid YouTube Music collection.');
+    return { action, query: query.trim(), ...(collection && { collection }) };
   }
   if (action === 'volume') {
     if (delta === undefined && Number.isFinite(value) && value >= 0 && value <= 100)
@@ -176,6 +187,7 @@ export class YouTubeMusicService {
     signal.throwIfAborted();
     if (this.platform !== 'win32') return { ok: false, status: 'unsupported' };
     const { action, query } = command;
+    const library = libraryPaths.get(command.collection);
     const mayNavigate = navigationActions.has(action);
     let helper;
     try {
@@ -197,32 +209,50 @@ export class YouTubeMusicService {
         previous ? { ...command, binding: previous } : command,
         signal,
       );
-      if (previous && result.status === 'tab_not_found') {
+      // A reload can invalidate a tab's accessibility ID while its window stays open.
+      // Both statuses precede navigation. Never retry an input or playback attempt.
+      if (
+        previous &&
+        (result.status === 'tab_not_found' ||
+          (mayNavigate && result.status === 'tab_control_unavailable'))
+      ) {
         this.binding = undefined;
-        // A lost binding is reported before the helper changes a document.
         // Transport controls still belong to the tab where playback was established.
         if (action === 'status' || mayNavigate) result = await this.run(helper, command, signal);
       }
       // The browser can accept the previous launch before its tab is visible to UI Automation.
       let remaining = this.browserLaunchPendingUntil - performance.now();
-      while (mayNavigate && result.status === 'tab_not_found' && remaining > 0) {
+      const canOpenSearch = () => query && searchFallbackReceipts.has(result.status);
+      while (
+        mayNavigate &&
+        (result.status === 'tab_not_found' || canOpenSearch()) &&
+        remaining > 0
+      ) {
         await delay(Math.min(250, remaining), undefined, { signal });
         result = await this.run(helper, command, signal);
         remaining = this.browserLaunchPendingUntil - performance.now();
       }
-      if (mayNavigate && result.status === 'tab_not_found') {
+      if (mayNavigate && (result.status === 'tab_not_found' || canOpenSearch())) {
         signal.throwIfAborted();
+        const fallbackReason = canOpenSearch() ? result.status : undefined;
         try {
-          await this.openExternal(query ? searchUrl(query) : home);
+          // Personal titles never go to the public search endpoint.
+          const url = library ? new URL(library, home).href : query ? searchUrl(query) : home;
+          await this.openExternal(url);
         } catch {
           signal.throwIfAborted();
           return { ok: false, status: 'browser_open_failed' };
         }
         this.browserLaunchPendingUntil = performance.now() + browserLaunchGraceMs;
         signal.throwIfAborted();
-        if (action !== 'play')
-          return { ok: true, status: action === 'open' ? 'opened' : 'search_opened' };
+        if (action !== 'play' && !library)
+          return {
+            ok: true,
+            status: action === 'open' ? 'opened' : 'search_opened',
+            ...(fallbackReason && { fallbackReason }),
+          };
         result = await this.run(helper, { ...command, waitForSearch: true }, signal);
+        if (fallbackReason) result = { ...result, fallbackReason };
       }
       const { binding, ...details } = result;
       // Keep follow-up controls with the exact browser document that was verified.

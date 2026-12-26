@@ -41,9 +41,8 @@ if (!process.versions.electron) {
     child.once('exit', (code) => resolve(code ?? 1));
   });
 } else {
-  const { app, BrowserWindow, screen, globalShortcut, nativeImage, shell } = await import(
-    'electron'
-  );
+  const { app, BrowserWindow, screen, globalShortcut, nativeImage, shell } =
+    await import('electron');
   const { DesktopCatalog } = await import('../../apps/desktop/desktop-catalog.mjs');
   const { ComputerControl } = await import('../../apps/desktop/computer-control.mjs');
   const { ComputerAgent } = await import('../../apps/desktop/computer-agent.mjs');
@@ -54,9 +53,8 @@ if (!process.versions.electron) {
   const { captureActiveDisplay } = await import('../../apps/desktop/native-screenshot.mjs');
   const { ResolveAdapter } = await import('../../integrations/resolve/service.mjs');
   const { steamGameLauncher } = await import('../../apps/desktop/steam-game-launch.mjs');
-  const { observedBrowserAddress, youtubeWatchRequirement, youtubeWatchVerified } = await import(
-    '../../apps/desktop/browser-search-state.mjs'
-  );
+  const { observedBrowserAddress, youtubeWatchRequirement, youtubeWatchVerified } =
+    await import('../../apps/desktop/browser-search-state.mjs');
   const parent = path.join(root, '.runtime/overnight-desktop');
   mkdirSync(parent, { recursive: true });
   const folder = mkdtempSync(path.join(parent, 'run-'));

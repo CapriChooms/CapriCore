@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import {
   musicDetectorConfig,
   musicPython,
@@ -34,13 +35,14 @@ function fixture() {
   mkdirSync(path.dirname(configFile), { recursive: true });
   const save = () => writeFileSync(configFile, JSON.stringify(config));
   save();
-  const python = path.join(root, '.runtime/router-venv/Scripts/python.exe');
+  const python = runtimePython(root, 'router-venv');
   mkdirSync(path.dirname(python), { recursive: true });
   writeFileSync(python, 'fixture-never-executed');
   let downloads = 0,
     extractions = 0;
   return {
     root,
+    python,
     config,
     archive,
     configFile,
@@ -104,9 +106,7 @@ test('the music model accepts only four pinned fixed files with unique safe name
 test('a checked official archive is staged, checked again and cached without subsequent network or extraction', async () => {
   const f = fixture(),
     progress = [];
-  assert(
-    musicPython(f.root).endsWith('router-venv' + path.sep + 'Scripts' + path.sep + 'python.exe'),
-  );
+  assert.equal(musicPython(f.root), f.python);
   const first = await prepare(f, { progress: (value) => progress.push(value) });
   assert.equal(f.downloads(), 1);
   assert.equal(f.extractions(), 1);
@@ -129,6 +129,18 @@ test('a checked official archive is staged, checked again and cached without sub
     hash(readFileSync(path.join(first.folder, 'yamnet.onnx'))),
     f.config.files[0].sha256,
   );
+});
+test('POSIX music interpreter lookup follows the ASR fallback and router preference', () => {
+  const folder = mkdtempSync(path.join(parent, 'interpreters-'));
+  const asr = path.join(folder, '.runtime/asr-venv/bin/python');
+  const router = path.join(folder, '.runtime/router-venv/bin/python');
+  mkdirSync(path.dirname(asr), { recursive: true });
+  writeFileSync(asr, 'fixture');
+  assert.equal(musicPython(folder, 'linux'), asr);
+  mkdirSync(path.dirname(router), { recursive: true });
+  writeFileSync(router, 'fixture');
+  assert.equal(musicPython(folder, 'darwin'), router);
+  assert.equal(musicPython(folder, 'win32'), null);
 });
 
 test('an invalid extracted model never becomes an installed detector', async () => {

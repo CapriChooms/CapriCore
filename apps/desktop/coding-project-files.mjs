@@ -131,11 +131,26 @@ export async function scanProjectFiles({ workspace, root, resolve, signal, maxFi
   return { scanned, limited };
 }
 
+function watchStartTime() {
+  const precise = performance.timeOrigin + performance.now();
+  const wall = Date.now();
+  // The monotonic clock can drift from file timestamps after a system clock adjustment.
+  return Math.abs(precise - wall) < 1 ? precise : wall;
+}
+
 /** Watch saved files without retaining their contents, even during bursts of editor writes. */
 export class CodingProjectMonitor {
-  constructor({ resolve, onChange }) {
+  constructor({
+    resolve,
+    onChange,
+    now = watchStartTime,
+    ignoreReplays = process.platform === 'darwin',
+  }) {
     this.resolve = resolve;
     this.onChange = onChange;
+    this.now = now;
+    this.ignoreReplays = ignoreReplays;
+    this.startedAt = 0;
     this.pending = new Set();
     this.recent = new Map();
     this.revision = 0;
@@ -160,6 +175,7 @@ export class CodingProjectMonitor {
     this.pending.clear();
     this.recent.clear();
     if (!workspace) return;
+    this.startedAt = this.now();
     try {
       const watcher = watch(workspace, { recursive: true, persistent: false }, (_event, name) => {
         if (this.watcher !== watcher || typeof name !== 'string' || name.length > 2048) return;
@@ -202,6 +218,10 @@ export class CodingProjectMonitor {
             throw error;
           });
           if (stat && (!stat.isFile() || stat.nlink !== 1)) continue;
+          // macOS FSEvents can replay writes made just before the watch began.
+          // Keep fractional milliseconds so the first edit survives a fast save.
+          // Linux can timestamp real edits with a coarse clock behind the watch start.
+          if (this.ignoreReplays && stat && stat.ctimeMs <= this.startedAt) continue;
           if (!(await matching.ancestors(relative, !stat))) continue;
           if (this.watcher !== watcher) return;
           this.recent.delete(relative);

@@ -7,7 +7,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
-import { chromium, _electron as electron } from 'playwright-core';
+import { chromium } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/index.mjs';
 import {
   CAMERA_BACKGROUND_COLOR,
@@ -119,7 +120,7 @@ async function cameraBackgroundPng(settings) {
 }
 
 async function verifyPreview() {
-  const settings = await launchCapri();
+  let settings = await launchCapri();
   await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-calls', enabled: true }));
   const preview = settings.locator(previewSelector);
   const toggle = settings.locator('#call-camera-enabled');
@@ -149,12 +150,17 @@ async function verifyPreview() {
     await preview.scrollIntoViewIfNeeded();
     await expectBackground(settings, left, right, previewSelector);
   };
+  const applyBackground = async () => {
+    await settings.locator('#settings-apply').click();
+    await settings.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
+  };
   await expectPreviewBackground([11, 21, 29]);
   await color.fill('#267dba');
   await expectPreviewBackground([38, 125, 186]);
   await file.setInputFiles(await cameraBackgroundPng(settings));
   await remove.waitFor({ state: 'visible' });
   await expectPreviewBackground([48, 194, 89], [38, 125, 186]);
+  await applyBackground();
   await settings.locator('#call-system-enable').scrollIntoViewIfNeeded();
   await settings.waitForFunction(
     (selector) =>
@@ -185,11 +191,94 @@ async function verifyPreview() {
   await expectPreviewBackground([48, 194, 89], [38, 125, 186]);
   await remove.click();
   await expectPreviewBackground([38, 125, 186]);
+  await applyBackground();
   await reset.click();
   await expectPreviewBackground([11, 21, 29]);
+  await applyBackground();
   assert.equal(await color.inputValue(), CAMERA_BACKGROUND_COLOR);
   assert.equal(await toggle.isChecked(), false);
   console.log('PASS The camera-off preview renders the sprite and tracks background changes.');
+
+  const companion = app.windows().find((page) => page.url() === 'capri://desktop/index.html');
+  await settings.locator('#settings-window-close').evaluate((button) => button.click());
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find(
+      (view) => view.webContents.getURL() === 'capri://desktop/index.html',
+    );
+    window.showInactive();
+  });
+  await companion.evaluate(() => {
+    const portrait = document.getElementById('presence-toggle');
+    if (portrait.getAttribute('aria-pressed') !== 'true') portrait.click();
+  });
+  await companion.waitForFunction(
+    () =>
+      document.body.dataset.presence === 'portrait' &&
+      !document.getElementById('avatar-detach').disabled,
+  );
+  const avatarWindow = app.waitForEvent('window', { timeout: 15000 });
+  await companion.evaluate(() => document.getElementById('avatar-detach').click());
+  const detached = await avatarWindow;
+  await companion.waitForFunction(() => document.body.dataset.avatarDetach === 'detached');
+  await detached.waitForURL('capri://desktop/avatar-detach.html');
+  await detached.emulateMedia({ reducedMotion: 'reduce' });
+  await detached.waitForFunction(
+    () => typeof window.capriAvatarCamera?.publishFrame === 'function',
+  );
+  settings = await settingsView(app, 'calls');
+
+  const signature = (selector) => {
+    const canvas = document.querySelector(selector);
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let value = 0;
+    for (let i = 0; i < data.length; i += 4)
+      value = (Math.imul(31, value) + data[i] + 257 * data[i + 1] + 65537 * data[i + 2]) | 0;
+    return value;
+  };
+  await settings.locator(previewSelector).scrollIntoViewIfNeeded();
+  await expectBackground(settings, [11, 21, 29], [11, 21, 29], previewSelector);
+  const sample = () => settings.evaluate(signature, previewSelector);
+  const previous = await sample();
+  assert.equal(
+    await detached.evaluate(() =>
+      window.capriAvatarDetach.setFace({
+        expression: 'sad',
+        clip: null,
+        startedAt: 0,
+      }),
+    ),
+    true,
+  );
+  for (let i = 0; i < 25 && (await sample()) === previous; i++) await wait(100);
+  assert.notEqual(await sample(), previous, 'Camera ignores the detached avatar face');
+  const face = await sample();
+  assert.equal(
+    await detached.evaluate(() =>
+      Boolean(
+        window.capriAvatarDetach.setFace({
+          expression: 'happy',
+          clip: 'laugh',
+          startedAt: Date.now(),
+        }),
+      ),
+    ),
+    true,
+  );
+  for (let i = 0; i < 25 && (await sample()) === face; i++) await wait(100);
+  assert.notEqual(await sample(), face, 'Camera ignores the detached mood change');
+  const standing = await sample();
+  assert.ok(
+    await detached.evaluate(() =>
+      window.capriAvatarDetach.setFrame({
+        url: 'capri://desktop/sprites/pose-crouch.png',
+        anchor: { x: 0.5, y: 0.85 },
+      }),
+    ),
+  );
+  await detached.waitForSelector('#parked-avatar[data-pose-frame="pose-crouch"]');
+  for (let i = 0; i < 25 && (await sample()) === standing; i++) await wait(100);
+  assert.notEqual(await sample(), standing, 'Camera ignores the detached pose change');
+  console.log('PASS The preview follows the detached avatar’s pose and mood.');
 }
 
 async function verifyNativeCamera() {
@@ -287,19 +376,28 @@ async function verifyNativeCamera() {
   const file = settings.locator('#call-camera-image-file');
   const remove = settings.locator('#call-camera-image-remove');
   const reset = settings.locator('#call-camera-background-reset');
+  const applyBackground = async () => {
+    await settings.locator('#settings-apply').click();
+    await settings.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
+  };
   await expectBackground(viewer, [11, 21, 29]);
   await color.fill('#267dba');
+  await expectBackground(viewer, [11, 21, 29]);
+  await applyBackground();
   await expectBackground(viewer, [38, 125, 186]);
   const png = await cameraBackgroundPng(settings);
   await file.setInputFiles(png);
   await remove.waitFor({ state: 'visible' });
+  await applyBackground();
   await expectBackground(viewer, [48, 194, 89], [38, 125, 186]);
   await file.setInputFiles({ ...png, buffer: Buffer.from('broken png') });
   await settings.waitForFunction(() => !document.getElementById('settings-notice').hidden);
   await expectBackground(viewer, [48, 194, 89], [38, 125, 186]);
   await remove.click();
+  await applyBackground();
   await expectBackground(viewer, [38, 125, 186]);
   await reset.click();
+  await applyBackground();
   await expectBackground(viewer, [11, 21, 29]);
   assert.equal(await color.inputValue(), CAMERA_BACKGROUND_COLOR);
   console.log(
@@ -319,6 +417,7 @@ async function verifyNativeCamera() {
     mimeType: 'image/jpeg',
     buffer: Buffer.from(jpeg, 'base64'),
   });
+  await applyBackground();
   await expectBackground(viewer, [119, 68, 168]);
   await toggle.uncheck();
   await settings.waitForFunction(() => {

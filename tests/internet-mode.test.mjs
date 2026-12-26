@@ -58,7 +58,7 @@ function sourceHost() {
   return new Element(document);
 }
 
-test('Internet access starts off and changing the preference sends only a boolean to the host', async () => {
+test('Search priority starts off and can change without controlling the skill itself', async () => {
   const f = fixture();
   assert.equal(f.mode.enabled, false);
   assert.equal(f.button.attributes['aria-pressed'], 'false');
@@ -69,11 +69,13 @@ test('Internet access starts off and changing the preference sends only a boolea
   f.mode.setReady(true);
   assert.equal(await f.mode.setEnabled(true), true);
   assert.deepEqual(f.calls, [true]);
-  assert.equal(f.button.attributes['aria-label'], 'Internet mode: On');
+  assert.equal(f.button.attributes['aria-label'], 'Prioritize web search');
   assert.equal(f.button.attributes['aria-pressed'], 'true');
-  assert.match(f.button.title, /current request only/u);
+  assert.match(f.button.title, /model can look up information as needed/u);
   assert.match(f.button.title, /history, screenshots and files are not sent automatically/u);
   assert.equal(await f.mode.setEnabled(false), true);
+  assert.equal(f.button.attributes['aria-label'], 'Prioritize web search');
+  assert.deepEqual(f.button.attributes['aria-pressed'], 'false');
   assert.deepEqual(f.calls, [true, false]);
 });
 
@@ -160,7 +162,7 @@ test('only known current-turn search phases render fixed status text and never s
   assert.deepEqual(f.calls, [], 'Search status does not start requests from the renderer');
 });
 
-test('terminal events and conversation reset clear request status without enabling Internet access', () => {
+test('terminal events and conversation reset clear request status without changing search priority', () => {
   const f = fixture();
   for (const type of ['turn.completed', 'turn.failed', 'turn.cancelled']) {
     f.mode.begin(type);

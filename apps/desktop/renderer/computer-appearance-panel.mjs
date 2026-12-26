@@ -6,7 +6,7 @@ export class ComputerAppearancePanel {
     this.card.className = 'settings-card';
     this.card.innerHTML = `<h3>Control effects</h3>
       <label class="dimming-switch"><input id="computer-fx-enabled" type="checkbox"> Enable edge effects</label>
-      <label for="computer-fx-theme">Control style</label><select id="computer-fx-theme"><option value="capri">Capri</option><option value="blackwall">Blackwall</option></select>
+      <label for="computer-fx-theme">Control style</label><select id="computer-fx-theme"><option value="capri">CapriCore</option><option value="blackwall">Blackwall</option></select>
       <label for="computer-fx-intensity">Effect intensity <output id="computer-fx-intensity-value"></output></label><input id="computer-fx-intensity" type="range" min="0" max="100" step="1">
       <label class="dimming-switch"><input id="computer-fx-cursor" type="checkbox"> Capri cursor and trail</label>
       <label for="computer-fx-motion">Pointer movement duration <output id="computer-fx-motion-value"></output></label><input id="computer-fx-motion" type="range" min="0" max="1000" step="20">

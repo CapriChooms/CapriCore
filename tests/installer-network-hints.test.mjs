@@ -60,7 +60,7 @@ test(
           "$outer=[Exception]::new('Outer exception',$transport)",
           '$localized=@(foreach($id in $catalog.PSObject.Properties.Name){',
           "  $message=Get-CapriSetupError $catalog $id 'tls handshake eof'",
-          "  @{id=$id;hint=$message.Contains($catalog.$id.networkHelp);details=$message.Contains('tls handshake eof');tools=($catalog.$id.networkHelp -cmatch 'VPN' -and $catalog.$id.networkHelp -cmatch 'zapret')}",
+          "  @{id=$id;hint=$message.Contains($catalog.$id.networkHelp);details=$message.Contains('tls handshake eof');vpn=($catalog.$id.networkHelp -cmatch 'VPN')}",
           '})',
           "$voice=Get-CapriSetupError $catalog 'en' 'VOICE_PACK_PROFILE_MISSING'",
           "$disk=Get-CapriSetupError $catalog 'en' 'Disk full' 'CAPRI_DISK_SPACE'",
@@ -84,7 +84,8 @@ test(
       'Localized Windows transport exceptions keep their network classification',
     );
     assert.equal(report.localized.length, 51);
-    assert.ok(report.localized.every(({ hint, details, tools }) => hint && details && tools));
+    for (const { id, hint, details, vpn } of report.localized)
+      assert.ok(hint && details && vpn, 'Missing network advice or details for ' + id);
     assert.equal(report.voiceUnchanged, true);
     assert.equal(report.diskHint, false);
   },

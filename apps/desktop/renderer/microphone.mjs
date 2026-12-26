@@ -1,10 +1,14 @@
 /** Capture is user-initiated and stays in memory from AudioWorklet to private IPC. */
 import { MICROPHONE_GAIN } from './speech-settings.mjs';
+// Restart capture that silently stops delivering sound.
+import { CaptureWatchdog } from './capture-watchdog.mjs';
 
 // Five seconds of 100ms PCM absorbs short UI/disk stalls without dropping words.
 const MAX_QUEUED_PACKETS = 50;
 const LOOPBACK_GAIN = 0.4;
 const PLAYBACK_TAIL_SECONDS = 0.4;
+const MICROPHONE_DISCONNECTED =
+  'The microphone disconnected. Choose an available device in Menu → Microphone input.';
 export function microphoneConstraints(deviceId = '') {
   return {
     video: false,
@@ -29,6 +33,29 @@ export class MicrophoneClient {
       microphoneGain: MICROPHONE_GAIN.default,
     };
     this.playbackState = { speaking: false, text: '' };
+    this.watchdog = new CaptureWatchdog();
+  }
+  /** Checks for missing packets and handles the end of the system default track. */
+  watchCapture(run, disconnected = false) {
+    if (this.run !== run) return;
+    const listening = this.state.status === 'listening';
+    // An explicitly selected microphone must never switch to another input.
+    if (disconnected && (!listening || run.deviceId)) {
+      this.stop();
+      this.onError(MICROPHONE_DISCONNECTED);
+      return;
+    }
+    if (!listening) return;
+    const verdict = this.watchdog.check(disconnected);
+    if (verdict === 'ok') return;
+    this.stop(true, { keepModelWarm: verdict === 'restart' });
+    if (verdict === 'restart') void this.start();
+    else
+      this.onError(
+        disconnected
+          ? MICROPHONE_DISCONNECTED
+          : 'The microphone stopped delivering sound and could not be restarted. Enable the microphone to retry.',
+      );
   }
   settings(value) {
     this.state = { ...this.state, ...value };
@@ -50,7 +77,7 @@ export class MicrophoneClient {
       return this.api.stopMicrophone().catch((error) => this.onError(error.message));
     return this.start();
   }
-  async start() {
+  async start(ticket) {
     if (this.run || !this.state.available) return;
     const run = (this.run = { id: null, queue: [], sequence: 0, pumping: false });
     this.previewUtterance = -1;
@@ -63,30 +90,27 @@ export class MicrophoneClient {
       }
       await run.context.resume();
       if (this.run !== run) return;
-      const capture = await this.api.startMicrophone();
+      const capture = await this.api.startMicrophone(ticket);
       run.id = capture.sessionId;
       if (this.run !== run) {
-        this.api.stopMicrophone(run.id).catch(() => {});
+        if (run.id) this.api.stopMicrophone(run.id).catch(() => {});
+        return;
+      }
+      if (capture.failure) {
+        this.stop(false);
+        this.onError(capture.failure.message);
         return;
       }
       // Keep AEC, but avoid clipping or removing quiet syllables through the
       // browser's additional gain and denoising stages. Recognition uses PCM.
-      run.stream = await navigator.mediaDevices.getUserMedia(
-        microphoneConstraints(capture.deviceId),
-      );
+      run.deviceId = capture.deviceId;
+      run.stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(run.deviceId));
       if (this.run !== run) {
         for (const track of run.stream.getTracks()) track.stop();
         return;
       }
       for (const track of run.stream.getAudioTracks())
-        track.addEventListener('ended', () => {
-          if (this.run === run) {
-            this.stop();
-            this.onError(
-              'The microphone disconnected. Choose an available device in Menu → Microphone input.',
-            );
-          }
-        });
+        track.addEventListener('ended', () => this.watchCapture(run, true), { once: true });
       await run.context.audioWorklet.addModule(new URL('microphone-worklet.mjs', import.meta.url));
       if (this.run !== run) return;
       run.source = run.context.createMediaStreamSource(run.stream);
@@ -115,6 +139,8 @@ export class MicrophoneClient {
         status: 'listening',
         enabled: true,
       });
+      this.watchdog.arm();
+      run.watch = setInterval(() => this.watchCapture(run), 1000);
       this.playback({ ...this.playbackState, outputBusy: this.loopbackPlayback });
     } catch (error) {
       if (this.run !== run) return;
@@ -240,6 +266,7 @@ export class MicrophoneClient {
   }
   capturePacket(run, value) {
     if (this.run !== run) return;
+    this.watchdog.packet();
     this.onLevel(Math.min(1, value.rms * 10));
     const native = run.systemAudio?.packets;
     const system = native?.shift();
@@ -309,7 +336,9 @@ export class MicrophoneClient {
     const run = this.run;
     this.run = null;
     this.playbackTailUntil = null;
+    this.watchdog.disarm();
     if (run) {
+      clearInterval(run.watch);
       run.queue = [];
       this.stopSystemAudio(run, false);
       if (run.worklet) {
@@ -386,7 +415,10 @@ export class MicrophoneClient {
       return true;
     }
     if (event.type === 'microphone.wake') {
-      if (this.run?.id && event.sessionId === this.run.id) this.onWake(event, this.run.context);
+      // Follow-ups already show the listening state via microphone.settings.
+      // Only a new wake or manual activation should trigger the acknowledgement.
+      if (!event.followUp && this.run?.id && event.sessionId === this.run.id)
+        this.onWake(event, this.run.context);
       return true;
     }
     if (event.type === 'microphone.partial') {
@@ -403,6 +435,10 @@ export class MicrophoneClient {
     if (event.type === 'microphone.error') {
       this.stop(false);
       this.onError(event.message);
+      return true;
+    }
+    if (event.type === 'microphone.start-request') {
+      void this.start(event.ticket);
       return true;
     }
     if (event.type === 'microphone.stop-request') {

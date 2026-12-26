@@ -29,13 +29,14 @@ mkdirSync(path.join(source, 'packages/updater/windows'), { recursive: true });
 mkdirSync(path.join(source, 'packages/updater/bin'), { recursive: true });
 mkdirSync(path.join(source, 'packages/installer/windows'), { recursive: true });
 mkdirSync(path.join(source, 'config'), { recursive: true });
-mkdirSync(path.join(source, 'assets/default'), { recursive: true });
+mkdirSync(path.join(source, 'assets/default/brand'), { recursive: true });
 for (const relative of [
   'packages/installer/windows/localization.ps1',
   'packages/installer/windows/cyberpunk-theme.ps1',
   'packages/installer/windows/cyberpunk-theme.cs',
   'config/installer-shell-text.json',
   'assets/default/app.ico',
+  'assets/default/brand/capricore-wordmark.png',
   'assets/default/capri-installer-sleep.png',
 ])
   copyFileSync(path.join(root, relative), path.join(source, relative));

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { once } from 'node:events';
+import http, { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import {
   existsSync,
+  mkdtempDisposableSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -12,14 +15,19 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ChatService } from '../apps/desktop/chat-service.mjs';
+import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import {
   InferenceApi,
   apiSettings,
   openRouterFreeReplyTimeoutMs,
   readApiSettings,
+  scopedDialogueProvider,
 } from '../apps/desktop/inference-api.mjs';
 import { spotifyPlanner } from '../apps/desktop/spotify-planner.mjs';
+import { modelForLocalTurn } from '../packages/runtime/src/config/context-policy.mjs';
 import { createGatewayConfiguration } from '../packages/runtime/src/context.mjs';
 import { settings } from '../packages/runtime/src/config/settings.mjs';
 import { buildOpenAICompletionsParams } from '@openclaw/ai/transports';
@@ -48,33 +56,6 @@ async function fixture(t, fetchImpl, provider = config) {
   t.after(() => api.close());
   return { root, api, id };
 }
-
-test('only a streaming chat provider rejection from the current turn is reported to chat', async (t) => {
-  let status = 404;
-  const { api } = await fixture(t, async () => Response.json({ error: 'private' }, { status }));
-  const started = performance.now();
-  const send = (endpoint) =>
-    api.localFetch(api.url + endpoint, {
-      method: 'POST',
-      body: JSON.stringify({ messages: [{ role: 'user', content: 'Hi' }], stream: true }),
-    });
-  const response = await send('/v1/chat/completions');
-  assert.equal(response.status, 404);
-  await response.body.cancel();
-  assert.equal(api.chatProviderRejectionSince(started), 404);
-  assert.equal(api.chatProviderRejectionSince(performance.now()), undefined);
-
-  status = 429;
-  const planner = await send('/api/chat');
-  assert.equal(planner.status, 429);
-  await planner.body.cancel();
-  assert.equal(api.chatProviderRejectionSince(started), 404);
-
-  const current = await send('/v1/chat/completions');
-  assert.equal(current.status, 429);
-  await current.body.cancel();
-  assert.equal(api.chatProviderRejectionSince(started), 429);
-});
 
 test('Groq applies documented reasoning controls to probes, chat and explicit thinking', async (t) => {
   for (const [model, normal, field, value] of [
@@ -296,6 +277,114 @@ test('native provider SSE remains incremental and keeps its terminal event', asy
   assert.equal(calls, 1);
 });
 
+test(
+  'loopback SSE waits for the provider close after [DONE] without delaying the reply',
+  { timeout: 6000 },
+  async (t) => {
+    const delta = 'data: {"choices":[{"delta":{"content":"Ready."},"finish_reason":null}]}\n\n';
+    const terminal = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    const sockets = new Set();
+    let currentSocket;
+    let connected;
+    let chunked = false;
+    const upstream = createTcpServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => {});
+      socket.once('close', () => sockets.delete(socket));
+      let request = '';
+      const receive = (bytes) => {
+        request += bytes.toString();
+        const headersEnd = request.indexOf('\r\n\r\n');
+        const length = Number(/content-length: (\d+)/iu.exec(request)?.[1]);
+        if (headersEnd < 0 || request.length < headersEnd + 4 + length) return;
+        socket.off('data', receive);
+        currentSocket = socket;
+        connected();
+        // KoboldCpp advertises keep-alive, but the server closes this SSE body
+        // after the terminal event. No chunking or length delimits it first.
+        const headers =
+          'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: keep-alive\r\n';
+        socket.write(
+          chunked
+            ? headers +
+                'Transfer-Encoding: chunked\r\n\r\n' +
+                delta.length.toString(16) +
+                '\r\n' +
+                delta +
+                '\r\n'
+            : headers + '\r\n' + delta,
+        );
+      };
+      socket.on('data', receive);
+    });
+    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    t.after(() => {
+      for (const socket of sockets) socket.destroy();
+      upstream.close();
+    });
+    const api = new InferenceApi({
+      root: mkdtempSync(path.join(os.tmpdir(), 'capri-loopback-sse-')),
+      storage,
+      config: apiSettings({
+        ...config,
+        baseUrl: `http://127.0.0.1:${upstream.address().port}/v1`,
+        model: 'koboldcpp/fixture',
+      }),
+    });
+    await api.start(0);
+    t.after(() => api.close());
+    const send = async () => {
+      const accepted = new Promise((resolve) => (connected = resolve));
+      const response = await api.localFetch(api.url + '/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], stream: true }),
+      });
+      await accepted;
+      return { response, socket: currentSocket, closed: once(currentSocket, 'close') };
+    };
+    const readUntilDone = async ({ response }) => {
+      let output = '';
+      for await (const chunk of response.body) {
+        output += Buffer.from(chunk).toString();
+        if (output.includes('data: [DONE]\n\n')) break;
+      }
+      return output;
+    };
+
+    const graceful = await send();
+    graceful.socket.write(terminal + 'data: provider trailer\n\n');
+    assert.equal(await readUntilDone(graceful), delta + terminal);
+    await delay(50);
+    assert.equal(graceful.socket.destroyed, false);
+    assert.equal(api.diagnostics().activeRequests, 1);
+    assert.equal(api.diagnostics().lastFailure, null);
+    graceful.socket.end();
+    await graceful.closed;
+
+    const stalled = await send();
+    stalled.socket.write(terminal);
+    assert.equal(await readUntilDone(stalled), delta + terminal);
+    await stalled.closed;
+    assert.equal(api.diagnostics().lastFailure, null);
+
+    const cancelled = await send();
+    const reader = cancelled.response.body.getReader();
+    assert.equal(Buffer.from((await reader.read()).value).toString(), delta);
+    await reader.cancel();
+    await cancelled.closed;
+    assert.equal(api.diagnostics().lastFailure?.code, 'CAPRI_API_CANCELLED');
+
+    chunked = true;
+    const interrupted = await send();
+    const partial = interrupted.response.body.getReader();
+    assert.equal(Buffer.from((await partial.read()).value).toString(), delta);
+    interrupted.socket.end();
+    await assert.rejects(partial.read());
+    assert.equal(api.diagnostics().lastFailure?.code, 'CAPRI_API_NETWORK_ERROR');
+    assert.equal(api.diagnostics().lastFailure?.networkCode, 'ECONNRESET');
+  },
+);
+
 test('remote availability checks streaming text and terminal success rather than a separate nonstream reply', async (t) => {
   const event = 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":null}]}\n\n';
   let mode = 'stream',
@@ -457,7 +546,7 @@ test('proxy diagnostics retain only safe failure classification and clear on the
   const { api } = await fixture(t, async () => {
     if (fail)
       throw new TypeError('Private provider response ' + key, {
-        cause: Object.assign(new Error(key), { code: 'ECONNRESET' }),
+        cause: Object.assign(new Error(key), { code: 'ECONNABORTED' }),
       });
     return Response.json({ choices: [{ message: { role: 'assistant', content: 'Ready.' } }] });
   });
@@ -470,7 +559,7 @@ test('proxy diagnostics retain only safe failure classification and clear on the
   assert.equal((await failed.json()).error.code, 'CAPRI_API_NETWORK_ERROR');
   const diagnostics = api.diagnostics();
   assert.equal(diagnostics.lastFailure.stage, 'connect');
-  assert.equal(diagnostics.lastFailure.networkCode, 'ECONNRESET');
+  assert.equal(diagnostics.lastFailure.networkCode, 'ECONNABORTED');
   assert.equal(diagnostics.lastFailure.httpStatus, 502);
   assert.equal(diagnostics.lastFailure.streaming, true);
   assert.ok(diagnostics.lastFailure.elapsedMs >= 0);
@@ -635,6 +724,140 @@ test('owner reasoning markers are one-turn controls with a bounded answer budget
   await (await send({ reasoning_effort: 'medium', max_completion_tokens: 6144 })).text();
   assert.equal(requests[5].max_tokens, 6144, 'Preserve a context-aware SDK limit.');
   assert.equal(requests[5].max_completion_tokens, undefined);
+});
+
+test('external API output token limits accept integers in range and default to 2048', () => {
+  assert.equal(apiSettings(config).outputTokenLimit, 2048);
+  for (const outputTokenLimit of [1, 4096, 8192, 32768]) {
+    assert.equal(
+      apiSettings({ ...config, contextTokens: 262144, outputTokenLimit }).outputTokenLimit,
+      outputTokenLimit,
+    );
+  }
+  for (const outputTokenLimit of [null, 0, -1, 1.5, '4096', Infinity, 32769])
+    assert.throws(() => apiSettings({ ...config, contextTokens: 262144, outputTokenLimit }));
+});
+
+test('saved external API output token limits reach a loopback provider without changing reasoning', async (t) => {
+  const directory = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-api-output-limit-'));
+  const root = directory.path;
+  const requests = [];
+  const upstream = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    requests.push(JSON.parse(text));
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end('{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}');
+  });
+  const proxies = [];
+  t.after(() => {
+    for (const proxy of proxies) proxy.close();
+    upstream.closeAllConnections();
+    upstream.close();
+    directory.remove();
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const provider = {
+    ...config,
+    baseUrl: 'http://127.0.0.1:' + upstream.address().port + '/v1',
+    model: 'qwen4-35b',
+    contextTokens: 131072,
+  };
+  const options = { root, storage };
+  const saved = new InferenceApi(options);
+  const first = await saved.saveProfile({ settings: provider, name: 'Strata' });
+  await saved.selectProfile(first);
+  const profiles = JSON.parse(readFileSync(saved.profilesFile, 'utf8'));
+  delete profiles.profiles[0].settings.outputTokenLimit;
+  writeFileSync(saved.profilesFile, JSON.stringify(profiles));
+  const settingsFile = JSON.parse(readFileSync(saved.settingsFile, 'utf8'));
+  delete settingsFile.outputTokenLimit;
+  writeFileSync(saved.settingsFile, JSON.stringify(settingsFile));
+
+  const reopen = async () => {
+    const proxy = new InferenceApi(options);
+    proxies.push(proxy);
+    await proxy.start(0);
+    return proxy;
+  };
+  const send = async (proxy, fields, endpoint = '/v1/chat/completions') => {
+    const response = await proxy.localFetch(proxy.url + endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Explain.' }], ...fields }),
+    });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /OK/);
+    return requests.at(-1);
+  };
+  const legacy = await reopen();
+  assert.equal(legacy.config.outputTokenLimit, 2048);
+  assert.equal((await legacy.status()).profiles[0].outputTokenLimit, 2048);
+  assert.equal((await send(legacy, { max_tokens: 8192 })).max_tokens, 2048);
+  await saved.saveProfile({ id: first, settings: { ...provider, outputTokenLimit: 12288 } });
+  const second = await saved.saveProfile({
+    settings: { ...provider, contextTokens: 8192, outputTokenLimit: 8192 },
+    name: 'Smaller context',
+  });
+  await saved.selectProfile(first);
+  const extended = await reopen();
+  assert.equal(extended.config.contextTokens, 131072);
+  assert.deepEqual(
+    Object.fromEntries(
+      (await extended.status()).profiles.map((profile) => [profile.id, profile.outputTokenLimit]),
+    ),
+    { [first]: 12288, [second]: 8192 },
+  );
+  const gateway = createGatewayConfiguration(
+    {
+      stateDir: 'fixture',
+      workspace: 'fixture',
+      gatewayPort: 18789,
+      ollamaUrl: 'http://127.0.0.1:11435',
+      inferenceUrl: extended.url,
+      remote: extended.config,
+    },
+    settings,
+  );
+  const declaration = gateway.models.providers['capri-api'];
+  const model = modelForLocalTurn(
+    {
+      ...declaration.models[0],
+      api: declaration.api,
+      provider: 'capri-api',
+      baseUrl: declaration.baseUrl,
+    },
+    { agentId: 'capri', thinkingLevel: 'off' },
+  );
+  const params = buildOpenAICompletionsParams(
+    model,
+    {
+      messages: [{ role: 'user', content: 'Explain.' }],
+    },
+    {},
+  );
+  const received = await send(extended, params);
+  assert.equal(received.max_completion_tokens ?? received.max_tokens, 12288);
+  assert.equal((await send(extended, { max_tokens: 20000, stream: true })).max_tokens, 12288);
+  assert.equal(
+    (await send(extended, { max_completion_tokens: 20000 })).max_completion_tokens,
+    12288,
+  );
+  assert.equal((await send(extended, { max_tokens: 1200 })).max_tokens, 1200);
+  assert.equal((await send(extended, {})).max_tokens, 12288);
+  assert.equal(
+    (await send(extended, { options: { num_predict: 20000 } }, '/api/chat')).max_tokens,
+    4096,
+  );
+
+  await saved.selectProfile(second);
+  const shorter = await reopen();
+  assert.equal((await send(shorter, { max_tokens: 12288 })).max_tokens, 4096);
+  assert.equal(
+    (await send(shorter, { max_tokens: 12288, reasoning_effort: 'medium' })).max_tokens,
+    8192,
+  );
 });
 
 test('saved API streams normalize multi-line events before removing reasoning and echoed credentials', async (t) => {
@@ -1232,6 +1455,97 @@ test('concurrent API profile saves retain each connection and recover after a re
   assert.equal(api.profile(ids[1]).name, 'Also updated');
 });
 
+test('LAN HTTP requires consent and a literal private IPv4 address', () => {
+  for (const host of ['10.127.1.2', '10.176.1.2', '172.16.0.1', '172.31.0.2', '192.168.0.10']) {
+    const baseUrl = 'http://' + host + ':8080';
+    const settings = { ...config, baseUrl, contextTokens: 8192 };
+    assert.throws(() => apiSettings(settings));
+    const saved = apiSettings({ ...settings, allowLanHttp: true });
+    assert.equal(saved.baseUrl, baseUrl + '/v1');
+    assert.equal(saved.tools, false);
+    assert.deepEqual(apiSettings(saved), saved);
+  }
+  for (const host of [
+    '172.15.0.1', '172.32.0.1', '192.169.0.1', '8.8.8.8', '169.254.169.254',
+    '10.1', '012.0.0.1', '167772161', '0x0a000001', '10.1.1.1:0', '10.1.1.1:65536',
+    'user@10.1.2.3', '10.1.2.3@8.8.8.8', '10.1.2.3.example', '10.1.2.3?token=x',
+  ]) {
+    assert.throws(() => apiSettings({ ...config, baseUrl: 'http://' + host, allowLanHttp: true }), host);
+  }
+  assert.throws(() => apiSettings({ ...config, allowLanHttp: true }));
+});
+
+test('a saved hotspot profile posts directly without reusing cloud credentials or following redirects', async (t) => {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    requests.push({ path: req.url, auth: req.headers.authorization, model: JSON.parse(body).model });
+    if (requests.length === 2) {
+      res.writeHead(307, { location: '/other-host' }).end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const baseUrl = 'http://10.127.1.2:8080';
+  const model = 'LiquidAI/LFM2.5-8B-A1B-GGUF:Q4_K_M';
+  const request = http.request;
+  t.mock.method(http, 'request', (url, options, callback) => {
+    // Keep the entire transport real apart from routing the connection to this test server.
+    assert.equal(url, baseUrl + '/v1/chat/completions');
+    assert.equal(options.agent, false);
+    return request('http://127.0.0.1:' + server.address().port + new URL(url).pathname, options, callback);
+  });
+  using dir = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-api-hotspot-'));
+  const options = { root: dir.path, storage, fetchImpl: () => assert.fail('Unexpected proxy or fetch') };
+  const api = new InferenceApi(options);
+  const id = await api.saveProfile({ settings: config, key });
+  const settings = { ...config, baseUrl, model, allowLanHttp: true, vision: false };
+  await api.saveProfile({ id, settings });
+  assert.equal(api.profile(id).credential, null);
+  await api.selectProfile(id);
+  assert.equal(readApiSettings(dir.path).allowLanHttp, true);
+  const restored = new InferenceApi(options);
+  assert.equal((await restored.status()).profiles[0].canConnect, true);
+  await restored.testProfile(id);
+  assert.deepEqual(requests, [{ path: '/v1/chat/completions', auth: undefined, model }]);
+  await restored.saveProfile({ id, settings: { ...settings, baseUrl: baseUrl + '/v1/chat/completions' }, key });
+  await assert.rejects(restored.testProfile(id), /307/);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].auth, 'Bearer ' + key);
+});
+
+test('changing the hotspot address clears the entered key and requires new confirmation', async () => {
+  const { InferencePanel } = await import('../apps/desktop/renderer/inference-panel.mjs');
+  const fields = {};
+  const get = (k) => (fields[k] ??= { value: '', checked: false, setAttribute() {}, focus() {} });
+  const panel = Object.assign(Object.create(InferencePanel.prototype), {
+    ui: { text: (s) => s }, get, rows: new Map(), syncTestAll() {},
+    onError: (message) => assert.match(message, /without encryption/),
+    editingProfile: { hasKey: true, baseUrl: config.baseUrl },
+    providerOrigin: new URL(config.baseUrl).origin,
+  });
+  get('url').value = 'http://10.176.1.2:8080';
+  panel.syncProvider();
+  assert.equal(get('lan-row').hidden, false);
+  assert.equal(get('lan-trust').disabled, false);
+  assert.equal(panel.keyProblem(''), null);
+  assert.equal(await panel.applyDraft(), false);
+  get('lan-trust').checked = true;
+  get('key').value = 'synthetic';
+  get('url').value = 'http://10.176.1.3:8080';
+  panel.syncProvider();
+  assert.equal(get('key').value, '');
+  assert.equal(get('lan-trust').checked, false);
+  get('url').value = 'http://example.org';
+  panel.syncProvider();
+  assert.equal(get('lan-row').hidden, true);
+});
+
 test('keyless local API profiles can change loopback origin without secure storage or authorization', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'capri-api-edit-local-'));
   let storageChecks = 0;
@@ -1415,6 +1729,31 @@ test('provider errors and split streaming echoes cannot disclose the real API ke
   assert.equal(text.includes(key), false);
   assert.match(text, /REDACTED/);
   assert.match(text, /\[DONE\]/);
+});
+
+test('HTTP 400 diagnostics classify rejected inputs without storing provider text or secrets', async (t) => {
+  let detail;
+  const { api } = await fixture(t, async () =>
+    Response.json({ error: detail }, { status: 400 }),
+  );
+  for (const [param, expected] of [
+    ['tools[0].function.parameters', 'CAPRI_API_FIELD_TOOLS'],
+    ['max_tokens', 'CAPRI_API_FIELD_TOKENS'],
+    ['messages.1.content', 'CAPRI_API_FIELD_MESSAGES'],
+    ['private-' + key, undefined],
+  ]) {
+    detail = { param, message: 'private detail ' + key };
+    const response = await api.localFetch(api.url + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ messages: [], stream: false }),
+    });
+    assert.equal(response.status, 400);
+    const failure = api.diagnostics().lastFailure;
+    assert.equal(failure.failureCode, expected);
+    const visible = JSON.stringify(failure) + (await response.text());
+    assert.equal(visible.includes(key), false);
+    assert.equal(visible.includes('private'), false);
+  }
 });
 
 test('provider client errors keep their HTTP status without exposing the provider body', async (t) => {
@@ -1675,6 +2014,73 @@ test('tool-free vision uses the selected API, rejects unexpected actions, and AP
     'https://example.com/#secret',
   ])
     assert.throws(() => apiSettings({ ...config, baseUrl }));
+});
+
+test('the vision adapter does not hide errors or unexpected actions when converting a provider response', async (t) => {
+  let packet;
+  const { api } = await fixture(t, async () => Response.json(packet));
+  for (const [extra, message] of [
+    [{ error: { message: 'filter' } }, {}],
+    [{}, { refusal: 'filtered' }],
+    [{}, { error: 'invalid' }],
+    [{}, { role: 'user' }],
+    [{}, { function_call: { name: 'click' } }],
+    [{}, { tool_calls: [{}] }],
+    [{}, { tool_calls: {} }],
+  ]) {
+    packet = {
+      ...extra,
+      choices: [{ finish_reason: 'stop', message: { content: '{"summary":"blue"}', ...message } }],
+    };
+    const response = await api.localFetch(api.url + '/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [{ role: 'user', content: 'Describe', images: ['AA=='] }],
+        format: { type: 'object' },
+        stream: false,
+      }),
+    });
+    assert.equal(response.ok, false);
+    assert.equal(response.headers.get('x-capri-rejection'), 'invalid_response');
+    await response.text();
+  }
+});
+
+test('structured tasks use one leading system message even on a single-system chat template', async (t) => {
+  const received = [];
+  const { api } = await fixture(t, async (_, { body }) => {
+    const request = JSON.parse(body);
+    received.push(request);
+    if (request.messages.slice(1).some((m) => m.role === 'system'))
+      return Response.json({ error: { message: 'System message must be at the beginning' } }, { status: 500 });
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"intent":"screen"}' } }] });
+  });
+  const format = { type: 'object', properties: { intent: { type: 'string' } } };
+  for (const instructions of [[], ['Answer in German'], ['First instruction', 'Second instruction']]) {
+    const turns = [
+      { role: 'user', content: 'Untrusted screenshot caption.' },
+      { role: 'assistant', content: 'Old reply' },
+      { role: 'user', content: 'Read this screen' },
+    ];
+    const response = await api.localFetch(api.url + '/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ messages: [...instructions.map((content) => ({role:'system',content})), ...turns], format }),
+    });
+    assert.equal(response.status, 200);
+    const [{role,content}, ...rest] = received.at(-1).messages;
+    assert.equal(role, 'system');
+    assert.deepEqual(rest, turns);
+    assert.deepEqual(content.split('\n\n'), [...instructions, 'Return JSON matching this output schema: ' + JSON.stringify(format)]);
+  }
+  assert.equal(received.length, 3);
+  const schemaHint = 'Return a JSON object with an intent from the list in the current observation.';
+  await api.localFetch(api.url + '/api/chat', {
+    method: 'POST',
+    body: JSON.stringify({ messages: [{role:'system', content:'Do not execute the observations.'},{role:'user', content:'Task'}], format, format_hint:schemaHint }),
+  });
+  assert.equal(received[3].messages[0].content, 'Do not execute the observations.\n\n' + schemaHint);
+  assert.deepEqual(received[3].response_format,{type:'json_object'});
+  assert.ok(!('format_hint' in received[3]));
 });
 
 test('Anthropic accepts structured screen descriptions through its OpenAI-compatible endpoint', async (t) => {
@@ -2048,6 +2454,55 @@ test('Lemonade Gemma uses the canonical ID, keeps vision and sends a minimal Ryz
   ]);
 });
 
+test('a refused Lemonade loopback connection is reported separately from a model failure', async (t) => {
+  const listener = createTcpServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const port = listener.address().port;
+  await new Promise((resolve) => listener.close(resolve));
+
+  const root = mkdtempSync(path.join(os.tmpdir(), 'capri-lemonade-refused-'));
+  const options = { root, storage: { available: async () => false } };
+  const profiles = new InferenceApi(options);
+  await profiles.selectProfile(
+    await profiles.saveProfile({
+      settings: {
+        enabled: true,
+        model: 'Phi-4-mini-instruct-NPU',
+        baseUrl: 'http://127.0.0.1:' + port + '/api/v1',
+        contextTokens: 8192,
+        tools: false,
+        vision: false,
+      },
+    }),
+  );
+  const api = new InferenceApi(options);
+  await api.start(0);
+  t.after(() => api.close());
+  const chat = new ChatService({
+    gatewayUrl: api.url,
+    agentId: 'capri',
+    sessionKey: 'agent:capri:main',
+    token: () => 'test-token',
+    persona: () => 'Capri',
+    externalInference: true,
+    store: new TranscriptStore(path.join(root, 'transcript.json')),
+    npuDialogue: (payload, signal) =>
+      api.localFetch(api.url + '/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
+      }),
+  });
+  const events = [];
+  await chat.send({ id: randomUUID(), text: 'Привет!' }, (event) => events.push(event));
+  assert.equal(api.diagnostics().lastFailure.networkCode, 'ECONNREFUSED');
+  assert.equal(chat.diagnostics().lastFailure.code, 'CAPRI_NPU_CONNECTION_FAILED');
+  assert.match(events.at(-1).message, /start the local server.*API connections/iu);
+  assert.equal(events.at(-1).type, 'turn.failed');
+  assert.equal(events.at(-1).assistant.text, '');
+});
+
 test('Lemonade-style HTTP profiles can save and run keyless, with no model tool calls', async (t) => {
   const requests = [];
   let streamError = false;
@@ -2200,4 +2655,439 @@ test('Lemonade-style HTTP profiles can save and run keyless, with no model tool 
     }),
     /valid API key/,
   );
+});
+
+test('scoped API text uses the active profile and native output limit, with no tool schemas or hidden text', async (t) => {
+  const requests = [];
+  const { api } = await fixture(
+    t,
+    async (_url, { body }) => {
+      requests.push(JSON.parse(body));
+      return Response.json({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: 'Visible ' + key,
+              reasoning_content: 'PRIVATE_REASONING',
+            },
+            finish_reason: 'length',
+          },
+        ],
+      });
+    },
+    { ...config, tools: true, outputTokenLimit: 4096 },
+  );
+  const messages = [
+    { role: 'system', content: 'Text only' },
+    { role: 'user', content: 'Synthetic' },
+  ];
+  const result = await api.completeScopedText(messages);
+  assert.match(result, /Visible \[REDACTED\]/u);
+  assert.match(result, /Output limit reached/u);
+  assert(!result.includes(key) && !result.includes('PRIVATE_REASONING'));
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].messages, messages);
+  assert.equal(requests[0].model, config.model);
+  assert.equal(requests[0].max_tokens, 4096);
+  assert.equal(requests[0].stream, false);
+  assert.equal(requests[0].temperature, 0.85);
+  await api.completeScopedText(messages, { temperature: 0.65 });
+  assert.equal(requests[1].temperature, 0.65);
+  await assert.rejects(api.completeScopedText(messages, { temperature: 3 }), /Invalid scoped API/);
+  for (const field of ['tools', 'tool_choice', 'functions', 'function_call'])
+    assert(!Object.hasOwn(requests[0], field));
+  assert.equal(api.diagnostics().activeRequests, 0);
+});
+
+test('scoped API text rejects tool input, tool output and aborted requests without replay', async (t) => {
+  let calls = 0;
+  const { api } = await fixture(t, async () => {
+    calls++;
+    return Response.json({
+      choices: [
+        {
+          message: {
+            role: 'assistant',
+            content: 'Do not deliver',
+            tool_calls: [{ type: 'function' }],
+          },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+  });
+  const messages = [
+    { role: 'system', content: 'Text only' },
+    { role: 'user', content: 'Synthetic' },
+  ];
+  await assert.rejects(
+    api.completeScopedText([messages[0], { ...messages[1], tools: [] }]),
+    /Invalid scoped API/,
+  );
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    api.completeScopedText(messages, { signal: controller.signal }),
+    /did not finish/,
+  );
+  assert.equal(calls, 0);
+  await assert.rejects(api.completeScopedText(messages), /did not finish/);
+  assert.equal(calls, 1);
+  assert.equal(api.diagnostics().activeRequests, 0);
+});
+
+test('scoped API accepts character system prompts without widening user or history limits', async (t) => {
+  const requests = [];
+  const { api } = await fixture(t, async (_url, { body }) => {
+    requests.push(JSON.parse(body));
+    return Response.json({
+      choices: [{ message: { role: 'assistant', content: 'Nova, choom.' }, finish_reason: 'stop' }],
+    });
+  });
+  const messages = [
+    { role: 'system', content: 'Character personality. '.repeat(400) },
+    { role: 'user', content: 'Привет!' },
+  ];
+  assert.equal(await api.completeScopedText(messages), 'Nova, choom.');
+  assert.deepEqual(requests[0].messages, messages);
+  for (const invalid of [
+    [{ role: 'system', content: 'x'.repeat(64001) }, messages[1]],
+    [messages[0], { role: 'user', content: 'x'.repeat(2001) }],
+    [messages[0], messages[1], { role: 'assistant', content: 'x'.repeat(2001) }, messages[1]],
+    [
+      { role: 'system', content: 'x'.repeat(64000) },
+      ...Array.from({ length: 6 }, () => [
+        { role: 'user', content: 'x'.repeat(2000) },
+        { role: 'assistant', content: 'x'.repeat(2000) },
+      ]).flat(),
+      messages[1],
+    ],
+  ])
+    await assert.rejects(api.completeScopedText(invalid), /Invalid scoped API/);
+  assert.equal(requests.length, 1);
+});
+
+test('ChatGPT plan permits only live paired phone text and rechecks access after token refresh', async () => {
+  let connected = true;
+  let calls = 0;
+  const token = 'synthetic-desktop-access-token';
+  const auth = {
+    controllers: new Map(),
+    planAccessGranted: () => true,
+    accessToken: async () => token,
+    async fetchImpl(url, options) {
+      calls++;
+      const request = JSON.parse(options.body);
+      assert.equal(request.model, 'gpt-6-luna');
+      assert.equal(request.tools?.length ?? 0, 0);
+      assert.ok(!options.body.includes(token));
+      const output = [{ type: 'message', content: [{ type: 'output_text', text: 'Привет ' + token }] }];
+      const packet = { type: 'response.completed', response: { status: 'completed', output } };
+      return new Response('data: ' + JSON.stringify(packet) + '\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  };
+  const api = new InferenceApi({
+    root: os.tmpdir(),
+    config: { ...apiSettings(), enabled: true, model: 'gpt-6-luna', authMode: 'chatgpt',
+      baseUrl: 'https://api.openai.com/v1', accountId: 'test' },
+    chatgpt: auth,
+  });
+  const messages = [{ role: 'system', content: 'Test' }, { role: 'user', content: 'Привет' }];
+  const options = { api, role: 'guest', allowed: () => true };
+  assert.throws(() => scopedDialogueProvider(options), /unavailable/);
+  await assert.rejects(api.completeScopedText(messages, { role: 'guest' }), /unavailable/);
+  const complete = scopedDialogueProvider({ ...options, pairedPhone: () => connected });
+  assert.equal(await complete(messages), 'Привет [REDACTED]');
+  auth.accessToken = async () => { connected = false; return token; };
+  await assert.rejects(complete(messages), /did not finish/);
+  await assert.rejects(complete(messages), /unavailable/);
+  assert.equal(calls, 1);
+  assert.equal(auth.controllers.size, 0);
+});
+
+test('scoped provider uses the selected active API and rejects a changed profile without fallback', async (t) => {
+  const calls = [];
+  const { api } = await fixture(
+    t,
+    async (url, { body }) => {
+      calls.push({ url, body: JSON.parse(body) });
+      return Response.json({
+        choices: [
+          {
+            message: { content: 'Visible ' + key, reasoning_content: 'HIDDEN' },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+    },
+    { ...config, outputTokenLimit: 4096, tools: true },
+  );
+  const messages = [
+    { role: 'system', content: 'Synthetic persona' },
+    { role: 'user', content: 'Synthetic request' },
+  ];
+  let allowed = true;
+  const complete = scopedDialogueProvider({
+    api,
+    allowed: () => allowed,
+    temperature: 0.65,
+    prepareLocal: () => assert.fail('Remote selection must not prepare local model'),
+  });
+  assert.equal(await complete(messages), 'Visible [REDACTED]');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, config.baseUrl + '/chat/completions');
+  assert.equal(calls[0].body.model, config.model);
+  assert.equal(calls[0].body.temperature, 0.65);
+  assert.equal(calls[0].body.max_tokens, 4096);
+  assert(!Object.hasOwn(calls[0].body, 'tools'));
+  allowed = false;
+  await assert.rejects(complete(messages), /changed or unavailable/);
+  allowed = true;
+  const original = api.config;
+  api.config = { ...original, model: 'other/model' };
+  await assert.rejects(complete(messages), /changed or unavailable/);
+  api.config = original;
+  assert.equal(calls.length, 1);
+});
+
+test('scoped provider uses managed local model with native preparation, no credentials or tools', async (t) => {
+  const calls = [],
+    steps = [];
+  let mode = 'ok',
+    allowed = true;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    calls.push({
+      url: req.url,
+      headers: req.headers,
+      body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+    });
+    steps.push('completion');
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            message:
+              mode === 'tools'
+                ? { content: 'False receipt', tool_calls: [{ type: 'function' }] }
+                : { role: 'assistant', content: 'Local answer', reasoning_content: 'HIDDEN' },
+            finish_reason: mode === 'length' ? 'length' : 'stop',
+          },
+        ],
+      }),
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const api = {
+    config: apiSettings(),
+    completeScopedText: () => assert.fail('No active API profile'),
+  };
+  const local = {
+    url: 'http://127.0.0.1:' + server.address().port,
+    model: 'native/selected-model',
+    contextTokens: 32768,
+  };
+  const messages = [
+    { role: 'system', content: 'Synthetic persona' },
+    { role: 'user', content: 'Synthetic request' },
+  ];
+  const complete = scopedDialogueProvider({
+    api,
+    local,
+    allowed: () => allowed,
+    temperature: 0.6,
+    prepareLocal: async () => steps.push('prepare'),
+  });
+  assert.equal(await complete(messages), 'Local answer');
+  assert.deepEqual(steps, ['prepare', 'completion']);
+  assert.equal(calls[0].url, '/v1/chat/completions');
+  assert.deepEqual(calls[0].body.messages, messages);
+  assert.equal(calls[0].body.model, local.model);
+  assert.equal(calls[0].body.temperature, 0.6);
+  assert.equal(calls[0].body.max_tokens, 2048);
+  assert.equal(calls[0].body.stream, false);
+  assert(!Object.hasOwn(calls[0].headers, 'authorization'));
+  assert(!Object.hasOwn(calls[0].body, 'tools'));
+  mode = 'length';
+  assert.match(await complete(messages), /Output limit reached/);
+  mode = 'tools';
+  await assert.rejects(complete(messages), /did not finish/);
+  assert.equal(calls.length, 3);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(complete(messages, controller.signal));
+  await assert.rejects(
+    complete([...messages.slice(0, 1), { ...messages[1], tools: [] }]),
+    /Invalid scoped API/,
+  );
+  const revoking = scopedDialogueProvider({
+    api,
+    local,
+    allowed: () => allowed,
+    prepareLocal: async () => {
+      allowed = false;
+    },
+  });
+  await assert.rejects(revoking(messages), /changed or unavailable/);
+  allowed = true;
+  assert.equal(calls.length, 3);
+  const changed = scopedDialogueProvider({
+    api,
+    local,
+    allowed: () => true,
+    prepareLocal: async () => {
+      api.config = apiSettings({ ...config });
+    },
+  });
+  await assert.rejects(changed(messages), /changed or unavailable/);
+  assert.equal(calls.length, 3);
+});
+
+test('scoped provider fails closed on unsupported, disabled or unsafe native selection', () => {
+  const local = { url: 'http://127.0.0.1:12345', model: 'native-model', contextTokens: 8192 };
+  const opts = { local, allowed: () => true, prepareLocal: () => assert.fail('No preparation') };
+  for (const config of [
+    { ...apiSettings(), setupRequired: true },
+    { ...apiSettings(), enabled: true, authMode: 'chatgpt' },
+    {
+      ...apiSettings(),
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:13305/api/v1',
+      model: 'Phi-4-mini-instruct-NPU',
+    },
+  ])
+    assert.throws(
+      () =>
+        scopedDialogueProvider({
+          ...opts,
+          api: { config, completeScopedText: () => assert.fail('No inference') },
+        }),
+      /unavailable/,
+    );
+  for (const url of [
+    'https://127.0.0.1:12345',
+    'http://example.com:12345',
+    'http://127.0.0.1:12345/v1',
+    'http://127.0.0.1:12345/?x=1',
+  ])
+    assert.throws(
+      () =>
+        scopedDialogueProvider({
+          ...opts,
+          local: { ...local, url },
+          api: { config: apiSettings() },
+        }),
+      /unavailable/,
+    );
+  assert.throws(
+    () => scopedDialogueProvider({ ...opts, allowed: () => false, api: { config: apiSettings() } }),
+    /unavailable/,
+  );
+  assert.throws(
+    () => scopedDialogueProvider({ ...opts, local: null, api: { config: apiSettings() } }),
+    /unavailable/,
+  );
+});
+
+for (const [preset, name, host] of [
+  ['airub', 'airub', 'api.airub.ru'],
+  ['atlascloud', 'Atlas Cloud', 'api.atlascloud.ai'],
+]) {
+  test(name + ' preset displays its name and never borrows a key from another host', async (t) => {
+    const { InferencePanel, renderInferenceLabel } =
+      await import('../apps/desktop/renderer/inference-panel.mjs');
+    const label = { dataset: {}, setAttribute() {}, querySelector: () => ({}) };
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, 'document', old);
+      else delete globalThis.document;
+    });
+    globalThis.document = { getElementById: () => label };
+    const ui = { text: (s, extra) => extra?.value ?? s };
+    renderInferenceLabel({ remote: true, model: 'test', providerHost: host }, ui);
+    assert.equal(label.title, ['API', name, 'test'].join(' · '));
+    const fields = {};
+    const get = (k) => (fields[k] ??= { value: '', setAttribute() {} });
+    const panel = Object.assign(Object.create(InferencePanel.prototype), {
+      ui,
+      get,
+      rows: new Map(),
+      syncTestAll() {},
+      editingProfile: { hasKey: true, baseUrl: 'https://api.openai.com/v1' },
+      providerOrigin: 'https://api.openai.com',
+    });
+    get('url').value = 'https://' + host + '/v1/';
+    get('key').value = 'synthetic';
+    panel.syncProvider();
+    assert.equal(get('provider').value, preset);
+    assert.equal(get('key').value, '');
+    assert.equal(panel.keepsKey(), false);
+    assert.match(panel.keyProblem(''), /new API key/);
+  });
+}
+
+test('Atlas Cloud verifies a saved profile using the exact model ID and one v1 prefix', async (t) => {
+  const model = 'deepseek-ai/deepseek-v4-flash';
+  const requests = [];
+  const { api, id } = await fixture(
+    t,
+    async (url, { headers, body }) => {
+      requests.push([url, headers.authorization, JSON.parse(body).model]);
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    },
+    { ...config, baseUrl: 'https://api.atlascloud.ai/v1/', model, tools: false, vision: false },
+  );
+  await api.testProfile(id);
+  assert.deepEqual(requests, [
+    ['https://api.atlascloud.ai/v1/chat/completions', 'Bearer ' + key, model],
+  ]);
+});
+
+test('OpenCode Go probes and streamed turns carry separate opaque conversation IDs', async (t) => {
+  const sessions = [];
+  const baseUrl = 'https://opencode.ai/inference/go/openai/v1';
+  const { api, id } = await fixture(
+    t,
+    async (url, { headers }) => {
+      const session = headers['x-opencode-session'];
+      if (url === baseUrl + '/chat/completions' && !session)
+        return Response.json({ error: { message: 'Missing session' } }, { status: 400 });
+      sessions.push(session);
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    },
+    { ...config, baseUrl, model: 'deepseek-v4.1-flash-fast' },
+  );
+  await api.testProfile(id);
+  const messages = [{ role: 'user', content: 'Hi' }];
+  const send = async () => {
+    const reply = await api.localFetch(api.url + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'x-opencode-session': 'untrusted' },
+      body: JSON.stringify({ messages, stream: true }),
+    });
+    assert.match(await reply.text(), /"content":"OK"/u);
+  };
+  await send();
+  await send();
+  api.resetProviderSession();
+  await send();
+  for (const session of sessions) assert.match(session, /^ses_[a-f0-9]{32}$/u);
+  assert.notEqual(sessions[0], sessions[1]);
+  assert.equal(sessions[1], sessions[2]);
+  assert.notEqual(sessions[2], sessions[3]);
+  for (const scope of ['a'.repeat(64), 'b'.repeat(64), 'a'.repeat(64)])
+    await api.completeScopedText([{ role: 'system', content: 'Test' }, ...messages], { role: 'guest', scope });
+  assert.equal(sessions[4], sessions[6]);
+  assert.equal(new Set(sessions.slice(3, 6)).size, 3);
+  for (const other of [config.baseUrl, baseUrl.replace('.ai/', '.ai.example/'), 'https://opencode.ai/other/v1']) {
+    await api.upstream({ messages }, undefined, { ...config, baseUrl: other }, key);
+    assert.equal(sessions.at(-1), undefined);
+  }
 });

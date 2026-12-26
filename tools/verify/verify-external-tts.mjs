@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 import { uiText } from '../../apps/desktop/interface-translations.mjs';
@@ -78,8 +78,18 @@ try {
   await page.waitForFunction(() => document.body.dataset.phase === 'ready', null, {
     timeout: 30000,
   });
-  const settings = await settingsView(application, 'voice-api');
+  await application.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((window) => window.webContents.getURL() === 'capri://desktop/index.html')
+      .showInactive(),
+  );
+  const settings = await settingsView(application, 'voice');
+  await settings.locator('#voice-source-api').click();
   const control = (id) => settings.locator('#tts-api-' + id);
+  const apply = async () => {
+    await settings.locator('#settings-apply').click();
+    await settings.locator('#settings-apply').waitFor({ state: 'hidden' });
+  };
   const screenshot = async (name) => {
     await settings.waitForFunction(
       () => getComputedStyle(document.getElementById('settings-loading')).visibility === 'hidden',
@@ -112,11 +122,14 @@ try {
   await control('url').fill(baseUrl);
   await control('model').fill('fixture-voice');
   await control('voice').fill('coral');
-  assert.equal(await control('save').isEnabled(), true);
+  assert.equal(await control('save').isEnabled(), false);
+  await settings.locator('#settings-apply').waitFor();
   report.checks.push(
     'Custom provider opens required fields; loopback servers accept an optional key.',
   );
   await control('key').fill('fixture-voice-key-for-secure-storage');
+  await apply();
+  assert.equal(requests.length, 0);
   await control('save').click();
   await works();
   assert.equal(await control('key').inputValue(), '');
@@ -132,12 +145,13 @@ try {
   assert.equal(await control('enabled').isChecked(), false);
   assert.equal(await control('enabled').isEnabled(), true);
   report.checks.push(
-    'One Save and test encrypts/clears the key and plays only a fixed sample; cloud remains opt-in.',
+    'Apply encrypts and clears the key. Test plays a fixed sample; cloud remains opt-in.',
   );
 
   await control('voice').fill('alloy');
-  assert.equal(await control('save').isEnabled(), true);
+  assert.equal(await control('save').isEnabled(), false);
   assert.equal(await control('enabled').isEnabled(), false);
+  await apply();
   await control('save').click();
   await works();
   assert.equal(requests.length, 2);
@@ -148,14 +162,17 @@ try {
 
   await control('enabled').check();
   await control('source').filter({ hasText: 'Cloud voice' }).waitFor();
+  assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'local');
+  await apply();
   await ready();
   assert.equal(requests.length, 2);
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-output', enabled: true }));
   await settings.evaluate(() => window.capri.setVoiceEnabled(true));
   await settings.waitForFunction(async () => (await window.capri.bootstrap()).voice.ready);
   assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'api');
   await screenshot('02-en-connected');
   report.checks.push(
-    'Cloud toggle applies immediately, without another test; speaker activation uses the API path.',
+    'Cloud activation previews its state and switches the speaker to the API after Apply.',
   );
   await settings.evaluate(() => window.capri.setVoiceEnabled(false));
   await control('voice').fill('coral');
@@ -163,7 +180,7 @@ try {
   await control('enabled').uncheck();
   await control('source').filter({ hasText: 'Local' }).waitFor();
   await ready();
-  assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'local');
+  assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'api');
   assert.equal(requests.length, 2);
   assert.equal(await control('voice').inputValue(), 'coral');
   assert.equal(
@@ -172,8 +189,10 @@ try {
   );
   await control('voice').fill('alloy');
   await control('key').fill('');
+  await apply();
+  assert.equal((await settings.evaluate(() => window.capri.bootstrap())).voice.source, 'local');
   report.checks.push(
-    'Turning cloud off immediately restores the local path without a network request or losing an unsaved draft.',
+    'Switching to local voice retains uncommitted fields until the changes are applied.',
   );
 
   failNext = true;
@@ -201,7 +220,7 @@ try {
       locale,
     );
     await settings.waitForFunction((locale) => document.documentElement.lang === locale, locale);
-    assert.equal(await control('save').innerText(), uiText('Save and test', locale));
+    assert.equal(await control('save').innerText(), uiText('Test connection', locale));
     assert.equal(await control('source').innerText(), uiText('Local', locale));
     const geometry = await settings.locator('#external-tts-panel').evaluate((panel) => ({
       scroll: panel.scrollWidth,
@@ -234,6 +253,50 @@ try {
   assert.match(await control('key-badge').innerText(), /not saved/i);
   assert.equal(requests.length, 4);
   assert.match(await control('key').getAttribute('placeholder'), /Paste/);
+  await application.evaluate(({ session }) => {
+    const transport = session.fromPartition('capri-voice-api', { cache: false });
+    const originalFetch = transport.fetch.bind(transport);
+    transport.fetch = async (url, options) => {
+      if (url !== 'https://api.fish.audio/v1/tts') return originalFetch(url, options);
+      const body = JSON.parse(options.body);
+      if (
+        options.headers.authorization !== 'Bearer fixture-fish-audio-key' ||
+        options.headers.model !== 's3-pro-free' ||
+        body.reference_id !== '0123456789abcdef0123456789abcdef' ||
+        body.text !== 'Hello! This is a voice connection test.' ||
+        body.format !== 'pcm' ||
+        body.sample_rate !== 24000
+      ) {
+        return new Response(null, { status: 422 });
+      }
+      return new Response(new Uint8Array(4800), { headers: { 'content-type': 'audio/pcm' } });
+    };
+  });
+  await control('provider').selectOption('fish-audio');
+  assert.equal(await control('url').inputValue(), 'https://api.fish.audio/v1');
+  assert.equal(await control('model').inputValue(), 's3-pro-free');
+  assert.equal(await control('key').inputValue(), '');
+  await control('voice').fill('0123456789abcdef0123456789abcdef');
+  await control('key').fill('fixture-fish-audio-key');
+  await control('model').fill('s3-pro-fre');
+  assert.equal(await control('save').isEnabled(), false);
+  await control('model').fill('s3-pro-free');
+  await apply();
+  await control('save').click();
+  await works();
+  assert.equal(await control('provider').inputValue(), 'fish-audio');
+  assert.match(await control('key-badge').innerText(), /encrypted/i);
+  assert.equal(await control('enabled').isChecked(), false);
+  await control('enabled').check();
+  await control('source').filter({ hasText: 'Cloud voice' }).waitFor();
+  await ready();
+  await control('enabled').uncheck();
+  await control('source').filter({ hasText: 'Local' }).waitFor();
+  await ready();
+  assert.equal(requests.length, 4);
+  report.checks.push(
+    'Fish Audio uses its own key and model, plays a native 24 kHz sample and can be enabled or disabled.',
+  );
   await control('provider').selectOption('compatible');
   await control('url').fill('not-a-url');
   await control('model').fill('fixture-voice');
@@ -248,7 +311,7 @@ try {
       throw new Error('Fixture encrypted save failed.');
     });
   });
-  await control('save').click();
+  await settings.locator('#settings-apply').click();
   await control('status').filter({ hasText: 'Fixture encrypted save failed.' }).waitFor();
   await ready();
   assert.equal(await control('key').inputValue(), 'fixture-draft-key-retained-on-save-failure');
@@ -276,7 +339,8 @@ try {
   );
   await settings.waitForFunction(() => document.documentElement.lang === 'ru');
   await settingsView(application, 'general');
-  await settingsView(application, 'voice-api');
+  await settingsView(application, 'voice');
+  await settings.locator('#voice-source-api').click();
   await control('status')
     .filter({ hasText: uiText('Enter an API key to continue.', 'ru') })
     .waitFor();

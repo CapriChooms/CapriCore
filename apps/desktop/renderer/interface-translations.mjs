@@ -87,11 +87,15 @@ function interpolate(text, values) {
     Object.hasOwn(values, key) ? String(values[key]) : token,
   );
 }
-function translate(text, language, values, messages) {
+function translate(text, language, values, messages, copy) {
   if (typeof text !== 'string') return text;
+  const render = (key, value, vars) => {
+    const formatted = copy ? copy(key, value, language, messages) : value;
+    return vars ? interpolate(formatted, vars) : formatted;
+  };
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (language === 'ru' && Object.hasOwn(SKILL_TEXT_RU, normalized))
-    return SKILL_TEXT_RU[normalized];
+    return render(normalized, SKILL_TEXT_RU[normalized], values);
   if (
     !Object.hasOwn(messages, text) &&
     !Object.hasOwn(source, text) &&
@@ -99,7 +103,7 @@ function translate(text, language, values, messages) {
   )
     text = normalized;
   if (Object.hasOwn(messages, text) || Object.hasOwn(source, text))
-    return values ? interpolate(messages[text] ?? text, values) : (messages[text] ?? text);
+    return render(text, messages[text] ?? text, values);
   for (const template of templates) {
     const match = text.match(template.pattern);
     if (!match) continue;
@@ -114,9 +118,9 @@ function translate(text, language, values, messages) {
       else if (variables.language === 'automatically detected language')
         variables.language = messages.Automatic ?? 'Automatic';
     }
-    return interpolate(messages[template.key] ?? template.key, variables);
+    return render(template.key, messages[template.key] ?? template.key, variables);
   }
-  return values ? interpolate(text, values) : text;
+  return render(text, text, values);
 }
 
 const reverse = new WeakMap();
@@ -134,30 +138,38 @@ const excluded = 'svg:not([data-ui-text]),output,script,textarea,[data-untransla
 export class InterfaceLanguage {
   #messages = source;
 
-  constructor() {
+  constructor({ copy } = {}) {
+    this.copy = copy;
     this.language = 'en';
     this.originals = new WeakMap();
     this.attributes = new WeakMap();
   }
   text(text, values) {
-    return translate(text, this.language, values, this.#messages);
+    return translate(text, this.language, values, this.#messages, this.copy);
+  }
+  formatCopy(source, translated, language = this.language) {
+    return this.copy ? this.copy(source, translated, language, localeMessages(language)) : translated;
   }
   languageName(id) {
     return displayLanguage(id, this.language);
   }
-  apply(language) {
+  apply(language, scope) {
     const previous = this.#messages;
-    this.language = metadata(language).id;
-    this.#messages = localeMessages(this.language);
-    document.documentElement.lang = this.language;
-    document.documentElement.dir = metadata(language).direction;
-    if (document.body.classList.contains('settings-window'))
-      document.title = this.text('Capri Settings');
-    const roots = [
-      ...document.querySelectorAll(
-        '#handle,#quick-actions,#portrait-panel,.dock-telemetry,#call-audio-dock,.composer label[for="message"],#wake-feedback,#reconnect,#notice,#wild-tab-notice,#clip-result,#action-approval,#time-alert,#computer-control-stop,#history-panel .history-heading,#history-empty,#dimming-panel,.preferences-panel,#welcome,#subtitle-controls,.packet-title,#settings-header,#confirmation-dialog,#stopwatch-controls',
-      ),
-    ];
+    if (!scope) {
+      this.language = metadata(language).id;
+      this.#messages = localeMessages(this.language);
+      document.documentElement.lang = this.language;
+      document.documentElement.dir = metadata(language).direction;
+      if (document.body.classList.contains('settings-window'))
+        document.title = 'CapriCore ' + this.text('Settings');
+    }
+    const roots = scope
+      ? [scope]
+      : [
+          ...document.querySelectorAll(
+            '#handle,#quick-actions,#voice-volume-menu,#portrait-panel,.dock-telemetry,#call-audio-dock,.composer label[for="message"],#wake-feedback,#reconnect,#notice,#character-graphics-warning,#voice-setup-warning,#wild-tab-notice,#clip-result,#action-approval,#time-alert,#computer-control-stop,#history-panel .history-heading,#history-empty,#dimming-panel,.preferences-panel,#welcome,#subtitle-controls,.packet-title,#settings-header,#confirmation-dialog,#stopwatch-controls',
+          ),
+        ];
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       let node;
@@ -174,7 +186,9 @@ export class InterfaceLanguage {
         this.originals.set(node, { source, rendered });
       }
     }
-    for (const element of document.querySelectorAll('[title],[aria-label],[placeholder],[alt]')) {
+    for (const element of (scope ?? document).querySelectorAll(
+      '[title],[aria-label],[placeholder],[alt]',
+    )) {
       if (element.closest('[data-untranslated]')) continue;
       let records = this.attributes.get(element);
       if (!records) {

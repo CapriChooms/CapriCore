@@ -7,7 +7,8 @@ import { root } from '../packages/runtime/src/host/paths.mjs';
 import { writeJsonAtomic } from '../packages/runtime/src/atomic-json.mjs';
 import { spotifySourceHash, NATIVE_SOURCES } from '../integrations/spotify/native-build.mjs';
 import { configureSpotify, spotifyAccess } from '../integrations/spotify/configuration.mjs';
-import { SpotifySettings } from '../apps/desktop/spotify-settings.mjs';
+import { SPOTIFY_APPLY_ERROR, SpotifySettings } from '../apps/desktop/spotify-settings.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 function fixture() {
   const parent = path.join(root, '.runtime/test-data');
@@ -23,6 +24,7 @@ function fixture() {
   };
   const rt = {
     configPath: path.join(folder, 'private/config.json'),
+    logPrefix: 'spotify-fixture-gateway',
   };
   writeJsonAtomic(rt.configPath, config);
   const native = path.join(folder, 'integrations/spotify/native');
@@ -61,6 +63,7 @@ test('a failed native build cannot grant Spotify access or stop the running core
   const f = fixture();
   const settings = new SpotifySettings({
     ...f,
+    stopService: () => assert.fail('Cannot stop OpenClaw before compiling'),
     execute: async (_node, args, options) => {
       assert.equal(args[0], path.join(f.root, 'integrations/spotify/provision.mjs'));
       assert.equal(options.env.CAPRI_NODE_PATH, process.execPath);
@@ -72,7 +75,7 @@ test('a failed native build cannot grant Spotify access or stop the running core
   assert.equal(settings.snapshot().enabled, false);
   await assert.rejects(
     settings.setEnabled(true, {
-      beforeCommit: () => assert.fail('Cannot stop core before compiling'),
+      beforeCommit: () => assert.fail('Cannot apply before compiling'),
       restart: () => assert.fail('Cannot restart after failed compile'),
     }),
     /compiler fixture/,
@@ -80,7 +83,7 @@ test('a failed native build cannot grant Spotify access or stop the running core
   assert.deepEqual(JSON.parse(readFileSync(f.rt.configPath)), f.config);
   assert.equal(settings.busy(), false);
 });
-test('Spotify is committed after shutdown and rolled back if relaunch fails', async () => {
+test('Spotify applies after stopping only its Gateway and rolls back if relaunch fails', async () => {
   const f = fixture(),
     steps = [];
   const settings = new SpotifySettings({
@@ -89,11 +92,15 @@ test('Spotify is committed after shutdown and rolled back if relaunch fails', as
       steps.push('compile');
       f.prepare();
     },
+    stopService: async (name) => {
+      assert.equal(name, f.rt.logPrefix, 'Voice and model workers must stay out of this transaction');
+      steps.push('stop');
+    },
   });
   await assert.rejects(
     settings.setEnabled(true, {
       beforeCommit: async () => {
-        steps.push('stop');
+        steps.push('before-stop');
         assert.deepEqual(JSON.parse(readFileSync(f.rt.configPath)), f.config);
       },
       restart: async () => {
@@ -104,13 +111,43 @@ test('Spotify is committed after shutdown and rolled back if relaunch fails', as
     }),
     /relaunch fixture/,
   );
-  assert.deepEqual(steps, ['compile', 'stop', 'restart']);
+  assert.deepEqual(steps, ['compile', 'before-stop', 'stop', 'restart']);
   assert.deepEqual(JSON.parse(readFileSync(f.rt.configPath)), f.config);
   assert.equal(settings.snapshot().prepared, true);
   await settings.setEnabled(true, { beforeCommit: async () => {}, restart: async () => {} });
   assert.equal(settings.snapshot().enabled, true);
   await settings.setEnabled(false, { beforeCommit: async () => {}, restart: async () => {} });
   assert.equal(settings.snapshot().enabled, false);
+});
+
+test('a Gateway shutdown failure keeps Spotify permission and exposes a safe diagnostic', async () => {
+  const f = fixture();
+  f.prepare();
+  const original = readFileSync(f.rt.configPath);
+  let failStop = true;
+  const settings = new SpotifySettings({
+    ...f,
+    stopService: async (name) => {
+      assert.equal(name, f.rt.logPrefix);
+      if (failStop) throw new Error('Raw PowerShell details with a private path');
+    },
+  });
+  await assert.rejects(
+    settings.setEnabled(true, {
+      beforeCommit: () => {},
+      restart: () => assert.fail('Cannot restart with an unverified shutdown'),
+    }),
+    { code: 'CAPRI_SPOTIFY_GATEWAY_STOP_FAILED', message: SPOTIFY_APPLY_ERROR },
+  );
+  assert.deepEqual(readFileSync(f.rt.configPath), original);
+  assert.equal(settings.snapshot().enabled, false);
+  assert.equal(settings.snapshot().error, SPOTIFY_APPLY_ERROR);
+  assert.equal(diagnosticState(settings.snapshot()).errorCode, 'CAPRI_SPOTIFY_GATEWAY_STOP_FAILED');
+  assert.equal(settings.busy(), false);
+  failStop = false;
+  await settings.setEnabled(true, { beforeCommit: () => {}, restart: () => {} });
+  assert.equal(settings.snapshot().enabled, true);
+  assert.equal(settings.snapshot().errorCode, null);
 });
 test('Spotify connection checks use the local bridge without requiring a gateway or chat session', async () => {
   const f = fixture(),

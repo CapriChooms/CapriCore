@@ -22,6 +22,7 @@ import { noLinks } from '../../packages/installer/src/policy.mjs';
 import { validateVoicePack } from '../../packages/installer/src/voice-pack.mjs';
 import { exportSource, hasSourceCredential } from '../release/source-export.mjs';
 import { exportVoicePack } from '../release/voice-pack-export.mjs';
+import { writeZip } from '../release/zip-writer.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const hash = (file) => digest(readFileSync(file));
@@ -36,12 +37,19 @@ const visualTypes = [
   'Label',
   'TextBox',
 ];
-const themeFiles = [
+// All of these types reference the same internal palette, so Windows
+// PowerShell must compile the preview facade in the same Add-Type call.
+export const setupControls = [
   'cyberpunk-theme.cs',
-  'cyberpunk-theme.ps1',
+  'model-comparison.cs',
+  'afterglow-brands.cs',
+  'afterglow-shell.cs',
+  'afterglow-loading.cs',
+  'afterglow-art.cs',
+  'afterglow-components.cs',
   'cyberpunk-preview.cs',
-  'cyberpunk-preview.ps1',
 ];
+const themeFiles = [...setupControls, 'cyberpunk-theme.ps1', 'cyberpunk-preview.ps1'];
 const windowsFolder = 'packages/installer/windows/';
 const wizardPath = windowsFolder + 'wizard-ui.ps1';
 const budgetPath = windowsFolder + 'memory-budget-ui.ps1';
@@ -96,19 +104,51 @@ export function transformPreviewSource(original, { wizard = false, budget = fals
   }
   if (wizard) {
     if (production) {
+      const afterglow = original.includes('$capriSetupAfterglow=$true');
+      const previewImport = ". (Join-Path $PSScriptRoot 'cyberpunk-preview.ps1')";
+      const previewInit =
+        'Initialize-CapriCyberpunkPreview $form $sidebar $body $footer $brand $releaseLabel';
+      const legacyInit =
+        'Initialize-CapriCyberpunkTheme $form $sidebar $body $footer $brand $releaseLabel $steps $back $next $cancel $pause';
+      const shellInit = '[Capri.Setup.Cyberpunk.Theme]::AttachWindow($form)';
+      assert(
+        !original.includes(afterglow ? legacyInit : shellInit),
+        'Ambiguous theme initialization anchor.',
+      );
       replaceOnce(
         ". (Join-Path $PSScriptRoot 'cyberpunk-theme.ps1')",
-        ". (Join-Path $PSScriptRoot 'cyberpunk-preview.ps1')",
+        afterglow
+          ? [
+              "if(-not ('Capri.Setup.Preview.Theme' -as [type])){",
+              "    $previewSources=@('" +
+                setupControls.join("','") +
+                "') | ForEach-Object {Join-Path $PSScriptRoot $_}",
+              "    Add-Type -Path $previewSources -ReferencedAssemblies 'System.Windows.Forms','System.Drawing'",
+              '}',
+              previewImport,
+            ].join(newline)
+          : previewImport,
         'theme import',
       );
       replaceOnce(
-        'Initialize-CapriCyberpunkTheme $form $sidebar $body $footer $brand $releaseLabel $steps $back $next $cancel $pause',
-        'Initialize-CapriCyberpunkPreview $form $sidebar $body $footer $brand $releaseLabel $steps $back $next $cancel $pause',
+        afterglow ? shellInit : legacyInit,
+        afterglow
+          ? [
+              // The new wizard uses a single horizontal step control instead of
+              // sidebar labels. Restore the shell roles after preview attachment.
+              previewInit + ' @() $back $next $cancel $pause',
+              "$sidebar.PreviewRole='header'",
+              "$cancel.PreviewRole='link'",
+              "$previewBadge=New-SetupCaption $sidebar 'PREVIEW'",
+              "$previewBadge.Font=New-CapriFont 9 'Bold'",
+              'Set-CapriBounds $previewBadge 312 14 82 24',
+            ].join(newline)
+          : previewInit + ' $steps $back $next $cancel $pause',
         'theme initialization',
       );
       replaceOnce(
-        'Update-CapriCyberpunkTheme $form',
-        'Update-CapriCyberpunkPreview $form',
+        'Update-CapriCyberpunkTheme $body',
+        'Update-CapriCyberpunkPreview $body',
         'theme refresh',
       );
     } else {
@@ -309,6 +349,7 @@ export function buildCyberpunkPreview({ voicePack, baseline, baselineSha256, sta
   });
   const output = path.join(folder, 'build');
   mkdirSync(output);
+  writeZip(path.join(output, 'source.zip'), source);
   runPowerShell(
     [
       '-File',

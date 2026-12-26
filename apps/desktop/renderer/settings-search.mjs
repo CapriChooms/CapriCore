@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 const controls = 'input:not([type="hidden"]), select, textarea, button, summary, h3, h4';
-const decoration = 'svg, output, .beta-badge, [aria-hidden="true"]';
+const decoration = 'svg, output, .beta-badge, .new-badge, [aria-hidden="true"]';
 const clean = (text) => text?.replace(/\s+/gu, ' ').trim() ?? '';
 
 function textOf(node) {
@@ -12,11 +12,12 @@ function textOf(node) {
 }
 
 function referencedText(target, attribute) {
+  const root = target.getRootNode();
   return clean(
     target
       .getAttribute(attribute)
       ?.split(/\s+/u)
-      .map((id) => textOf(target.ownerDocument.getElementById(id)))
+      .map((id) => textOf(root.getElementById?.(id)))
       .join(' '),
   );
 }
@@ -37,7 +38,13 @@ export function indexSettings(scopes) {
         if (target.closest('.settings-heading, [aria-hidden="true"], [data-settings-info]'))
           continue;
         const field = target.matches('input, select, textarea');
-        const label = target.labels?.[0];
+        // Controls in an inert panel template may not yet have associated labels.
+        const label =
+          target.labels?.[0] ??
+          (field && root.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+            ? (target.closest('label') ??
+              [...root.querySelectorAll('label[for]')].find((item) => item.htmlFor === target.id))
+            : null);
         const name =
           (field ? textOf(label) : textOf(target)) ||
           referencedText(target, 'aria-labelledby') ||

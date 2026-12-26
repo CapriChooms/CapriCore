@@ -1,11 +1,11 @@
-/** Real display-media capture of one generated owned window; no other source frames. */
+/** Real display-media capture of generated owned windows; no other source frames. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import {
   root,
   runtime,
@@ -15,6 +15,7 @@ import {
   stopManaged,
 } from '../../packages/runtime/src/index.mjs';
 import { CompanionRpc } from '../../apps/desktop/gateway-rpc.mjs';
+import { settingsView } from './settings-view.mjs';
 const parent = path.join(root, '.runtime/screen-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
@@ -31,6 +32,11 @@ const port = real ? 18802 : server.address().port,
     logPrefix: 'screen-dialogue-verification',
   });
 initialize(rt);
+mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({ schemaVersion: 1, settings: { 'capri.screen': { enabled: true } } }),
+);
 if (real) {
   const config = JSON.parse(readFileSync(rt.configPath, 'utf8'));
   config.tools.allow = ['session_status'];
@@ -58,11 +64,12 @@ const env = {
   CAPRI_DESKTOP_VERIFICATION_PORT: String(port),
   CAPRI_DESKTOP_VERIFICATION_SKIP_START: '1',
   CAPRI_DESKTOP_VERIFICATION_SESSION: key,
+  CAPRI_DESKTOP_VERIFICATION_ASR: '0',
+  CAPRI_DESKTOP_VERIFICATION_VOICE: withVoice ? '1' : '0',
 };
 delete env.ELECTRON_RUN_AS_NODE;
-if (withVoice) env.CAPRI_DESKTOP_VERIFICATION_VOICE = '1';
 const require = createRequire(import.meta.url);
-let application;
+let application, settings;
 const errors = [],
   report = { passed: false, folder, source: 'owned generated test window', cameraEnabled: false };
 try {
@@ -113,34 +120,48 @@ try {
     );
   }
   await application.evaluate(async ({ BrowserWindow }) => {
-    const fixture = new BrowserWindow({
-      width: 440,
-      height: 320,
-      show: false,
-      title: 'CAPRI OWNED SCREEN FIXTURE',
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
-    });
-    await fixture.loadURL(
-      'data:text/html,<title>CAPRI OWNED SCREEN FIXTURE</title><body style="margin:0;background:white"><div style="position:absolute;left:40px;top:65px;width:110px;height:110px;background:red"></div><div style="position:absolute;left:245px;top:65px;width:110px;height:110px;border-radius:50%;background:blue"></div>',
-    );
-    fixture.showInactive();
+    const fixtures = [
+      [
+        'CAPRI OWNED SCREEN FIXTURE',
+        '<body style="margin:0;background:white"><div style="position:absolute;left:40px;top:65px;width:110px;height:110px;background:red"></div><div style="position:absolute;left:245px;top:65px;width:110px;height:110px;border-radius:50%;background:blue"></div>',
+      ],
+      ['CAPRI OWNED ALTERNATE FIXTURE', '<body style="background:green">Alternate capture source'],
+    ];
+    for (const [title, body] of fixtures) {
+      const fixture = new BrowserWindow({
+        width: 440,
+        height: 320,
+        show: false,
+        title,
+        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+      });
+      await fixture.loadURL(
+        'data:text/html,' + encodeURIComponent(`<title>${title}</title>${body}`),
+      );
+      fixture.showInactive();
+    }
     const main = BrowserWindow.getAllWindows().find(
       (w) => w.webContents.getURL() === 'capri://desktop/index.html',
     );
     main.webContents.setBackgroundThrottling(false);
-    main.webContents.send('capri:event', { type: 'open-screen' });
   });
-  await page.waitForSelector('#screen-panel:not([hidden])');
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('#screen-source option')].some((o) =>
-      o.textContent.includes('CAPRI OWNED SCREEN FIXTURE'),
-    ),
-  );
-  const id = await page
-    .locator('#screen-source option')
-    .filter({ hasText: 'CAPRI OWNED SCREEN FIXTURE' })
-    .getAttribute('value');
-  await page.locator('#screen-source').selectOption(id);
+  settings = await settingsView(application, 'screen');
+  settings.on('pageerror', (error) => errors.push(error.message));
+  const sourceId = async (label) => {
+    const option = settings.locator('#screen-source option').filter({ hasText: label });
+    await option.waitFor({ state: 'attached' });
+    return option.getAttribute('value');
+  };
+  const id = await sourceId('CAPRI OWNED SCREEN FIXTURE');
+  const alternate = await sourceId('CAPRI OWNED ALTERNATE FIXTURE');
+  const selectSource = async (value) => {
+    await settings.locator('#screen-source').selectOption(value);
+    await page.waitForFunction(
+      (selected) => document.getElementById('screen-source').value === selected,
+      value,
+    );
+  };
+  await selectSource(id);
   const armed = await page.evaluate((id) => window.capri.prepareScreen(id), id);
   assert.equal(
     await page.evaluate(async () => {
@@ -156,9 +177,9 @@ try {
     'Arming display capture must never authorize the camera',
   );
   await page.evaluate((id) => window.capri.releaseScreen(id), armed.id);
-  await page.locator('#screen-capture').click({ force: true });
-  await page.waitForSelector('#screen-preview:not([hidden])', { timeout: 15000 });
-  const pixels = await page.evaluate(async () => {
+  await settings.locator('#screen-capture').click();
+  await settings.waitForSelector('#screen-preview:not([hidden])', { timeout: 15000 });
+  const pixels = await settings.evaluate(async () => {
     const image = document.getElementById('screen-preview');
     await image.decode();
     const canvas = document.createElement('canvas');
@@ -191,10 +212,10 @@ try {
     true,
   );
   if (real) {
-    await page
+    await settings
       .locator('#screen-question')
       .fill('Describe the two colored shapes in this snapshot.');
-    await page.locator('#screen-ask').click({ force: true });
+    await settings.locator('#screen-ask').click();
     await page.waitForFunction(
       () =>
         document.querySelectorAll('.message[data-role="assistant"][data-status="complete"]')
@@ -250,47 +271,53 @@ try {
     }
     report.sharedHistory = true;
   } else {
-    await page.locator('#screen-source').selectOption(id);
+    await selectSource(alternate);
+    await settings.locator('#screen-preview').waitFor({ state: 'hidden' });
     assert.equal(
-      await page.locator('#screen-preview').getAttribute('src'),
+      await settings.locator('#screen-preview').getAttribute('src'),
       null,
       'Changing selection discards the old source preview',
     );
+    await selectSource(id);
     await page.evaluate(() => {
       const original = Blob.prototype.arrayBuffer;
       Blob.prototype.arrayBuffer = function () {
+        Blob.prototype.arrayBuffer = original;
         return original.call(this).then((buffer) => {
           window.__lateBlobPending = true;
-          return new Promise((resolve) =>
-            setTimeout(() => {
-              window.__lateBlobFinished = true;
-              resolve(buffer);
-            }, 750),
-          );
+          return new Promise((resolve) => {
+            window.__releaseSnapshotBlob = () => resolve(buffer);
+          });
         });
       };
     });
-    await page.locator('#screen-capture').click({ force: true });
+    await settings.locator('#screen-capture').click();
     await page.waitForFunction(() => window.__lateBlobPending);
-    await page.locator('#screen-close').click({ force: true });
-    await page.waitForFunction(() => window.__lateBlobFinished);
+    await selectSource(alternate);
+    await page.evaluate(async () => {
+      window.__releaseSnapshotBlob();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(await page.locator('#screen-preview').getAttribute('src'), null);
+    await settings.locator('#screen-preview').waitFor({ state: 'hidden' });
     assert.equal(
-      await page.locator('#screen-preview').getAttribute('src'),
+      await settings.locator('#screen-preview').getAttribute('src'),
       null,
-      'A late image buffer cannot restore a closed preview',
+      'A delayed image buffer cannot replace the preview for a newly selected source',
     );
     report.latePreviewCancelled = true;
   }
-  assert.equal(await page.locator('#screen-preview').getAttribute('src'), null);
+  await selectSource(alternate);
+  await settings.locator('#screen-preview').waitFor({ state: 'hidden' });
+  assert.equal(await settings.locator('#screen-preview').getAttribute('src'), null);
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {
   report.error = error.message;
-  const page = application?.windows()[0];
-  if (page)
-    report.ui = await page
+  if (settings)
+    report.ui = await settings
       .evaluate(() => ({
-        notice: document.getElementById('notice')?.textContent,
+        notice: document.getElementById('settings-notice')?.textContent,
         source: document.getElementById('screen-source')?.value,
         disabled: document.getElementById('screen-capture')?.disabled,
       }))

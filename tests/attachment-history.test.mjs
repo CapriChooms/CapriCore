@@ -17,15 +17,17 @@ import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { resourceResponse } from '../apps/desktop/main/protocol.mjs';
 import { visionImage } from './fixtures/vision-image.mjs';
 
-function fixture(options = {}) {
+function fixture({ write, ...options } = {}) {
   const parent = path.resolve('.runtime/test-data/attachment-history');
   mkdirSync(parent, { recursive: true });
   const directory = mkdtempSync(path.join(parent, 'fixture-'));
-  const store = new TranscriptStore(path.join(directory, 'transcript.json'));
+  const store = new TranscriptStore(path.join(directory, 'transcript.json'), { write });
   const image = visionImage();
   const history = new AttachmentHistory({
     directory: path.join(directory, 'conversation-attachments'),
     references: () => store.snapshot(),
+    pruneReferences: () => store.retainedAttachmentReferences(),
+    canPrune: () => !store.warning,
     normalizeImage: () => ({ preview: image, thumb: image }),
     ...options,
   });
@@ -90,14 +92,14 @@ test('the transcript retains only canonical display metadata and opaque re-encod
   assert.equal(attachments[0].name, 'photo.png');
   assert.equal(attachments[0].preview, true);
   assert.equal(attachments[1].preview, false);
-  f.store.put(f.message(attachments));
+  await f.store.put(f.message(attachments));
   const saved = readFileSync(f.store.file, 'utf8');
   assert.ok(!/PRIVATE_SYNTHETIC_DOCUMENT|private\/|data:|base64|\.png\./.test(saved));
   assert.equal(readdirSync(f.history.directory).length, 2);
   const restored = new TranscriptStore(f.store.file);
   assert.deepEqual(restored.snapshot()[0].attachments, attachments);
   const uri = `capri://desktop/attachments/${attachments[0].id}/thumb.png`;
-  const response = resourceResponse({ url: uri, method: 'GET' }, new Map(), {
+  const response = await resourceResponse({ url: uri, method: 'GET' }, new Map(), {
     attachments: f.history,
   });
   assert.equal(response.status, 200);
@@ -115,7 +117,7 @@ test('the transcript retains only canonical display metadata and opaque re-encod
     'capri://desktop/attachments/../../data/secrets/key',
   ])
     assert.equal(
-      resourceResponse({ url, method: 'GET' }, new Map(), { attachments: f.history }).status,
+      (await resourceResponse({ url, method: 'GET' }, new Map(), { attachments: f.history })).status,
       404,
       url,
     );
@@ -125,7 +127,7 @@ test('the transcript retains only canonical display metadata and opaque re-encod
   );
 });
 
-test('invalid or foreign metadata is dropped without losing legacy conversation entries', () => {
+test('invalid or foreign metadata is dropped without losing legacy conversation entries', async () => {
   const id = randomUUID();
   const record = {
     id,
@@ -162,13 +164,13 @@ test('invalid or foreign metadata is dropped without losing legacy conversation 
   const legacy = f.message(undefined);
   f.store.put(legacy);
   f.store.put({ ...f.message([{ ...record, id: '../escape' }]), text: 'Preserved text.' });
-  f.store.put({ ...f.message([record]), role: 'assistant' });
+  await f.store.put({ ...f.message([record]), role: 'assistant' });
   const restored = new TranscriptStore(f.store.file).snapshot();
   assert.equal(restored.length, 3);
   assert.ok(restored.every((message) => message.attachments === undefined));
 });
 
-test('archive failures retain file cards; caps evict only derivatives and transcript clearing removes previews', () => {
+test('archive failures retain file cards; caps evict only derivatives and transcript clearing removes previews', async () => {
   const f = fixture({
     normalizeImage: () => {
       throw new Error('Synthetic disk/codec failure');
@@ -196,18 +198,19 @@ test('archive failures retain file cards; caps evict only derivatives and transc
     path.join(small.history.directory, second.id + '.preview.png.' + randomUUID() + '.tmp'),
     'Synthetic interrupted atomic write.',
   );
-  small.store.clear();
+  await small.store.clear();
   assert.equal(small.history.read(second.id, 'preview'), null);
   assert.deepEqual(readdirSync(small.history.directory), ['unrelated.txt']);
 });
 
-test('startup/pruning follows current references and never follows a linked preview directory', (t) => {
+test('startup/pruning follows current references and never follows a linked preview directory', async (t) => {
   const f = fixture();
   const [entry] = f.history.persist([
     { png: f.image, metadata: { name: 'old.png', kind: 'image', bytes: 12 } },
   ]);
   f.store.put(f.message([entry]));
   for (let index = 0; index < 200; index++) f.store.put(f.message(undefined));
+  await f.store.flush();
   assert.deepEqual(readdirSync(f.history.directory), []);
   const linked = path.join(f.directory, 'linked');
   const outside = path.join(f.directory, 'outside');
@@ -230,4 +233,35 @@ test('startup/pruning follows current references and never follows a linked prev
   assert.equal(guarded.read(entry.id, 'preview'), null);
   guarded.clear();
   assert.equal(readFileSync(path.join(outside, entry.id + '.preview.png')).length, f.image.length);
+});
+
+test('an attachment referenced by the last durable history survives an overlapping write', async () => {
+  const writing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let writeCount = 0;
+  const f = fixture({
+    async write(file, text) {
+      if (++writeCount === 2) {
+        writing.resolve();
+        await release.promise;
+      }
+      writeFileSync(file, text);
+    },
+  });
+  const [entry] = f.history.persist([
+    { png: f.image, metadata: { name: 'durable.png', kind: 'image', bytes: 12 } },
+  ]);
+  const message = f.message([entry]);
+  await f.store.put(message);
+  const pending = f.store.put({ ...message, attachments: [] });
+  await writing.promise;
+  try {
+    f.history.prune();
+    assert.equal(new TranscriptStore(f.store.file).snapshot()[0].attachments[0].id, entry.id);
+    assert.equal(readdirSync(f.history.directory).length, 2);
+  } finally {
+    release.resolve();
+  }
+  await pending;
+  assert.deepEqual(readdirSync(f.history.directory), []);
 });

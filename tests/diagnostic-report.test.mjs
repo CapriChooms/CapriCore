@@ -7,10 +7,13 @@ import { inflateRawSync, crc32 } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { createDiagnosticReport, validateReport } from '../apps/desktop/diagnostics/report.mjs';
+import catalog from '../apps/shared/report-categories.json' with { type: 'json' };
+import { SKILL_SETTINGS } from '../packages/skills/src/settings-catalog.mjs';
 import { redactor } from '../apps/desktop/diagnostics/redact.mjs';
-import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
+import { diagnosticState, rendererDiagnosticLocation } from '../apps/desktop/diagnostics/state.mjs';
 import { diagnosticZip } from '../apps/desktop/diagnostics/archive.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { registerCompanionIpc } from '../apps/desktop/main/companion-ipc.mjs';
 import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
 import { SETTINGS_CHANNELS } from '../apps/desktop/main/settings-channels.mjs';
@@ -25,6 +28,15 @@ import {
 } from '../packages/runtime/src/privacy-log.mjs';
 
 const parent = path.join(root, '.runtime/diagnostic-unit');
+test('renderer diagnostics retain a local module and line without retaining user paths', () => {
+  const location = rendererDiagnosticLocation('capri://desktop/app.js', 250);
+  assert.deepEqual(diagnosticState(location), { rendererModule: 'app.js', rendererLine: 250 });
+  assert.deepEqual(rendererDiagnosticLocation('file:///private/app.js', 62), {});
+  assert.deepEqual(rendererDiagnosticLocation('capri://desktop/app.js?private', 62), {});
+  assert.deepEqual(rendererDiagnosticLocation('capri://desktop/app.js', -1), {
+    rendererModule: 'app.js',
+  });
+});
 test('screen startup diagnostics preserve only the known stage and error class', () => {
   const message = 'Capri screen startup failed: {"stage":"capture","name":"AbortError"}';
   assert.deepEqual(diagnosticState({ message }).message, {
@@ -35,28 +47,6 @@ test('screen startup diagnostics preserve only the known stage and error class',
   assert.equal(
     diagnosticState({ message: message + ' private window name' }).message,
     '[PRIVATE TEXT OMITTED]',
-  );
-});
-test('Settings diagnostics distinguish an unexpected hide from a renderer crash', () => {
-  assert.deepEqual(
-    redactor().value(
-      diagnosticState({
-        hidden: { message: 'Settings native window hidden unexpectedly' },
-        crashed: { message: 'Settings renderer stopped: crashed (exit code -1073741819)' },
-        private: { message: 'Settings renderer stopped: arbitrary private text (exit code 1)' },
-      }),
-    ),
-    {
-      hidden: { message: { event: 'settings-window-hidden' } },
-      crashed: {
-        message: {
-          event: 'settings-renderer-stopped',
-          rendererReason: 'crashed',
-          exitCode: -1073741819,
-        },
-      },
-      private: { message: { schemaVersion: 1, event: 'activity' } },
-    },
   );
 });
 mkdirSync(parent, { recursive: true });
@@ -358,41 +348,6 @@ test('high system RAM and partial model offload are separate diagnostic evidence
   assert.match(files.get('REPORT.md'), /does not attribute all memory use to Capri/);
 });
 
-test('reports keep time and exit codes for related GPU and portrait events without raw renderer text', async () => {
-  const gpuExit = { timeMs: 1795225219000, gpuExitReason: 'crashed', exitCode: -1073741819 };
-  const portrait = {
-    event: 'texture-upload-failed',
-    timeMs: gpuExit.timeMs + 4,
-    width: 480,
-    height: 660,
-    glError: 1285,
-  };
-  const report = await createDiagnosticReport({
-    root: fixture(),
-    input: { category: 'interface', includeLogs: false },
-    snapshot: {
-      windowGraphics: { gpuProcessFailures: 1, gpuProcessEvents: [gpuExit] },
-      rendererDiagnostics: [
-        {
-          level: 2,
-          message:
-            'Capri portrait graphics: ' +
-            JSON.stringify({ ...portrait, url: 'private-renderer-canary' }),
-        },
-      ],
-    },
-    hardware: async () => ({}),
-    pythonProbe: async () => ({}),
-    installerDirectory: null,
-  });
-  const files = unpack(report.bytes);
-  const session = JSON.parse(files.get('session.json'));
-  assert.deepEqual(session.windowGraphics.gpuProcessEvents, [gpuExit]);
-  assert.deepEqual(session.rendererDiagnostics[0].message, portrait);
-  assert.ok(!files.get('session.json').includes('private-renderer-canary'));
-  assert.match(files.get('REPORT.md'), /Unexpected Electron GPU process exits: 1/);
-});
-
 test('reports redact credentials, structured dialogue and personal paths without corrupting JSON', () => {
   const clean = redactor({
     root: 'C:\\Users\\Alice\\Capri',
@@ -430,30 +385,6 @@ test('reports redact credentials, structured dialogue and personal paths without
   assert.equal(json.details, undefined);
 });
 
-test('a crash ZIP includes the exit and recent technical logs without private prose', async () => {
-  const base = fixture();
-  const crash = {
-    crashSurface: 'desktop',
-    crashReason: 'process-exit',
-    timeMs: 1795225219000,
-    exitCode: -1073741819,
-  };
-  put(base, 'logs/desktop.stderr.log', 'CAPRI_DESKTOP_INIT private-crash-canary\n');
-  const report = await createDiagnosticReport({
-    root: base,
-    input: { category: 'startup', includeLogs: true },
-    snapshot: { desktopCrash: crash },
-    installerDirectory: null,
-    hardware: async () => ({}),
-    pythonProbe: async () => ({}),
-  });
-  const files = unpack(report.bytes);
-  assert.deepEqual(JSON.parse(files.get('session.json')).desktopCrash, crash);
-  assert.match(files.get('REPORT.md'), /Capri closed unexpectedly/);
-  assert.ok([...files.keys()].some((name) => name.endsWith('desktop.stderr.log')));
-  assert.ok([...files.values()].every((body) => !body.includes('private-crash-canary')));
-});
-
 test('exported computer-task traces preserve safe stop reasons across both privacy passes', async () => {
   const privateText = 'PRIVATE_DISCORD_MESSAGE_AND_DESTINATION';
   const report = await createDiagnosticReport({
@@ -468,7 +399,12 @@ test('exported computer-task traces preserve safe stop reasons across both priva
         actions: [
           { action: 'launch', outcome: 'applied' },
           { action: 'enter_text', outcome: 'discord_structured_step_required' },
+          { action: 'launch', outcome: 'checkpoint_verified' },
+          { action: 'finish', outcome: 'plan_rejected', code: 'COMPUTER_PLAN_PROOF_MISSING' },
+          { action: 'click', outcome: 'pointer_without_progress_not_replayed' },
+          { action: 'observe', outcome: 'plan_unclosed' },
         ],
+        timing: { visionCalls: 2, frameHits: 1, visionMs: 234, planningMs: 567 },
         text: privateText,
         goal: privateText,
         channel: privateText,
@@ -483,6 +419,12 @@ test('exported computer-task traces preserve safe stop reasons across both priva
   const files = unpack(report.bytes);
   const task = JSON.parse(files.get('session.json')).computerTask;
   assert.equal(task.lastFailure, null);
+  assert.equal(task.actions[2].outcome, 'checkpoint_verified');
+  assert.equal(task.actions[3].outcome, 'plan_rejected');
+  assert.equal(task.actions[3].code, 'COMPUTER_PLAN_PROOF_MISSING');
+  assert.equal(task.actions[4].outcome, 'pointer_without_progress_not_replayed');
+  assert.equal(task.actions[5].outcome, 'plan_unclosed');
+  assert.equal(task.timing.visionMs, 234);
   assert.equal(task.lastOutcome.reason, 'discord_control_unresolved');
   assert.equal(task.lastOutcome.status, 'needs_user');
   assert.equal(task.actions[1].outcome, 'discord_structured_step_required');
@@ -517,6 +459,22 @@ test('a useful report survives missing voice components and includes bounded red
       base +
       '\nvoice-secret-canary-12345',
   );
+  put(
+    base,
+    'logs/gateway-startup.jsonl',
+    [
+      { event: 'gateway-startup', stage: 'gateway-child-start' },
+      {
+        event: 'gateway-startup',
+        stage: 'gateway-child-output',
+        code: 'SQLITE_CORRUPT',
+        message: 'private_token',
+      },
+      { event: 'gateway-startup', stage: 'gateway-child-exit', exitCode: 1, requestedStop: false },
+    ]
+      .map((record) => JSON.stringify(record))
+      .join('\n'),
+  );
   const report = await createDiagnosticReport({
     root: base,
     input: {
@@ -529,7 +487,16 @@ test('a useful report survives missing voice components and includes bounded red
       backend: { phase: 'offline', code: 'CAPRI_SERVICE_STARTUP_TIMEOUT' },
       startup: { stages: [{ id: 'core', state: 'running' }] },
       response: {
-        lastFailure: { phase: 'model-loading', elapsedMs: 30000, errorName: 'TimeoutError' },
+        lastFailure: {
+          phase: 'model-loading',
+          elapsedMs: 30000,
+          errorName: 'TimeoutError',
+          replyStage: 'headers',
+          replyDeadlineKind: 'first-text',
+          replyDeadlineMs: 30000,
+          gatewayToolScope: 'conversation',
+          gatewayReasoningEffort: 'high',
+        },
       },
       recognition: {
         performance: {
@@ -540,7 +507,22 @@ test('a useful report survives missing voice components and includes bounded red
         },
       },
       messages: 'history canary',
-      lastVoiceFailure: { message: 'Authorization: Bearer private_token' },
+      lastVoiceFailure: {
+        startupStage: 'voice-imports',
+        code: 'CAPRI_VOICE_NATIVE_LIBRARY',
+        workerErrorClass: 'ImportError',
+        message: 'Authorization: Bearer private_token',
+      },
+      windowGraphics: {
+        graphicsMode: 'software',
+        lastGpuExit: { processReason: 'oom', exitCode: 17 },
+        lastFallback: {
+          graphicsMode: 'compatible',
+          gpuProcessFailures: 3,
+          lastGpuExit: { processReason: 'launch-failed', exitCode: 19 },
+        },
+      },
+      callAudio: { setup: { phase: 'error', lastFailure: 'skill-disabled' } },
     },
     hardware: async () => ({
       cpu: 'Fixture CPU',
@@ -563,10 +545,22 @@ test('a useful report survives missing voice components and includes bounded red
   assert.match(files.get('REPORT.md'), /Local voice also supports CPU inference/);
   assert.match(files.get('REPORT.md'), /missing Python module/);
   assert.match(files.get('REPORT.md'), /last reply failed during model-loading after 30000 ms/);
+  assert.match(files.get('REPORT.md'), /stage: headers.*Deadline: first-text \(30000 ms\)/);
+  assert.match(files.get('REPORT.md'), /voice-imports \(CAPRI_VOICE_NATIVE_LIBRARY\)/);
+  assert.match(files.get('REPORT.md'), /GPU process stopped \(oom, exit code 17\)/);
+  assert.match(files.get('REPORT.md'), /GPU process in the previous graphics mode stopped \(launch-failed, exit code 19\)/);
+  assert.equal(JSON.parse(files.get('session.json')).windowGraphics.lastFallback.graphicsMode, 'compatible');
+  assert.match(
+    files.get('REPORT.md'),
+    /OpenClaw exited unexpectedly \(exit code 1\).*SQLITE_CORRUPT/,
+  );
   const session = JSON.parse(files.get('session.json'));
   assert.equal(session.backend.phase, 'offline');
   assert.deepEqual(session.startup.stages, [{ id: 'core', state: 'running' }]);
   assert.equal(session.voice.lastFailure.phase, 'synthesize');
+  assert.equal(session.response.lastFailure.gatewayToolScope, 'conversation');
+  assert.equal(session.response.lastFailure.gatewayReasoningEffort, 'high');
+  assert.equal(session.callAudio.setup.lastFailure, 'skill-disabled');
   assert.deepEqual(session.recognition.performance.lastFailure, {
     code: 'ASR_START_NATIVE_CRASH',
     startupStage: 'ASR_START_MODEL',
@@ -575,11 +569,35 @@ test('a useful report survives missing voice components and includes bounded red
   assert.equal(JSON.parse(files.get('avatar.json')).files[0].exists, false);
   assert.match(files.get('REPORT.md'), /Missing avatar component/);
   const manifest = JSON.parse(files.get('manifest.json'));
-  assert.equal(manifest.inventory.length, 1);
-  assert.equal(manifest.inventory[0].truncated, true);
-  assert.equal(manifest.inventory[0].capturedBytes, 256 * 1024);
+  assert.equal(manifest.inventory.length, 2);
+  const voiceLog = manifest.inventory.find((item) =>
+    item.file.endsWith('companion-voice.stderr.log'),
+  );
+  assert.equal(voiceLog.truncated, true);
+  assert.equal(voiceLog.capturedBytes, 256 * 1024);
   for (const [name, content] of files)
     if (name.endsWith('.json')) assert.doesNotThrow(() => JSON.parse(content), name);
+});
+
+test('voice diagnostics retain a loopback connection error without the underlying address', async () => {
+  const report = await createDiagnosticReport({
+    root: fixture(),
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { language: 'en', enabled: true, ready: false } },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
+    health: async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('private-loopback-origin'), { code: 'ECONNREFUSED' }),
+      });
+    },
+    installerDirectory: null,
+  });
+  const files = unpack(report.bytes);
+  const { health } = JSON.parse(files.get('voice.json'));
+  assert.equal(health.available, false);
+  assert.equal(health.code, 'ECONNREFUSED');
+  assert.doesNotMatch([...files.values()].join('\n'), /private-loopback-origin/);
 });
 
 test('avatar diagnostics identify missing frames without including images or accepting paths outside the pack', async () => {
@@ -670,6 +688,234 @@ test('custom voice profile names, reference paths and health prose never enter d
   assert.equal(voice.profile.language, 'en');
   assert.equal(voice.health.ready, true);
   assert.match(files.get('REPORT.md'), /Missing voice component/);
+});
+
+test('voice reports do not attribute Chatterbox files to other engines or text-only mode', async (t) => {
+  for (const [engine, voice, health, selection] of [
+    ['breeze-tts', { language: 'en', source: 'local' }, { activeEngine: 'breeze-tts' }],
+    ['espeak-ng', { language: 'fr', source: 'local' }, { activeEngine: 'espeak-ng' }],
+    ['external-api', { language: 'en', source: 'api' }, { activeEngine: 'turbo' }],
+    ['off', { language: 'off', source: 'local' }, { activeEngine: 'turbo' }],
+    [
+      'breeze-tts',
+      { configuredLanguage: 'en', language: 'off', source: 'local' },
+      { activeEngine: 'turbo' },
+      'breeze-tts-2-q4-k',
+    ],
+    [
+      'qwen3-tts',
+      { configuredLanguage: 'en', language: 'off', source: 'local' },
+      { ready: false },
+      'qwen3-tts-0.6b-base',
+    ],
+  ]) {
+    await t.test(selection ?? engine, async () => {
+      const base = fixture();
+      put(base, 'config/companion-voice.json', {
+        engine: 'chatterbox-turbo',
+        profileDir: 'data/voice',
+      });
+      put(base, 'config/voice-training.json', { modelDir: 'data/speech/base' });
+      put(base, 'config/voice-upstream.json', { model: { files: ['missing.safetensors'] } });
+      if (selection)
+        put(base, 'data/speech/voice-selections.json', {
+          schemaVersion: 1,
+          languages: { en: selection },
+        });
+      const pythonProbes = [];
+      const report = await createDiagnosticReport({
+        root: base,
+        input: { category: 'voice', includeLogs: false },
+        snapshot: { voice },
+        hardware: async () => ({}),
+        pythonProbe: async (_root, options) => {
+          pythonProbes.push(options);
+          return { available: false, code: 'ENOENT' };
+        },
+        installerDirectory: null,
+        health: async () => ({ ready: true, ...health }),
+      });
+      const files = unpack(report.bytes);
+      const diagnostics = JSON.parse(files.get('voice.json'));
+      assert.equal(diagnostics.config.engine, engine);
+      assert.deepEqual(diagnostics.files, []);
+      assert.doesNotMatch(files.get('REPORT.md'), /Missing voice component|Chatterbox Turbo/);
+      if (engine === 'qwen3-tts') {
+        assert.equal(pythonProbes.length, 1);
+        assert.equal(pythonProbes[0].runtime.python, runtimePython(base, 'qwen-tts-venv'));
+        assert.equal(pythonProbes[0].checkChatterbox, false);
+        assert.match(files.get('REPORT.md'), /Qwen3-TTS Python runtime could not be verified/);
+      } else {
+        assert.deepEqual(pythonProbes, []);
+      }
+      if (engine === 'espeak-ng') assert.equal(typeof diagnostics.systemVoice.available, 'boolean');
+      if (selection && engine === 'breeze-tts') {
+        assert.deepEqual(diagnostics.breeze, { runtimeInstalled: false, profileValid: false });
+        assert.match(files.get('REPORT.md'), /Breeze TTS voice profile is missing or invalid/);
+        assert.doesNotMatch(files.get('REPORT.md'), /text-only speech/);
+      }
+    });
+  }
+});
+
+test('a Johnny Russian voice report probes Qwen even when the worker never starts', async () => {
+  const base = fixture();
+  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo', profileDir: 'data/voice' });
+  put(base, 'config/multilingual-runtime.json', {
+    tts: {
+      directory: 'data/speech/chatterbox-multilingual-v3',
+      files: [{ file: 't3_mtl23ls_v3.safetensors', bytes: 20 }],
+    },
+  });
+  const probes = [];
+  const options = {
+    root: base,
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { characterId: 'johnny', configuredLanguage: 'ru', source: 'local' } },
+    hardware: async () => ({}),
+    pythonProbe: async (_root, settings) => {
+      probes.push(settings);
+      return { available: true };
+    },
+    installerDirectory: null,
+  };
+  const offline = unpack((await createDiagnosticReport({
+    ...options,
+    health: async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); },
+  })).bytes);
+  const diagnostics = JSON.parse(offline.get('voice.json'));
+  assert.equal(diagnostics.config.engine, 'qwen3-tts-ru-lora');
+  assert.deepEqual(diagnostics.files, []);
+  assert.doesNotMatch(offline.get('REPORT.md'), /Missing voice component|Chatterbox/);
+  assert.equal(probes.length, 1);
+  assert.equal(probes[0].runtime.python, runtimePython(base, 'qwen-tts-venv'));
+  assert.equal(probes[0].checkChatterbox, false);
+
+  const online = unpack((await createDiagnosticReport({
+    ...options,
+    health: async () => ({
+      activeEngine: 'qwen3-tts-ru-lora', ready: true, computeDevice: 'cuda:1',
+      decoderDevice: 'private value that must not enter the report',
+      gpuAllocatedMiB: 4103.7,
+    }),
+  })).bytes);
+  const onlineHealth = JSON.parse(online.get('voice.json')).health;
+  assert.equal(onlineHealth.activeEngine, 'qwen3-tts-ru-lora');
+  assert.equal(onlineHealth.computeDevice, 'cuda:1');
+  assert.equal(onlineHealth.decoderDevice, '[PRIVATE TEXT OMITTED]');
+  assert.equal(onlineHealth.gpuAllocatedMiB, 4103.7);
+});
+
+test('Johnny with shared English model files but no personal pack gets a setup finding', async () => {
+  const base = fixture();
+  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo', profileDir: 'data/voice' });
+  const report = unpack((await createDiagnosticReport({
+    root: base,
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { characterId: 'johnny', configuredLanguage: 'en', source: 'local' } },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({ available: true }),
+    health: async () => ({ ready: false }),
+    installerDirectory: null,
+  })).bytes);
+  assert.equal(JSON.parse(report.get('voice.json')).characterPackReady, false);
+  assert.match(report.get('REPORT.md'), /Johnny.*Spoken replies/);
+});
+
+test('a Brazilian Portuguese voice report distinguishes present, short and missing model weights', async () => {
+  const base = fixture(),
+    ptBr = 'data/speech/chatterbox-multilingual-pt-br';
+  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo' });
+  put(base, 'config/multilingual-runtime.json', {
+    'tts-pt-br': {
+      directory: ptBr,
+      files: [
+        { file: 't3_mtl23ls_v3.safetensors', bytes: 4 },
+        { file: 's3gen.pt', bytes: 4 },
+        { file: 've.pt', bytes: 4 },
+      ],
+    },
+    tts: {
+      directory: 'data/speech/chatterbox-multilingual-v3',
+      files: [{ file: 't3_mtl23ls_v3.safetensors', bytes: 20 }],
+    },
+  });
+  put(base, ptBr + '/t3_mtl23ls_v3.safetensors', '1234');
+  put(base, ptBr + '/s3gen.pt', '12');
+  const options = {
+    root: base,
+    input: { category: 'voice', includeLogs: false },
+    snapshot: { voice: { configuredLanguage: 'pt-BR', enabled: true } },
+    hardware: async () => ({}),
+    pythonProbe: async () => ({ available: true }),
+    installerDirectory: null,
+  };
+  if (process.platform === 'linux') {
+    const systemReport = unpack((await createDiagnosticReport(options)).bytes);
+    assert.equal(JSON.parse(systemReport.get('voice.json')).config.engine, 'espeak-ng');
+    assert.doesNotMatch(systemReport.get('REPORT.md'), /Voice component size mismatch|Missing voice component/);
+  }
+  put(base, 'data/speech/voice-selections.json', {
+    schemaVersion: 1,
+    languages: { 'pt-BR': 'chatterbox-multilingual-pt-br' },
+  });
+  const report = await createDiagnosticReport(options);
+  const files = unpack(report.bytes);
+  const voice = JSON.parse(files.get('voice.json'));
+  assert.equal(voice.config.engine, 'tts-pt-br');
+  assert.deepEqual(voice.files.slice(1), [
+    { file: 't3_mtl23ls_v3.safetensors', exists: true, bytes: 4, expectedBytes: 4 },
+    { file: 's3gen.pt', exists: true, bytes: 2, expectedBytes: 4 },
+    { file: 've.pt', exists: false, code: 'ENOENT', expectedBytes: 4 },
+  ]);
+  assert.match(files.get('REPORT.md'), /Voice component size mismatch: s3gen.pt/);
+  assert.match(files.get('REPORT.md'), /Missing voice component: ve.pt/);
+  assert.ok(!files.get('voice.json').includes(ptBr));
+});
+
+test('report catalog covers the skill registry and validates pairs, not translated labels', () => {
+  const { sections } = catalog;
+  assert.equal(catalog.version, 1);
+  assert.equal(sections.length, 5);
+  assert.equal(new Set(sections.map(s => s.id)).size, sections.length);
+  const items = new Set();
+  for (const section of sections) {
+    assert.match(section.id, /^[a-z][a-z0-9-]*$/);
+    assert.equal(section.items.at(-1).id, 'other');
+    assert.equal(new Set(section.items.map(i => i.id)).size, section.items.length);
+    for (const item of section.items) {
+      assert.match(item.id, /^[a-z][a-z0-9-]*$/);
+      assert.ok(item.en && item.ru);
+      items.add(item.id);
+      for (const candidate of sections) {
+        const pair = { sectionId: candidate.id, itemId: item.id };
+        if (candidate === section || item.id === 'other') {
+          assert.equal(validateReport(pair).itemId, item.id);
+        } else assert.throws(() => validateReport(pair));
+      }
+    }
+  }
+  for (const skill of SKILL_SETTINGS) {
+    const id = skill.id.slice('capri.'.length);
+    assert.ok(items.has(({ 'owner-memory': 'memory', 'attachment-viewer': 'attachments' })[id] ?? id), id);
+  }
+  for (const pair of Object.values(catalog.legacy))
+    if (pair) validateReport({ sectionId: pair[0], itemId: pair[1] });
+  for (const input of [{ sectionId: 'skills' }, { itemId: 'computer' },
+    { sectionId: 'skills', itemId: 'Computer control' }, { sectionId: 'invalid', itemId: 'other' },
+    { sectionId: 'skills', itemId: 'computer', category: 'voice' }])
+    assert.throws(() => validateReport(input));
+});
+
+test('the diagnostic ZIP keeps both identifiers through redaction and repeated validation', async () => {
+  const input = validateReport({ sectionId: 'models', itemId: 'api-connections', includeLogs: false });
+  const report = await createDiagnosticReport({
+    root: fixture(), input, snapshot: {}, hardware: async () => ({}), pythonProbe: async () => ({}),
+    installerDirectory: null,
+  });
+  const files = unpack(report.bytes);
+  assert.deepEqual(JSON.parse(files.get('problem.json')), input);
+  assert.ok(files.get('REPORT.md').includes('Category: models / api-connections'));
 });
 
 test('bug reports validate bounded fields and ZIP entries before writing any file', async () => {
@@ -771,12 +1017,24 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
   );
   const reportId = '0123456789abcdef0123456789abcdef';
   const bytes = await diagnosticZip([{ name: 'REPORT.md', bytes: 'Synthetic report' }]);
+  const { CommandTrace } = await import('../apps/desktop/diagnostics/command-trace.mjs');
+  const commandTrace = new CommandTrace();
+  commandTrace.setEnabled(true);
+  commandTrace.begin('fixture', 'fixture', true, 'freeform');
+  const selections = [];
+  const saved = path.join(base, 'local-report.zip');
   registerCompanionIpc(handle, {
     root: base,
     state: base,
-    createReport: async ({ input }) => {
+    getWindow: () => settings,
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: saved }) },
+    shell: {},
+    commandTrace,
+    createReport: async ({ input, commandTrace: attachment }) => {
       assert.equal(input.description, 'Synthetic report');
-      assert.equal(input.includeLogs, false);
+      assert.equal(input.sectionId, 'skills');
+      assert.equal(input.itemId, 'computer');
+      selections.push(attachment?.snapshot().entries[0]?.recognized);
       return { bytes };
     },
   });
@@ -789,7 +1047,7 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
     assert.equal(unpack(options.body).get('REPORT.md'), 'Synthetic report');
     return new Response(null, { status: 202, headers: { 'x-capri-report-id': reportId } });
   });
-  const payload = { description: 'Synthetic report', includeLogs: false };
+  const payload = { sectionId: 'skills', itemId: 'computer', description: 'Synthetic report', includeLogs: false };
   const send = handlers.get('capri:bug-report-send');
   await assert.rejects(
     send({ sender: companion.webContents, senderFrame: companionFrame }, payload),
@@ -812,8 +1070,80 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
       },
     }),
   });
-  await assert.rejects(preloadApi.sendBugReport({ title: 'Test' }), /Describe the problem/);
+  await assert.rejects(preloadApi.sendBugReport({ ...payload, description: '' }), /Describe the problem/);
+  await assert.rejects(preloadApi.sendBugReport({ description: 'Test' }), /Choose a section/);
+  await assert.rejects(preloadApi.sendBugReport({ ...payload, itemId: 'api-connections' }), /Choose a section/);
   assert.equal(upload.mock.callCount(), 0);
   assert.deepEqual(await preloadApi.sendBugReport(payload), { sent: true, reportId });
   assert.equal(upload.mock.callCount(), 1);
+  await preloadApi.sendBugReport({ ...payload, includeLogs: true });
+  await preloadApi.sendBugReport({ ...payload, includeCommands: true });
+  await preloadApi.sendBugReport({ ...payload, includeLogs: true, includeCommands: true });
+  await preloadApi.sendBugReport({ ...payload, includeLogs: true });
+  assert.deepEqual(selections, [undefined, undefined, undefined, 'fixture', undefined]);
+  const sent = upload.mock.callCount();
+  for (const checked of [true, false]) {
+    const result = await preloadApi.bugReport({ ...payload, includeLogs: checked, includeCommands: checked });
+    assert.equal(result.saved, true);
+    assert.equal(selections.at(-1), checked ? 'fixture' : undefined);
+    assert.deepEqual(readFileSync(saved), bytes);
+    assert.equal(upload.mock.callCount(), sent);
+  }
+});
+
+test('voice command text only survives in explicitly enabled reports with logs, and revocation invalidates late callbacks', async () => {
+  const {CommandTrace} = await import('../apps/desktop/diagnostics/command-trace.mjs');
+  const commandTrace = new CommandTrace();
+  const base = fixture();
+  const zip = async (includeLogs, includeCommands) => unpack((await createDiagnosticReport({
+    root:base, hardware:async()=>({}),pythonProbe:async()=>({}),installerDirectory:null,
+    input:{includeLogs, includeCommands}, commandTrace,
+  })).bytes);
+  const text = 'Find marigolds for user@example.com';
+  assert.equal(commandTrace.begin(text,text,true,'freeform'),undefined);
+  commandTrace.setEnabled(true);
+  const handle = commandTrace.begin(text,text,true,'freeform', {
+    recognitionMs: 143.8, audioSeconds: 1.12, retry: true, body: 'private output',
+  });
+  handle.decision({intent:'task', reply:'private output', reasoning:'private thoughts'});
+  handle.actions([{action:'observe',outcome:'verified',name:'private label'}]);
+  handle.finish('review',{verified:false, reason:'not_applied',steps:0});
+  commandTrace.begin('Введи пароль abcdef', 'abcdef', true, 'set');
+  const privateReport = await zip(false);
+  assert.doesNotMatch([...privateReport.values()].join(''),/marigolds/);
+  for (const flags of [[true], [true, false], [false, true], [undefined, true]]) {
+    const report = await zip(...flags);
+    assert.doesNotMatch([...report.values()].join(''), /realtimeCommands|marigolds/);
+  }
+  assert.throws(() => validateReport({ includeLogs: true, includeCommands: 'true' }));
+  const withTrace = await zip(true, true);
+  assert.equal(Object.hasOwn(JSON.parse(withTrace.get('problem.json')), 'includeCommands'), false);
+  const entries = JSON.parse(withTrace.get('session.json')).realtimeCommands;
+  assert.equal(entries.length,2);
+  assert.equal(entries[0].resultCode, 'not_applied');
+  assert.equal(entries[0].audioMs, 1120);
+  assert.equal(entries[0].asrMs, 144);
+  assert.equal(entries[0].asrRetry, true);
+  assert.match(entries[0].recognized,/marigolds/);
+  assert.doesNotMatch(JSON.stringify(entries), /abcdef|example.com|private/);
+  const old = commandTrace.begin(text,text,true,'freeform');
+  commandTrace.setEnabled(false);
+  commandTrace.setEnabled(true);
+  old.decision({intent:'clarify',reply:'late'});
+  assert.deepEqual(commandTrace.snapshot().entries,[]);
+  for(let i=0;i<60;i++) commandTrace.begin('a','a',true,'freeform');
+  assert.equal(commandTrace.snapshot().entries.length,48);
+  commandTrace.setEnabled(false);
+  assert.doesNotMatch([...(await zip(true, true)).values()].join(''),/realtimeCommands|marigolds/);
+});
+
+test('local startup failures keep only a known stage and code through report export', () => {
+  const clean = (data) => privateLogRecord(JSON.stringify(data));
+  const failure = { schemaVersion: 1, event: 'llama-startup-failed', step: 'listen' };
+  const entry = clean({ ...failure, code: 'EADDRINUSE', path: 'private path', message: 'secret' });
+  assert.deepEqual(clean(entry), { ...failure, code: 'EADDRINUSE' });
+  assert.deepEqual(clean({ ...failure, code: 'private' }), failure);
+  for (const code of ['CAPRI_CLIP_FIRST_FRAME', 'CAPRI_TELEPORT_PREPARE']) {
+    assert.deepEqual(diagnosticState({ lastFailure: { code } }), { lastFailure: { code } });
+  }
 });

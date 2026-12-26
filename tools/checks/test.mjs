@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { availableParallelism, tmpdir } from 'node:os';
-import { mkdtempDisposableSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, readdirSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { root, nodePath } from '../../packages/runtime/src/index.mjs';
@@ -23,7 +23,9 @@ const batches = [
   [files.filter((file) => !exclusive.has(file)), Math.min(4, availableParallelism())],
   [files.filter((file) => exclusive.has(file)), 1],
 ];
-using scratch = mkdtempDisposableSync(path.join(realpathSync.native(tmpdir()), 'capri-test-run-'));
+const scratchRoot = process.platform === 'win32' ? path.join(root, '.runtime', 'test-tmp') : tmpdir();
+mkdirSync(scratchRoot, { recursive: true });
+using scratch = mkdtempDisposableSync(path.join(realpathSync.native(scratchRoot), 'capri-test-run-'));
 const env = { ...process.env, TEMP: scratch.path, TMP: scratch.path, TMPDIR: scratch.path };
 let status = 0;
 for (const [batch, concurrency] of batches) {

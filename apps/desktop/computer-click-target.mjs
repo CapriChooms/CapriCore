@@ -8,7 +8,7 @@ export function hasVisualEvidence(target) {
 }
 
 export function canClickTarget(target, { exact = false, button = 'left', clickCount = 1 } = {}) {
-  if (!target || target.browserDocumentAddress || target.duplicateCaption) return false;
+  if (!target || target.browserDocumentAddress || target.duplicateCaption || target.actionRole === 'dragPoint') return false;
   if (target.clickKind === 'text') return false;
   if (target.clickKind === 'candidate') return exact;
   if (target.clickKind === 'visual-caption') return button === 'left' && clickCount === 1;

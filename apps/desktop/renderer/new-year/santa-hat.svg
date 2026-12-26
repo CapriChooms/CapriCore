@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="134 0 740 390" width="740" height="390">
+  <title>Шапочка Капри</title>
+  <defs>
+    <linearGradient id="red" x1="0" x2=".95" y1=".1" y2=".6">
+      <stop stop-color="#ff4255"/><stop offset=".5" stop-color="#fc002e"/><stop offset="1" stop-color="#c60028"/>
+    </linearGradient>
+    <linearGradient id="wool" x2=".2" y2="1">
+      <stop stop-color="#fff"/><stop offset=".6" stop-color="#fffbeb"/><stop offset="1" stop-color="#bbdeef"/>
+    </linearGradient>
+    <path id="star" d="M0 -20L4 -4L15 0L4 4L0 20L-4 4L-15 0L-4 -4Z" fill="#fff5c3"/>
+  </defs>
+  <g stroke="#210f23" stroke-width="8" stroke-linejoin="round">
+    <path fill="url(#red)" d="M203 224L251 107Q274 53 362 37L505 12Q574 3 628 40L756 128L797 176L842 240L378 318L407 156L316 153L245 244Z"/>
+    <path fill="#920327" d="M218 218L322 118L394 80L442 116L390 223L371 157L326 163L244 245Z"/>
+    <path fill="url(#red)" d="M363 311L397 114L464 59L549 50L660 81L759 133L824 208L823 253L584 301Z" stroke="none"/>
+    <path fill="#9a0025" d="M358 293L392 121L458 68L420 135L435 196L399 165Z" stroke="none"/>
+    <path d="M403 269L554 170L481 237L587 212L530 252L780 176L814 222L620 278L379 316Z" fill="#ad0025" stroke="none"/>
+    <path fill="#ff655e" d="M255 146L283 90L380 51L533 22L432 53L336 79Z" stroke="none"/>
+    <path fill="#ff95a0" d="M446 112L495 72L594 61L517 82Z" stroke="none"/>
+    <path fill="#80041c" opacity=".48" transform="translate(0 13)" d="M336 309L395 256L737 183L813 192L853 259L713 273L571 300L385 375Z" stroke="none"/>
+    <path fill="url(#wool)" d="M341 285L352 266L373 256L368 243L413 238Q493 199 622 179L637 165L666 169Q732 153 800 164L814 154L842 173L842 191L861 207L852 236L863 251L811 249L791 260L767 253Q662 261 550 294L519 313L492 312Q416 338 375 377L364 361L339 357L345 337L324 322L338 305L328 296Z"/>
+    <path fill="#99c2de" opacity=".6" d="M344 320L371 346Q473 269 659 245L690 220L692 237L820 223L831 235L756 242L647 259L550 284L462 312L377 363Z" stroke="none"/>
+    <path fill="url(#wool)" d="M209 170L222 182L247 168L257 186L283 191L280 208L304 224L291 242L292 261L271 268L264 287L246 284L228 303L213 290L187 294L181 279L159 277L161 256L145 243L159 222L156 208L177 199L183 179L201 183Z"/>
+    <path d="M157 242L198 261L218 257L232 273L260 249L279 250L259 276L240 272L226 289L209 278L192 282L181 265L168 268Z" stroke="none" fill="#bbd9ed"/>
+  </g>
+  <use href="#star" x="540" y="127"/><use href="#star" x="322" y="92"/>
+  <use href="#star" transform="translate(705 130) scale(.67)"/>
+  <path fill="#ffda76" stroke="#fff4b8" stroke-width="3" d="M646 66L588 132L621 126L614 169L676 100L642 106Z"/>
+</svg>

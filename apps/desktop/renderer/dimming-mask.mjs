@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { dimmingFeatherWidth } from './dimming-settings.mjs';
+import { dimmingFeatherRatio } from './dimming-settings.mjs';
 
 const surfaces = [
-  '#capri-header-version, #inference-label, #context-hud, #compact-status',
-  '#handle .window-actions button, #quick-actions button',
-  '#portrait-panel, .portrait-status, #subtitle-frame, .reply-tail, .composer',
-  '#process-graphs-hud .process-graph, #memory-hud .memory-gauge, #monitor-display',
-  '#microphone-preview, #reconnect, #computer-control-stop',
-  '#history-panel, #inference-picker, #voice-volume-menu, #stopwatch-controls',
+  '#handle .identity > *, #handle .window-actions button, #quick-actions button, #compact-status',
+  '#process-graphs-hud .process-graph, #memory-hud .memory-gauge, #monitor-display > button',
+  '#portrait-panel, #subtitle-frame, .reply-tail, .composer, #microphone-preview',
+  '#models-warm, #connection-status:has(#reconnect:not([hidden])), #internet-status',
+  '#computer-control-stop, #computer-task-live',
+  '#history-panel, #inference-picker, .toolbar-hover-menu, #stopwatch-controls',
   '#startup-progress, #attachment-drafts, #call-audio-dock',
   '#wild-tab-notice, #thinking-progress, #update-notification, .resource-warning',
   '.preferences-panel, #dimming-panel, #notice, #clip-result, #time-alert, #action-approval',
 ].join(', ');
+// Scrolling a rail must not cast shade behind controls clipped by its viewport.
 const scrollSurfaces =
-  '.dock-notifications, #process-graphs-hud, #memory-hud, #reply-slot[data-resizing], #quick-controls';
+  '.dock-notifications, .dock-telemetry, #reply-slot[data-resizing], .skills-toolbar, #process-graphs-hud, #memory-hud';
 const snap = (value) => Math.round(value * 64) / 64;
 
 export function featherForSurface(softness, { width, height }) {
-  // Small controls keep a fully shaded center even at the maximum global setting.
-  return Math.min(dimmingFeatherWidth(softness), Math.min(width, height) / 4);
+  return Math.min(width, height) * dimmingFeatherRatio(softness);
 }
 
 export class DimmingMask {
@@ -39,14 +39,16 @@ export class DimmingMask {
     const visible = new Map();
     const scrollBounds = new Map();
     for (const host of this.root.querySelectorAll(surfaces)) {
+      const style = getComputedStyle(host);
+      const reply = host.closest('#subtitle-stage');
+      const opacity = Number(style.opacity) * (reply ? Number(getComputedStyle(reply).opacity) : 1);
+      if (style.visibility !== 'visible' || opacity === 0) continue;
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
-      const style = getComputedStyle(host);
-      if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
 
       let inset = 'none';
-      const scroller = host.closest(scrollSurfaces);
-      if (scroller && scroller !== host) {
+      const scroller = host.parentElement?.closest(scrollSurfaces);
+      if (scroller) {
         if (!scrollBounds.has(scroller)) {
           const overflow = getComputedStyle(scroller).overflow;
           scrollBounds.set(
@@ -85,7 +87,7 @@ export class DimmingMask {
         inset,
         clipPath: style.clipPath,
         borderRadius: style.borderRadius,
-        opacity: style.opacity,
+        opacity,
         feather: featherForSurface(this.softness, rect),
       });
     }
@@ -110,7 +112,14 @@ export class DimmingMask {
       if (signature === plane.signature) continue;
       plane.signature = signature;
       const [left, top, width, height] = box.map((value) => value + 'px');
-      Object.assign(plane.element.style, { left, top, width, height, clipPath: inset, opacity });
+      Object.assign(plane.element.style, {
+        left,
+        top,
+        width,
+        height,
+        clipPath: inset,
+        opacity: String(opacity),
+      });
       Object.assign(plane.surface.style, { clipPath, borderRadius });
       plane.surface.style.setProperty('--shade-shape', clipPath);
       plane.surface.style.setProperty('--shade-inset', snap(feather * 0.65) + 'px');

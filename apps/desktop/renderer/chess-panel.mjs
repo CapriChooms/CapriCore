@@ -4,10 +4,10 @@ import { ChessArrowConfigurator } from './chess-arrow-configurator.mjs';
 import { ChessFrameConfigurator } from './chess-frame-configurator.mjs';
 import { CHESS_REACTION_DEFAULTS, CHESS_REACTION_EVENTS } from './chess-reaction-settings.mjs';
 const switches = {
-  autoMove: { id: 'auto-move', error: 'Auto move setting could not be saved.' },
-  moveLightning: { id: 'move-lightning', error: 'Lightning setting could not be saved.' },
-  showArrow: { id: 'show-arrow', error: 'Chess settings could not be saved.' },
-  boardFrame: { id: 'board-frame', error: 'Chess settings could not be saved.' },
+  autoMove: 'auto-move',
+  moveLightning: 'move-lightning',
+  showArrow: 'show-arrow',
+  boardFrame: 'board-frame',
 };
 const PIECES = {
   K: '♔',
@@ -39,8 +39,8 @@ const pack = (cells) =>
   ).join('/');
 
 export class ChessPanel {
-  constructor({ api, ui, host }) {
-    Object.assign(this, { api, ui });
+  constructor({ api, ui, host, onDraftChange, onDraftBaseline }) {
+    Object.assign(this, { api, ui, onDraftChange, onDraftBaseline });
     this.panel = document.createElement('section');
     this.panel.id = 'chess-panel';
     this.panel.className = 'preferences-panel';
@@ -48,10 +48,10 @@ export class ChessPanel {
     this.panel.innerHTML = `
       <div class="settings-heading"><h2>Chess</h2></div>
       <div class="preferences-content chess-settings">
-        <div class="settings-card"><h3>Stockfish</h3>
+        <div id="chess-engine" class="settings-card"><h3>Stockfish</h3>
           <p id="chess-engine-status" role="status"></p>
           <progress id="chess-progress" hidden></progress>
-          <div class="settings-actions"><button id="chess-download" type="button" disabled>Download Stockfish</button>
+          <div class="settings-actions"><button id="chess-download" class="chess-engine-download" type="button" disabled>Download Stockfish</button>
           <button id="chess-cancel" type="button" hidden>Cancel download</button>
           <button id="chess-remove" type="button" hidden>Remove</button></div>
         </div>
@@ -103,10 +103,16 @@ export class ChessPanel {
           <details id="chess-preview" class="settings-disclosure" hidden><summary>Preview</summary><img id="chess-preview-image" alt="" /></details>
           <label id="chess-piece-editor" hidden><span id="chess-cell-name" data-untranslated></span><select id="chess-piece"></select></label>
           <label for="chess-turn">Side to move</label><select id="chess-turn"><option value="">Choose…</option><option value="w">White</option><option value="b">Black</option></select>
-          <div class="settings-actions"><button id="chess-analyse" type="button">Analyze position</button>
-          <button id="chess-deep" type="button">Analyze deeper</button>
+          <div id="chess-prepare-analysis" class="chess-prepare-analysis" hidden>
+            <p id="chess-analysis-engine-status" role="status"></p>
+            <div class="settings-actions">
+              <button id="chess-download-analysis" class="chess-engine-download" type="button" disabled>Download Stockfish</button>
+              <button id="chess-cancel-analysis" type="button" hidden>Cancel download</button>
+            </div>
+          </div>
+          <div class="settings-actions"><button id="chess-analyse" type="button" disabled>Analyze position</button>
+          <button id="chess-deep" type="button" disabled>Analyze deeper</button>
           <button id="chess-explain" type="button" hidden>Ask Capri about this move</button></div>
-          <p id="chess-overlay-help" class="settings-help" hidden>Arrows appear automatically on supported analysis boards and in games against the site’s computer.</p>
           <pre id="chess-result" hidden></pre>
         </div>
         <p id="chess-status" role="status"></p>
@@ -116,8 +122,11 @@ export class ChessPanel {
     const on = (id, method) => {
       this.$(id).onclick = () => this.run(method);
     };
-    on('download', async () => this.showEngine(await api('install')));
-    this.$('cancel').onclick = () => void api('cancel').catch(() => {});
+    const installEngine = async () => this.showEngine(await api('install'));
+    const cancelEngine = () => void api('cancel').catch(() => {});
+    on('download', installEngine);
+    on('download-analysis', installEngine);
+    this.$('cancel').onclick = this.$('cancel-analysis').onclick = cancelEngine;
     this.$('stop').onclick = () => {
       this.invalidate();
       void api('stop').catch(() => {});
@@ -131,24 +140,34 @@ export class ChessPanel {
     on('import', async () => this.load(this.$('input').value));
     on('analyse', async () => this.analyse(false));
     on('deep', async () => this.analyse(true));
-    for (const [name, { id }] of Object.entries(switches))
-      this.$(id).onchange = () => this.saveSwitch(name);
-    this.$('reactions').onchange = () => this.saveReactions();
-    this.$('reaction-options').onchange = () => this.saveReactions();
+    for (const [name, id] of Object.entries(switches))
+      this.$(id).onchange = () => {
+        this.setSwitch(name, this.$(id).checked);
+        this.onDraftChange?.();
+      };
+    const changeReactions = () => {
+      this.$('reaction-options').disabled = !this.$('reactions').checked;
+      this.onDraftChange?.();
+    };
+    this.$('reactions').onchange = this.$('reaction-options').onchange = changeReactions;
     this.arrowEditor = new ChessArrowConfigurator({
       root: this.$('arrow-editor'),
       ui,
       onPreview: (value) => applyChessArrowAppearance(this.$('board-arrow'), value),
-      onChange: (value) => this.saveArrowAppearance(value),
+      onChange: () => this.onDraftChange?.(),
     });
     this.frameEditor = new ChessFrameConfigurator({
       root: this.$('frame-editor'),
       ui,
-      onChange: (value) => this.saveFrameAppearance(value),
+      onChange: () => this.onDraftChange?.(),
     });
     on('explain', async () => this.api('explain', { fen: this.resultFen }));
     this.$('candidate').onchange = () =>
-      this.run(() => this.selectAndAnalyse(Number(this.$('candidate').value)));
+      this.run(async () => {
+        const index = Number(this.$('candidate').value);
+        await this.api('preview-board', { index });
+        await this.selectAndAnalyse(index);
+      });
     this.$('flip').onclick = () => {
       this.orientation = this.orientation === 'black' ? 'white' : 'black';
       if (this.index !== null) {
@@ -166,10 +185,7 @@ export class ChessPanel {
       void this.api('stop').catch(() => {});
       this.index = null;
       this.$('select').disabled = this.$('display').value.startsWith('window:');
-      this.$('candidate').hidden =
-        this.$('candidate-label').hidden =
-        this.$('overlay-help').hidden =
-          true;
+      this.$('candidate').hidden = this.$('candidate-label').hidden = true;
       this.$('position').hidden = true;
       this.preview(null);
       this.invalidate();
@@ -189,18 +205,13 @@ export class ChessPanel {
     };
     this.index = null;
     this.generation = 0;
-    this.switchRevisions = { autoMove: 0, moveLightning: 0, showArrow: 0, boardFrame: 0 };
-    this.frameRevision = 0;
-    this.frameStyle = this.frameEditor.style;
-    this.switchWrites = {};
-    this.reactionRevision = 0;
-    this.arrowRevision = 0;
-    this.setArrowAppearance();
+    this.arrowEditor.setAppearance();
     this.setSwitch('autoMove', false);
     this.setSwitch('moveLightning', true);
     this.setSwitch('showArrow', true);
-    this.setSwitch('boardFrame', false);
+    this.setSwitch('boardFrame', true);
     this.setReactions();
+    this.savedSettings = this.draft();
     window.addEventListener('pagehide', () => this.preview(null), { once: true });
   }
 
@@ -208,10 +219,6 @@ export class ChessPanel {
     await this.run(
       async () => {
         const previous = this.$('display').value;
-        const switchRevisions = { ...this.switchRevisions };
-        const arrowRevision = this.arrowRevision;
-        const frameRevision = this.frameRevision;
-        const reactionRevision = this.reactionRevision;
         const state = await this.api('status');
         this.$('display').replaceChildren(
           ...state.displays.map(({ id, label, width, height }) => {
@@ -226,18 +233,14 @@ export class ChessPanel {
         if (state.displays.some(({ id }) => id === previous)) this.$('display').value = previous;
         this.$('select').disabled = this.$('display').value.startsWith('window:');
         this.showEngine(state.engine);
-        for (const name of Object.keys(switches)) {
-          if (switchRevisions[name] === this.switchRevisions[name] && !this.switchWrites[name])
-            this.setSwitch(name, state[name]);
+        const dirty = JSON.stringify(this.draft()) !== JSON.stringify(this.savedSettings);
+        this.savedSettings = Object.fromEntries(
+          Object.keys(this.savedSettings).map((name) => [name, state[name] ?? this.savedSettings[name]]),
+        );
+        if (!dirty) {
+          this.discardDraft();
+          this.onDraftBaseline?.();
         }
-        if (arrowRevision === this.arrowRevision && !this.arrowWrite)
-          this.setArrowAppearance(state.arrow);
-        if (frameRevision === this.frameRevision && !this.frameWrite) {
-          this.frameEditor.set(state.frameStyle);
-          this.frameStyle = this.frameEditor.style;
-        }
-        if (reactionRevision === this.reactionRevision && !this.reactionWrite)
-          this.setReactions(state.reactions);
       },
       { clearMessage: false },
     );
@@ -273,73 +276,14 @@ export class ChessPanel {
     void this.api('ui-diagnostic', { reason, boardIndex: this.index }).catch(() => {});
   }
 
-  setArrowAppearance(value) {
-    this.arrowEditor.setAppearance(value);
-    this.arrow = this.arrowEditor.style;
-  }
-
-  saveArrowAppearance(value) {
-    const revision = ++this.arrowRevision;
-    this.arrowWrite = (this.arrowWrite ?? Promise.resolve())
-      .then(() => this.api('arrow-appearance', value))
-      .then((saved) => {
-        this.arrow = saved;
-      })
-      .catch(() => {
-        if (revision === this.arrowRevision) {
-          if (this.arrowEditor.style === value) this.setArrowAppearance(this.arrow);
-          this.arrowEditor.message('Arrow appearance could not be saved.');
-        }
-      })
-      .finally(() => {
-        if (revision === this.arrowRevision) this.arrowWrite = null;
-      });
-  }
-
   setSwitch(name, value) {
     this[name] = value === true;
-    this.$(switches[name].id).checked = this[name];
+    this.$(switches[name]).checked = this[name];
     if (name === 'showArrow')
       renderChessArrow(this.$('board-arrow'), (this.showArrow && this.previewMove) || undefined);
   }
 
-  saveFrameAppearance(value) {
-    const revision = ++this.frameRevision;
-    this.frameEditor.message('');
-    this.frameWrite = (this.frameWrite ?? Promise.resolve())
-      .then(() => this.api('frame-appearance', value))
-      .then((saved) => {
-        this.frameStyle = saved;
-      })
-      .catch(() => {
-        if (revision !== this.frameRevision) return;
-        this.frameEditor.set(this.frameStyle);
-        this.frameEditor.message('Chess settings could not be saved.');
-      })
-      .finally(() => {
-        if (revision === this.frameRevision) this.frameWrite = null;
-      });
-  }
-
-  saveSwitch(name) {
-    const { id, error } = switches[name];
-    const input = this.$(id);
-    this.switchRevisions[name]++;
-    input.disabled = true;
-    this.switchWrites[name] = this.api(id, input.checked)
-      .then((saved) => this.setSwitch(name, saved))
-      .catch(() => {
-        this.setSwitch(name, this[name]);
-        this.message(error);
-      })
-      .finally(() => {
-        this.switchWrites[name] = null;
-        input.disabled = false;
-      });
-  }
-
   setReactions(value = CHESS_REACTION_DEFAULTS) {
-    this.reactions = value;
     this.$('reactions').checked = value.enabled;
     this.$('reactions-spoken').checked = value.spoken;
     for (const [type, checked] of Object.entries(value.events))
@@ -347,49 +291,65 @@ export class ChessPanel {
     this.$('reaction-options').disabled = !value.enabled;
   }
 
-  saveReactions() {
-    if (this.reactionWrite) return;
-    this.reactionRevision++;
-    const input = this.$('reactions');
-    const value = {
-      enabled: input.checked,
-      spoken: this.$('reactions-spoken').checked,
-      events: Object.fromEntries(
-        Object.keys(CHESS_REACTION_EVENTS).map((type) => [
-          type,
-          this.$(`reaction-${type}`).checked,
-        ]),
-      ),
+  draft() {
+    return {
+      ...Object.fromEntries(Object.entries(switches).map(([name, id]) => [name, this.$(id).checked])),
+      arrow: this.arrowEditor.style,
+      frameStyle: this.frameEditor.style,
+      reactions: {
+        enabled: this.$('reactions').checked,
+        spoken: this.$('reactions-spoken').checked,
+        events: Object.fromEntries(
+          Object.keys(CHESS_REACTION_EVENTS).map((type) => [
+            type,
+            this.$(`reaction-${type}`).checked,
+          ]),
+        ),
+      },
     };
-    this.$('reactions-status').textContent = '';
-    input.disabled = this.$('reaction-options').disabled = true;
-    this.reactionWrite = this.api('reactions', value)
-      .then((saved) => this.setReactions(saved))
-      .catch(() => {
-        this.setReactions(this.reactions);
-        this.$('reactions-status').textContent = this.ui.text(
-          'Game reaction settings could not be saved.',
-        );
-      })
-      .finally(() => {
-        this.reactionWrite = null;
-        input.disabled = false;
-      });
+  }
+
+  async applyDraft() {
+    const draft = this.draft();
+    const commands = { ...switches, arrow: 'arrow-appearance', frameStyle: 'frame-appearance', reactions: 'reactions' };
+    for (const [name, action] of Object.entries(commands)) {
+      if (JSON.stringify(this.savedSettings[name]) !== JSON.stringify(draft[name]))
+        this.savedSettings[name] = await this.api(action, draft[name]);
+    }
+    this.discardDraft();
+  }
+
+  discardDraft() {
+    for (const name of Object.keys(switches)) this.setSwitch(name, this.savedSettings[name]);
+    this.arrowEditor.setAppearance(this.savedSettings.arrow);
+    this.frameEditor.set(this.savedSettings.frameStyle);
+    this.setReactions(this.savedSettings.reactions);
   }
 
   showEngine(value) {
     const loading = ['downloading', 'checking'].includes(value.phase);
     this.engineInstalled = value.installed;
     const number = new Intl.NumberFormat(this.ui.language, { maximumFractionDigits: 1 });
-    this.$('engine-status').textContent = loading
+    const status = loading
       ? `${number.format(value.received / 1048576)} / ${number.format(value.total / 1048576)} MiB · ${Math.floor((value.received * 100) / value.total)}%`
       : value.installed
         ? `Stockfish ${value.version} · ${this.ui.text('Installed')}`
-        : this.ui.text('Install Stockfish first');
+        : this.ui.text(
+            value.supported
+              ? 'Install Stockfish first'
+              : 'Stockfish is unavailable on this platform',
+          );
+    this.$('engine-status').textContent = status;
+    this.$('engine').toggleAttribute('data-install-required', !value.installed && value.supported);
+    this.$('prepare-analysis').hidden = value.installed;
+    this.$('analysis-engine-status').textContent = value.installed ? '' : status;
+    this.$('analyse').disabled = this.$('deep').disabled = !value.installed || loading;
     this.$('download').hidden = value.installed;
-    this.$('download').disabled = !value.supported || loading || value.installed;
+    this.$('download').disabled = this.$('download-analysis').disabled =
+      !value.supported || loading || value.installed;
     this.$('remove').hidden = !value.installed || loading;
-    this.$('cancel').hidden = !loading;
+    this.$('download-analysis').hidden = loading || !value.supported;
+    this.$('cancel').hidden = this.$('cancel-analysis').hidden = !loading;
     this.$('progress').hidden = !loading;
     this.$('progress').max = value.total || 1;
     this.$('progress').value = value.received;
@@ -436,7 +396,7 @@ export class ChessPanel {
     if (!item) return;
     if (!this.engineInstalled) {
       this.recordDecision('stockfish_missing');
-      this.message('Install Stockfish first');
+      this.message('');
     } else if (item.fen) {
       await this.analyse(false);
     } else if (item.canWait) {
@@ -470,7 +430,6 @@ export class ChessPanel {
     this.$('replay').hidden = true;
     this.$('piece-editor').hidden = true;
     this.$('turn').value = item.fen?.split(' ')[1] ?? '';
-    this.$('overlay-help').hidden = false;
     this.preview(item.preview);
     this.invalidate();
     this.renderBoard();
@@ -489,7 +448,6 @@ export class ChessPanel {
     this.index = null;
     this.changed = false;
     this.$('turn').value = turn;
-    this.$('overlay-help').hidden = true;
     this.$('candidate').hidden = this.$('candidate-label').hidden = true;
     this.$('replay').hidden = !value.count;
     this.$('ply').max = value.count;
@@ -564,8 +522,6 @@ export class ChessPanel {
   async analyse(deep) {
     this.invalidate();
     const generation = this.generation;
-    await this.switchWrites.autoMove;
-    if (generation !== this.generation) return;
     const item = this.items?.[this.index];
     const screenBoard =
       this.index === null
@@ -595,7 +551,7 @@ export class ChessPanel {
       });
       return;
     }
-    this.previewAnalysis = { id: generation, drawBoardArrow: !screenBoard };
+    this.previewAnalysis = { id: generation, drawBoardArrow: true };
     const value = await this.api('analyse', {
       ...(useScreenPosition ? { index: this.index } : { text }),
       ply: keepHistory ? this.current.ply : undefined,
@@ -605,7 +561,7 @@ export class ChessPanel {
     if (generation !== this.generation) return;
     this.previewAnalysis = null;
     this.resultFen = value.fen;
-    this.showResult(value.result, !screenBoard);
+    this.showResult(value.result, true);
     this.$('explain').hidden = !value.result.bestMove;
     if (screenBoard && !item?.watchable) {
       this.recordDecision('tracking_unavailable');

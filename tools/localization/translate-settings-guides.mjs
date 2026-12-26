@@ -9,7 +9,11 @@ import { coreGuides } from '../../apps/desktop/renderer/settings-guide-core.mjs'
 import { skillGuides } from '../../apps/desktop/renderer/settings-guide-skills.mjs';
 import { advancedGuides } from '../../apps/desktop/renderer/settings-guide-advanced.mjs';
 import { settingsGuideSteps } from '../../apps/desktop/renderer/settings-guide.mjs';
-import { validateLocaleTranslation, placeholders } from './interface-locale-validation.mjs';
+import {
+  numericValues,
+  placeholders,
+  validateLocaleTranslation,
+} from './interface-locale-validation.mjs';
 import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -20,7 +24,9 @@ const guides = { ...coreGuides, ...skillGuides, ...advancedGuides };
 const strings = [
   ...new Set([
     ...Object.keys(guides).flatMap((section) =>
-      settingsGuideSteps(section, guides).flatMap((step) => step[1]),
+      settingsGuideSteps(section, guides).flatMap(([, english, , options]) =>
+        options?.interfaceCopy ? [] : english,
+      ),
     ),
     'Guide for {section}',
     '{title} (guide)',
@@ -66,6 +72,8 @@ if (check) {
     for (const source of strings.filter((value) => Object.hasOwn(messages, value))) {
       try {
         const translated = messages[source];
+        if (translated === source && source.length > 22)
+          throw new Error('Guide text is still in English');
         if (
           JSON.stringify(placeholders(source).sort()) !==
           JSON.stringify(placeholders(String(translated)).sort())
@@ -88,7 +96,7 @@ if (check) {
   process.exit();
 }
 const protectedText =
-  /\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|\b(?:Capri|CAPRI|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen|NVIDIA|AMD|Intel|CUDA|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
+  /\{\{[a-zA-Z]\w*\}\}|\{"[a-zA-Z_][\w-]*"\s*:[^{}\n]+\}|\{[a-zA-Z]\w*\}|[\w./-]+\.(?:md|json|exe|cmd|mjs|wav)\b|@BotFather|\/(?:newbot|ping|start)\b|\b(?:Telegram|macOS|Linux|HTTPS?|QR|ZIP|Esc|example_echo|Capri Camera|CapriCore|Capri|CAPRI|Johnny Silverhand|Spotify|YouTube|Discord|GitHub|Windows|OpenClaw|Ollama|Qwen3-TTS|Qwen|Parakeet v2|Cohere Transcribe 2|Chatterbox|Breeze|NVIDIA|AMD|Intel|CUDA|ROCm|Vulkan|CPU|GPU|RAM|VRAM|GiB|GB|MB|API|FEN|PGN|Stockfish|Chess|OBS|TTS|ASR|MCP)\b|\d+(?:[.,]\d+)*/g;
 const provider = process.argv.includes('--provider=bing') ? 'bing' : 'google';
 let bingSession;
 async function bingTranslate(locale, query) {
@@ -156,7 +164,7 @@ async function translate(locale, batch) {
       marker +
       '\n' +
       text.replace(protectedText, (part) => {
-        const token = `⟬${String(tokens.length).padStart(3, '0')}⟭`;
+        const token = `ZXQP${String(tokens.length).padStart(3, '0')}QXZ`;
         tokens.push([token, part]);
         return token;
       })
@@ -196,18 +204,18 @@ async function translate(locale, batch) {
       await delay(800 * 2 ** attempt);
     }
   }
-  const joined = data.replace(
-    /([⟦⟬])\s*(\d+)\s*([⟧⟭])/g,
-    (_, begin, number, end) => begin + number.padStart(3, '0') + end,
-  );
+  const joined = data.replace(/([⟦⟬])\s*(\p{Nd}+)\s*([⟧⟭])/gu, (marker, begin, digits, end) => {
+    const [number] = numericValues(digits);
+    return number === undefined ? marker : begin + String(number).padStart(3, '0') + end;
+  });
   return batch.map((source, index) => {
     const begin = `⟦${String(index).padStart(3, '0')}⟧`;
     const end = `⟦${String(index + 1).padStart(3, '0')}⟧`;
     if (!joined.includes(begin) || !joined.includes(end))
       throw new Error(`Translation row marker changed [source: ${source}]`);
     let result = joined.slice(joined.indexOf(begin) + begin.length, joined.indexOf(end)).trim();
-    for (const [token, value] of tokens) result = result.replaceAll(token, value);
-    if (/[⟦⟬]\d+[⟧⟭]/u.test(result)) throw new Error('Unrestored translation marker');
+    for (const [token, value] of tokens)
+      result = result.replace(new RegExp(token, 'giu'), () => value);
     try {
       return validateLocaleTranslation(source, result, locale);
     } catch (error) {

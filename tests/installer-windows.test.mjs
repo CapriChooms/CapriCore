@@ -11,6 +11,7 @@ import {
   symlinkSync,
   copyFileSync,
   linkSync,
+  unlinkSync,
   utimesSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -35,6 +36,159 @@ const ps = (file, args = []) =>
     ],
     { encoding: 'utf8', windowsHide: true, timeout: 30000 },
   );
+
+test(
+  'uninstall removes Johnny meshes listed in its receipt and keeps personal files',
+  { skip: !windows },
+  () => {
+    const target = uninstallFixture();
+    const revision = path.join(target, 'Characters/Johnny/revisions/1.0.12');
+    const owned = [
+      ['pack.json', '{}'],
+      ['Rig/character.meshbin', 'full detail'],
+      ['Rig/character-half.meshbin', 'half detail'],
+      ['Rig/character-quarter.meshbin', 'quarter detail'],
+    ];
+    const personal = path.join(revision, 'Rig/personal.meshbin');
+    const inventory = path.join(revision, 'files.manifest.json');
+    mkdirSync(path.join(revision, 'Rig'), { recursive: true });
+    for (const [file, contents] of owned) writeFileSync(path.join(revision, file), contents);
+    writeFileSync(personal, 'retained custom notes');
+    writeJsonAtomic(inventory, {
+      schemaVersion: 1,
+      files: owned.map(([file, contents]) => ({
+        path: file,
+        bytes: Buffer.byteLength(contents),
+        sha256: hash(contents),
+      })),
+    });
+    const registry = path.join(target, 'data/characters.json');
+    writeJsonAtomic(registry, {
+      schemaVersion: 1,
+      initialized: true,
+      active: { characterId: 'johnny', revision: '1.0.12' },
+      installed: [
+        {
+          characterId: 'johnny',
+          directory: 'Johnny',
+          revision: '1.0.12',
+          inventorySha256: hash(readFileSync(inventory)),
+          bytes: owned.reduce((sum, [, contents]) => sum + Buffer.byteLength(contents), 0),
+        },
+      ],
+    });
+    const script = path.join(target, 'delete-character-fixture.ps1');
+    writeFileSync(
+      script,
+      String.raw`param($Uninstall,$Target)
+& $Uninstall -InstallRoot $Target -Quiet -RemoveApplication:$false -DeleteCharacters
+if(-not $?){exit 1}
+`,
+    );
+    const result = ps(script, [
+      path.join(root, 'packages/installer/windows/uninstall.ps1'),
+      target,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [file] of owned) assert.equal(existsSync(path.join(revision, file)), false, file);
+    assert.equal(existsSync(inventory), false);
+    assert.equal(readFileSync(personal, 'utf8'), 'retained custom notes');
+    assert.deepEqual(JSON.parse(readFileSync(registry)), {
+      schemaVersion: 1,
+      initialized: false,
+      active: null,
+      installed: [],
+    });
+  },
+);
+
+test(
+  'offline settings reset protects personal files and retains the previous preferences',
+  { skip: !windows },
+  () => {
+    const dir = folder(),
+      target = path.join(dir, 'Capri'),
+      desktop = path.join(target, 'data/desktop');
+    mkdirSync(desktop, { recursive: true });
+    writeJsonAtomic(path.join(target, '.capri-install.json'), {
+      schemaVersion: 1,
+      productId: 'capri.desktop',
+      root: target,
+      version: '1.3.0',
+      installId: randomUUID(),
+    });
+    const settings = path.join(desktop, 'skills.json');
+    writeFileSync(settings, 'corrupt preference');
+    for (const file of [
+      'brain.sqlite',
+      'transcript.json',
+      'private-data-key.json',
+      'inference-api.json',
+    ])
+      writeFileSync(path.join(desktop, file), 'retained');
+    const script = path.join(dir, 'reset.ps1');
+    writeFileSync(
+      script,
+      `param($source,$target)
+. (Join-Path $source 'packages/installer/windows/common.ps1')
+. (Join-Path $source 'packages/installer/windows/settings-recovery.ps1')
+Reset-CapriDesktopPreferences $target $source '1.3.0'`,
+    );
+    const run = () => ps(script, [root, target]);
+    const marker = path.join(target, 'data/run/desktop.json');
+    writeJsonAtomic(marker, { pid: process.pid });
+    assert.notEqual(run().status, 0);
+    assert.equal(readFileSync(settings, 'utf8'), 'corrupt preference');
+    writeJsonAtomic(marker, { pid: 2147483647 });
+    const linked = path.join(desktop, 'window.json');
+    linkSync(path.join(desktop, 'brain.sqlite'), linked);
+    assert.notEqual(run().status, 0);
+    assert.ok(existsSync(settings));
+    unlinkSync(linked);
+    const reset = run();
+    assert.equal(reset.status, 0, reset.stderr);
+    assert.equal(
+      readFileSync(path.join(reset.stdout.trim(), 'skills.json'), 'utf8'),
+      'corrupt preference',
+    );
+    assert.equal(existsSync(settings), false);
+    const again = run();
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(again.stdout.trim(), '');
+    for (const file of [
+      'brain.sqlite',
+      'transcript.json',
+      'private-data-key.json',
+      'inference-api.json',
+    ])
+      assert.equal(readFileSync(path.join(desktop, file), 'utf8'), 'retained');
+  },
+);
+
+test(
+  'Setup recognizes the same Radeon voice models as the installation worker',
+  { skip: !windows },
+  () => {
+    const script = path.join(folder(), 'voice-eligibility.ps1');
+    writeFileSync(
+      script,
+      `param($Source)
+. (Join-Path $Source 'packages/installer/windows/memory-budget.ps1')
+$spec=(Get-Content -LiteralPath (Join-Path $Source 'config/voice-runtime.json') -Raw | ConvertFrom-Json).amdWindows
+$cases=@(
+    (Test-CapriRocmVoiceGpu @('AMD Radeon Graphics','AMD Radeon(TM) RX9070GRE') $spec 26100),
+    (Test-CapriRocmVoiceGpu @('AMD Radeon RX 9070 GRE') $spec 19045),
+    (Test-CapriRocmVoiceGpu @('AMD Radeon RX 9070 GRE Mobile') $spec 26100),
+    (Test-CapriRocmVoiceGpu @('AMD Radeon RX 7700 XT') $spec 26100)
+)
+ConvertTo-Json -InputObject $cases -Compress
+`,
+    );
+    const result = ps(script, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), [true, false, false, false]);
+  },
+);
 
 test(
   'combined base and AMD downloads keep stage progress below completion while preserving actual transfer bytes',
@@ -78,6 +232,45 @@ Set-CapriProgressFraction $script:installProgress 'ollama' 1
 );
 
 test(
+  'npm package counts update the dependency progress bar before the stage finishes',
+  { skip: !windows },
+  () => {
+    const script = path.join(folder(), 'package-progress.ps1');
+    writeFileSync(
+      script,
+      `param($Source)
+. (Join-Path $Source 'packages/installer/windows/install-progress.ps1')
+. (Join-Path $Source 'packages/installer/windows/install-progress-ui.ps1')
+$progress=$script:installProgress=New-CapriInstallProgress
+$progress.step='dependencies'
+Set-CapriProgressPlan $progress @('node','dependencies','voice')
+Set-CapriProgressFraction $progress 'node' 1
+Set-CapriProgressFraction $progress 'dependencies' 0
+$initial=$progress.value
+Update-CapriPackageProgress ([PSCustomObject]@{step='dependencies';processed=112;total=400})
+$partial=$progress.value
+$transfer=$progress.transfer
+Update-CapriPackageProgress ([PSCustomObject]@{step='dependencies';processed=401;total=400})
+Update-CapriPackageProgress ([PSCustomObject]@{step='voice';processed=400;total=400})
+$invalidIgnored=$progress.value -eq $partial -and $progress.transfer -eq $transfer
+Update-CapriPackageProgress ([PSCustomObject]@{step='dependencies';processed=400;total=400})
+$allPackages=$progress.fractionalValue
+Set-CapriProgressFraction $progress 'dependencies' 1
+[PSCustomObject]@{advanced=($partial -gt $initial);transfer=$transfer;invalidIgnored=$invalidIgnored;belowComplete=($allPackages -lt $progress.fractionalValue)}|ConvertTo-Json -Compress
+`,
+    );
+    const result = ps(script, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      advanced: true,
+      transfer: 'npm  112 / 400',
+      invalidIgnored: true,
+      belowComplete: true,
+    });
+  },
+);
+
+test(
   'the wizard and worker agree on disk estimates for local, API and speech selections',
   { skip: !windows },
   () => {
@@ -110,6 +303,9 @@ test(
         voicePack: true,
       },
       { ...base, inferenceMode: 'api', recognition: true },
+      { ...base, inferenceMode: 'api', recognition: true, asrModel: 'cohere-transcribe-2.0' },
+      { ...base, recognition: true, asrModel: 'cohere-transcribe-2.0-nano', conversationLanguage: 'ru' },
+      { ...base, recognition: false, asrModel: 'cohere-transcribe-2.0-nano' },
       {
         ...base,
         inferenceMode: 'api',
@@ -143,6 +339,8 @@ test(
 . (Join-Path $Source 'packages/installer/windows/storage-estimate.ps1')
 $manifest=Read-CapriJson (Join-Path $Source 'config/installer.json')
 $catalog=Read-CapriStorageCatalog $Source
+# Character archives are qualified separately from this plain storage budget.
+$catalog.source=Split-Path -Parent $Cases
 $estimates=@(foreach($selection in (Read-CapriJson $Cases)){
     Get-CapriStorageEstimate $selection $manifest $catalog $selection.rocmVoice $selection.hardware
 })
@@ -153,13 +351,16 @@ ConvertTo-Json -InputObject $estimates -Compress
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(
       JSON.parse(result.stdout),
-      selections.map((selection) => estimateInstallStorage(selection, selection)),
+      selections.map((selection) => {
+        const { downloadBytes, requiredBytes } = estimateInstallStorage(selection, selection);
+        return { downloadBytes, requiredBytes };
+      }),
     );
   },
 );
 
 test(
-  'update download estimate counts only missing files and keeps the disk reserve',
+  'update disk estimate reuses cached files and budgets for a missing voice runtime',
   { skip: !windows },
   () => {
     const fixture = folder();
@@ -172,6 +373,7 @@ test(
 . (Join-Path $Source 'packages/installer/windows/storage-estimate.ps1')
 $manifest=Read-CapriJson (Join-Path $Source 'config/installer.json')
 $catalog=Read-CapriStorageCatalog $Source
+$catalog.source=Split-Path -Parent $Target
 function Write-FixtureFile($Relative,[long]$Bytes){
     $file=Join-Path $Target $Relative
     [IO.Directory]::CreateDirectory((Split-Path -Parent $file))|Out-Null
@@ -198,8 +400,29 @@ Write-FixtureFile ($catalog.voiceTrainingDirectory+'/damaged') 80
 $complete=Get-CapriStorageEstimate $selection $manifest $catalog
 $selection.inferenceMode='local'
 $changed=Get-CapriStorageEstimate $selection $manifest $catalog
+$selection.inferenceMode='api'
+$catalog.config=Join-Path $catalog.source 'config'
+[IO.Directory]::CreateDirectory($catalog.config)|Out-Null
+[IO.File]::WriteAllText((Join-Path $catalog.config 'requirements-voice-training.lock'),'torch==2.6.0+cu124')
+$legacy=$catalog.voiceRuntime.profiles.legacy
+Write-FixtureFile '.runtime/python/cpython-3.11.17-windows-x86_64-none/python.exe' 1
+Write-CapriJson (Join-Path $Target '.runtime/voice-runtime.json') @{profile='legacy';backend=$legacy.backend;torch=$legacy.torch}
+$voice='.runtime/voice-training-venv'
+Write-FixtureFile ($voice+'/Scripts/python.exe') 1
+Write-FixtureFile ($voice+'/Lib/site-packages/torch-2.6.0+cu124.dist-info/METADATA') 1
+[IO.File]::WriteAllText((Join-Path $Target ($voice+'/pyvenv.cfg')),'version_info = 3.11.17')
+$ready=Get-CapriStorageEstimate $selection $manifest $catalog
+$selection.repair=$true
+$selection.reuseDependencies=$false
+$rebuild=Get-CapriStorageEstimate $selection $manifest $catalog
+$selection.repair=$false
+[IO.File]::WriteAllText((Join-Path $catalog.config 'requirements-voice-training.lock'),'torch==2.7.1+cu128')
+$incompatible=Get-CapriStorageEstimate $selection $manifest $catalog
 @{reusedBytes=$clean.downloadBytes-$updated.downloadBytes;missingVoiceBytes=$updated.downloadBytes-$complete.downloadBytes;
-    reserveUnchanged=$clean.requiredBytes -eq $updated.requiredBytes;otherModelBytes=$changed.downloadBytes-$complete.downloadBytes} | ConvertTo-Json -Compress
+    freedRequiredBytes=$clean.requiredBytes-$updated.requiredBytes;reserveUnchanged=($clean.requiredBytes-$clean.downloadBytes) -eq ($updated.requiredBytes-$updated.downloadBytes);
+    otherModelBytes=$changed.downloadBytes-$complete.downloadBytes;voiceRuntimeSavings=$incompatible.requiredBytes-$ready.requiredBytes;
+    fitsReportedFreeSpace=($ready.requiredBytes -le 6.76GB);incompatibleIsBlocked=($incompatible.requiredBytes -gt 6.76GB);
+    rebuildNeedsSpace=($rebuild.requiredBytes -eq $incompatible.requiredBytes)} | ConvertTo-Json -Compress
 `,
     );
     const result = ps(script, [root, target]);
@@ -207,8 +430,13 @@ $changed=Get-CapriStorageEstimate $selection $manifest $catalog
     assert.deepEqual(JSON.parse(result.stdout), {
       reusedBytes: 1730,
       missingVoiceBytes: 150,
+      freedRequiredBytes: 1730,
       reserveUnchanged: true,
       otherModelBytes: 1019201167,
+      voiceRuntimeSavings: (3379 + 5632) * 2 ** 20,
+      fitsReportedFreeSpace: true,
+      incompatibleIsBlocked: true,
+      rebuildNeedsSpace: true,
     });
   },
 );
@@ -305,17 +533,58 @@ function uninstallFixture() {
 }
 
 test(
-  'uninstall blocks a live setup and ignores a stale lock whose PID was reused',
+  'uninstall diagnoses preflight blockers and ignores a stale lock whose PID was reused',
   { skip: !windows },
   () => {
     const target = uninstallFixture();
     const lock = path.join(target, '.runtime/installer/install.lock.json');
+    const uninstaller = 'packages/installer/windows/uninstall.ps1';
+    const run = () => ps(uninstaller, ['-InstallRoot', target, '-Quiet']);
+    const wrapper = path.join(folder(), 'hold-uninstall-mutex.ps1');
+    writeFileSync(
+      wrapper,
+      String.raw`param($Uninstaller,$InstallRoot)
+$identity=Get-Content -LiteralPath (Join-Path $InstallRoot '.capri-install.json') -Raw | ConvertFrom-Json
+$mutex=[Threading.Mutex]::new($true,('Local\Capri.Uninstall.'+$identity.installId))
+try {
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Uninstaller -InstallRoot $InstallRoot -Quiet
+  $code=$LASTEXITCODE
+} finally {$mutex.ReleaseMutex();$mutex.Dispose()}
+exit $code
+`,
+    );
+    const concurrent = ps(wrapper, [path.join(root, uninstaller), target]);
+    assert.equal(concurrent.status, 1, concurrent.stderr);
+    assert.match(concurrent.stderr, /UNINSTALL_WINDOW_OPEN: An uninstall window is already open/);
+    // Interactive retries should return to the existing UI, even while
+    // that UI is still preparing the removal inventory.
+    const retry = path.join(folder(), 'activate-uninstall.ps1');
+    writeFileSync(retry, String.raw`param($Uninstaller,$InstallRoot)
+$id=(Get-Content -LiteralPath (Join-Path $InstallRoot '.capri-install.json') -Raw | ConvertFrom-Json).installId
+$mutex=[Threading.Mutex]::new($true,('Local\Capri.Uninstall.'+$id))
+$activate=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,('Local\Capri.Uninstall.Activate.'+$id))
+try {
+  $p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""$Uninstaller"" -InstallRoot ""$InstallRoot"""
+  if(!$activate.WaitOne(12000)){throw 'Missing activation signal'}
+  if(!$p.WaitForExit(5000) -or $p.ExitCode -ne 0){throw 'Duplicate UI did not exit cleanly'}
+} finally {
+  if($p -and !$p.HasExited){$p.Kill()}
+  $activate.Dispose();$mutex.ReleaseMutex();$mutex.Dispose()
+}
+`);
+    const activated = ps(retry, [path.join(root, uninstaller), target]);
+    assert.equal(activated.status, 0, activated.stderr);
+    assert.equal(readFileSync(path.join(target, 'data/history.txt'), 'utf8'), 'private canary');
+    for (const contents of ['{"pid":0}', '{}', '{']) {
+      writeFileSync(lock, contents);
+      const invalid = run();
+      assert.equal(invalid.status, 1, invalid.stderr);
+      assert.match(invalid.stderr, /UNINSTALL_SETUP_LOCK_INVALID:/);
+    }
     writeJsonAtomic(lock, { pid: process.pid, id: randomUUID() });
-    const run = () =>
-      ps('packages/installer/windows/uninstall.ps1', ['-InstallRoot', target, '-Quiet']);
     const blocked = run();
     assert.equal(blocked.status, 1, blocked.stderr);
-    assert.match(blocked.stderr, /Finish or cancel the installation/);
+    assert.match(blocked.stderr, /UNINSTALL_SETUP_ACTIVE: Finish or cancel the installation/);
     assert.equal(existsSync(path.join(target, 'apps/example.mjs')), true);
     const previousProcess = new Date('2020-01-01T00:00:00Z');
     utimesSync(lock, previousProcess, previousProcess);
@@ -598,6 +867,61 @@ test(
   },
 );
 test(
+  'uninstall waits for a transient file lock and safely reports a file that stays busy',
+  { skip: !windows },
+  () => {
+    const uninstaller = 'packages/installer/windows/uninstall.ps1';
+    const script = path.join(folder(), 'lock.ps1');
+    writeFileSync(
+      script,
+      `param($File,$Ready,$Milliseconds)
+$stream=[IO.File]::Open($File,'Open','Read','Read')
+try {
+  [IO.File]::WriteAllText($Ready,'locked')
+  Start-Sleep -Milliseconds $Milliseconds
+} finally {$stream.Dispose()}
+`,
+    );
+    const wrapper = path.join(folder(), 'launch-uninstall.ps1');
+    writeFileSync(
+      wrapper,
+      `param($Uninstaller,$Root,$Script,$Hold)
+$ErrorActionPreference='Stop'
+$file=Join-Path $Root 'apps/example.mjs'
+$ready=Join-Path $Root 'fixture-lock-ready.txt'
+$argsForLock=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"' + $Script + '"'),('"' + $file + '"'),('"' + $ready + '"'),$Hold)
+$locker=Start-Process powershell.exe -WindowStyle Hidden -ArgumentList $argsForLock -PassThru
+try {
+  $deadline=[DateTime]::UtcNow.AddSeconds(15)
+  while(-not [IO.File]::Exists($ready)){
+    if($locker.HasExited -or [DateTime]::UtcNow -gt $deadline){throw 'Lock fixture did not start'}
+    Start-Sleep -Milliseconds 25
+  }
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Uninstaller -InstallRoot $Root -Quiet
+  $code=$LASTEXITCODE
+} finally {
+  if(-not $locker.HasExited){$locker.Kill();$locker.WaitForExit()}
+  $locker.Dispose()
+}
+exit $code
+`,
+    );
+    const run = (target, milliseconds) =>
+      ps(wrapper, [path.join(root, uninstaller), target, script, String(milliseconds)]);
+    const persistent = uninstallFixture();
+    const blocked = run(persistent, 20000);
+    assert.equal(blocked.status, 1, blocked.stderr);
+    assert.match(blocked.stderr, /UNINSTALL_FILES_IN_USE/);
+    assert.ok(existsSync(path.join(persistent, 'apps/example.mjs')));
+    assert.ok(existsSync(path.join(persistent, '.capri-install.json')));
+
+    const transient = uninstallFixture();
+    const removed = run(transient, 2400);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.ok(!existsSync(path.join(transient, 'apps/example.mjs')));
+  },
+);
+test(
   'a linked source is omitted from estimates and only blocks application removal',
   { skip: !windows },
   () => {
@@ -617,7 +941,7 @@ test(
     const uninstaller = 'packages/installer/windows/uninstall.ps1';
     const measured = ps(uninstaller, ['-InstallRoot', target, '-Quiet', '-MeasureOnly']);
     assert.equal(measured.status, 0, measured.stderr);
-    assert.equal(JSON.parse(measured.stdout).bytes.length, 8);
+    assert.equal(JSON.parse(measured.stdout).bytes.length, 16);
     const removeModels = path.join(outside, 'remove-models.ps1');
     writeFileSync(
       removeModels,
@@ -859,6 +1183,8 @@ test(
         '-Quiet',
       ]);
       assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /UNINSTALL_LINKED_ROOT/);
+      assert.equal(result.stderr.includes(aliases), false);
       assert.equal(readFileSync(path.join(target, 'apps/example.mjs'), 'utf8'), 'original code');
       assert.equal(existsSync(path.join(target, '.capri-install.json')), true);
       assert.equal(readFileSync(path.join(target, 'data/history.txt'), 'utf8'), 'private canary');
@@ -1136,12 +1462,12 @@ test(
       '\uFEFF' +
         `. ${literal(path.join(root, 'packages/installer/windows/common.ps1'))}
 . ${literal(path.join(root, 'packages/installer/windows/install-discovery.ps1'))}
-if((Get-CapriDefaultTarget) -ne (Join-Path $env:LOCALAPPDATA 'Programs/Capri')){throw 'New installations must default to a per-user folder.'}
+if((Get-CapriDefaultTarget) -ne (Join-Path $env:LOCALAPPDATA 'Programs/CapriCore')){throw 'New installations must default to a per-user folder.'}
 if((Get-Content -LiteralPath ${literal(path.join(root, 'packages/installer/windows/launcher.manifest'))} -Raw) -notmatch 'requestedExecutionLevel level="asInvoker"'){throw 'Setup must run with the current user token.'}
 $parent=${literal(parent)}
 $source=${literal(root)}
 [IO.File]::WriteAllText((Join-Path $parent 'unrelated.txt'),'preserve')
-$expected=Join-Path $parent 'Capri'
+$expected=Join-Path $parent 'CapriCore'
 $target=Resolve-CapriInstallFolder $parent $source '0.3.0'
 if($target -ne $expected){throw 'A parent folder must select its Capri child.'}
 if(Test-Path -LiteralPath $target){throw 'Browsing must not create folders before installation consent.'}
@@ -1150,10 +1476,10 @@ if((Resolve-CapriInstallFolder $target $source '0.3.0') -ne $target){throw 'Do n
 Write-CapriJson (Join-Path $target '.capri-install.json') @{schemaVersion=1;productId='capri.desktop';root=$target;version='0.3.0';installId=[Guid]::NewGuid().ToString()}
 if((Resolve-CapriInstallFolder $target $source '0.3.0') -ne $target){throw 'Existing managed installation was not retained.'}
 $other=Join-Path $parent 'occupied'
-[IO.Directory]::CreateDirectory((Join-Path $other 'Capri'))|Out-Null
-[IO.File]::WriteAllText((Join-Path $other 'Capri/private.txt'),'private canary')
+[IO.Directory]::CreateDirectory((Join-Path $other 'CapriCore'))|Out-Null
+[IO.File]::WriteAllText((Join-Path $other 'CapriCore/private.txt'),'private canary')
 try{Resolve-CapriInstallFolder $other $source '0.3.0';throw 'Unrelated files were accepted'}catch{if($_.Exception.Message -notmatch 'unrelated'){throw}}
-if([IO.File]::ReadAllText((Join-Path $other 'Capri/private.txt')) -ne 'private canary'){throw 'Browsing modified existing files.'}
+if([IO.File]::ReadAllText((Join-Path $other 'CapriCore/private.txt')) -ne 'private canary'){throw 'Browsing modified existing files.'}
 `,
       'utf8',
     );

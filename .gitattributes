@@ -7,6 +7,7 @@
 # Explicit root-only distribution exclusions
 /archive/** export-ignore
 /data/** export-ignore
+/Characters/** export-ignore
 /logs/** export-ignore
 /.runtime/** export-ignore
 /vendor/** export-ignore
@@ -15,3 +16,6 @@
 /docs/audit/npm-sbom.cdx.json -export-ignore
 
 *.ico binary
+
+# Preserve the exact bytes listed in SOURCE_MANIFEST.json.
+* -text !eol

@@ -10,6 +10,7 @@ import languages from '../../apps/shared/languages.json' with { type: 'json' };
 import { writeJsonAtomic } from '../../packages/runtime/src/atomic-json.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { MODEL_CHOICES } from '../../packages/runtime/src/hardware/model-catalog.mjs';
+import published from '../../packages/runtime/src/hardware/model-language-benchmark.json' with { type: 'json' };
 
 const suite = 'capri-dialogue-language-v1';
 const options = { temperature: 0, seed: 42, num_ctx: 2048, num_predict: 48 };
@@ -48,7 +49,9 @@ export function benchmarkSummary(corpus, results) {
     );
     return false;
   });
-  const models = MODEL_CHOICES.map(({ id, model }) => {
+  const choices = MODEL_CHOICES.filter(({ id }) => Object.hasOwn(results.models, id));
+  assert.ok(choices.length && choices.length === Object.keys(results.models).length);
+  const models = choices.map(({ id, model }) => {
     const tested = results.models[id];
     assert.equal(tested?.tag, model, 'Missing benchmark model ' + id);
     assert.match(tested.digest, /^[a-f0-9]{64}$/i);
@@ -73,16 +76,19 @@ export function benchmarkSummary(corpus, results) {
   }
   // Only recommend complete passes for the selected language. Use coverage
   // across the suite to break a tie between models that both passed it.
-  const ranked = MODEL_CHOICES.map((choice, index) => ({
-    choice,
-    index,
-    coverage: measured.filter(({ id }) => scores[id][index] === corpus.languages[id].length).length,
-  })).sort(
-    (a, b) =>
-      b.coverage - a.coverage ||
-      a.choice.recommendedVramGiB - b.choice.recommendedVramGiB ||
-      results.models[a.choice.id].bytes - results.models[b.choice.id].bytes,
-  );
+  const ranked = choices
+    .map((choice, index) => ({
+      choice,
+      index,
+      coverage: measured.filter(({ id }) => scores[id][index] === corpus.languages[id].length)
+        .length,
+    }))
+    .sort(
+      (a, b) =>
+        b.coverage - a.coverage ||
+        a.choice.recommendedVramGiB - b.choice.recommendedVramGiB ||
+        results.models[a.choice.id].bytes - results.models[b.choice.id].bytes,
+    );
   const recommendations = Object.fromEntries(
     measured
       .map(({ id }) => [
@@ -154,7 +160,7 @@ async function main() {
     if (!response.ok) throw new Error(`${route}: HTTP ${response.status}`);
     return response.json();
   };
-  const ids = values.models?.split(',') ?? MODEL_CHOICES.map(({ id }) => id);
+  const ids = values.models?.split(',') ?? published.models.map(({ id }) => id);
   assert.ok(
     ids.every((id) => MODEL_CHOICES.some((choice) => choice.id === id)),
     'Unknown profile',
@@ -221,11 +227,16 @@ async function main() {
     }
     console.log(`${choice.model}: completed ${count} languages`);
   }
-  if (values['write-catalog'])
+  if (values['write-catalog']) {
+    assert.ok(
+      published.models.every(({ id }) => Object.hasOwn(results.models, id)),
+      'Collect all published models before replacing the recommendation catalog',
+    );
     writeJsonAtomic(
       path.join(root, 'packages/runtime/src/hardware/model-language-benchmark.json'),
       benchmarkSummary(corpus, results),
     );
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

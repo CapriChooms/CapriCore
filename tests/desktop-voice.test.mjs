@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SentenceBuffer, VoiceService, spokenText } from '../apps/desktop/voice-service.mjs';
 import { VoicePlayer } from '../apps/desktop/renderer/voice-player.mjs';
+import { voicePreviewMessage } from '../apps/desktop/renderer/voice-effects-panel.mjs';
+
+test('voice preview explains disabled and busy states without exposing worker details', () => {
+  assert.match(voicePreviewMessage(new Error('IPC: Error: Enable Capri’s voice first.')), /^Enable Spoken replies/);
+  const busy = 'Wait for the current reply or preview to finish.';
+  assert.equal(voicePreviewMessage(new Error(busy)), busy);
+  assert.match(voicePreviewMessage(new Error('private path')), /^Voice preview could not start/);
+});
 import { VOICE_EFFECT_PRESETS } from '../apps/desktop/renderer/voice-effects-settings.mjs';
 import { speechLanguageMismatch } from '../apps/desktop/renderer/speech-text.mjs';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +24,14 @@ test('cold voice timings retain correlation after text completes and never conta
   const records = [],
     id = randomUUID();
   configureResponseTimings({ write: (record) => records.push(record) });
-  const { voice, events, requests } = service();
+  const { voice, events, requests } = service(async () => {
+    const response = pcm();
+    response.headers.set('x-voice-device', 'cuda:1');
+    response.headers.set('x-voice-gpu-allocated-mib', '4103.7');
+    response.headers.set('x-voice-gpu-reserved-mib', 'invalid worker output');
+    response.headers.set('x-voice-gpu-peak-reserved-mib', '5108.0');
+    return response;
+  });
   try {
     voice.setReady(false);
     withResponseTiming(id, () => turn(voice, id, 'Private speech fixture.'));
@@ -32,7 +47,12 @@ test('cold voice timings retain correlation after text completes and never conta
     );
     assert(stages.every((r) => r.traceId === id && r.source === 'desktop'));
     assert.equal(stages[2].speechCharacters, 23);
+    assert.equal(stages[3].voiceDevice, 'cuda:1');
+    assert.equal(stages[3].voiceGpuAllocatedMiB, 4103.7);
+    assert.equal(stages[3].voiceGpuReservedMiB, undefined);
+    assert.equal(stages[3].voiceGpuPeakReservedMiB, 5108);
     assert(!JSON.stringify(stages).includes('Private speech'));
+    assert(!JSON.stringify(stages).includes('invalid worker output'));
     assert(!JSON.stringify(stages).includes('authorization'));
     assert(!JSON.stringify(stages).includes('pcm'));
     // Later phrases must not overwrite the first-audio measurement.
@@ -57,9 +77,47 @@ test('turn cancellation while voice is loading never starts stale queued speech'
   assert(!events.some((event) => event.type === 'voice.audio'));
 });
 
-test('a cold enabled voice starts on the first reply and drains it after text completion', async () => {
+test('slow cold startup expires the queued reply while keeping the voice available for the next one', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { voice, events, requests } = service();
   voice.setReady(false);
+  const records = [];
+  const id = randomUUID();
+  configureResponseTimings({ write: (record) => records.push(record) });
+  t.after(() => {
+    voice.close();
+    configureResponseTimings(undefined);
+  });
+  withResponseTiming(id, () => turn(voice, id, 'A cold reply.'));
+  t.mock.timers.tick(29999);
+  assert.equal(voice.diagnostics().queuedSentences, 1);
+  t.mock.timers.tick(1);
+  assert.equal(voice.diagnostics().queuedSentences, 0);
+  assert.ok(events.some((event) => event.type === 'voice.warning' && event.turnId === id));
+  assert.equal(records.filter(({ stage }) => stage === 'voice_wait_expired').length, 1);
+
+  voice.setReady(true);
+  assert.equal(requests.length, 0);
+  const finished = new Promise((resolve) => {
+    const emit = voice.emit;
+    voice.emit = (event) => {
+      emit(event);
+      if (event.type === 'voice.generated' && event.turnId === 'warm') resolve();
+    };
+  });
+  turn(voice, 'warm', 'Now the voice is ready.');
+  await finished;
+  assert.deepEqual(
+    requests.map(({ text }) => text),
+    ['Now the voice is ready.'],
+  );
+});
+
+test('a cold enabled voice starts on the first reply and drains it after text completion', async () => {
+  const { voice, events, requests } = service();
+  voice.setReady(false, { idle: true });
+  assert.equal(voice.snapshot().idle, true);
+  assert.equal(voice.snapshot().enabled, true);
   let starts = 0,
     release;
   const ready = new Promise((resolve) => {
@@ -76,6 +134,7 @@ test('a cold enabled voice starts on the first reply and drains it after text co
   assert.equal(requests.length, 0);
   release();
   await until(() => events.some((event) => event.type === 'voice.generated'));
+  assert.equal(voice.snapshot().idle, undefined);
   assert.equal(requests.map(({ text }) => text).join(' '), "Hi! I'm here.");
   assert.ok(events.some((event) => event.type === 'voice.audio' && event.turnId === 'first'));
   turn(voice, 'warm', 'Ready.');
@@ -137,7 +196,7 @@ test('call voice volume ramps existing output without restarting audio or changi
   assert.equal(player.callVoiceVolume, 100);
 });
 
-test('speaker volume ramps up to twice the level or down to silence independently of the call mix', () => {
+test('speaker volume ramps to silence independently of the call mix', () => {
   const player = new VoicePlayer({ onState() {}, onError: assert.fail });
   const ramps = [];
   player.speakers.context = { state: 'running', currentTime: 3 };
@@ -151,15 +210,13 @@ test('speaker volume ramps up to twice the level or down to silence independentl
     context: player.speakers.context,
     voiceGain: { gain: { cancelAndHoldAtTime: () => assert.fail('Call gain changed') } },
   };
-  for (const value of [42, 42, 150, 200, 0]) player.setSpeakerVolume(value);
+  for (const value of [42, 42, 0]) player.setSpeakerVolume(value);
   assert.deepEqual(ramps, [
     [0.42, 3.02],
-    [1.5, 3.02],
-    [2, 3.02],
     [0, 3.02],
   ]);
   assert.equal(player.callVoiceVolume, 50);
-  for (const value of [-1, 201, '50', null, NaN])
+  for (const value of [-1, 101, '50', null, NaN])
     assert.throws(() => player.setSpeakerVolume(value), /Invalid voice volume/);
 });
 
@@ -252,6 +309,23 @@ test('missing multilingual weights retain a specific repair message and diagnost
   assert.match(events.find((event) => event.type === 'voice.error').message, /Open Languages/);
   assert.equal(voice.diagnostics().lastFailure.phase, 'prepare');
 });
+
+test('voice settings report the prepared worker device rather than the saved preference', async () => {
+  const events = [];
+  const voice = new VoiceService({
+    url: 'http://127.0.0.1:8101',
+    headers: () => ({}),
+    emit: (event) => events.push(event),
+    language: 'ru',
+    fetchImpl: async () => Response.json({ ready: true, computeDevice: 'cpu' }),
+  });
+  await voice.prepareLanguage();
+  assert.equal(voice.snapshot().computeDevice, 'cpu');
+  assert.equal(events.at(-1).computeDevice, 'cpu');
+  voice.setReady(false);
+  assert.equal(voice.snapshot().computeDevice, undefined);
+});
+
 async function until(check) {
   for (let i = 0; i < 200; i++) {
     if (check()) return;
@@ -273,11 +347,11 @@ test('voice HTTP failures retain a safe backend code while excluding response te
       ),
   );
   turn(voice, 'failure-code', 'A complete sentence.');
-  await until(() => events.some((e) => e.type === 'voice.error'));
+  await until(() => events.some((e) => e.type === 'voice.warning'));
   const value = voice.diagnostics();
   assert.equal(value.lastFailure.code, 'CAPRI_VOICE_SPEECH_LIMIT');
   assert.equal(value.lastFailure.httpStatus, 503);
-  assert.match(events.find((e) => e.type === 'voice.error').message, /Voice is still ready/);
+  assert.match(events.find((e) => e.type === 'voice.warning').message, /Voice is still ready/);
   assert.equal(voice.ready, true);
   assert(!JSON.stringify(value).includes('private transcript fixture'));
   assert(!JSON.stringify(value).includes('private token fixture'));
@@ -294,7 +368,7 @@ test('a generation limit affects one reply, and a subsequent turn speaks without
       : pcm(),
   );
   turn(voice, 'limited', 'A complete sentence.');
-  await until(() => events.some((e) => e.type === 'voice.error'));
+  await until(() => events.some((e) => e.type === 'voice.warning'));
   fail = false;
   turn(voice, 'next', 'Hello again.');
   await until(() => events.some((e) => e.type === 'voice.audio' && e.turnId === 'next'));
@@ -347,11 +421,12 @@ test('local speech recovery does not repeatedly split a chunk that still hits th
       }),
   );
   turn(voice, 'repeat-limit', phrase);
-  await until(() => events.some(({ type }) => type === 'voice.error'));
+  await until(() => events.some(({ type }) => type === 'voice.generated'));
   const sent = requests.filter(({ text }) => text).map(({ text }) => text);
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
   assert.equal(sent[0], phrase);
-  assert.ok(sent[1].length < phrase.length);
+  assert.ok(sent.slice(1).every((chunk) => chunk.length < phrase.length));
+  assert.equal(events.filter(({ type }) => type === 'voice.warning').length, 1);
   assert.equal(voice.diagnostics().lastFailure.code, 'CAPRI_VOICE_SPEECH_LIMIT');
   assert.equal(voice.ready, true);
 });
@@ -363,14 +438,34 @@ test('a local synthesis timeout keeps the installed voice ready for the next rep
     return pcm();
   });
   turn(voice, 'timed-out', 'A complete sentence.');
-  await until(() => events.some((e) => e.type === 'voice.error'));
-  assert.match(events.find((e) => e.type === 'voice.error').message, /Voice is still ready/);
+  await until(() => events.some((e) => e.type === 'voice.warning'));
+  assert.match(events.find((e) => e.type === 'voice.warning').message, /Voice is still ready/);
   assert.equal(voice.diagnostics().lastFailure.name, 'TimeoutError');
   assert.equal(voice.ready, true);
   fail = false;
   turn(voice, 'after-timeout', 'Hello again.');
   await until(() => events.some((e) => e.type === 'voice.audio' && e.turnId === 'after-timeout'));
   voice.cancel();
+});
+
+test('a failed local sentence preserves earlier audio and lets the next sentence finish', async () => {
+  for (const timeout of [false, true]) {
+    const { voice, events } = service((options) => {
+      const { text } = JSON.parse(options.body);
+      if (text !== 'The middle sentence.') return pcm();
+      if (timeout) throw new DOMException('Timed out', 'TimeoutError');
+      return Response.json({ code: 'CAPRI_VOICE_SPEECH_LIMIT' }, { status: 503 });
+    });
+    turn(voice, 'partial', 'The first sentence. The middle sentence. The last sentence.');
+    await until(() => events.some(({ type }) => ['voice.generated', 'voice.error'].includes(type)));
+    assert.deepEqual(
+      events.filter(({ type }) => type === 'voice.audio').map(({ text }) => text),
+      ['The first sentence.', 'The last sentence.'],
+    );
+    assert.equal(events.filter(({ type }) => type === 'voice.warning').length, 1);
+    assert.ok(!events.some(({ type }) => ['voice.cancelled', 'voice.error'].includes(type)));
+    assert.ok(events.some(({ type }) => type === 'voice.generated'));
+  }
 });
 
 test('oversized backend error bodies cannot enter voice diagnostics', async () => {
@@ -388,7 +483,7 @@ test('oversized backend error bodies cannot enter voice diagnostics', async () =
   assert.equal(failure.code, undefined);
   assert(JSON.stringify(failure).length < 2000);
 });
-function service(fetchImpl) {
+function service(fetchImpl, options = {}) {
   const events = [],
     requests = [];
   const voice = new VoiceService({
@@ -399,6 +494,7 @@ function service(fetchImpl) {
       requests.push({ url, text: JSON.parse(options.body).text });
       return fetchImpl ? fetchImpl(options) : pcm();
     },
+    ...options,
   });
   voice.setReady(true);
   return { voice, events, requests };
@@ -408,6 +504,233 @@ function turn(voice, id, text) {
   voice.onChat({ type: 'turn.delta', turnId: id, text });
   voice.onChat({ type: 'turn.completed', turnId: id });
 }
+
+test('buffered native voice synthesizes a short multi-sentence reply as one utterance after chat completion', async () => {
+  const spoken = [];
+  const adapter = {
+    synthesize({ text }) {
+      spoken.push(text);
+      return pcm();
+    },
+  };
+  const { voice, events } = service(undefined, {
+    native: () => adapter,
+    deliveryMode: () => 'buffered',
+  });
+  try {
+    voice.onChat({ type: 'turn.started', turnId: 'batch' });
+    voice.onChat({ type: 'turn.preface', turnId: 'batch', text: 'I will check this.' });
+    voice.onChat({ type: 'turn.delta', turnId: 'batch', text: 'The **first** answer is ready. ' });
+    voice.onChat({ type: 'turn.delta', turnId: 'batch', text: 'Here is the second point!' });
+    assert.deepEqual(spoken, []);
+    assert.ok(!events.some(({ type }) => type === 'voice.audio'));
+    voice.onChat({ type: 'turn.completed', turnId: 'batch', replyId: 'complete' });
+    await until(() => events.some(({ type }) => type === 'voice.generated'));
+    assert.deepEqual(spoken, ['The first answer is ready. Here is the second point!']);
+    assert.deepEqual(
+      events.filter(({ type }) => type === 'voice.audio').map(({ text }) => text),
+      spoken,
+    );
+    assert.equal(voice.hasCachedReply('complete'), true);
+  } finally {
+    voice.close();
+  }
+});
+
+test('synchronized voice holds all chunks until the final one is ready, with reply caching disabled', async () => {
+  const second = Promise.withResolvers();
+  const spoken = [];
+  let mode = 'synchronized';
+  const adapter = {
+    async synthesize({ text }) {
+      spoken.push(text);
+      if (spoken.length === 2) await second.promise;
+      return pcm();
+    },
+  };
+  const { voice, events } = service(undefined, {
+    native: () => adapter,
+    deliveryMode: () => mode,
+    replyCacheSize: 0,
+  });
+  const firstText = 'This is the first part of the longer explanation from Capri. '
+    .repeat(5)
+    .trim();
+  const secondText = 'This is the next part of the longer explanation from Capri. '
+    .repeat(5)
+    .trim();
+  try {
+    voice.onChat({ type: 'turn.started', turnId: 'sync' });
+    assert.equal(voice.turn.deliveryMode, 'synchronized');
+    mode = 'stream';
+    voice.onChat({ type: 'turn.delta', turnId: 'sync', text: firstText + ' ' + secondText });
+    voice.onChat({ type: 'turn.completed', turnId: 'sync', replyId: 'complete' });
+    await until(() => spoken.length === 2);
+    assert.equal(voice.generating, true);
+    assert.ok(!events.some(({ type }) => type === 'voice.audio' || type === 'voice.generated'));
+    second.resolve();
+    await until(() => events.some(({ type }) => type === 'voice.generated'));
+    assert.equal(spoken.join(' '), firstText + ' ' + secondText);
+    assert.ok(spoken.every((text) => text.length <= 400));
+    assert.deepEqual(
+      events
+        .filter(({ type }) => type === 'voice.audio')
+        .map(({ sequence, text }) => [sequence, text]),
+      spoken.map((text, index) => [index, text]),
+    );
+    assert.equal(voice.hasCachedReply('complete'), false);
+  } finally {
+    voice.close();
+    second.resolve();
+  }
+});
+
+test('cancelling a buffered turn discards its existing PCM, and the next reply and previews still speak', async () => {
+  const second = Promise.withResolvers();
+  let calls = 0;
+  const adapter = {
+    async synthesize() {
+      if (++calls === 2) await second.promise;
+      return pcm();
+    },
+  };
+  const { voice, events } = service(undefined, {
+    native: () => adapter,
+    deliveryMode: () => 'buffered',
+  });
+  try {
+    turn(
+      voice,
+      'cancelled',
+      'This synthetic sentence exercises the bounded reply buffer. '.repeat(12),
+    );
+    await until(() => calls === 2);
+    voice.onChat({ type: 'turn.cancelled', turnId: 'cancelled' });
+    voice.preview('preview', 'First line. Second line.');
+    second.resolve();
+    await until(() =>
+      events.some(({ type, turnId }) => type === 'voice.generated' && turnId === 'preview'),
+    );
+    assert.deepEqual(
+      events.filter(({ type }) => type === 'voice.audio').map(({ turnId, text }) => [turnId, text]),
+      [
+        ['preview', 'First line.'],
+        ['preview', 'Second line.'],
+      ],
+    );
+    assert.ok(
+      events.some(({ type, turnId }) => type === 'voice.cancelled' && turnId === 'cancelled'),
+    );
+    turn(voice, 'following', 'This reply can speak immediately after preparation.');
+    await until(() =>
+      events.some(({ type, turnId }) => type === 'voice.audio' && turnId === 'following'),
+    );
+  } finally {
+    voice.close();
+    second.resolve();
+  }
+});
+
+test('completed reply PCM replays in order even when the voice model is unloaded', async () => {
+  const { voice, events, requests } = service();
+  const turnId = 'original';
+  voice.onChat({ type: 'turn.started', turnId });
+  voice.onChat({ type: 'turn.preface', turnId, text: 'Preparing the answer.' });
+  voice.onChat({ type: 'turn.delta', turnId, text: 'First sentence. Second sentence.' });
+  voice.onChat({
+    type: 'turn.completed',
+    turnId,
+    replyId: 'reply-1',
+  });
+  await until(() => events.some((event) => event.type === 'voice.generated'));
+  const original = events.filter((event) => event.type === 'voice.audio').slice(1);
+  assert.equal(original.length, 2);
+  voice.setReady(false, { idle: true });
+  assert.equal(voice.hasCachedReply('reply-1'), true);
+  assert.equal(voice.replayCachedReply('replay', 'reply-1'), true);
+  assert.equal(voice.turn.replyId, 'reply-1');
+  const replay = events.filter(
+    (event) => event.turnId === 'replay' && event.type === 'voice.audio',
+  );
+  assert.deepEqual(
+    replay,
+    original.map((item, sequence) => ({
+      ...item,
+      turnId: 'replay',
+      sequence,
+    })),
+  );
+  assert.equal(requests.length, 3);
+  assert.equal(voice.generating, false);
+  voice.cancel();
+  assert.deepEqual(events.at(-1), { type: 'voice.cancelled', turnId: 'replay' });
+});
+
+test('switching a replay aborts uncached synthesis and caches only the replacement', async () => {
+  let firstSignal;
+  const { voice, events } = service(({ body, signal }) => {
+    const { text } = JSON.parse(body);
+    if (!text) return new Response(null, { status: 204 });
+    if (text !== 'Cancel this reply.') return pcm();
+    firstSignal = signal;
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  voice.preview('initial', 'Cancel this reply.', 'reply-a');
+  await until(() => firstSignal);
+  assert.equal(voice.turn.replyId, 'reply-a');
+  voice.cancel();
+  voice.preview('replacement', 'Read this reply.', 'reply-b');
+  await until(() =>
+    events.some((event) => event.turnId === 'replacement' && event.type === 'voice.generated'),
+  );
+
+  assert.equal(firstSignal.aborted, true);
+  assert.deepEqual(
+    events
+      .filter(({ type }) => ['voice.cancelled', 'voice.audio', 'voice.generated'].includes(type))
+      .map(({ type, turnId }) => [type, turnId]),
+    [
+      ['voice.cancelled', 'initial'],
+      ['voice.audio', 'replacement'],
+      ['voice.generated', 'replacement'],
+    ],
+  );
+  assert.equal(voice.hasCachedReply('reply-a'), false);
+  assert.equal(voice.hasCachedReply('reply-b'), true);
+});
+
+test('replay count and recent reply window evict old audio; language changes invalidate it', async () => {
+  const { voice, events, requests } = service();
+  const recent = ['first', 'second'];
+  voice.recentReplyIds = (count) => (count ? recent.slice(-count) : []);
+  voice.setReplyCacheSize(2);
+  const read = async (id, messageId) => {
+    voice.preview(id, 'Full answer to replay.', messageId);
+    await until(() =>
+      events.some((event) => event.turnId === id && event.type === 'voice.generated'),
+    );
+  };
+  await read('preview-1', 'first');
+  await read('preview-2', 'second');
+  assert.equal(voice.hasCachedReply('first'), true);
+  voice.setReplyCacheSize(1);
+  assert.equal(voice.hasCachedReply('first'), false);
+  await read('preview-3', 'first');
+  assert.equal(voice.hasCachedReply('first'), false);
+  assert.equal(requests.length, 3);
+  assert.equal(voice.hasCachedReply('second'), true);
+  recent.push('third');
+  assert.equal(voice.hasCachedReply('second'), false);
+  await read('preview-4', 'third');
+  voice.setLanguage('fr');
+  assert.equal(voice.hasCachedReply('third'), false);
+  voice.setReplyCacheSize(0);
+  await read('preview-5', 'third');
+  assert.equal(voice.hasCachedReply('third'), false);
+  assert.throws(() => voice.setReplyCacheSize(200), /Invalid number/u);
+});
 
 test('a classified social reply completes both streamed text and the entire speech queue', async () => {
   const { voice, events, requests } = service(),
@@ -420,7 +743,7 @@ test('a classified social reply completes both streamed text and the entire spee
     persona: () => 'You are Capri.',
     store: { snapshot: () => [...records.values()], put: (value) => records.set(value.id, value) },
     interfaceState: () => ({ fullComputerAccess: true, languages: { conversation: 'en' } }),
-    computerIntent: async () => ({ intent: 'chat', usesPrevious: false }),
+    requestRouter: { classify: async () => ({ mode: 'fast', reason: 'simple-dialogue' }) },
     computerTask: () => assert.fail('Smalltalk cannot start a computer task'),
     fetchImpl: async (_url, options) => {
       assert.equal(options.headers['x-capri-tools-once'], 'dialogue');
@@ -637,40 +960,59 @@ test('PCM playback preserves order, stops immediately, and ignores old packets',
   player.finish('one');
   player.begin('two');
   assert.equal(sources[1].stopped, true);
+  assert.equal(
+    states.some(({ completedTurnId }) => completedTurnId === 'one'),
+    false,
+  );
   player.accept(packet('one', 2));
   await delay(0);
   assert.equal(sources.length, 2);
   player.accept(packet('two', 0));
   await delay(0);
   player.finish('two');
+  assert.equal(
+    states.some(({ completedTurnId }) => completedTurnId === 'two'),
+    false,
+  );
   sources[2].onended();
-  assert.equal(states.at(-1).busy, false);
+  assert.deepEqual(states.at(-1), { busy: false, completedTurnId: 'two' });
+  player.begin('silent');
+  player.finish('silent');
+  assert.deepEqual(states.at(-1), { busy: false });
 });
 
 test('voice preview effects are scoped to one speaker turn and restore the latest baseline', () => {
   const player = new VoicePlayer({ onState() {}, onError: assert.fail });
   const configurations = [];
-  const effects = () => ({
-    configure: ({ preset }) => configurations.push(preset),
+  const effects = (output) => ({
+    configure: ({ pitch }) => configurations.push([output, pitch]),
     reset() {},
     speaking() {},
   });
-  player.speakers.effects = effects();
-  player.callOutput = { available: true, effects: effects() };
-  player.begin('draft', { effects: VOICE_EFFECT_PRESETS.holographic });
-  player.setEffects(VOICE_EFFECT_PRESETS.radio);
-  assert.deepEqual(configurations, ['holographic', 'radio']);
+  player.speakers.effects = effects('speakers');
+  player.callOutput = { available: true, effects: effects('call') };
+  const preview = { ...VOICE_EFFECT_PRESETS.holographic, preset: 'custom', pitch: 4 };
+  const saved = { ...VOICE_EFFECT_PRESETS.radio, preset: 'custom', pitch: -3 };
+  player.begin('draft', { effects: preview });
+  player.setEffects(saved);
+  assert.deepEqual(configurations, [
+    ['speakers', 4],
+    ['call', -3],
+  ]);
   player.finish('different-turn');
-  assert.equal(player.turnEffects.preset, 'holographic');
+  assert.deepEqual(player.turnEffects, preview);
   player.finish('draft');
   assert.equal(player.turnEffects, null);
-  assert.deepEqual(configurations, ['holographic', 'radio', 'radio']);
-  player.begin('cancelled', { effects: VOICE_EFFECT_PRESETS.synthetic });
+  assert.deepEqual(configurations.at(-1), ['speakers', -3]);
+  player.begin('cancelled', { effects: { ...preview, pitch: 2 } });
   player.stop();
-  assert.deepEqual(configurations.slice(-2), ['synthetic', 'radio']);
-  player.begin('call', { call: true, effects: VOICE_EFFECT_PRESETS.cybernetic });
+  assert.deepEqual(configurations.slice(-2), [
+    ['speakers', 2],
+    ['speakers', -3],
+  ]);
+  player.begin('call', { call: true, effects: preview });
   assert.equal(player.turnEffects, null);
-  assert.equal(configurations.at(-1), 'radio');
+  assert.deepEqual(configurations.at(-1), ['speakers', -3]);
 });
 
 test('local voice keeps the newest exact sink and drops an unplugged sink without default playback', async () => {
@@ -1385,4 +1727,258 @@ test('the native VAC context uses its selected sink clock and stays within a mon
     if (previous === undefined) delete globalThis.AudioContext;
     else globalThis.AudioContext = previous;
   }
+});
+
+test('length-prefixed streaming synthesis emits progressive continuation chunks and falls back cleanly on 404', async () => {
+  const events = [];
+  const requestedPaths = [];
+  let failStreamWith404 = false;
+  const frame = (samples) => {
+    const payload = new Uint8Array(new Float32Array(samples).buffer);
+    const out = new Uint8Array(4 + payload.byteLength);
+    new DataView(out.buffer).setUint32(0, payload.byteLength, true);
+    out.set(payload, 4);
+    return out;
+  };
+  const eof = new Uint8Array(4);
+  const voice = new VoiceService({
+    url: 'http://127.0.0.1:8101',
+    headers: () => ({ authorization: 'private' }),
+    emit: (event) => events.push(event),
+    fetchImpl: async (url) => {
+      const pathname = new URL(url).pathname;
+      requestedPaths.push(pathname);
+      if (pathname === '/prepare') {
+        return new Response(JSON.stringify({ ready: true, tokenStreaming: true }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (pathname === '/synthesize-stream') {
+        if (failStreamWith404) return new Response(null, { status: 404 });
+        const chunk0 = frame([0.1, -0.2, 0.3]);
+        const chunk1 = frame([0.4, -0.5, 0.6]);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              // Deliberately split across frame header boundary.
+              controller.enqueue(chunk0.subarray(0, 3));
+              controller.enqueue(chunk0.subarray(3));
+              controller.enqueue(chunk1);
+              controller.enqueue(eof);
+              controller.close();
+            },
+          }),
+          {
+            headers: {
+              'content-type': 'application/octet-stream',
+              'x-sample-rate': '24000',
+              'x-stream-framing': 'length-prefixed-f32le',
+              'x-t3-ms': '180',
+              'x-decoder-ms': '140',
+            },
+          },
+        );
+      }
+      return pcm();
+    },
+  });
+  await voice.prepareLanguage();
+  assert.equal(voice.tokenStreaming, true);
+  turn(voice, 'stream-turn', 'First complete sentence.');
+  await until(() => events.some((e) => e.type === 'voice.generated' && e.turnId === 'stream-turn'));
+  const audio = events.filter((e) => e.type === 'voice.audio');
+  assert.equal(audio.length, 2);
+  assert.equal(audio[0].sequence, 0);
+  assert.equal(audio[0].streamContinuation, undefined);
+  assert.equal(audio[1].sequence, 1);
+  assert.equal(audio[1].streamContinuation, true);
+  assert.equal(audio[0].streamGroup, audio[1].streamGroup);
+  assert.deepEqual(new Float32Array(audio[0].pcm.buffer), new Float32Array([0.1, -0.2, 0.3]));
+  assert.deepEqual(new Float32Array(audio[1].pcm.buffer), new Float32Array([0.4, -0.5, 0.6]));
+
+  // Verify automatic fallback to /synthesize if /synthesize-stream returns 404.
+  failStreamWith404 = true;
+  turn(voice, 'fallback-turn', 'Second sentence.');
+  await until(() =>
+    events.some((e) => e.type === 'voice.generated' && e.turnId === 'fallback-turn'),
+  );
+  assert.equal(voice.tokenStreaming, false);
+  assert.deepEqual(requestedPaths, [
+    '/prepare',
+    '/synthesize-stream',
+    '/synthesize-stream',
+    '/synthesize',
+  ]);
+  voice.close();
+});
+
+test('VoicePlayer schedules streamed continuation chunks sample-accurately without duplicate subtitle starts and stops all on cancel', async () => {
+  const scheduled = [];
+  const playback = [];
+  let fakeTime = 1.0;
+  const context = {
+    state: 'running',
+    get currentTime() {
+      return fakeTime;
+    },
+    destination: {},
+    createBuffer: (_ch, length, sr) => ({
+      length,
+      sampleRate: sr,
+      duration: length / sr,
+      copyToChannel() {},
+    }),
+    createBufferSource: () => {
+      const source = {
+        connect() {},
+        disconnect() {},
+        start(when) {
+          this.startedAt = when;
+          scheduled.push(this);
+        },
+        stop() {
+          this.stopped = true;
+        },
+      };
+      return source;
+    },
+  };
+  const player = new VoicePlayer({
+    onState() {},
+    onPlayback: (ev) => playback.push(ev),
+    onError: assert.fail,
+    contextFactory: () => context,
+  });
+  const halfSec = new Uint8Array(new Float32Array(12000).buffer);
+  player.begin('gapless');
+  player.accept({
+    turnId: 'gapless',
+    sequence: 0,
+    text: 'A sentence streamed in two chunks.',
+    sampleRate: 24000,
+    pcm: halfSec,
+    streamGroup: 'g0',
+  });
+  await delay(0);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].startedAt, 1.0);
+  assert.equal(playback.filter((e) => e.type === 'started').length, 1);
+
+  // Continuation arrives while chunk 0 is still playing (fakeTime = 1.2 < 1.5).
+  fakeTime = 1.2;
+  player.accept({
+    turnId: 'gapless',
+    sequence: 1,
+    text: 'A sentence streamed in two chunks.',
+    sampleRate: 24000,
+    pcm: halfSec,
+    streamGroup: 'g0',
+    streamContinuation: true,
+  });
+  // Must be pre-scheduled synchronously at the exact sample boundary 1.5s.
+  assert.equal(scheduled.length, 2);
+  assert.equal(scheduled[1].startedAt, 1.5);
+  assert.equal(playback.filter((e) => e.type === 'started').length, 1);
+
+  // Chunk 0 ends while chunk 1 is still active -> sentence must not emit 'ended' yet.
+  scheduled[0].onended();
+  assert.equal(playback.filter((e) => e.type === 'ended').length, 0);
+  assert.ok(player.source);
+
+  // Calling stop() cancels remaining scheduled sources cleanly.
+  player.stop();
+  assert.equal(scheduled[1].stopped, true);
+  assert.equal(player.source, null);
+});
+
+test('VoicePlayer balances playback events when a continuation arrives after a gap', async () => {
+  const scheduled = [];
+  const playback = [];
+  let fakeTime = 1.0;
+  const context = {
+    state: 'running',
+    get currentTime() {
+      return fakeTime;
+    },
+    destination: {},
+    createBuffer: (_ch, length, sr) => ({
+      length,
+      sampleRate: sr,
+      duration: length / sr,
+      copyToChannel() {},
+    }),
+    createBufferSource: () => {
+      const source = {
+        connect() {},
+        disconnect() {},
+        start(when) {
+          this.startedAt = when;
+          scheduled.push(this);
+        },
+        stop() {
+          this.stopped = true;
+        },
+      };
+      return source;
+    },
+  };
+  const player = new VoicePlayer({
+    onState() {},
+    onPlayback: (ev) => playback.push(ev),
+    onError: assert.fail,
+    contextFactory: () => context,
+  });
+  const halfSec = new Uint8Array(new Float32Array(12000).buffer);
+  player.begin('gapless');
+  player.accept({
+    turnId: 'gapless',
+    sequence: 0,
+    text: 'A sentence streamed in two chunks.',
+    sampleRate: 24000,
+    pcm: halfSec,
+    streamGroup: 'g0',
+  });
+  await delay(0);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].startedAt, 1.0);
+  assert.equal(playback.filter((e) => e.type === 'started').length, 1);
+
+  scheduled[0].onended();
+  fakeTime = 2;
+  player.accept({
+    turnId: 'gapless', sequence: 1, text: 'Late continuation', sampleRate: 24000,
+    pcm: halfSec, streamGroup: 'g0', streamContinuation: true,
+  });
+  await delay(0);
+  scheduled[1].onended();
+  assert.deepEqual(playback.map((event) => event.type), ['started', 'ended', 'started', 'ended']);
+  player.stop();
+});
+
+test('a truncated voice stream is never replayed or cached as a complete reply', async () => {
+  const events = [];
+  const requests = [];
+  const voice = new VoiceService({
+    url: 'http://127.0.0.1:8101',
+    headers: () => ({}), emit: (event) => events.push(event), tokenStreaming: true,
+    fetchImpl: async (url) => {
+      requests.push(new URL(url).pathname);
+      if (url.endsWith('/cancel')) return new Response(null, { status: 204 });
+      // A valid 4-byte sample followed by a truncated frame, with no end marker.
+      return new Response(Uint8Array.of(4, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 1), {
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-sample-rate': '24000',
+          'x-stream-framing': 'length-prefixed-f32le',
+        },
+      });
+    },
+  });
+  voice.setReady(true);
+  turn(voice, 'truncated', 'An incomplete sentence.');
+  await until(() => events.some((event) => event.type === 'voice.error'));
+  assert.deepEqual(requests, ['/synthesize-stream', '/cancel']);
+  assert.equal(events.filter((event) => event.type === 'voice.audio').length, 1);
+  assert.equal(events.some((event) => event.type === 'voice.generated'), false);
+  assert.equal(voice.replyCache.replies.size, 0);
 });

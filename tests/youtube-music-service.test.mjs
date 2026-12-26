@@ -18,6 +18,8 @@ test('YouTube Music validates provider commands before any browser access', () =
     { action: 'play', query: 'song\nname' },
     { action: 'play', query: 'song', url: 'https://example.com' },
     { action: 'play', query: 'song', waitForSearch: true },
+    { action: 'play', query: 'song', collection: 'https://example.com' },
+    { action: 'resume', collection: 'album' },
     { action: 'open', binding: '111:222:333' },
     { action: 'pause', query: 'another tab' },
     { action: 'volume', value: 20, delta: -5 },
@@ -80,6 +82,40 @@ test('YouTube Music opens fixed provider URLs only after the browser scan finds 
   assert.deepEqual([...calls[3].searchParams], [['q', query]]);
 });
 
+test('named collections keep their scope through browser fallback and never search personal names publicly', async () => {
+  for (const [collection, expected] of [
+    ['library_playlist', '/library/playlists'],
+    ['library_album', '/library/albums'],
+    ['album', '/search?q=Night+Drive'],
+    ['playlist', '/search?q=Night+Drive'],
+  ]) {
+    const command = { action: 'play', query: 'Night Drive', collection };
+    const calls = [];
+    const service = new YouTubeMusicService({
+      platform: 'win32',
+      prepare: async () => 'helper',
+      openExternal: async (url) => calls.push(url),
+      run: async (_helper, args) => {
+        calls.push(args);
+        return args.waitForSearch
+          ? { ok: false, status: 'collection_unavailable' }
+          : { ok: false, status: 'search_input_unavailable' };
+      },
+    });
+    try {
+      const result = await service.execute('play', command);
+      assert.equal(result.status, 'collection_unavailable');
+      assert.deepEqual(calls, [
+        command,
+        'https://music.youtube.com' + expected,
+        { ...command, waitForSearch: true },
+      ]);
+    } finally {
+      service.close();
+    }
+  }
+});
+
 test('YouTube Music scans again without opening a duplicate while a newly launched tab loads', async () => {
   let launches = 0;
   let scans = 0;
@@ -100,6 +136,40 @@ test('YouTube Music scans again without opening a duplicate while a newly launch
   assert.equal(launches, 1);
   assert.equal(scans, 3);
   service.close();
+});
+
+test('YouTube Music recovers from unavailable tab controls using only the exact provider search', async () => {
+  for (const reason of ['tab_control_unavailable', 'search_input_unavailable']) {
+    const query = 'C418 & ?';
+    const calls = [];
+    const service = new YouTubeMusicService({
+      root: 'fixture',
+      platform: 'win32',
+      openExternal: async (url) => calls.push(new URL(url)),
+      prepare: async () => 'native-fixture',
+      run: async (_helper, command) => {
+        calls.push(command);
+        return command.waitForSearch
+          ? { ok: false, status: 'playback_unverified' }
+          : { ok: false, status: reason };
+      },
+    });
+    const command = { action: 'play', query };
+    try {
+      assert.deepEqual(await service.execute('play', command), {
+        ok: false,
+        status: 'playback_unverified',
+        fallbackReason: reason,
+      });
+      assert.deepEqual(calls, [
+        command,
+        new URL('https://music.youtube.com/search?q=C418+%26+%3F'),
+        { ...command, waitForSearch: true },
+      ]);
+    } finally {
+      service.close();
+    }
+  }
 });
 
 test('YouTube Music keeps playback commands in the validated document and never retries a lost binding', async () => {
@@ -193,6 +263,29 @@ test('YouTube Music reuses an existing tab after a stale binding and never opens
     { action: 'play', query: 'Unverified', binding: second },
   ]);
   service.close();
+});
+
+test('a reloaded YouTube Music window is checked again before opening a duplicate', async () => {
+  const calls = [];
+  const service = new YouTubeMusicService({
+    platform: 'win32',
+    prepare: async () => 'helper',
+    openExternal: () => assert.fail('Unexpected new tab'),
+    run: async (_helper, args) => {
+      calls.push(args);
+      if (args.action === 'open') return { ok: true, status: 'opened', binding: 'old' };
+      if (args.binding) return { ok: false, status: 'tab_control_unavailable' };
+      return { ok: true, status: 'playing', binding: 'new' };
+    },
+  });
+  const command = { action: 'play', query: 'Morning', collection: 'playlist' };
+  try {
+    await service.execute('open', { action: 'open' });
+    assert.equal((await service.execute('playlist', command)).status, 'playing');
+    assert.deepEqual(calls, [{ action: 'open' }, { ...command, binding: 'old' }, command]);
+  } finally {
+    service.close();
+  }
 });
 
 test('YouTube Music verification rebinds after the previous tab changes', async () => {

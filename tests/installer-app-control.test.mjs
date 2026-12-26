@@ -7,7 +7,7 @@ import path from 'node:path';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 
 test(
-  'Windows policy blocks are launch warnings, including wrapped localized errors, without marking installation failed',
+  'Windows policy blocks remain launch warnings and a missing Setup worker is diagnosed separately',
   { skip: process.platform !== 'win32' },
   () => {
     const parent = path.join(root, '.runtime/installer-app-control-tests');
@@ -22,6 +22,7 @@ test(
           "$ErrorActionPreference='Stop'",
           '[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)',
           '. ' + literal(path.join(root, 'packages/installer/windows/localization.ps1')),
+          '. ' + literal(path.join(root, 'packages/installer/windows/common.ps1')),
           '$catalog=[IO.File]::ReadAllText(' +
             literal(path.join(root, 'config/installer-text.json')) +
             ')|ConvertFrom-Json',
@@ -34,7 +35,11 @@ test(
           "  $message=Get-CapriSetupError $catalog $id $recorded 'CAPRI_APP_CONTROL_BLOCKED'",
           "  @{installed=$message.StartsWith($catalog.$id.complete);failed=$message.Contains($catalog.$id.componentFailed);code=$message.Contains('CAPRI_APP_CONTROL_BLOCKED');details=$message.Contains($recorded)}",
           '})',
-          "[ordered]@{recorded=(Test-CapriAppControlBlock $recorded);typed=$typed;localized=$localized;network=(Test-CapriSetupNetworkError $recorded);ordinary=(Test-CapriAppControlBlock 'Access denied to destination folder')}|ConvertTo-Json -Depth 5 -Compress",
+          '$missingWorker=try{Get-CapriSetupWorkerPath $PSScriptRoot}catch{$_.Exception.Message}',
+          "$worker=Join-Path $PSScriptRoot 'worker.ps1'",
+          "[IO.File]::WriteAllText($worker,'throw ''The guard must never execute the worker.''')",
+          '$workerReady=(Get-CapriSetupWorkerPath $PSScriptRoot) -eq $worker',
+          "[ordered]@{recorded=(Test-CapriAppControlBlock $recorded);typed=$typed;localized=$localized;network=(Test-CapriSetupNetworkError $recorded);ordinary=(Test-CapriAppControlBlock 'Access denied to destination folder');missingWorker=$missingWorker;workerReady=$workerReady}|ConvertTo-Json -Depth 5 -Compress",
         ].join('\n'),
     );
     const result = spawnSync(
@@ -48,6 +53,8 @@ test(
     assert.deepEqual(value.typed, [true, true, false, false, false]);
     assert.equal(value.network, false);
     assert.equal(value.ordinary, false);
+    assert.match(value.missingWorker, /^CAPRI_SETUP_WORKER_MISSING:.*protection history/);
+    assert.equal(value.workerReady, true);
     assert.equal(value.localized.length, 51);
     assert(value.localized.every((row) => row.installed && !row.failed && row.code && row.details));
   },

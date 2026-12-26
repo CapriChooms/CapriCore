@@ -54,7 +54,8 @@ export async function steamGameProcessRunning({ appId, installPath }, signal) {
           'if ((Get-ItemPropertyValue -LiteralPath $app -Name Running -ErrorAction SilentlyContinue) -ne 1) { return }; ' +
           "$root = [IO.Path]::GetFullPath($env:CAPRI_STEAM_GAME_FOLDER).TrimEnd('\\') + '\\'; " +
           '$match = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -and ' +
-          '$_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1; ' +
+          '$_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -and ' +
+          "($env:CAPRI_STEAM_GAME_ID -ne '1091500' -or $_.ProcessName -eq 'Cyberpunk2077') } | Select-Object -First 1; " +
           "if ($match) { [Console]::Out.Write('running') }",
       ],
       {
@@ -183,6 +184,34 @@ function steamDownloadAction(view, game, drive) {
   return { dialog, driveTarget: option ?? picker };
 }
 
+// The ID comes exclusively from a unique local manifest. The model never
+// supplies a URI, command line or installation path.
+export async function launchInstalledGame(game, { signal, send, gameRunning = steamGameProcessRunning,
+  phase, waitFor, launchTimeout }) {
+  const {name, appId} = game;
+  if (!game.installed || !/^[1-9]\d{0,9}$/u.test(appId)) return {status:'steam_game_not_found'};
+  signal.throwIfAborted();
+  if (await gameRunning(game, signal)) return { status: 'steam_already_running', name };
+  signal.throwIfAborted();
+  if (!(await send('steam://rungameid/' + appId)))
+    return { status: 'steam_client_unavailable', name };
+  phase('verifying');
+  const started = await waitFor(() => gameRunning(game, signal), launchTimeout);
+  return { status: started ? 'steam_started' : 'steam_launch_unconfirmed', name };
+}
+
+export async function pollSteam(check, timeout, signal, pollInterval = 500) {
+  const end = performance.now() + timeout;
+  do {
+    signal.throwIfAborted();
+    const result = await check();
+    signal.throwIfAborted();
+    if (result) return result;
+    if (performance.now() < end) await delay(pollInterval, undefined, { signal });
+  } while (performance.now() < end);
+  return null;
+}
+
 export function createSteamGameTask({
   openExternal,
   findClient = windowsSteamExecutable,
@@ -215,24 +244,9 @@ export function createSteamGameTask({
       onAction();
       return true;
     };
-    const waitFor = async (check, timeout) => {
-      const end = performance.now() + timeout;
-      do {
-        signal.throwIfAborted();
-        const result = await check();
-        signal.throwIfAborted();
-        if (result) return result;
-        if (performance.now() < end) await delay(pollInterval, undefined, { signal });
-      } while (performance.now() < end);
-      return null;
-    };
+    const waitFor = (check, timeout) => pollSteam(check, timeout, signal, pollInterval);
     if (local?.installed) {
-      if (await gameRunning(local, signal)) return { status: 'steam_already_running', name };
-      if (!(await send('steam://rungameid/' + game.appId)))
-        return { status: 'steam_client_unavailable', name };
-      phase('verifying');
-      const started = await waitFor(() => gameRunning(local, signal), launchTimeout);
-      return { status: started ? 'steam_started' : 'steam_launch_unconfirmed', name };
+      return launchInstalledGame(local, { signal, send, gameRunning, phase, waitFor, launchTimeout });
     }
     if (!request.installIfMissing) return { status: 'steam_not_installed', name };
 

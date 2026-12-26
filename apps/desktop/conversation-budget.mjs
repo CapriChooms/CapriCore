@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { UNKNOWN_PROMPT_TOKENS } from './prefill-rate.mjs';
 /** Loading weights does not prime Qwen's conversation cache. Vision, restart and
  * keep-alive eviction can all require a full prefill of an existing conversation.
  * This is a bounded planning allowance, not a claim that generation will be fast.
@@ -12,8 +13,8 @@ export function conversationBudget({
   timeoutMs = 180000,
   residentBytes,
   residentGpuBytes,
-  acceleration,
   emulatedX64 = false,
+  prefillTokensPerSecond,
 }) {
   const positive = (n) => Number.isFinite(n) && n > 0;
   const window = positive(contextTokens) ? Math.min(contextTokens, 262144) : 32768;
@@ -36,23 +37,26 @@ export function conversationBudget({
   // Automatic acceleration can fall back to CPU. Use observed allocation,
   // rather than only the saved device preference, for the prefill allowance.
   const observedCpu = positive(residentBytes) && residentGpuBytes === 0;
-  const cpuOnly = acceleration === 'cpu' || observedCpu;
-  // Large context settings can slow first prefill even before the gateway
-  // reports prompt usage. Do not treat the entire window as occupied.
-  const unmeasuredLargeContext = window >= 131072 && !measured && !pressure;
   const initialDeadline = Math.min(
     timeoutMs,
-    Math.max(
-      firstTextTimeoutMs,
-      emulatedX64 ? 180000 : cpuOnly ? 120000 : unmeasuredLargeContext ? 60000 : 0,
-    ),
+    Math.max(firstTextTimeoutMs, emulatedX64 ? 180000 : observedCpu ? 120000 : 0),
   );
-  const cap = Math.max(initialDeadline, Math.min(150000, timeoutMs - 30000));
+  // A measured prompt-processing speed replaces the planning assumption and may
+  // use the whole turn budget, less time to deliver the reply.
+  const measuredRate = positive(prefillTokensPerSecond) ? prefillTokensPerSecond : 0;
+  const planned = promptTokens || (measuredRate ? Math.min(window, UNKNOWN_PROMPT_TOKENS) : 0);
+  const cap = Math.max(
+    initialDeadline,
+    measuredRate ? timeoutMs - 30000 : Math.min(150000, timeoutMs - 30000),
+  );
   const firstReplyMs =
-    promptTokens > 4096
+    planned > 4096
       ? Math.max(
           initialDeadline,
-          Math.min(cap, Math.ceil((15000 + (promptTokens / 160) * 1000) / 1000) * 1000),
+          Math.min(
+            cap,
+            Math.ceil((15000 + (planned / (measuredRate || 160)) * 1000) / 1000) * 1000,
+          ),
         )
       : initialDeadline;
   return {

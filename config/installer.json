@@ -10,7 +10,7 @@
     "coreExpandedMiB": 3584,
     "nodeExpandedMiB": 128,
     "reserveMiB": 1024,
-    "embeddingBytes": 1157672831,
+    "embeddingBytes": 1157672268,
     "englishVoiceBytes": 2987690140,
     "python": { "downloadMiB": 27, "expandedMiB": 80 },
     "recognition": { "downloadMiB": 144, "expandedMiB": 352 },
@@ -21,35 +21,38 @@
   },
   "artifacts": {
     "electron": {
-      "version": "45.3.1",
-      "url": "https://github.com/electron/electron/releases/download/v45.3.1/electron-v45.3.1-win32-x64.zip",
-      "mirrors": ["https://npmmirror.com/mirrors/electron/45.3.1/electron-v45.3.1-win32-x64.zip"],
-      "sha256": "d92d1aa4700e3a7e7f174731f5086ebd9c21f9773e642b260160fe0a6ebe12d2",
-      "bytes": 158352921,
+      "version": "45.5.0",
+      "url": "https://github.com/electron/electron/releases/download/v45.5.0/electron-v45.5.0-win32-x64.zip",
+      "mirrors": ["https://npmmirror.com/mirrors/electron/45.5.0/electron-v45.5.0-win32-x64.zip"],
+      "sha256": "20155c8b8aa5b1f575f3757bdf21490e0bac2f19a65a26ce9ba99bcf9f2c69bd",
+      "bytes": 158528093,
       "directory": "electron"
     },
     "node": {
-      "version": "24.22.1",
-      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
-      "mirrors": ["https://cdn.npmmirror.com/binaries/node/v24.22.1/node-v24.22.1-win-x64.zip"],
-      "sha256": "d2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5",
-      "bytes": 37748064,
-      "directory": "node-v24.22.1-win-x64"
+      "version": "24.22.3",
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+      "mirrors": ["https://cdn.npmmirror.com/binaries/node/v24.22.3/node-v24.22.3-win-x64.zip"],
+      "sha256": "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+      "bytes": 37762649,
+      "directory": "node-v24.22.3-win-x64"
     },
     "llama": {
-      "version": "b12317",
-      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12317/llama-b12317-bin-win-vulkan-x64.zip",
+      "version": "b13030",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13030/llama-b13030-bin-win-vulkan-x64.zip",
       "mirrors": [
-        "https://gh-proxy.org/https://github.com/ggml-org/llama.cpp/releases/download/b12317/llama-b12317-bin-win-vulkan-x64.zip"
+        "https://gh-proxy.org/https://github.com/ggml-org/llama.cpp/releases/download/b13030/llama-b13030-bin-win-vulkan-x64.zip"
       ],
-      "sha256": "968a487604622f4194d0451d77a92b6a7cff1c29338e88841dd38472c81013ca",
-      "bytes": 38051900,
-      "expandedBytes": 106633501,
-      "directory": "llama-b12317-vulkan"
+      "sha256": "339bb9549e724218c1b662e8989bca1b99f2dc2b8280e4dfd46d84f922916e15",
+      "bytes": 38682370,
+      "expandedBytes": 110785309,
+      "directory": "llama-b13030-vulkan"
     },
     "git": {
       "version": "2.56.0.4",
       "url": "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/MinGit-2.56.0.4-64-bit.zip",
+      "mirrors": [
+        "https://gh-proxy.org/https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/MinGit-2.56.0.4-64-bit.zip"
+      ],
       "sha256": "e3bf78351fe777fba47ddee5950082f8a98bb0f02604fdc7ba3ee2cb68ffa877",
       "bytes": 39846926,
       "directory": "git"
@@ -57,6 +60,9 @@
     "uv": {
       "version": "0.13.5",
       "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-pc-windows-msvc.zip",
+      "mirrors": [
+        "https://gh-proxy.org/https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-pc-windows-msvc.zip"
+      ],
       "sha256": "a38b8d1902b7cfbc76b423ba1bb456f623f42064cdc72628b6075b89afd1019a",
       "bytes": 15264056,
       "directory": "uv"
@@ -98,6 +104,34 @@
       "id": "gemma4-e2b",
       "ramGiB": 24,
       "model": "gemma4:e2b",
+      "recommendedVramGiB": 12,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-1.7b-qad",
+      "ramGiB": 8,
+      "model": "lfm3:1.7b-qad",
+      "recommendedVramGiB": 3,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-1.7b",
+      "ramGiB": 8,
+      "model": "lfm3:1.7b",
+      "recommendedVramGiB": 3,
+      "experimental": true
+    },
+    {
+      "id": "lfm3-vl-2b",
+      "ramGiB": 12,
+      "model": "lfm3-vl:2b",
+      "recommendedVramGiB": 4,
+      "experimental": true
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "ramGiB": 32,
+      "model": "qwen4:35b-a3b",
       "recommendedVramGiB": 12,
       "experimental": true
     }

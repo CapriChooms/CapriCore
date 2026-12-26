@@ -99,8 +99,42 @@ test('watching stops when a selected window disappears, without falling back to 
   assert.equal(f.policy.snapshot().active, false);
   assert.equal(f.changes.at(-1).stopReason, 'source-unavailable');
   assert.equal(f.policy.diagnostics().lastStop.reason, 'source-unavailable');
+  assert.deepEqual(f.policy.diagnostics().lastWatchFailure, {
+    code: 'CAPRI_SCREEN_WATCH_SOURCE_UNAVAILABLE',
+    captureStep: 'lookup',
+    captureType: 'window',
+    timestampMs: 5001,
+  });
   assert.doesNotMatch(JSON.stringify(f.policy.diagnostics()), /Owned test|window:123/);
   assert.deepEqual(f.calls.at(-1).thumbnailSize, { width: 0, height: 0 });
+});
+
+test('concurrent checks share only the current source lookup and reject an expired grant', async () => {
+  const f = fixture();
+  const [, source] = await f.policy.discover();
+  const grant = f.policy.prepare(source.id, { mode: 'watch', durationMs: 30000 });
+  await f.policy.consume(f.request(), () => {});
+  f.advance(4001);
+  let release;
+  let checks = 0;
+  f.policy.sources = (options) => {
+    assert.deepEqual(options.types, ['screen']);
+    checks++;
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const background = f.policy.checkActive(grant.id);
+  const foreground = f.policy.checkActive(grant.id);
+  assert.equal(checks, 1);
+  release(f.native);
+  assert.deepEqual(await Promise.all([background, foreground]), [true, true]);
+
+  f.advance(4001);
+  const pending = f.policy.checkActive(grant.id);
+  f.advance(30000);
+  release(f.native);
+  assert.equal(await pending, false);
+  assert.equal(f.policy.diagnostics().lastStop.reason, 'expired');
+  assert.equal(f.policy.snapshot().active, false);
 });
 test('source discovery has no screenshots, no capture permission and no persistent native IDs', async () => {
   const f = fixture(),

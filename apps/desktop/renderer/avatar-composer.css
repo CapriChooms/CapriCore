@@ -330,6 +330,8 @@ button svg {
 }
 #composer-status[data-error='true'] {
   color: var(--pink);
+  cursor: text;
+  user-select: text;
 }
 .sr-only {
   position: absolute;

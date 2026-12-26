@@ -96,7 +96,7 @@ function watching(t, api = {}) {
     api: {
       screenWatchSample: async () => ({ active: true, analyse: true }),
       screenWatchFrame: async (value) => calls.push(value),
-      stopScreenWatch: async (id) => calls.push({ stop: id }),
+      stopScreenWatch: async (id, failure) => calls.push({ stop: id, ...(failure && { failure }) }),
       ...api,
     },
     video: { pause() {}, srcObject: {}, hidden: false },
@@ -125,6 +125,72 @@ function watching(t, api = {}) {
   t.after(() => watch.stop(false));
   return { watch, run, errors, calls, tick, stopped: () => tracksStopped };
 }
+
+test('starting observation requests frames without a hard frame-rate ceiling', async (t) => {
+  const video = { pause() {}, async play() {}, videoWidth: 640, videoHeight: 480 };
+  const track = { stop() {}, addEventListener() {} };
+  const stream = {
+    getAudioTracks: () => [],
+    getVideoTracks: () => [track],
+    getTracks: () => [track],
+  };
+  const priorDocument = globalThis.document;
+  const priorDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  let unreadable = true;
+  const requests = [];
+  globalThis.document = { createElement: () => ({}) };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      async getDisplayMedia({ audio, video: constraints }) {
+        assert.equal(audio, false);
+        requests.push(constraints);
+        if (typeof constraints.frameRate === 'object' && 'max' in constraints.frameRate)
+          throw new DOMException('Capture device could not start', 'NotReadableError');
+        if (constraints !== true) assert.equal(constraints.frameRate, 5);
+        if (unreadable) throw new DOMException('Private capture device detail', 'NotReadableError');
+        return stream;
+      },
+    },
+  });
+  t.after(() => {
+    globalThis.document = priorDocument;
+    if (priorDevices) Object.defineProperty(navigator, 'mediaDevices', priorDevices);
+    else delete navigator.mediaDevices;
+  });
+  const errors = [];
+  const stopped = [];
+  const watch = new ScreenWatch({
+    api: {
+      prepareScreenWatch: async () => ({ id: 'selected-window' }),
+      stopScreenWatch: async (id, failure) => stopped.push({ id, failure }),
+      releaseScreen: async () => {},
+    },
+    video,
+    onChange() {},
+    onError: (message) => errors.push(message),
+  });
+  watch.tick = async () => {};
+  t.after(() => watch.stop());
+  await watch.start({ sourceId: 'source' });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].frameRate, 5);
+  assert.equal(requests[1], true);
+  assert.equal(watch.run, null);
+  assert.deepEqual(stopped, [
+    { id: 'selected-window', failure: { stage: 'capture', name: 'NotReadableError' } },
+  ]);
+  assert.deepEqual(errors.splice(0), ['The selected source could not be observed. Choose it again.']);
+
+  unreadable = false;
+  await watch.start({ sourceId: 'source' });
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].frameRate, 5);
+  assert.deepEqual(errors, []);
+  assert.equal(watch.run?.id, 'selected-window');
+  assert.equal(watch.run?.ready, true);
+  assert.equal(video.srcObject, stream);
+});
 
 test('a transient screen frame or IPC failure retries the same grant without stopping observation', async (t) => {
   const f = watching(t);
@@ -161,7 +227,7 @@ test('three consecutive screen failures stop the stream instead of retrying fore
   await f.tick();
   assert.equal(f.watch.run, null);
   assert.equal(f.stopped(), 1);
-  assert.deepEqual(f.calls, [{ stop: 'lease' }]);
+  assert.deepEqual(f.calls, [{ stop: 'lease', failure: { stage: 'sample' } }]);
   assert.equal(f.errors.at(-1), 'Screen observation stopped. Select the source again.');
 });
 
@@ -312,4 +378,55 @@ test('transient grabFrame failure waits for a fresh frame and cannot revive a re
   nextFrame();
   await assert.rejects(revoked, /off/);
   assert.equal(drawn, 1);
+});
+
+test('local text-only models block observation before picking a source and keep screenshots available', (t) => {
+  const controls = {};
+  const old = globalThis.document;
+  globalThis.document = { getElementById: (id) => controls[id] ??= { value: 'monitor', dataset: {} } };
+  t.after(() => (globalThis.document = old));
+  const panel = Object.assign(Object.create(ScreenPanel.prototype), {
+    ui: { text: (key) => key }, ready: true, watch: {}, onFormChange() {},
+  });
+  panel.setVision({ attachmentVision: false, inference: { remote: false } });
+  assert.equal(controls['screen-watch-start'].disabled, true);
+  assert.equal(controls['screen-capture'].disabled, false);
+  assert.match(controls['screen-watch-status'].textContent, /cannot read images/);
+  assert.doesNotMatch(controls['screen-watch-status'].textContent, /API connections/);
+  panel.setVision({ attachmentVision: false, inference: { remote: true } });
+  assert.match(controls['screen-watch-status'].textContent, /API connections/);
+  panel.setVision({ attachmentVision: true, inference: { remote: false } });
+  assert.equal(controls['screen-watch-start'].disabled, false);
+  assert.equal(controls['screen-watch-status'].dataset.severity, '');
+});
+
+test('screen preparation distinguishes a model rejection from a broken source', async (t) => {
+  const old = globalThis.document;
+  globalThis.document = { createElement: () => ({}) };
+  t.after(() => (globalThis.document = old));
+  const warning = 'The active model cannot read images or video frames.';
+  const handlers = new Map(), codes = [];
+  registerScreenIpc((name, fn) => handlers.set(name, fn), {
+    screenVisionAvailable: false,
+    visionRequired: warning,
+    capturePolicy: { recordWatchStart: (code) => codes.push(code) },
+  });
+  for (const reason of [warning, 'private provider detail']) {
+    const { watch, errors } = watching(t, {
+      prepareScreenWatch: async (options) => {
+        if (reason !== warning) throw new Error(reason);
+        try {
+          return handlers.get('capri:screen-watch-prepare')(options);
+        } catch (error) {
+          throw new Error("Error invoking remote method 'capri:screen-watch-prepare': Error: " + error.message);
+        }
+      },
+    });
+    watch.stop(false);
+    assert.equal(await watch.start({ sourceId: 'monitor' }), false);
+    assert.deepEqual(errors, [
+      reason === warning ? warning : 'The selected source could not be observed. Choose it again.',
+    ]);
+  }
+  assert.deepEqual(codes, ['CAPRI_SCREEN_WATCH_VISION_UNAVAILABLE']);
 });

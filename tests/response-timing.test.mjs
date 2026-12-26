@@ -31,6 +31,14 @@ const record = (extra = {}) => ({
   ...extra,
 });
 
+test('provider rejection codes stay in the header event and never contain arbitrary data', () => {
+  const headers = reason => responseTimingRecord(record({
+    source: 'provider', stage: 'provider_headers', status: 400, reason,
+  }));
+  assert.equal(headers('context_limit').reason, 'context_limit');
+  assert.equal(headers('private').reason, undefined);
+});
+
 test('timing records retain only bounded numeric metadata and validated technical vocabulary', () => {
   const value = responseTimingRecord(
     record({
@@ -53,6 +61,13 @@ test('timing records retain only bounded numeric metadata and validated technica
   assert.deepEqual(privateLogRecord(JSON.stringify(value)), value);
 });
 
+test('voice diagnostics retain only known counters and session readiness', () => {
+  const event = record({stage: 'voice_control_session', command: 4, empty: -1, ready: true,
+    recognized: 'private command', visionFailed: 2, ignored: 'private detail'});
+  const { empty, recognized, ignored, ...expected } = event;
+  assert.deepEqual(privateLogRecord(JSON.stringify(event)), { schemaVersion: 1, ...expected });
+});
+
 test('computer outcome logs retain bounded counts and known reasons without screen or task contents', () => {
   const event = record({
     stage: 'computer_outcome',
@@ -64,6 +79,12 @@ test('computer outcome logs retain bounded counts and known reasons without scre
     failureCode: 'COMPUTER_PLAN_HTTP',
     httpStatus: 429,
     outlineFallback: true,
+    schemaIssue: 'target',
+    planIssue: 'COMPUTER_PLAN_PROOF_MISSING',
+    nativeReads: 2,
+    visionCalls: 1,
+    visualFallback: true,
+    frameIssue: 'repainted',
     goal: 'private goal',
     scene: 'private screen',
   });
@@ -74,14 +95,40 @@ test('computer outcome logs retain bounded counts and known reasons without scre
     reason: 'private detail',
     phase: 'private phase',
     failureCode: 'COMPUTER_PRIVATE_SECRET',
+    schemaIssue: 'private label',
+    planIssue: 'private detail',
+    nativeReads: -1,
+    visionCalls: 'private',
+    visualFallback: 'private',
+    frameIssue: 'private title',
     httpStatus: 612,
     steps: 101,
   });
   assert.equal(invalid.reason, undefined);
   assert.equal(invalid.phase, undefined);
   assert.equal(invalid.failureCode, undefined);
+  assert.equal(invalid.schemaIssue, undefined);
+  assert.equal(invalid.planIssue, undefined);
+  assert.equal(invalid.nativeReads, undefined);
+  assert.equal(invalid.visionCalls, undefined);
+  assert.equal(invalid.visualFallback, undefined);
+  assert.equal(invalid.frameIssue, undefined);
   assert.equal(invalid.httpStatus, undefined);
   assert.equal(invalid.steps, undefined);
+});
+
+test('computer input diagnostics distinguish confinement, movement and busy input without cursor coordinates', () => {
+  for (const [failureCode, reason] of [
+    ['COMPUTER_POINTER_CONFINED', 'pointer_unavailable'],
+    ['COMPUTER_POINTER_RECENTERED', 'pointer_unavailable'],
+    ['COMPUTER_POINTER_MOVED', 'pointer_unavailable'],
+    ['COMPUTER_INPUT_BUSY', 'input_busy'],
+  ]) {
+    const event = record({stage: 'computer_outcome', failureCode, reason});
+    assert.deepEqual(privateLogRecord(JSON.stringify({...event, x: 931, y: 501})), {
+      schemaVersion: 1, ...event,
+    });
+  }
 });
 
 test('submission failure diagnostics preserve only a known technical reason', () => {
@@ -93,9 +140,63 @@ test('submission failure diagnostics preserve only a known technical reason', ()
   assert.equal(responseTimingRecord({ ...event, reason: 'private' }).reason, undefined);
 });
 
+test('response failure history preserves a bounded error type when a later turn succeeds', () => {
+  const event = record({
+    stage: 'failed',
+    failureCode: 'CAPRI_GATEWAY_STREAM_INCOMPLETE',
+    httpStatus: 502,
+    replyDeadlineKind: 'first-text',
+    replyDeadlineMs: 120000,
+  });
+  assert.deepEqual(privateLogRecord(JSON.stringify({ ...event, message: 'private' })), {
+    schemaVersion: 1,
+    ...event,
+  });
+  for (const stage of ['completed', 'gateway_headers']) {
+    const result = responseTimingRecord({ ...event, stage });
+    for (const field of ['failureCode', 'httpStatus', 'replyDeadlineKind', 'replyDeadlineMs'])
+      assert.equal(result[field], undefined);
+  }
+  const invalid = responseTimingRecord({
+    ...event,
+    failureCode: 'private',
+    httpStatus: 612,
+    replyDeadlineMs: 999999,
+  });
+  assert.equal(invalid.failureCode, undefined);
+  assert.equal(invalid.httpStatus, undefined);
+  assert.equal(invalid.replyDeadlineMs, undefined);
+});
+
+test('compaction diagnostics record native trigger and thresholds without conversation text', () => {
+  const event = record({
+    source: 'gateway',
+    stage: 'gateway_compaction',
+    compactionTrigger: 'tokens',
+    maxActiveTranscriptBytes: 0,
+    activeTranscriptBytes: 43192,
+    projectedPromptTokens: 31450,
+    thresholdTokens: 30720,
+  });
+  assert.deepEqual(privateLogRecord(JSON.stringify({ ...event, text: 'private transcript' })), {
+    schemaVersion: 1,
+    ...event,
+  });
+  assert.equal(
+    responseTimingRecord({ ...event, compactionTrigger: 'private' }).compactionTrigger,
+    undefined,
+  );
+  assert.equal(responseTimingRecord({ ...event, source: 'desktop' }).compactionTrigger, undefined);
+});
+
 test('YouTube Music diagnostics report the action and player outcome without the query or track', () => {
-  const start = record({ stage: 'youtube_music_start', action: 'play' });
-  const result = record({ stage: 'youtube_music_result', reason: 'control_unverified' });
+  const start = record({ stage: 'youtube_music_start', action: 'play', collection: 'library_playlist' });
+  assert.equal(responseTimingRecord({ ...start, collection: 'private' }).collection, undefined);
+  const result = record({
+    stage: 'youtube_music_result',
+    reason: 'playing',
+    fallbackReason: 'search_input_unavailable',
+  });
   assert.deepEqual(privateLogRecord(JSON.stringify({ ...start, query: 'private' })), {
     schemaVersion: 1,
     ...start,
@@ -109,7 +210,7 @@ test('YouTube Music diagnostics report the action and player outcome without the
 });
 
 test('timing logs rotate within a fixed bound without retaining ignored content', async () => {
-  const parent = path.resolve('.runtime/response-timing-unit');
+  const parent = path.resolve(import.meta.dirname, '../.runtime/response-timing-unit');
   mkdirSync(parent, { recursive: true });
   const folder = mkdtempSync(path.join(parent, 'case-')),
     file = path.join(folder, 'response.jsonl');
@@ -133,6 +234,8 @@ test('the provider tap handles split UTF-8 and reports server timing without exp
       JSON.stringify({
         done: true,
         prompt_eval_count: 55,
+        prompt_processed_count: 20,
+        prompt_eval_cached_count: 35,
         eval_count: 2,
         load_duration: 1e6,
         prompt_eval_duration: 3e6,
@@ -150,6 +253,8 @@ test('the provider tap handles split UTF-8 and reports server timing without exp
   );
   assert.equal(events[2].promptEvalMs, 3);
   assert.equal(events[2].promptTokens, 55);
+  assert.equal(events[2].processedPromptTokens, 20);
+  assert.equal(events[2].cachedPromptTokens, 35);
   assert(!JSON.stringify(events).includes('Приватный'));
   assert.equal(tap.pending, '');
 });
@@ -199,10 +304,9 @@ test('hidden reasoning and visible text are timed separately and only lengths su
 
 test('the real native gateway adapter emits correlated timings without replacing guarded fetch', async () => {
   const { applyOpenClawCompatibility } = await import('../scripts/openclaw-compat.mjs');
-  applyOpenClawCompatibility(path.resolve('.'));
-  const { createOllamaStreamFn } = await import(
-    '../node_modules/openclaw/dist/stream.runtime-DVVOeOOt.mjs'
-  );
+  applyOpenClawCompatibility(path.resolve(import.meta.dirname, '..'));
+  const { createOllamaStreamFn } =
+    await import('../node_modules/openclaw/dist/stream.runtime-1A1YZsag.mjs');
   const events = [],
     hook = Symbol.for('capri.providerTiming'),
     old = globalThis[hook];

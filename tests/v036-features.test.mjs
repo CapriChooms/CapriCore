@@ -7,10 +7,16 @@ import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { personaPrompt } from '../packages/runtime/src/context.mjs';
 import {
+  johnnyPackPersonality,
+  previousJohnnyDefaults,
+} from '../packages/runtime/src/character-context.mjs';
+import {
   readCommunicationStyle,
+  readCommunicationSelection,
   saveCommunicationStyle,
   COMMUNICATION_STYLES,
 } from '../packages/runtime/src/communication.mjs';
+import { lemonadeDialogue } from '../apps/desktop/lemonade-dialogue.mjs';
 import {
   savePersonality,
   initializePersonality,
@@ -21,6 +27,7 @@ import { EXPERIMENTAL_REPOSITORY } from '../packages/updater/src/releases.mjs';
 import { listReleases } from '../packages/updater/src/github.mjs';
 import { visuallySleeping } from '../apps/desktop/sleep-service.mjs';
 import { PresenceModel } from '../apps/desktop/renderer/presence-model.mjs';
+import { needsArtwork } from './artwork.mjs';
 
 const parent = path.join(root, '.runtime/v036-unit');
 mkdirSync(parent, { recursive: true });
@@ -57,6 +64,8 @@ test('each saved communication style reaches the next shared persona without rew
     assert.ok(prompt.includes('COMMUNICATION STYLE: ' + style));
     assert.ok(prompt.includes('one or two short sentences'));
     assert.ok(prompt.includes('My custom character stays editable.'));
+    assert.match(prompt, /Use fresh wording for the actual topic of each turn/);
+    assert.doesNotMatch(prompt, /The rain stopped|Good timing\. You might make it home dry\./);
     assert.equal(
       readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'),
       'My custom character stays editable.',
@@ -77,6 +86,96 @@ test('desktop prompt previews use unsaved text and style without touching the wo
   const persisted = personaPrompt({ workspace });
   assert.match(persisted, /Saved personality\./);
   assert.match(persisted, /COMMUNICATION STYLE: business/);
+});
+test('Johnny’s character-specific styles apply immediately and leave other profiles alone', () => {
+  const workspace = folder();
+  const personality = 'My custom character profile.';
+  savePersonality(workspace, personality);
+  const johnny = { workspace, characterId: 'johnny', characterName: 'Johnny Silverhand' };
+  const capri = { workspace, characterId: 'capri', characterName: 'Capri' };
+  assert.match(personaPrompt(johnny), /usual intensity: cocky, blunt and fiercely independent/);
+  for (const [style, delivery] of Object.entries({
+    romantic: /rough-edged warmth/,
+    business: /Start with a clear decision/,
+    wild: /with a live mic/,
+    neutral: /usual intensity/,
+  })) {
+    saveCommunicationStyle(workspace, style);
+    const prompt = personaPrompt(johnny, { prioritizeStyle: true });
+    assert.match(prompt, delivery);
+    assert.ok(prompt.indexOf('COMMUNICATION STYLE: ' + style) < prompt.indexOf(personality));
+    assert.ok(!prompt.includes('The rain stopped'));
+    assert.ok(personaPrompt(capri).includes(COMMUNICATION_STYLES[style]));
+  }
+  assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), personality);
+});
+test(
+  'existing Johnny packs use the new factory personality and custom edits survive migration',
+  { skip: needsArtwork('assets/character-sources/johnny/Personality/default.md') },
+  () => {
+    const workspace = folder();
+    const shipped = readFileSync(
+      new URL('../assets/character-sources/johnny/Personality/default.md', import.meta.url),
+      'utf8',
+    ).trim();
+    const factory = johnnyPackPersonality(shipped);
+    assert.notEqual(factory, shipped);
+    assert.match(factory, /loud-mouthed rocker/);
+    savePersonality(workspace, shipped);
+    const options = {
+      backupDirectory: folder(),
+      factory,
+      previousDefaults: previousJohnnyDefaults,
+    };
+    const result = initializePersonality(workspace, options);
+    assert.equal(readFileSync(path.join(result.backup, 'PERSONALITY.md'), 'utf8'), shipped);
+    assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), factory);
+    const edited = shipped + '\n\nOwner edits.';
+    savePersonality(workspace, edited);
+    assert.equal(initializePersonality(workspace, options).created, false);
+    assert.equal(readFileSync(path.join(workspace, 'PERSONALITY.md'), 'utf8'), edited);
+  },
+);
+test('changing style preserves older dialogue as facts without using it as assistant examples', () => {
+  const workspace = folder();
+  savePersonality(workspace, 'An editable character profile. '.repeat(180));
+  saveCommunicationStyle(workspace, 'wild');
+  const { changedAt } = readCommunicationSelection(workspace);
+  assert.ok(changedAt > 0);
+  saveCommunicationStyle(workspace, 'wild');
+  assert.equal(readCommunicationSelection(workspace).changedAt, changedAt);
+  const priorDate = new Date(changedAt - 1).toISOString();
+  const currentDate = new Date(changedAt).toISOString();
+  const { messages } = lemonadeDialogue({
+    input: { id: 'now', text: 'What did we decide?' },
+    persona: personaPrompt({ workspace }, { prioritizeStyle: true }),
+    styleChangedAt: changedAt,
+    history: [
+      { role: 'user', turnId: 'old', text: 'Where should we meet?' },
+      {
+        role: 'assistant',
+        turnId: 'old',
+        text: 'I recommend the south gate.',
+        status: 'complete',
+        createdAt: priorDate,
+      },
+      { role: 'user', turnId: 'fresh', text: 'What time?' },
+      {
+        role: 'assistant',
+        turnId: 'fresh',
+        text: 'Six. Make the clock nervous.',
+        status: 'complete',
+        createdAt: currentDate,
+      },
+    ],
+  });
+  assert.match(messages[0].content, /COMMUNICATION STYLE: wild/);
+  assert.match(messages[0].content, /takes precedence/);
+  assert.deepEqual(
+    messages.filter(({ role }) => role === 'assistant').map(({ content }) => content),
+    ['Six. Make the clock nervous.'],
+  );
+  assert.match(messages.at(-1).content, /quoted for facts only.*south gate/s);
 });
 test('only a reviewed stock personality is refreshed and its previous file is backed up', () => {
   const workspace = folder(),
@@ -120,10 +219,8 @@ test('private GitHub access is validated, encrypted and reused without GitHub CL
       seen.push(value.token);
       return [];
     },
-    fallback: () => {
-      throw new Error('Saved access must not invoke GitHub CLI');
-    },
   });
+  assert.equal(await access.credential(), null);
   const status = await access.connect(token);
   assert.equal(status.connected, true);
   assert.equal(status.repository, EXPERIMENTAL_REPOSITORY);
@@ -135,11 +232,11 @@ test('private GitHub access is validated, encrypted and reused without GitHub CL
   const reopened = new GitHubAccess({ root: destination, storage });
   assert.equal(await reopened.credential(), token);
   await access.remove();
+  assert.equal(await access.credential(), null);
   assert.equal(existsSync(access.file), false);
   const url = new URL(GITHUB_ACCESS_URL);
   assert.equal(url.origin, 'https://github.com');
-  assert.equal(url.searchParams.get('contents'), 'read');
-  assert.equal(url.searchParams.get('target_name'), 'CapriChooms');
+  assert.equal(url.searchParams.get('scopes'), 'repo');
 });
 test('invalid access and failed replacement never overwrite a previously working encrypted credential', async () => {
   const destination = folder(),
@@ -199,13 +296,13 @@ test('public release failures are distinguished from GitHub rate limits and neve
   }
 });
 
-test('GitHub token pages are fixed and classic access is a separate explicit choice', () => {
+test('GitHub offers one fixed classic token page and no organization approval flow', () => {
   assert.equal(githubTokenUrl(), GITHUB_ACCESS_URL);
   const url = new URL(githubTokenUrl('classic'));
   assert.equal(url.origin, 'https://github.com');
   assert.equal(url.pathname, '/settings/tokens/new');
   assert.equal(url.searchParams.get('scopes'), 'repo');
-  for (const value of ['https://untrusted.test', {}, 'Classic'])
+  for (const value of ['https://untrusted.test', {}, 'Classic', 'fine-grained'])
     assert.throws(() => githubTokenUrl(value));
 });
 

@@ -56,7 +56,7 @@ export class CallCameraBackground {
 
   set(value) {
     try {
-      const color = value?.image === undefined ? value?.color : this.#color;
+      const color = value?.color ?? (value?.image === undefined ? undefined : this.#color);
       if (!cameraBackgroundColorValid(color)) throw new Error(saveError);
       const nextColor = color.toLowerCase();
       const image = value.image === undefined ? null : backgroundImage(value.image);

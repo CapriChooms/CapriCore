@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { mobileActions, MobileActionDeclined } from '../apps/desktop/main/mobile/actions.mjs';
 import defaults from '../config/discord-presence.json' with { type: 'json' };
 import {
   DiscordPresence,
@@ -42,6 +43,84 @@ function fixture(initial = {}) {
   return { presence, sockets, paths };
 }
 const body = (frame) => JSON.parse(frame.subarray(8).toString('utf8'));
+
+test('phone activity expires without a heartbeat and cannot outlive one 15-minute approval', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { presence, sockets } = fixture();
+  let now = 0;
+  presence.now = () => now;
+  assert.throws(() => presence.showPhone());
+  presence.start();
+  sockets[0].emit('data', discordFrame(1, { evt: 'READY' }));
+  const before = presence.snapshot();
+  const read = () => body(sockets[0].writes.at(-1)).args.activity;
+  const initial = read();
+  const first = presence.showPhone();
+  assert.deepEqual(read(), { ...initial, details: 'Hanging out with Capri on mobile' });
+  assert.throws(() => presence.showPhone());
+  t.mock.timers.tick(44_000);
+  first.keep();
+  t.mock.timers.tick(44_000);
+  assert.equal(first.active(), true);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(read(), initial);
+  assert.equal(first.active(), false);
+  const second = presence.showPhone();
+  first.stop();
+  assert.equal(second.active(), true);
+  now += 900_000;
+  second.keep();
+  assert.equal(second.active(), false);
+  assert.deepEqual(read(), initial);
+  assert.deepEqual(presence.snapshot(), before);
+  const last = presence.showPhone();
+  presence.close();
+  assert.equal(last.active(), false);
+  assert.equal(read(), null);
+});
+
+test('Discord phone action needs a live approved session, accepts no text and can only clear its own status', async () => {
+  const { presence, sockets } = fixture();
+  let enabled = false, response = 0, approved = 0;
+  const create = () => mobileActions({
+    current: () => true,
+    enabled: (id) => enabled && id === 'capri.discord-presence',
+    presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
+    dialog: { async showMessageBox(opts) {
+      assert.match(opts.message, /15 minutes/);
+      assert.equal(opts.defaultId, 0);
+      approved++;
+      return { response };
+    } },
+  });
+  const actions = create();
+  const request = { id: 'phone', signal: new AbortController().signal, action: 'discordShow' };
+  assert.deepEqual(actions.available(), []);
+  presence.start();
+  sockets[0].emit('data', discordFrame(1, { evt: 'READY' }));
+  await assert.rejects(actions.run(request));
+  enabled = true;
+  assert.deepEqual(actions.available(), ['discordShow']);
+  await assert.rejects(actions.run({ ...request, title: 'secret' }));
+  await assert.rejects(actions.run({ ...request, seconds: 123 }));
+  assert.equal(approved, 0);
+  await assert.rejects(actions.run(request), MobileActionDeclined);
+  assert.equal(presence.canShowPhone(), true);
+  response = 1;
+  await actions.run(request);
+  assert.deepEqual(actions.available(), ['discordHide']);
+  const hide = { ...request, action: 'discordHide' };
+  await assert.rejects(create().run(hide));
+  actions.keepPresence();
+  await actions.run(hide);
+  assert.equal(approved, 2);
+  assert.equal(presence.canShowPhone(), true);
+  await actions.run(request);
+  enabled = false;
+  actions.keepPresence();
+  assert.equal(presence.canShowPhone(), true);
+  presence.close();
+});
 
 test('Discord activity is opt-in and an application ID is required before any IPC connection', () => {
   const f = fixture({ enabled: false });

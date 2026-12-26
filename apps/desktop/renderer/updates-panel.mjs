@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { releaseNotesText } from './release-notes-text.mjs';
+const supportsPrivateReleases = (mode) => mode === 'managed' || mode === 'installer';
 const messages = {
+  manual: 'Use the preview archive for your platform to update Capri.',
   idle: 'Check GitHub for a newer version of Capri.',
   checking: 'Checking for updates...',
   available: 'A new version is available.',
@@ -11,7 +14,7 @@ const messages = {
   error: 'The update could not be completed.',
 };
 export class UpdatesPanel {
-  constructor({ api, ui, onOpen, onError, deferDrafts = false }) {
+  constructor({ api, ui, onOpen, onError, onChannelSaved, deferDrafts = false }) {
     Object.assign(this, { api, ui, onOpen, onError, deferDrafts });
     this.panel = document.createElement('section');
     Object.assign(this.panel, {
@@ -30,20 +33,21 @@ export class UpdatesPanel {
           <div class="update-status" role="status" aria-live="polite"><p id="updates-status"></p><strong id="updates-release" data-untranslated></strong><progress id="updates-progress" max="100" hidden></progress><p id="updates-transfer" data-untranslated></p><p id="updates-error"></p></div>
           <label class="update-channel"><input id="updates-automatic" type="checkbox" checked>Automatically check for updates</label>
           <div class="settings-actions"><button type="button" id="updates-check">Check for updates</button><button type="button" id="updates-download" hidden>Download update</button><button type="button" id="updates-cancel" hidden>Cancel download</button></div>
-          <div class="settings-actions"><button type="button" id="updates-install" class="update-install" hidden>Restart and update</button></div>
+          <div class="settings-actions"><button type="button" id="updates-install" hidden>Restart and update</button></div>
           <p class="settings-help" id="updates-preserve">Your history, memory, models and personal settings are kept. Capri restarts only when you choose to install.</p>
           <p class="settings-help" id="updates-source" hidden>This is a development checkout. The downloaded installer creates or updates a separate managed installation.</p>
           <p class="settings-help" id="updates-full" hidden>The full installer will open; select your current installation folder to keep your data.</p>
-          <p class="settings-help">Updates come from CapriChooms/CapriCore on GitHub and are checked with SHA-256 before installation.</p>
+          <p class="settings-help" id="updates-archive" hidden>Use the preview archive for your platform to update Capri.</p>
+          <p class="settings-help" id="updates-verified">Updates come from CapriChooms/CapriCore on GitHub and are checked with SHA-256 before installation.</p>
         </section>
         <section class="settings-card">
           <label class="update-channel"><input id="updates-experimental" type="checkbox">Include experimental updates</label>
-          <p class="settings-help">Experimental builds in the private repository are available to Lava.top subscribers with GitHub access.</p>
-          <div class="settings-actions">
+          <p class="settings-help" id="updates-private-help">Experimental builds in the private repository are available to Lava.top subscribers with GitHub access.</p>
+          <div class="settings-actions" id="updates-private-actions">
             <button type="button" id="updates-lava" data-untranslated>Lava.top</button>
             <button type="button" id="updates-boosty" data-untranslated>Boosty</button>
           </div>
-          <p class="settings-help">Experimental versions may contain unfinished features and bugs. Stable updates are selected by default.</p>
+          <p class="settings-help" id="updates-stable-default">Experimental versions may contain unfinished features and bugs. Stable updates are selected by default.</p>
         </section>
         <section class="settings-card">
           <h3>Release history</h3>
@@ -56,17 +60,17 @@ export class UpdatesPanel {
             <button id="updates-release-page" type="button" hidden>Open on GitHub</button>
           </div>
         </section>
-        <section class="settings-card github-access-card">
+        <section class="settings-card github-access-card" id="updates-access-card">
           <h3 data-untranslated>GitHub</h3><p class="settings-help">Public updates do not require a GitHub account or token.</p><p id="updates-access-status" class="settings-help" role="status"></p>
           <details id="updates-access-details"><summary><span>Connect GitHub for private updates</span> <code data-untranslated>CapriChooms/Capri</code></summary>
-            <label for="updates-token">GitHub access token</label><input id="updates-token" type="password" maxlength="255" autocomplete="new-password" spellcheck="false" dir="ltr" data-untranslated placeholder="ghp_… / github_pat_…">
-            <div class="settings-actions"><button type="button" id="updates-connect">Save and check access</button><button type="button" id="updates-forget">Remove saved access</button></div>
-            <details class="settings-help"><summary>Create read-only token</summary>
-              <ol><li>Open GitHub and create a fine-grained token.</li><li>Select CapriChooms as resource owner, only the Capri repository, and Contents: Read-only.</li><li>Copy the token below. If GitHub shows Pending, the organization owner must approve it first.</li></ol>
-              <button type="button" id="updates-token-page">Create read-only token</button>
-              <p>Accept the organization invitation or ask Overyx for membership with Read access. GitHub fine-grained tokens do not support outside collaborators on organization repositories. Existing GitHub CLI or classic tokens also work; classic token scopes are broader, so organization membership with a read-only token is preferred.</p>
-              <div class="settings-actions"><button type="button" id="updates-classic-token-page"><span>GitHub access token</span><code data-untranslated> (classic · repo)</code></button></div>
+            <p class="settings-help">Use the GitHub account that accepted your invitation to CapriChooms/Capri.</p>
+            <details id="updates-access-help" class="settings-help" open>
+              <summary>Which token should I use?</summary>
+              <p>Use a short-lived classic token with the repo scope. It can allow writes to other repositories. Saving enables experimental updates.</p>
+              <div class="settings-actions"><button type="button" id="updates-token-page"><span>GitHub access token</span> <code data-untranslated dir="ltr">(classic · repo)</code></button></div>
             </details>
+            <label for="updates-token">GitHub access token</label><input id="updates-token" type="password" maxlength="255" autocomplete="new-password" spellcheck="false" dir="ltr" data-untranslated placeholder="ghp_…">
+            <div class="settings-actions"><button type="button" id="updates-connect">Save and check access</button><button type="button" id="updates-forget">Remove saved access</button></div>
             <p class="settings-help">The token is encrypted for your Windows account and stays on this PC. Capri uses it only to read releases and download files. Never send your token in a bug report.</p>
           </details>
         </section>
@@ -82,8 +86,9 @@ export class UpdatesPanel {
     const showVersion = () => {
       const selected = selectedVersion();
       this.get('changelog').hidden = !selected;
-      this.get('changelog').textContent = selected?.notes || this.ui.text('No release notes.');
-      this.get('select').hidden = !selected?.update;
+      this.get('changelog').textContent =
+        releaseNotesText(selected?.notes) || this.ui.text('No release notes.');
+      this.get('select').hidden = !selected?.update || this.value?.mode === 'manual';
       this.get('release-page').hidden = !selected;
     };
     this.get('version').onchange = showVersion;
@@ -127,18 +132,27 @@ export class UpdatesPanel {
       api.openUpdateVersion(selectedVersion()?.id).catch((error) => onError(error.message));
     this.get('close').onclick = () => this.open(false);
     this.get('token-page').onclick = () =>
-      api.openGitHubTokenPage().catch((error) => onError(error.message));
-    this.get('classic-token-page').onclick = () =>
       api.openGitHubTokenPage('classic').catch((error) => onError(error.message));
     this.get('connect').onclick = async () => {
       this.accessBusy = true;
       this.syncAccessControls();
+      this.get('access-status').hidden = false;
       this.get('access-status').textContent = this.ui.text('Checking GitHub access…');
       try {
-        this.showAccess(await api.connectGitHub(this.get('token').value));
+        const pending = api.connectGitHub(this.get('token').value);
+        this.get('token').value = '';
+        this.showAccess(await pending);
+        // Only persist the channel. The automatic-check checkbox may be an unsaved draft.
+        const saved = await api.setUpdateSettings({ experimental: true });
+        this.get('experimental').checked = saved.experimental;
+        this.show(saved);
+        onChannelSaved?.(saved);
         this.get('access-details').open = false;
         this.show(await api.checkUpdates(this.settings()));
       } catch (error) {
+        this.get('access-details').open = true;
+        this.get('access-help').open = true;
+        this.get('access-status').hidden = false;
         this.get('access-status').textContent = this.ui.text(error.message);
         this.get('access-status').scrollIntoView({ block: 'nearest' });
       } finally {
@@ -204,11 +218,14 @@ export class UpdatesPanel {
     if (!value) return;
     for (const id of ['automatic', 'experimental']) {
       const input = this.get(id);
+      input.disabled = value.mode === 'manual';
       const pending =
         this.deferDrafts && !resetSettings && this.value && input.checked !== this.value[id];
       if (!pending) input.checked = value[id];
     }
     this.value = value;
+    const archive = value.mode === 'archive';
+    const nativeArchive = value.mode === 'linux' || value.mode === 'macos';
     const busy = ['checking', 'downloading', 'verifying', 'installing'].includes(value.phase);
     this.get('current').textContent = value.current;
     const currentChannel =
@@ -222,22 +239,27 @@ export class UpdatesPanel {
       : '';
     this.get('error').textContent = currentChannel && value.error ? this.ui.text(value.error) : '';
     if (value.needsAccess) this.get('access-details').open = true;
-    this.get('check').disabled = busy;
+    this.get('check').disabled = busy || value.mode === 'manual';
     this.get('download').hidden =
       !currentChannel || !value.release || busy || value.phase === 'ready';
     this.get('download').disabled = busy;
+    this.get('download').textContent = this.ui.text(archive ? 'Open on GitHub' : 'Download update');
+    this.get('archive').hidden = !archive;
+    for (const id of ['private-help', 'private-actions', 'stable-default', 'access-card'])
+      this.get(id).hidden = !supportsPrivateReleases(value.mode);
+    this.get('verified').hidden = archive;
     this.get('cancel').hidden = !['checking', 'downloading'].includes(value.phase);
     this.get('cancel').disabled = false;
     this.get('install').hidden = !currentChannel || value.phase !== 'ready';
     this.get('install').disabled = busy;
     this.get('install').textContent = this.ui.text(
-      value.mode === 'managed' && !value.installerRequired
+      (value.mode === 'managed' || nativeArchive) && !value.installerRequired
         ? 'Restart and update'
         : 'Open installer',
     );
     this.get('source').hidden = value.mode !== 'installer';
     this.get('full').hidden = value.mode !== 'managed' || !value.installerRequired;
-    this.get('preserve').hidden = value.mode !== 'managed';
+    this.get('preserve').hidden = value.mode !== 'managed' && !nativeArchive;
     const progress = this.get('progress');
     progress.hidden = !busy;
     if (value.progress?.total)
@@ -253,11 +275,15 @@ export class UpdatesPanel {
     this.panel.hidden = !open;
     if (!open) this.get('token').value = '';
     if (open) {
-      this.show(await this.api.updateStatus());
-      if (this.api.githubStatus) this.showAccess(await this.api.githubStatus());
-      this.ui.apply(this.ui.language);
+      await this.refresh();
+      this.ui.apply(this.ui.language, this.panel);
     }
     return true;
+  }
+  async refresh() {
+    this.show(await this.api.updateStatus());
+    if (supportsPrivateReleases(this.value?.mode) && this.api.githubStatus)
+      this.showAccess(await this.api.githubStatus());
   }
   showAccess(value) {
     this.access = value;
@@ -276,8 +302,8 @@ export class UpdatesPanel {
   syncAccessControls() {
     const busy = Boolean(
       this.accessBusy ||
-        this.access?.checking ||
-        ['checking', 'downloading', 'verifying', 'installing'].includes(this.value?.phase),
+      this.access?.checking ||
+      ['checking', 'downloading', 'verifying', 'installing'].includes(this.value?.phase),
     );
     for (const id of [
       'check',
@@ -288,7 +314,6 @@ export class UpdatesPanel {
       'forget',
       'token',
       'token-page',
-      'classic-token-page',
     ])
       this.get(id).disabled = busy;
     this.get('connect').disabled = busy || this.access?.secureStorage === false;

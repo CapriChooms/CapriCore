@@ -137,7 +137,7 @@ models remain unloaded until enabled.
 The startup panel displays real stage completion and an approximate ETA learned
 from previous starts. First starts and CPU fallback can take longer.
 
-The installer shows its exact package version, currently **CAPRI v1.0.1**. Pause downloads
+The installer shows its exact package version. Pause downloads
 retains partial data; model and dependency downloads resume with HTTP byte ranges
 and still require the pinned checksum. Package-manager operations finish their
 current step before pausing. The initial Node bootstrap may finish a buffered read
@@ -149,13 +149,9 @@ network failure. Cancel remains available while paused.
 
 Reports are saved locally for review and contain allowlisted technical diagnostics
 plus the description supplied by the user. A separate button opens public GitHub
-issues; it does not submit or upload anything. Downloads and update checks use
-**CapriChooms/CapriCore** without an account or token. Community links, including
+issues; it does not submit or upload anything. Public updates use **CapriChooms/CapriCore**.
+For [private builds](private-updates.md), sign in with an invited GitHub account. Community links, including
 **capri-core.com** and **discord.gg/capricore**, are maintained in config/community.json.
 The interface includes 50 offline language catalogs; translated availability is
 separate from model, voice and recognition quality. See [diagnostics](diagnostic-reports.md)
 and [localization](localization.md).
-
-Ollama language-model pulls also pause by cancelling only their own HTTP request,
-then resume using the same model pull API. Its partial-layer retention is documented
-in the [official API](https://github.com/ollama/ollama/blob/main/docs/api.md#pull-a-model).

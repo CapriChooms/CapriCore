@@ -53,6 +53,22 @@ test('update payload accepts reviewed PNG/JSON asset families without an install
   assert.deepEqual(f.verify(), f.files);
 });
 
+test('modular 1.4 source accepts reviewed cross-platform launcher paths', () => {
+  const tag = 'v1.4.0-experimental.1';
+  const f = fixture({
+    'package.json': JSON.stringify({ name: 'capri', version: '1.4.0' }),
+    'config/release.json': JSON.stringify({ schemaVersion: 1, repository: REPOSITORY, tag }),
+    'LINUX-PREVIEW.md': 'fixture',
+    'start-capri.sh': 'fixture',
+    'native/desktop-teleport/Cargo.toml': 'fixture',
+    'native/desktop-teleport/src/main.rs': 'fixture',
+  });
+  f.rewrite((manifest) => {
+    manifest.schemaVersion = 2;
+  });
+  assert.deepEqual(verifyPayload(f.directory, tag), f.files);
+});
+
 test('all extracted files must be accounted for, including an otherwise allowed future source file', () => {
   for (const unlisted of [
     'apps/desktop/extra.mjs',
@@ -75,6 +91,7 @@ test('an unsupported reviewed asset format asks for the full installer instead o
 test('private, cached and operational state can never become updater-owned files', () => {
   for (const name of [
     'data/workspace/MEMORY.md',
+    'Characters/Capri/revisions/1.0.0/pack.json',
     'logs/debug.log',
     '.runtime/updates/active.json',
     'config/inference.local.json',

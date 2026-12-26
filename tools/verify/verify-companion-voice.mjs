@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import {
   root,
   runtime,
@@ -14,7 +14,9 @@ import {
 } from '../../packages/runtime/src/index.mjs';
 import { startCompanionVoice } from '../../integrations/voice_runtime/host.mjs';
 import { startCore } from '../../packages/runtime/src/providers/core.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
 
+requireWindowsVerification('The local Chatterbox runtime verification');
 const rt = runtime();
 await startCore(rt);
 const voice = await startCompanionVoice();

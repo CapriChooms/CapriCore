@@ -15,6 +15,6 @@ namespace Capri.Setup.Preview {
         public static void Attach(Form form, Control sidebar, Control body, Control footer, System.Windows.Forms.Label brand, System.Windows.Forms.Label releaseLabel, System.Windows.Forms.Label[] steps, System.Windows.Forms.Button back, System.Windows.Forms.Button next, System.Windows.Forms.Button cancel, System.Windows.Forms.Button pause) {
             Cyberpunk.Theme.Attach(form, sidebar, body, footer, brand, releaseLabel, steps, back, next, cancel, pause, true);
         }
-        public static void Refresh(Form form) { Cyberpunk.Theme.Refresh(form); }
+        public static void Refresh(Control control) { Cyberpunk.Theme.Refresh(control); }
     }
 }

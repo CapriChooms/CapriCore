@@ -1,34 +1,19 @@
 # Windows installation wizard
 
-The Capri 1.0.1 wizard is a per-user source bootstrapper for Windows 10 22H2/11 x64. Download [CapriSetup-1.0.1.exe](https://github.com/CapriChooms/CapriCore/releases/download/v1.0.1/CapriSetup-1.0.1.exe), or start **Install Capri.cmd** from a complete extracted source distribution. Public downloads require no GitHub account or token. The cyberpunk-styled wizard runs with built-in Windows PowerShell and Windows Forms, before Node, npm or Python are installed. The application owns its runtimes; global PATH, drivers and system Python are not modified by the normal installation.
+Download [CapriSetup.exe](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriSetup.exe) for Windows 10 22H2 or Windows 11 x64. No GitHub account is required. The installer is unsigned. Compare its SHA-256 with [the list for the current release](https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt) before opening it.
 
-## User journey
+## First install or update
 
-Setup asks separately about the interface language, license, installation folder, language model device, conversation language, model, voice and optional components. Use **Back** to revisit an answer. The final review shows the selected options and asks for permission to install them.
+If you already use CapriCore, select the existing installation folder. Keep the compatible models, voices and settings you want to reuse. You can return to an earlier step by clicking its name at the top.
 
-On the device page, **On this computer** uses a local catalog model. Choose **Automatic** for compatible GPU acceleration or **CPU only** to run the language model in system memory. **Through an online service** skips the local conversation model and prompts for an API provider after setup. **Choose a model later** defers Hugging Face/GGUF selection to Settings. Both routes skip the catalog model question. API mode keeps the small CPU model for the local memory index and the mandatory CPU request classifier.
-In API mode, Capri opens **Settings → External AI provider** on first launch, where you
-enter the provider URL, model ID and key. Speech options are separate.
+1. **Character.** Choose who appears on your desktop. Use the language selector in the header to change the installer language.
+2. **Model.** Select **On this PC** for a local model. Compare the estimated RAM and graphics memory requirements before choosing a size. **Online API** skips the local chat model download. Configure the provider under **Settings → API connections** after installation. **Choose later** lets you select a local model from Settings instead. The small memory index and request classifier still run locally.
+3. **Components.** Choose speech recognition, spoken replies and shortcuts. Voice input and spoken replies work independently. For a text-only setup, leave both speech options off.
+4. **Review.** Check the folder and download estimate. Read the license, [privacy policy](privacy.md) and third-party notices. Tick the combined acceptance box and select **Install** to begin downloading.
 
-The fixed memory estimate panel appears on Device, Language model, Voice, Components and Review. It separates system RAM from dedicated VRAM and stays visible while the page scrolls. Estimates use the selected device, language model, voice and speech recognition settings. The CPU classifier is always included. A deferred Hugging Face model shows **?** for memory use until a specific model is chosen.
-The panel shows memory in use, free memory out of total, Capri's estimated usage and the expected remaining memory. Refresh takes another snapshot without loading models.
-Unknown GPU memory is labeled unknown; over-budget choices show a warning. The
-GPU-path RAM requirement and conservative CPU fallback target are distinct.
-See [the calculation and limits](hardware.md#installer-memory-budget-next-build).
+During installation you can view file details, pause downloads or return to your choices after an interruption. If a component fails, save the setup report locally and review it before sharing. After setup finishes, launch **Capri.exe** from your installation folder or use a shortcut.
 
-| Page                  | Contents and defaults                                                                                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Interface language    | Separate selectors for the setup wizard and the installed app.                                                                                                                                                                                                                    |
-| License               | GPL-3.0 text, third-party notices and explicit acceptance. No forced reading timers.                                                                                                                                                                                              |
-| Location              | Browse selects a parent and proposes its Capri subfolder, created automatically when installation starts. The full path is visible and editable. Existing managed folders are reused; unrelated files are preserved.                                                              |
-| Device                | Local model, online service or model selection after setup. Local inference offers automatic acceleration or CPU only.                                                                                                                                                            |
-| Conversation language | Determines the language Capri uses in chat and which speech models are available to install.                                                                                                                                                                                      |
-| Language model        | Recommended catalog model, model size and RAM/VRAM estimates. You can choose another compatible model.                                                                                                                                                                            |
-| Voice                 | Compatible TTS options include CPU Qwen3-TTS, a Chatterbox pack on supported GPUs and text-only mode for new installations.                                                                                                                                                       |
-| Components            | Optional offline recognition, local model download, desktop shortcut and Start menu shortcut. The CPU request classifier is included.                                                                                                                                             |
-| Review                | Exact folder, model, components, approximate download/disk budget, data location and download consent. Back remains available.                                                                                                                                                    |
-| Install               | One overall progress bar, the current stage and activity, per-file transfer details when available, approximate ETA, pause/cancel, bounded diagnostics and retry. Verified downloads and successfully verified stages can be reused.                                              |
-| Finish                | Installed/ready/deferred components, shortcuts, data/log locations, optional launch and next steps. Bundled-local mode also offers first-launch model preloading, checked by default; API/Hugging Face mode does not offer this checkbox. Failure never becomes a success screen. |
+[Memory estimates and limits](hardware.md#installer-memory-budget) · [Manual setup](installation.md) · [Updates and recovery](updates.md)
 
 ## Engineering contract
 
@@ -37,8 +22,7 @@ Location discovery reads Capri's per-user uninstall registrations and standard i
 Finish opens the installed `Capri.exe` with a fresh launch nonce. A new or existing desktop publishes a matching window-ready receipt; a failed/missing acknowledgement leaves Finish open for retry and records the launch error. Model readiness remains separate from window readiness, including when models were intentionally deferred.
 
 Recognition and shortcut checkboxes start checked, including on lower-memory hardware; bundled-local mode initially selects model downloads. The CPU classifier cannot be deselected. The
-hardware profile still controls the recommended language model, and compatible voices depend on the selected language and hardware. License acceptance
-and download consent require explicit user action. Repair retains the hardware
+hardware profile still controls the recommended language model, and compatible voices depend on the selected language and hardware. Accepting the license and privacy policy is separate from selecting **Install**. Repair retains the hardware
 profile and languages without silently deselecting components. Back/Next keeps the
 user's current component choices; reconnecting to an active installation restores
 that session's exact request instead of changing its components.
@@ -50,7 +34,7 @@ that session's exact request instead of changing its components.
 - Open Windows **Settings → Apps → Installed apps → Capri → Uninstall**, or open `uninstall.exe` from the installed folder. Standard removal preserves downloaded models and personal data. Full removal asks for confirmation before deleting those files. Use **Choose what to remove** to select individual groups and see their disk usage. Full removal also clears owned setup files and media. Shared setup caches remain available to other installations.
 - Headless installation uses the same validated request and engine. The GUI and optional components do not have separate installation semantics.
 
-Hardware estimates are planning budgets, not measured performance guarantees. In-app public update checks are implemented; installing an update remains an explicit user action. Chatterbox supports compatible NVIDIA hardware and selected experimental AMD ROCm configurations; CPU Qwen3-TTS is a separate adapter. Broader GPU qualification, publisher signing, independent model/data locations and device audition remain follow-up work. Sources: [Microsoft application installation guidance](https://learn.microsoft.com/en-us/windows/apps/get-started/best-practices), [Ollama standalone distribution](https://docs.ollama.com/windows), [uv standalone distribution](https://docs.astral.sh/uv/getting-started/installation/).
+Use the [hardware guide](hardware.md#installer-memory-budget) to estimate memory needs. Windows Setup shows separate budgets for the model and optional voice components. Check [voice compatibility](voice-gpu-compatibility.md) before downloading a pack. [Windows installation guidance](https://learn.microsoft.com/en-us/windows/apps/get-started/best-practices) · [uv installation](https://docs.astral.sh/uv/getting-started/installation/)
 
 ## Build and verify
 
@@ -61,7 +45,7 @@ For a signed setup build, make the publisher's code-signing certificate and priv
 The executable and native wizard use the same reviewed `assets/default/app.ico`
 as Capri. The build preserves its multiple icon sizes for Explorer and the taskbar.
 
-`npm run verify:installer` renders all eleven pages in all supported interface languages without starting an installation. The default Node suite includes installer policy, cancellation, corruption, port allocation, voice import, transaction and Windows extraction/uninstall checks. `tools/verify/verify-installer-registration.ps1` checks actual shortcuts/registration in a temporary test namespace.
+`npm run verify:installer` renders the installation pages and recovery views in all supported interface languages without starting an installation. The default Node suite includes installer policy, cancellation, corruption, port allocation, voice import, transaction and Windows extraction/uninstall checks. `tools/verify/verify-installer-registration.ps1` checks actual shortcuts/registration in a temporary test namespace.
 
 For a headless install, invoke `packages/installer/windows/worker.ps1` with absolute RequestFile, EventsFile and CancelFile paths. The request has schemaVersion=1, an empty/managed absolute target, profile, interfaceLanguage, conversationLanguage, recognition/router/downloadModels/desktopShortcut/startMenuShortcut booleans, optional voicePack folder, and explicit acceptLicense/acceptDownloads=true. The engine emits NDJSON stages and outcomes. Omitted models produce an installed-but-deferred state, never a ready-to-chat claim. Partial files are discarded; complete verified archives are cached. Retry resumes at component boundaries, not arbitrary byte offsets.
 
@@ -92,11 +76,7 @@ mixed-language path, check target/working-directory/icon properties, and exercis
 cached uninstallation with an unrelated shortcut that must survive. Test failures
 include the actual PowerShell stack and registration pass.
 
-The OpenClaw postinstall hook imports only filesystem paths and its reviewed patcher. It does not load runtime configuration or require Ollama during npm ci. Installation clears inherited Ollama overrides, installs and verifies its owned Ollama binary after dependencies, then publishes its explicit path before configuring Capri. Runtime executable validation remains strict. A regression starts with no Ollama or receipt, runs the real compatibility hook, checks inherited override isolation and verifies configuration happens after the binary receipt is written.
-
 Browse selects a parent folder and shows its proposed Capri child in the full-path field. The child is created automatically when installation begins, after consent. Selecting an existing managed installation or a folder already named Capri does not add another Capri layer. A manually entered full destination can also be created automatically. Existing unrelated files are preserved; a conflicting Capri child is rejected. Browsing itself does not modify the filesystem.
-
-Fresh-install verification exercised npm ci and CLI setup/doctor in a fresh Unicode path without a preinstalled Ollama. The available real Ollama executable was reused after npm ci rather than redownloading the full runtime archive. Model downloads, optional speech environments and clean-VM qualification were outside this particular check.
 
 ## Download performance
 
@@ -108,7 +88,7 @@ A same-PC comparison against the same official Node URL measured about 0.062 MB/
 
 Recognition, router and voice setup share the same Python bootstrap. It prefers the bundled uv, pins the exact Windows x64 CPython 3.11.17 key in the installation's .runtime/python folder, and checks the interpreter's version before using it. It installs with --no-bin and --no-registry, overrides inherited Python installation locations, disables registry discovery and ignores external uv configuration. It does not replace an existing global python3.11.exe or require a global PATH change.
 
-The bootstrap resolves the owned interpreter path directly instead of decoding a path from uv python find through Windows PowerShell's legacy native-output encoding. Its logs use UTF-8. A downloaded interpreter is reused on retry. Native regression coverage includes fresh installation in a Unicode path, a conflicting unmanaged global executable, reuse, incorrect versions and installation failures. See [uv's executable and registry options](https://docs.astral.sh/uv/reference/cli/#uv-python-install) and [environment controls](https://docs.astral.sh/uv/configuration/environment/).
+The bootstrap resolves the owned interpreter path directly instead of decoding a path from uv python find through Windows PowerShell's legacy native-output encoding. Its logs use UTF-8. A downloaded interpreter is reused on retry. Native regression coverage includes fresh installation in a Unicode path, a conflicting unmanaged global executable, reuse, incorrect versions and installation failures. See [uv's executable and registry options](https://docs.astral.sh/uv/reference/cli/#uv-python-install) and [environment controls](https://docs.astral.sh/uv/reference/environment/).
 
 ## Model download progress and continuation
 
@@ -275,7 +255,7 @@ and works before Node/Python/npm dependencies are available. Missing/corrupt rec
 produce a partial report with collection warnings. Credentials/paths receive
 best-effort redaction; conversation, models and raw application configuration are
 excluded. Review before sharing. Nothing is sent automatically. Startup script
-failures offer export; **Save setup report.cmd** provides a standalone fallback from
+failures offer export; [Save setup report.cmd](<../scripts/windows/Save setup report.cmd>) provides a standalone fallback from
 an extracted source package when the main setup UI cannot be used.
 
 For repeated npm tarball resets, setup can recover the exact locked package through

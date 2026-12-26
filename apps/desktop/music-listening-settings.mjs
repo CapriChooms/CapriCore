@@ -19,14 +19,30 @@ export function musicTempoReady(value) {
   );
 }
 
-/** Hearing music alone must not select a motionless music drawing while BPM warms up. */
+/** Start beat motion once the audio tracker has a reliable tempo. */
 export function musicAnimationReady(value) {
   return Boolean(
     value?.enabled === true &&
-      value.hearingMusic === true &&
-      value.settings?.enabled !== false &&
-      musicTempoReady(value),
+    value.hearingMusic === true &&
+    value.settings?.enabled !== false &&
+    musicTempoReady(value),
   );
+}
+
+/** Johnny can play a calm, beatless track at the clip's natural pace. */
+export function guitarMusicActive(value) {
+  const preferences = value?.settings ?? value;
+  return Boolean(
+    value?.enabled === true && value.hearingMusic === true &&
+    preferences.enabled !== false && preferences.motion !== false &&
+    (value.musicMood === 'calm' || value.musicMood === 'active' || musicTempoReady(value)),
+  );
+}
+
+export function musicBreathingTempo(value) {
+  const preferences = value?.settings ?? value;
+  if (!musicAnimationReady(value) || preferences.motion === false) return 0;
+  return preferences.autoBpm === false ? 110 : value.tempo;
 }
 
 /** Preferences never represent an active capture grant or a running microphone. */

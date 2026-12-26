@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 
 const parent = path.join(root, '.runtime/startup-update-verification');
@@ -187,7 +187,8 @@ try {
   checks.push('available release: one localized, accessible desktop card');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(() => window.capri.windowAction('portrait'));
+  // The initial portrait can already be collapsed, for example on a fresh profile.
+  await page.evaluate(() => window.capri.windowAction('portrait', false));
   await page.waitForFunction(() => document.body.dataset.presence === 'core');
   async function assertCardFits() {
     const layout = await page.evaluate(() => {
@@ -339,9 +340,7 @@ try {
   assert.equal((await requests()).checks, pausedCount);
   await page.evaluate(() => window.capri.checkUpdates());
   assert.equal((await requests()).checks, pausedCount + 1);
-  checks.push(
-    'the localized Updates checkbox disables polling after Save while manual checks still run',
-  );
+  checks.push('the localized Updates checkbox disables polling after Save while manual checks still run');
 
   page = await launch('available');
   assert.equal((await page.evaluate(() => window.capri.updateStatus())).automatic, false);

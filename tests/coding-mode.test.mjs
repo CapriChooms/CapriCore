@@ -10,6 +10,9 @@ import {
   linkSync,
   unlinkSync,
   realpathSync,
+  chmodSync,
+  symlinkSync,
+  statSync,
 } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,8 +22,11 @@ import {
   CodingService,
   editorArguments,
   editorProjectArguments,
+  isExecutableFile,
+  isTaskShell,
 } from '../apps/desktop/coding-service.mjs';
 import { CodingAgent } from '../apps/desktop/coding-agent.mjs';
+import { CodingProjectMonitor } from '../apps/desktop/coding-project-files.mjs';
 import { validateInput } from '../apps/desktop/chat-service.mjs';
 function fixture(t, options = {}) {
   const parent = mkdtempSync(path.join(os.tmpdir(), 'capri-coding-')),
@@ -90,6 +96,116 @@ test('IDE adapters open exact files and line locations as arguments, never shell
     );
   assert.throws(() => editorArguments('shell', file));
 });
+
+test('POSIX executable policy requires a regular file with an execute bit', () => {
+  const file = (mode, regular = true) => ({ mode, isFile: () => regular });
+  for (const platform of ['linux', 'darwin']) {
+    for (const mode of [0o700, 0o010, 0o001])
+      assert.equal(isExecutableFile(file(mode), platform), true);
+    assert.equal(isExecutableFile(file(0o666), platform), false);
+    assert.equal(isExecutableFile(file(0o755, false), platform), false);
+  }
+  assert.equal(isExecutableFile(file(0o666), 'win32'), true);
+  assert.equal(isExecutableFile(file(0o755, false), 'win32'), false);
+});
+
+test('approved project tasks still reject direct shells on Windows and POSIX', () => {
+  for (const name of ['cmd.exe', 'PowerShell.EXE', 'pwsh.exe', 'wscript.exe'])
+    for (const platform of ['win32', 'linux', 'darwin'])
+      assert.equal(isTaskShell(path.join('bin', name), platform), true);
+  for (const name of [
+    'sh',
+    'ash',
+    'bash',
+    'dash',
+    'zsh',
+    'ksh',
+    'fish',
+    'csh',
+    'tcsh',
+    'pwsh',
+    'osascript',
+    'BASH',
+    'Zsh',
+  ])
+    for (const platform of ['linux', 'darwin'])
+      assert.equal(isTaskShell(path.join('bin', name), platform), true);
+  for (const name of ['node', 'python3', 'clang', 'code', 'fish-test', 'mybash'])
+    assert.equal(isTaskShell(path.join('bin', name), 'linux'), false);
+});
+
+test(
+  'Windows retains exe-only editor and task selection',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const { parent, workspace, service } = fixture(t);
+    for (const name of ['code', 'code.cmd', 'build.bat']) {
+      const executable = path.join(parent, name);
+      writeFileSync(executable, 'fixture');
+      assert.throws(() =>
+        service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [] }),
+      );
+      assert.throws(() =>
+        service.save({ workspace, editor: null, tasks: [{ id: 'Build', executable, args: [] }] }),
+      );
+    }
+  },
+);
+
+test(
+  'POSIX coding dispatches only approved regular executable files without a shell',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const calls = [];
+    const { parent, workspace, service } = fixture(t, {
+      runImpl: async (executable, args, options) => {
+        calls.push({ executable, args, options });
+        return { stdout: 'verified', stderr: '' };
+      },
+      spawnImpl: (executable, args, options) => {
+        calls.push({ executable, args, options });
+        const child = new EventEmitter();
+        child.unref = () => {};
+        queueMicrotask(() => child.emit('spawn'));
+        return child;
+      },
+    });
+    const executable = path.join(parent, 'approved-build');
+    writeFileSync(executable, 'fixture', { mode: 0o755 });
+    const task = { id: 'Build', executable, args: ['--check', 'argument with spaces'] };
+    service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [task] });
+    assert.equal((await service.openProject()).opened, true);
+    assert.equal((await service.task('Build')).exitCode, 0);
+    assert.equal(calls[1].executable, executable);
+    assert.deepEqual(calls[1].args, task.args);
+    assert.equal(calls[1].options.shell, false);
+    await assert.rejects(service.task('Unapproved'), /explicitly approved/);
+    assert.equal(calls.length, 2);
+    chmodSync(executable, 0o644);
+    assert.throws(
+      () => service.save({ workspace, editor: { kind: 'vscode', executable }, tasks: [] }),
+      /executable/,
+    );
+    assert.throws(() => service.save({ workspace, editor: null, tasks: [task] }), /executable/);
+    chmodSync(executable, 0o755);
+    const linked = path.join(parent, 'linked-build');
+    symlinkSync(executable, linked);
+    assert.throws(
+      () => service.save({ workspace, editor: null, tasks: [{ ...task, executable: linked }] }),
+      /links/,
+    );
+    assert.throws(
+      () => service.save({ workspace, editor: { kind: 'vscode', executable: parent }, tasks: [] }),
+      /executable/,
+    );
+    const shell = path.join(parent, 'bash');
+    writeFileSync(shell, 'fixture', { mode: 0o755 });
+    assert.throws(
+      () => service.save({ workspace, editor: null, tasks: [{ ...task, executable: shell }] }),
+      /command shell/,
+    );
+  },
+);
 test('coding agent completes a read/edit/test chain and uses no desktop actions', async (t) => {
   const { workspace, service } = fixture(t);
   writeFileSync(path.join(workspace, 'function.js'), 'wrong');
@@ -208,9 +324,13 @@ test('monitor reports saved paths, skips ignores and stops on revoking the proje
   const { workspace, service } = fixture(t, { onProjectChange: (state) => updates.push(state) });
   mkdirSync(path.join(workspace, 'dist'));
   writeFileSync(path.join(workspace, '.gitignore'), '*.tmp\n');
+  const source = path.join(workspace, 'source.js');
+  writeFileSync(source, 'before monitoring');
   assert.equal(service.setMonitoring(true).watching, true);
-  const waitFor = async (kind) => {
-    for (let attempt = 0; attempt < 60; attempt++) {
+  const waitFor = async (kind, save) => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      // FSEvents can still be registering the recursive watch after fs.watch returns.
+      if (attempt % 6 === 0) save?.(attempt);
       const state = await service.execute({ action: 'changes' });
       if (state.changes.some((entry) => entry.path === 'source.js' && entry.kind === kind))
         return state;
@@ -221,14 +341,15 @@ test('monitor reports saved paths, skips ignores and stops on revoking the proje
   writeFileSync(path.join(workspace, '.env'), 'private source');
   writeFileSync(path.join(workspace, 'dist/bundle.js'), 'large bundle');
   writeFileSync(path.join(workspace, 'scratch.tmp'), 'ignored');
-  writeFileSync(path.join(workspace, 'source.js'), 'local edit');
-  const changed = await waitFor('changed');
+  const changed = await waitFor('changed', (attempt) =>
+    writeFileSync(source, 'local edit ' + attempt),
+  );
   assert.deepEqual(
     changed.changes.map(({ path }) => path),
     ['source.js'],
   );
   assert.equal(Object.hasOwn(changed.changes[0], 'text'), false);
-  unlinkSync(path.join(workspace, 'source.js'));
+  unlinkSync(source);
   const removed = await waitFor('removed');
   assert.ok(removed.revision > changed.revision);
   service.save({ workspace: '', editor: null, tasks: [] });
@@ -238,6 +359,53 @@ test('monitor reports saved paths, skips ignores and stops on revoking the proje
   assert.equal(updates.length, calls);
   assert.equal(service.snapshot().monitor.watching, false);
   assert.deepEqual(service.snapshot().monitor.changes, []);
+});
+
+test('monitor ignores replayed events for files unchanged since monitoring began', async (t) => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), 'capri-coding-replay-'));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  writeFileSync(path.join(workspace, 'before.js'), 'saved before monitoring');
+  writeFileSync(path.join(workspace, 'deleted.js'), 'removed while monitoring');
+  const startedAt = Math.max(
+    statSync(path.join(workspace, 'before.js')).ctimeMs,
+    statSync(path.join(workspace, 'deleted.js')).ctimeMs,
+  );
+  await delay(50);
+  const updates = [];
+  const monitor = new CodingProjectMonitor({
+    resolve: (relative = '') => path.join(workspace, relative),
+    onChange: (state) => updates.push(state),
+    now: () => startedAt,
+    ignoreReplays: true,
+  });
+  t.after(() => monitor.start(''));
+  assert.equal(
+    new CodingProjectMonitor({ resolve: () => workspace, onChange() {} }).ignoreReplays,
+    process.platform === 'darwin',
+  );
+  monitor.start(workspace);
+  const flush = async (...names) => {
+    for (const name of names) monitor.pending.add(name);
+    clearTimeout(monitor.timer);
+    monitor.timer = null;
+    await monitor.flush(monitor.watcher);
+    return monitor.snapshot().changes.map(({ path, kind }) => `${kind} ${path}`);
+  };
+  // A replayed event for a file written before the watch began is not a change.
+  assert.deepEqual(await flush('before.js'), []);
+  assert.equal(updates.length, 0);
+  writeFileSync(path.join(workspace, 'after.js'), 'saved while monitoring');
+  // Simulate a save one microsecond after the watch started without depending on CPU speed.
+  monitor.startedAt = statSync(path.join(workspace, 'after.js')).ctimeMs - 0.001;
+  assert.deepEqual(await flush('before.js', 'after.js'), ['changed after.js']);
+  writeFileSync(path.join(workspace, 'before.js'), 'edited while monitoring');
+  unlinkSync(path.join(workspace, 'deleted.js'));
+  assert.deepEqual((await flush('before.js', 'deleted.js')).sort(), [
+    'changed after.js',
+    'changed before.js',
+    'removed deleted.js',
+  ]);
+  assert.ok(updates.length >= 2);
 });
 
 test('opens the approved project as a Notepad++ workspace with a spaced path', async (t) => {
@@ -254,7 +422,7 @@ test('opens the approved project as a Notepad++ workspace with a spaced path', a
   const executable = path.join(parent, 'Notepad++ editor.exe');
   const project = path.join(workspace, 'project with spaces');
   mkdirSync(project);
-  writeFileSync(executable, 'fixture');
+  writeFileSync(executable, 'fixture', { mode: 0o755 });
   service.save({ workspace: project, editor: { kind: 'notepad++', executable }, tasks: [] });
   assert.deepEqual(await service.openProject(), { opened: true, editor: 'notepad++' });
   assert.equal(called.executable, executable);
@@ -277,7 +445,7 @@ test('live editor context is optional and never exposes a file outside the appro
     },
   });
   const executable = path.join(parent, 'code.exe');
-  writeFileSync(executable, 'fixture');
+  writeFileSync(executable, 'fixture', { mode: 0o755 });
   mkdirSync(path.join(workspace, 'src'));
   writeFileSync(path.join(workspace, 'src/code.js'), 'code');
   service.save({

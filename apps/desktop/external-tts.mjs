@@ -65,6 +65,29 @@ async function readAudio(response, signal) {
     reader.releaseLock();
   }
 }
+function speechRequest(config, key, text) {
+  const authorization = key ? { authorization: 'Bearer ' + key } : {};
+  switch (config.provider) {
+    case 'elevenlabs':
+      return {
+        endpoint: '/text-to-speech/' + encodeURIComponent(config.voice) + '?output_format=pcm_24000',
+        headers: key ? { 'xi-api-key': key } : {},
+        body: { text, model_id: config.model },
+      };
+    case 'fish-audio':
+      return {
+        endpoint: '/tts',
+        headers: { ...authorization, model: config.model },
+        body: { text, reference_id: config.voice, format: 'pcm', sample_rate: 24000 },
+      };
+    default:
+      return {
+        endpoint: '/audio/speech',
+        headers: authorization,
+        body: { input: text, model: config.model, voice: config.voice, response_format: 'pcm' },
+      };
+  }
+}
 /** Providers send signed 16-bit, mono 24 kHz PCM; the existing player uses float32. */
 export function voiceApiPcm(bytes) {
   let pcm = bytes;
@@ -73,7 +96,7 @@ export function voiceApiPcm(bytes) {
   if (bytes.subarray(0, 4).toString() === 'RIFF') {
     if (bytes.subarray(8, 12).toString() !== 'WAVE') throw invalid();
     let format, audio;
-    for (let offset = 12; offset + 8 <= bytes.length; ) {
+    for (let offset = 12; offset + 8 <= bytes.length;) {
       const id = bytes.toString('ascii', offset, offset + 4),
         size = bytes.readUInt32LE(offset + 4);
       const start = offset + 8;
@@ -246,13 +269,8 @@ export class ExternalTts {
       const key = await this.key(),
         config = this.config;
       signal.throwIfAborted();
-      const eleven = config.provider === 'elevenlabs';
-      const url =
-        config.baseUrl +
-        (eleven
-          ? '/text-to-speech/' + encodeURIComponent(config.voice) + '?output_format=pcm_24000'
-          : '/audio/speech');
-      const response = await this.fetchImpl(url, {
+      const { endpoint, headers, body } = speechRequest(config, key, text);
+      const response = await this.fetchImpl(config.baseUrl + endpoint, {
         method: 'POST',
         redirect: 'error',
         credentials: 'omit',
@@ -261,13 +279,9 @@ export class ExternalTts {
         headers: {
           'content-type': 'application/json',
           accept: 'application/octet-stream',
-          ...(key ? (eleven ? { 'xi-api-key': key } : { authorization: 'Bearer ' + key }) : {}),
+          ...headers,
         },
-        body: JSON.stringify(
-          eleven
-            ? { text, model_id: config.model }
-            : { input: text, model: config.model, voice: config.voice, response_format: 'pcm' },
-        ),
+        body: JSON.stringify(body),
       });
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});

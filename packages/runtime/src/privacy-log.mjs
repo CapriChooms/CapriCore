@@ -22,7 +22,9 @@ const ERROR_CODES = new Set([
   'EBUSY',
   'EPIPE',
   'EINVAL',
-  'NPM_NETWORK_UNAVAILABLE',
+  'EADDRINUSE',
+  'SQLITE_CORRUPT',
+  'SQLITE_BUSY',
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
@@ -34,7 +36,13 @@ const ERROR_CODES = new Set([
   'ERR_MODULE_NOT_FOUND',
   'MODULE_NOT_FOUND',
   'ERR_DLOPEN_FAILED',
+  'CAPRI_RENDERER_CSP',
+  'CAPRI_REPORT_CATALOG_UNAVAILABLE',
   'CAPRI_VOICE_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+  'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED',
+  'CAPRI_ASR_DOWNLOAD_SOURCE',
   'CAPRI_VOICE_PYTHON_VERSION',
   'CAPRI_VOICE_REFERENCE_MISSING',
   'CAPRI_VOICE_DEPENDENCIES',
@@ -46,8 +54,10 @@ const ERROR_CODES = new Set([
   'CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE',
   'CAPRI_LOCAL_LANGUAGE_MODEL_MISSING',
   'CAPRI_LOCAL_MODEL_SETUP_REQUIRED',
+  'CAPRI_LLAMA_WINDOWS_DLL_MISSING',
   'CAPRI_MODEL_WARMUP_FAILED',
   'CAPRI_SERVICE_IDENTITY_UNAVAILABLE',
+  'CAPRI_GATEWAY_STORAGE_MIGRATION_FAILED',
   'CAPRI_REPLY_REPETITION',
   'CUDA_OUT_OF_MEMORY',
   'CUDA_ARCH_UNSUPPORTED',
@@ -78,18 +88,23 @@ const STAGES = new Set([
   'voice-dependencies',
   'voice-models',
   'recognition',
+  'recognition-model',
+  'runtime-download',
+  'runtime-install',
+  'weights-download',
   'request-router',
   'models',
   'runtime',
   'python',
   'node',
   'extracting',
-  'waiting',
-  'registering',
-  'recovering',
-  'update-prepare',
-  'update-backup',
-  'update-cleanup',
+  'gateway-child-start',
+  'gateway-child-output',
+  'gateway-child-exit',
+  'desktop-init',
+  'desktop-start',
+  'companion-load',
+  'settings-load',
 ]);
 const EVENTS = new Set([
   'started',
@@ -99,6 +114,23 @@ const EVENTS = new Set([
   'progress',
   'failure',
   'activity',
+  'gateway-startup',
+]);
+const EXIT_SIGNALS = new Set([
+  'SIGINT',
+  'SIGTERM',
+  'SIGKILL',
+  'SIGABRT',
+  'SIGSEGV',
+  'SIGBUS',
+  'SIGILL',
+  'SIGTRAP',
+  'SIGHUP',
+  'SIGQUIT',
+]);
+const llamaStopReasons = new Set([
+  'worker-exited', 'model-changed', 'configuration-changed', 'compatibility-retry',
+  'keep-alive', 'cancelled-busy', 'idle', 'explicit', 'shutdown',
 ]);
 
 export function privateLogRecord(input, { service, stream, stage } = {}) {
@@ -119,8 +151,51 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(parsed.time)
   )
     record.time = parsed.time;
+  if (
+    parsed?.schemaVersion === 1 &&
+    parsed.event === 'llama-startup-failed' &&
+    ['cleanup', 'listen'].includes(parsed.step)
+  ) {
+    return {
+      ...record,
+      event: parsed.event,
+      step: parsed.step,
+      ...(ERROR_CODES.has(parsed.code) && { code: parsed.code }),
+    };
+  }
+  if (
+    parsed?.schemaVersion === 1 &&
+    parsed.event === 'llama-worker-stopped' &&
+    ['chat', 'embedding'].includes(parsed.role) &&
+    llamaStopReasons.has(parsed.reason)
+  ) {
+    return {
+      ...record,
+      event: parsed.event,
+      role: parsed.role,
+      reason: parsed.reason,
+      ...(Number.isInteger(parsed.exitCode) && parsed.exitCode >= -2147483648 &&
+        parsed.exitCode <= 4294967295 && { exitCode: parsed.exitCode }),
+    };
+  }
+  if (parsed?.schemaVersion === 1 && parsed.event === 'tool-network-blocked') {
+    return {
+      ...record,
+      event: parsed.event,
+      ...(['FwpmEngineOpen0', 'FwpmSubLayerAdd0', 'FwpmFilterAdd0'].includes(parsed.networkOperation) &&
+        { networkOperation: parsed.networkOperation }),
+      ...(Number.isInteger(parsed.win32Code) && parsed.win32Code >= 0 && parsed.win32Code <= 0xffffffff &&
+        { win32Code: parsed.win32Code }),
+    };
+  }
   if (/^[a-z0-9-]{1,64}$/i.test(service ?? '')) record.service = service;
   if (['stdout', 'stderr'].includes(stream)) record.stream = stream;
+  if (record.service === undefined && parsed?.service === 'speech-install')
+    record.service = 'speech-install';
+  if (record.service === 'speech-install' && ['failure', 'exited'].includes(parsed?.event)) {
+    if (['preflight', 'install', 'activate'].includes(parsed.step)) record.step = parsed.step;
+    if (['recognition', 'voice', 'speech'].includes(parsed.component)) record.component = parsed.component;
+  }
   const selectedStage = stage ?? parsed?.stage;
   if (STAGES.has(selectedStage)) record.stage = selectedStage;
   record.event = EVENTS.has(parsed?.event)
@@ -167,6 +242,14 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     parsed.exitCode <= 4294967295
   )
     record.exitCode = parsed.exitCode;
+  if (['exited', 'gateway-startup'].includes(record.event) && EXIT_SIGNALS.has(parsed?.exitSignal))
+    record.exitSignal = parsed.exitSignal;
+  if (
+    record.event === 'gateway-startup' &&
+    record.stage === 'gateway-child-exit' &&
+    typeof parsed?.requestedStop === 'boolean'
+  )
+    record.requestedStop = parsed.requestedStop;
   for (const field of ['elapsedMs', 'received', 'total'])
     if (
       Number.isSafeInteger(parsed?.[field]) &&
@@ -177,19 +260,16 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
   return record;
 }
 
-/** Persist only the latest selected ID; never capture general child stdout. */
-export function writeModelSelectionLog(directory, value) {
-  const modelId = diagnosticModelId(value);
-  if (!modelId) return false;
+function writeDesktopRecord(directory, filename, fields) {
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) return false;
   const record = privateLogRecord(
-    JSON.stringify({ schemaVersion: 1, event: 'model-selected', modelId }),
+    JSON.stringify({ schemaVersion: 1, ...fields }),
     { service: 'desktop' },
   );
   record.time = new Date().toISOString();
   try {
     writePrivateBytesAtomic(
-      path.join(directory, 'desktop-model.jsonl'),
+      path.join(directory, filename),
       Buffer.from(JSON.stringify(record) + '\n'),
     );
     return true;
@@ -197,6 +277,24 @@ export function writeModelSelectionLog(directory, value) {
     // Missing diagnostic storage must not prevent the companion from starting.
     return false;
   }
+}
+
+/** Persist only the latest selected ID; never capture general child stdout. */
+export function writeModelSelectionLog(directory, value) {
+  const modelId = diagnosticModelId(value);
+  return !!modelId && writeDesktopRecord(directory, 'desktop-model.jsonl', {
+    event: 'model-selected', modelId,
+  });
+}
+
+/** Keep the last failure across restarts, including when the UI cannot export a report. */
+export function writeDesktopFailure(directory, stage, error) {
+  return writeDesktopRecord(directory, 'desktop-startup.jsonl', {
+    event: 'failure',
+    stage: STAGES.has(stage) ? stage : 'error',
+    code: ERROR_CODES.has(error?.code) ? error.code : undefined,
+    exception: error instanceof Error ? error.name : undefined,
+  });
 }
 
 /** Diagnostics retain useful error classes/stages, never legacy free text. */

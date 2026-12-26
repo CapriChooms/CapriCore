@@ -59,8 +59,8 @@ export class SettingsWindow {
     onBusy,
     onError,
     onRendererLost = () => {},
-    onRendererCrash = () => {},
-    idleCloseMs = 60000,
+    idleCloseMs = 2500,
+    platform = process.platform,
   }) {
     Object.assign(this, {
       BrowserWindow,
@@ -73,8 +73,8 @@ export class SettingsWindow {
       onBusy,
       onError,
       onRendererLost,
-      onRendererCrash,
       idleCloseMs,
+      platform,
     });
     this.requested = false;
     this.ready = false;
@@ -84,6 +84,7 @@ export class SettingsWindow {
     this.surfaceReady = false;
     this.surfacePending = null;
     this.navigationRevision = 0;
+    this.restartRevision = 0;
     this.sentRevision = null;
     this.docked = true;
     this.section = null;
@@ -91,7 +92,6 @@ export class SettingsWindow {
     this.helpRevision = 0;
     this.presentationRevision = 0;
     this.nextRendererRecovery = -Infinity;
-    this.nextVisibilityRecovery = -Infinity;
     owner.on('move', () => this.reposition());
     owner.on('resize', () => this.reposition());
     owner.on('hide', () => this.hide());
@@ -204,7 +204,7 @@ export class SettingsWindow {
       y,
       width,
       height,
-      title: 'Capri Settings help',
+      title: 'CapriCore Settings help',
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -263,6 +263,9 @@ export class SettingsWindow {
       this.quitting()
     )
       return;
+    // macOS can stall capturePage on an almost transparent NSWindow. The
+    // hidden renderer's ready-to-show already provides the first paint there.
+    if (this.platform === 'darwin') this.surfaceReady = true;
     if (!this.surfaceReady) {
       if (!this.surfacePending) {
         const pending = this.prepareSurface(view, this.presentationRevision);
@@ -368,8 +371,8 @@ export class SettingsWindow {
         maximizable: false,
         frame: false,
         show: false,
-        opacity: 0,
-        title: 'Capri Settings',
+        opacity: this.platform === 'darwin' ? 1 : 0,
+        title: 'CapriCore Settings',
         minWidth: 400,
         minHeight: 400,
         backgroundColor: '#07131c',
@@ -383,6 +386,8 @@ export class SettingsWindow {
           sandbox: true,
           webSecurity: true,
           spellcheck: false,
+          // The native show event plays the local sidebar cue before renderer input.
+          autoplayPolicy: 'no-user-gesture-required',
           // Allow the first populated UI to paint before showing the native
           // window. Normal throttling resumes only when hidden.
           backgroundThrottling: false,
@@ -408,12 +413,11 @@ export class SettingsWindow {
       });
       this.view.on('hide', () => {
         if (this.window === view) {
-          const revision = this.presentationRevision;
-          if (this.surfaceReady && this.requested && !this.quitting()) {
-            // Windows can hide a native surface independently of Capri. Allow
-            // the owner's hide/minimize event to cancel recovery first.
-            queueMicrotask(() => this.restoreVisibility(view, revision));
-          } else this.settingsHidden(view);
+          this.cancelRestart();
+          this.send({ type: 'settings.visibility', visible: false });
+          this.hideHelp(true, true);
+          view.webContents.setBackgroundThrottling(true);
+          this.onBusy(false);
         }
       });
       this.view.on('show', () => {
@@ -499,39 +503,6 @@ export class SettingsWindow {
     }
     this.present();
   }
-  settingsHidden(view) {
-    this.send({ type: 'settings.visibility', visible: false });
-    this.hideHelp(true, true);
-    view.webContents.setBackgroundThrottling(true);
-    this.onBusy(false);
-  }
-  restoreVisibility(view, revision) {
-    if (
-      this.window !== view ||
-      this.presentationRevision !== revision ||
-      !this.requested ||
-      this.quitting() ||
-      view.isVisible()
-    )
-      return;
-    const now = performance.now();
-    if (
-      this.owner.isVisible() &&
-      !this.owner.isMinimized() &&
-      now >= this.nextVisibilityRecovery &&
-      !view.webContents.isCrashed()
-    ) {
-      this.nextVisibilityRecovery = now + 1000;
-      this.onError('Settings native window hidden unexpectedly');
-      view.showInactive();
-      if (this.window !== view) return;
-      if (view.isVisible()) {
-        view.webContents.invalidate();
-        return;
-      }
-    }
-    this.settingsHidden(view);
-  }
   rendererStopped(view, { reason, exitCode }) {
     const requested = this.requested;
     const section = this.contentReady ? null : this.section;
@@ -541,7 +512,6 @@ export class SettingsWindow {
     this.rememberPlacement(view);
     this.destroy();
     if (!requested) return;
-    this.onRendererCrash({ reason, exitCode });
     if (now < this.nextRendererRecovery) {
       this.onRendererLost();
       return;
@@ -596,7 +566,42 @@ export class SettingsWindow {
         this.pendingEvents.delete(this.pendingEvents.keys().next().value);
     }
   }
+  cancelRestart() {
+    this.pendingRestart?.resolve(false);
+    this.pendingRestart = null;
+  }
+  settleRestart(value) {
+    const request = this.pendingRestart;
+    if (!request?.prompted || request.id !== value?.id) return false;
+    this.pendingRestart = null;
+    request.resolve(value.proceed === true && this.window === request.view && this.requested);
+    return true;
+  }
+  // Only a restart already requested by the companion can be resumed by Settings.
+  async resolveDraftsBeforeRestart() {
+    if (this.pendingRestart) return true;
+    const view = this.window;
+    if (!view || !this.ready || view.webContents.isCrashed()) return false;
+    const request = { ...Promise.withResolvers(), id: ++this.restartRevision, view };
+    this.pendingRestart = request;
+    try {
+      const unsaved = await view.webContents.executeJavaScript(
+        "document.body.hasAttribute('data-unsaved-settings')",
+      );
+      if (request !== this.pendingRestart || view !== this.window) return true;
+      if (!unsaved) return false;
+      await this.open();
+      if (request !== this.pendingRestart || !this.requested || this.quitting()) return true;
+      request.prompted = true;
+      this.send({ type: 'settings.restart-request', id: request.id });
+      return !(await request.promise);
+    } finally {
+      if (this.pendingRestart === request) this.cancelRestart();
+    }
+  }
+
   hide({ releaseWhenIdle = false } = {}) {
+    this.cancelRestart();
     clearTimeout(this.recoveryTimer);
     clearTimeout(this.recoveryTimeout);
     this.presentationRevision++;
@@ -628,6 +633,7 @@ export class SettingsWindow {
     view?.destroy();
   }
   clear() {
+    this.cancelRestart();
     clearTimeout(this.idleCloseTimer);
     clearTimeout(this.recoveryTimer);
     clearTimeout(this.recoveryTimeout);

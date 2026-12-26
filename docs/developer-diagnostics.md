@@ -3,6 +3,19 @@
 Open **Settings → Developer → For developers**. The page reads existing local
 technical logs. It does not start a model or make an external request.
 
+- **Log voice control commands and model decisions** is proposed on first launch
+  with the [privacy notice](privacy.md). Your choice survives restarts.
+  Check it before reproducing an issue in live computer control. Refresh
+  to see the last 48 spoken or typed commands, newest first. Compare
+  `recognized` with what you said, then check `input`, the model's `intent`,
+  the validated `route`, elapsed milliseconds and the final verification code.
+  `review` means verification was inconclusive. An interrupted request may
+  already have sent input. The trace contains no audio or screenshots.
+  Avoid private text. Automatic masking cannot catch every secret.
+  Select both recent logs and the separate command log option for each
+  saved or sent report that should include this trace in
+  `session.json` under `realtimeCommands`. Disable logging or restart to erase
+  the in-memory buffer. This cannot remove copies from earlier reports.
 - **Response timing** lists the latest 40 correlated requests. Choose a request
   to inspect preparation, routing, intent classification, context, gateway wait,
   streaming, the first interface paint and total duration.
@@ -29,9 +42,9 @@ marked incomplete, rather than assigned an invented duration.
 The backend uses an explicit technical record schema, a capped catalog and
 bounded tail reads. Renderer requests accept catalog IDs, not filesystem paths.
 Linked directories, symlinks and hardlinked files are excluded. Logs are read on
-demand with a one-second cache and a shared in-flight read. Nothing is uploaded,
-and no new dialogue, memory, credentials, screenshots or raw model contents are
-logged by this feature. Existing rotated response logs are read without changing
+demand with a one-second cache and a shared in-flight read. Viewing diagnostics
+does not upload them. The optional command trace is separate from the technical
+log files. Existing rotated response logs are read without changing
 their retention policy.
 
 Verification: `node --test tests/developer-diagnostics.test.mjs

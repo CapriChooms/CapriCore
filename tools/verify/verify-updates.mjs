@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 const parent = path.join(root, '.runtime/update-ui-verification');
 mkdirSync(parent, { recursive: true });
@@ -176,6 +176,19 @@ try {
   assert.equal((await settings.evaluate(() => window.capri.updateStatus())).phase, 'ready');
   assert.equal(await settings.locator('#updates-release').textContent(), 'v99.0.0');
   assert.equal(await settings.locator('#updates-install').textContent(), 'Open installer');
+  assert.equal(
+    await settings.locator('#updates-install').evaluate((button) => {
+      const style = getComputedStyle(button);
+      const secondary = getComputedStyle(document.getElementById('updates-check'));
+      return (
+        button.offsetHeight >= 40 &&
+        Number(style.fontWeight) >= 700 &&
+        style.backgroundColor !== secondary.backgroundColor &&
+        style.color !== style.backgroundColor
+      );
+    }),
+    true,
+  );
   assert.equal(
     await settings.evaluate(() =>
       window.capri.installUpdate().then(

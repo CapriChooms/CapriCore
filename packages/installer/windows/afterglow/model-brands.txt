@@ -1,0 +1,38 @@
+Sources for model-brands.png
+
+CapriCore comes from assets/default/brand/capricore.svg.
+Alibaba Cloud, Mistral and Liquid come from the installer family wordmarks
+in config/installer-model-logos. The sheet uses the symbol from each mark.
+
+The Google, Hugging Face, OpenAI, Claude, Gemini, DeepSeek and OpenRouter
+marks come from https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons
+under the MIT license below. The Lemonade icon comes from
+https://github.com/lemonade-sdk/assets/blob/main/logo.svg under the same license.
+
+The provider site icons are from https://proxyapi.ru/icon.svg and
+https://airub.ru/icon.svg. The dark stroke of the ProxyAPI logo is light
+against the dark installer theme. Brand marks identify the available services
+and belong to their respective owners.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+Copyright (c) 2025 lemonade-sdk
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

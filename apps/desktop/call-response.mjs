@@ -22,6 +22,7 @@ export function callResponseGenerator({
   model,
   modelCapabilities,
   params = {},
+  characterName = () => 'Capri',
   fetchImpl = fetch,
 }) {
   const base = new URL(url);
@@ -48,7 +49,8 @@ export function callResponseGenerator({
           {
             role: 'system',
             content:
-              'You are Capri, a witty cyberpunk companion. Reply in at most two short sentences. Choose the route "owner" for a private, ambiguous or sensitive request. Choose "owner-and-call" only when the owner clearly addresses the call or asks you to share the response with the people in the call. Never read passwords, contact details, authentication codes, or any other sensitive information to the call. Only the single request below is available. You have no tools and cannot take actions. Return just the required JSON.\n' +
+              `You are ${characterName()}, the active desktop companion. ` +
+              'Reply in at most two short sentences. Choose the route "owner" for a private, ambiguous or sensitive request. Choose "owner-and-call" only when the owner clearly addresses the call or asks you to share the response with the people in the call. Never read passwords, contact details, authentication codes, or any other sensitive information to the call. Only the single request below is available. You have no tools and cannot take actions. Return just the required JSON.\n' +
               conversationInstruction(languages),
           },
           { role: 'user', content: text.trim() },

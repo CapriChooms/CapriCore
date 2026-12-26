@@ -14,7 +14,13 @@ Analysis uses the selected local Qwen model without tools, owner history or pers
 
 Wait for the first **Last screen update** before asking an ordinary question about the view, or use **Ask Capri** in the panel for a fresh frame immediately.
 
-When you next type or speak, a fresh description accompanies that ordinary request as read-only, untrusted text. Ordinary context contains scene facts and a freshness flag, not a capture date, filename or source label. Explicit questions about capture metadata can receive it separately. Provenance remains in the local capture state and diagnostics. The local transcript displays your actual words. OpenClaw retains the submitted text context as part of that conversation, without a media attachment. Old descriptions in history are past observations, not ongoing access.
+## Teaching Local Brain what you see
+
+Open **Settings → Local Brain → Screen references**. Enter the name you want CapriCore to use and a short description, then select PNG, JPEG or WebP images and save the reference. Crop each image around the subject. Add separate images for different poses, camera angles or outfits. Use **Edit** to update the description or add more images, and **Remove** to forget the whole reference. Each subject can have up to six images, with 24 images in total per character.
+
+While Local Brain is enabled, CapriCore compares your examples with the screen region you chose to share. A good match gives the vision model a name and a description to work with. Small, obscured or unfamiliar views may still go unidentified. Each example is stored as a small color sample in the active character's local Brain. Reference images are never uploaded. The Brain sharing option also controls whether a matched name and description can be sent to an external model. This works during observation and when asking a one-off screen question.
+
+When you ask about the screen or follow up on a screen question, the model receives a fresh read-only description as untrusted text. The description includes scene facts and freshness. A question about the capture can also receive its timestamp and source label. Provenance remains in the local capture state and diagnostics. The conversation stores your original request. The current frame and its description are temporary and do not replay in later requests.
 
 Changed or over-60-second-old descriptions are marked non-current. After 90 seconds without a usable update, no old description is supplied. If no current update exists, Capri should say so rather than invent a scene. You can also enter a question in the screen panel and press **Ask Capri** while observation is active: this captures a fresh frame and uses the existing direct visual-question pipeline, with normal subtitles and the selected voice.
 
@@ -24,7 +30,7 @@ Typing a prompt, addressed microphone activity, playback, an active chat or init
 
 This reuses the existing model rather than downloading another vision model. It can still affect GPU use and the next response time through model/cache contention; cancellation does not guarantee instant GPU prefill cancellation. Choose a longer interval, a smaller application window, or stop observation during latency-sensitive work. No end-to-end voice-latency improvement is claimed.
 
-Frames, preview video and change samples remain in memory. The separate explicit “Capri, clip that” command can save one PNG locally; see [screen-clips.md](screen-clips.md). No screenshots or automatic scene descriptions are written as files, attached to OpenClaw media, sent to cloud services or logged in routine diagnostics. Only a description actually used with an owner's message joins shared conversation history. Stopping clears the unused in-memory description and releases the stream.
+Frames, preview video and change samples remain in memory. The separate [screenshot command](screen-clips.md) saves one PNG locally. “Capri, clip that” saves a video from the independent [Clipping](clipping.md) buffer when it is already running. No screenshots or automatic scene descriptions are written as files, attached to OpenClaw media, sent to cloud services or logged in routine diagnostics. Only a description actually used with an owner's message joins shared conversation history. Stopping clears the unused in-memory description and releases the stream.
 
 For optional reactions to a shared foreground video or game window, see [Follow videos and gameplay](initiative.md#follow-videos-and-gameplay-beta). Initiative applies its own limits and quiet hours to these comments.
 

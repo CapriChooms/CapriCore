@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/index.mjs';
 import {
   SETTINGS_GROUPS,
@@ -19,10 +19,26 @@ const folder = mkdtempSync(path.join(parent, 'settings-')),
   require = createRequire(import.meta.url);
 const entry = path.join(folder, 'test-main.mjs');
 const main = pathToFileURL(path.join(root, 'apps/desktop/main.mjs')).href;
+const youtubeMusic = pathToFileURL(path.join(root, 'integrations/youtube-music/service.mjs')).href;
 writeFileSync(
   entry,
   `
 import { app } from 'electron';
+import { YouTubeMusicService } from ${JSON.stringify(youtubeMusic)};
+const executeMusic = YouTubeMusicService.prototype.execute;
+YouTubeMusicService.prototype.execute = async function (id, command, signal) {
+  if (!globalThis.settingsVerificationExternalUrls || command.action !== 'open')
+    return executeMusic.call(this, id, command, signal);
+  // Exercise the external-browser fallback regardless of any Music tab open on the host.
+  const run = this.run;
+  this.run = async () => ({ ok: false, status: 'tab_not_found' });
+  this.browserLaunchPendingUntil = 0;
+  try {
+    return await executeMusic.call(this, id, command, signal);
+  } finally {
+    this.run = run;
+  }
+};
 try {
   await import(${JSON.stringify(main)});
 } catch (error) {
@@ -135,8 +151,10 @@ try {
     );
     record('First Settings open presents the themed Windows frame without a second click');
   }
+  const sectionButton = (section) => settings.locator(`[data-section="${section}"]`);
+  const sectionAvailable = (section) => sectionButton(section).isEnabled();
   const navigate = async (section) => {
-    await settings.locator(`[data-section="${section}"]`).click();
+    await sectionButton(section).click();
     await settings.waitForFunction(
       (id) =>
         document.querySelector(`[data-section="${id}"]`).getAttribute('aria-current') === 'page' &&
@@ -145,6 +163,27 @@ try {
       { timeout: 20000 },
     );
   };
+  const idleSearch = settings.locator('#settings-search');
+  await idleSearch.fill('Unload models when idle');
+  await settings
+    .locator('[data-setting-result="models-idle-unload"][data-result-section="models"]')
+    .waitFor();
+  await idleSearch.press('Escape');
+  record('Idle model unloading is searchable on the first Settings open');
+
+  assert.equal(await settings.locator('#developer-live').count(), 0);
+  assert.equal(await settings.locator('#credits-major-title').count(), 0);
+  await idleSearch.fill('Live refresh');
+  await settings.locator('[data-setting-result="developer-live"][data-result-section="developer"]').press('Enter');
+  await settings.waitForFunction(() => document.activeElement.id === 'developer-live');
+  assert.equal(await settings.locator('#credits-major-title').count(), 0);
+  await idleSearch.fill('Major supporters');
+  await settings.locator('[data-setting-result="credits-major-title"][data-result-section="credits"]').press('Enter');
+  await settings.waitForFunction(() => document.activeElement.id === 'credits-major-title');
+  await idleSearch.press('Escape');
+  await navigate('general');
+  record('Deferred Credits and Developer controls remain searchable and keyboard-focusable');
+
   const codingHint = 'Choose and save a project folder to enable coding mode.';
   const setSkill = (id, enabled) =>
     settings.evaluate(({ id, enabled }) => window.capri.setSkill({ id, enabled }), { id, enabled });
@@ -165,6 +204,7 @@ try {
   await settings.waitForSelector('[data-section="coding"][aria-current="page"]');
   assert.equal(await settings.locator('#skill-settings-title').textContent(), 'Coding mode');
   await skill('capri.coding').check();
+  await saveSettings(settings);
   await page.waitForSelector('#coding-toggle[data-skill-enabled="true"]', { state: 'attached' });
   await page.waitForFunction(
     () => document.getElementById('coding-toggle').dataset.skillEnabled === 'true',
@@ -244,99 +284,99 @@ try {
   record('Coding mode without a project opens setup and shows guidance without a report button');
   await skill('capri.coding').uncheck();
   await settings.locator('#skill-show-button').uncheck();
+  await saveSettings(settings);
   await page.waitForSelector('#coding-toggle[hidden]', { state: 'attached' });
   record('Disabled skills remain configurable and toolbar visibility is independent');
-  const betaSkills = [
-    'applications',
-    'chess',
-    'computer',
-    'initiative',
-    'music',
-    'screen',
-    'spotify',
-    'youtube-music',
-  ];
-  for (const [section] of SETTINGS_GROUPS.find(({ id }) => id === 'skills').sections) {
+  const skillsGroup = settings.locator('[data-settings-group="skills"]');
+  const newSkills = ['telegram', 'mobile', 'clipping'];
+  assert.equal(await skillsGroup.locator('.beta-badge').count(), 0);
+  assert.equal(await skillsGroup.locator('.new-badge').count(), newSkills.length);
+  for (const [section, , panel] of SETTINGS_GROUPS.find(({ id }) => id === 'skills').sections) {
+    if (!(await sectionAvailable(section))) continue;
     await navigate(section);
     assert.ok(await settings.locator('#skill-settings-description').textContent());
-    assert.equal(await settings.locator('#skill-show-button').isVisible(), true);
-    const beta = betaSkills.includes(section);
-    const headingBadge = settings.locator('#skill-settings-beta');
-    const navBadge = settings.locator(`[data-section="${section}"] .beta-badge`);
-    assert.equal(await headingBadge.isVisible(), beta, section);
-    assert.equal(await navBadge.count(), Number(beta), section);
-    if (beta) {
-      assert.equal(await navBadge.textContent(), 'BETA');
-      assert.equal(
-        await headingBadge.evaluate((badge) => getComputedStyle(badge).color),
-        'rgb(231, 239, 142)',
-      );
+    assert.equal(await settings.locator('#skill-show-button').isVisible(), section !== 'telegram');
+    assert.equal(await settings.locator(`#${panel} .beta-badge:visible`).count(), 0, section);
+    const isNew = newSkills.includes(section);
+    const headingBadge = settings.locator('#skill-settings-new');
+    const navBadge = sectionButton(section).locator('.new-badge');
+    assert.equal(await headingBadge.isVisible(), isNew, section);
+    assert.equal(await navBadge.count(), Number(isNew), section);
+    if (isNew) {
+      assert.equal(await navBadge.textContent(), 'NEW');
+      assert.equal(await headingBadge.textContent(), 'NEW');
     }
   }
-  await navigate('microphone');
-  assert.equal(await settings.locator('#language-recognition').isVisible(), true);
-  await settings.screenshot({ path: path.join(folder, 'settings-skills.png') });
-  record('Every disabled skill opens its own settings with an independent toolbar switch');
-  const youtubeMusicId = 'capri.youtube-music';
-  await navigate('youtube-music');
-  assert.equal(await settings.locator('#skill-settings-title').textContent(), 'YouTube Music');
-  assert.equal(await skill(youtubeMusicId).isChecked(), false);
-  const youtubeMusicOpen = settings.locator('#youtube-music-open');
-  const youtubeMusicCheck = settings.locator('#youtube-music-check');
-  const youtubeMusicPreferred = settings.locator('#youtube-music-preferred');
-  assert.equal(await youtubeMusicOpen.isEnabled(), false);
-  assert.equal(await youtubeMusicCheck.isEnabled(), false);
-  assert.equal(await youtubeMusicPreferred.isEnabled(), false);
-  await skill(youtubeMusicId).check();
-  await youtubeMusicPreferred.check();
-  await settings.waitForFunction(
-    async (id) => (await window.capri.bootstrap()).skills[id].preferred === true,
-    youtubeMusicId,
-  );
-  await settings.waitForSelector('#youtube-music-open:enabled');
-  assert.equal(await youtubeMusicCheck.isEnabled(), true);
-  assert.equal(
-    (await settings.evaluate(() => window.capri.youtubeMusic({ op: 'status' }))).configured,
-    true,
-  );
-  const savedYouTubeMusic = JSON.parse(
-    readFileSync(path.join(folder, 'desktop', 'skills.json'), 'utf8'),
-  ).settings[youtubeMusicId];
-  assert.equal(savedYouTubeMusic.enabled && savedYouTubeMusic.preferred, true);
-  await application.evaluate(({ shell }) => {
-    globalThis.settingsVerificationOpenExternal = shell.openExternal;
-    globalThis.settingsVerificationExternalUrls = [];
-    shell.openExternal = async (url) => {
-      globalThis.settingsVerificationExternalUrls.push(url);
-    };
-  });
-  try {
-    await youtubeMusicOpen.click();
-    await settings.waitForFunction(
-      () => document.getElementById('youtube-music-status').textContent === 'Opened YouTube Music.',
-    );
-    const reply = await page.evaluate(async () => {
-      await window.capri.send({ id: crypto.randomUUID(), text: 'Open YouTube Music' });
-      return (await window.capri.bootstrap()).messages.at(-1).text;
-    });
-    assert.equal(reply, 'Opened YouTube Music.');
-    assert.deepEqual(
-      await application.evaluate(() => globalThis.settingsVerificationExternalUrls),
-      ['https://music.youtube.com/', 'https://music.youtube.com/'],
-    );
-  } finally {
-    await application.evaluate(({ shell }) => {
-      shell.openExternal = globalThis.settingsVerificationOpenExternal;
-      delete globalThis.settingsVerificationOpenExternal;
-      delete globalThis.settingsVerificationExternalUrls;
-    });
+  if (await sectionAvailable('microphone')) {
+    await navigate('microphone');
+    assert.equal(await settings.locator('#language-recognition').isVisible(), true);
   }
-  await settings.screenshot({ path: path.join(folder, 'settings-youtube-music.png') });
-  await youtubeMusicPreferred.uncheck();
-  await skill(youtubeMusicId).uncheck();
-  record(
-    'YouTube Music saves the preferred service and opens its official site from Settings and chat',
-  );
+  await settings.screenshot({ path: path.join(folder, 'settings-skills.png') });
+  record('Supported disabled skills have independent toolbar switches');
+  if (await sectionAvailable('youtube-music')) {
+    const youtubeMusicId = 'capri.youtube-music';
+    await navigate('youtube-music');
+    assert.equal(await settings.locator('#skill-settings-title').textContent(), 'YouTube Music');
+    assert.equal(await skill(youtubeMusicId).isChecked(), false);
+    const youtubeMusicOpen = settings.locator('#youtube-music-open');
+    const youtubeMusicCheck = settings.locator('#youtube-music-check');
+    const youtubeMusicPreferred = settings.locator('#youtube-music-preferred');
+    assert.equal(await youtubeMusicOpen.isEnabled(), false);
+    assert.equal(await youtubeMusicCheck.isEnabled(), false);
+    assert.equal(await youtubeMusicPreferred.isEnabled(), false);
+    await skill(youtubeMusicId).check();
+    await youtubeMusicPreferred.check();
+    await saveSettings(settings);
+    await settings.waitForFunction(
+      async (id) => (await window.capri.bootstrap()).skills[id].preferred === true,
+      youtubeMusicId,
+    );
+    await settings.waitForSelector('#youtube-music-open:enabled');
+    assert.equal(await youtubeMusicCheck.isEnabled(), true);
+    assert.equal(
+      (await settings.evaluate(() => window.capri.youtubeMusic({ op: 'status' }))).configured,
+      true,
+    );
+    const savedYouTubeMusic = JSON.parse(
+      readFileSync(path.join(folder, 'desktop', 'skills.json'), 'utf8'),
+    ).settings[youtubeMusicId];
+    assert.equal(savedYouTubeMusic.enabled && savedYouTubeMusic.preferred, true);
+    await application.evaluate(({ shell }) => {
+      globalThis.settingsVerificationOpenExternal = shell.openExternal;
+      globalThis.settingsVerificationExternalUrls = [];
+      shell.openExternal = async (url) => {
+        globalThis.settingsVerificationExternalUrls.push(url);
+      };
+    });
+    try {
+      await youtubeMusicOpen.click();
+      await settings.waitForFunction(
+        () => document.getElementById('youtube-music-status').textContent === 'Opened YouTube Music.',
+      );
+      const reply = await page.evaluate(async () => {
+        await window.capri.send({ id: crypto.randomUUID(), text: 'Open YouTube Music' });
+        return (await window.capri.bootstrap()).messages.at(-1).text;
+      });
+      assert.equal(reply, 'Opened YouTube Music.');
+      assert.deepEqual(
+        await application.evaluate(() => globalThis.settingsVerificationExternalUrls),
+        ['https://music.youtube.com/', 'https://music.youtube.com/'],
+      );
+    } finally {
+      await application.evaluate(({ shell }) => {
+        shell.openExternal = globalThis.settingsVerificationOpenExternal;
+        delete globalThis.settingsVerificationOpenExternal;
+        delete globalThis.settingsVerificationExternalUrls;
+      });
+    }
+    await settings.screenshot({ path: path.join(folder, 'settings-youtube-music.png') });
+    await youtubeMusicPreferred.uncheck();
+    await skill(youtubeMusicId).uncheck();
+    await saveSettings(settings);
+    record(
+      'YouTube Music saves the preferred service and opens its official site from Settings and chat',
+    );
+  }
   await navigate('general');
   const navigation = settings.locator('#settings-navigation');
   const groupedSections = await navigation
@@ -362,10 +402,15 @@ try {
   assert.equal(await generalControls.locator('#reply-auto-hide').count(), 1);
   assert.equal(
     await generalControls.evaluateAll((rows) =>
-      rows.every((row) => {
-        const description = row.querySelector('input, button').getAttribute('aria-describedby');
-        return row.ownerDocument.getElementById(description)?.textContent.trim();
-      }),
+      rows
+        .filter((row) => !row.hidden)
+        .every((row) => {
+          const control = row.querySelector('input, button');
+          const description = control.getAttribute('aria-describedby');
+          if (control.id === 'general-login-startup' && !description)
+            return control.getAttribute('role') === 'switch' && control.textContent.trim();
+          return row.ownerDocument.getElementById(description)?.textContent.trim();
+        }),
     ),
     true,
   );
@@ -466,9 +511,9 @@ try {
       throw new Error('Process graph did not update: ' + JSON.stringify(probe), { cause: error });
     }
     assert.equal(await page.locator('#process-graphs-hud .process-graph').count(), 4);
-    assert.match(await page.locator('[data-metric="RAM"]').innerText(), /\d.*GB/);
+    assert.match(await page.locator('[data-metric="RAM"]').innerText(), /\d.*GiB/);
     assert.match(await page.locator('[data-metric="GPU"]').innerText(), /°C/);
-    record('System charts display live CPU load, memory in GB, and a GPU temperature field');
+    record('System charts display live CPU load, memory in GiB, and a GPU temperature field');
   }
   for (const mode of ['portrait', 'core']) {
     await page.evaluate((mode) => {
@@ -625,6 +670,7 @@ try {
     'Long status text scrolls only on overflow, short text stays still and reduced motion disables animation',
   );
   for (const [id, , panelId] of SETTINGS_SECTIONS) {
+    if (!(await sectionAvailable(id))) continue;
     await navigate(id);
     const fit = await settings.locator('#' + panelId).evaluate((panel) => {
       const a = panel.getBoundingClientRect(),
@@ -652,7 +698,7 @@ try {
       'SVG-framed controls must not also draw rectangular CSS borders',
     );
   }
-  record('All settings categories open in a separate window; no legacy overlay or duplicate OBS');
+  record('Supported settings categories open in a separate window without a legacy overlay');
   await navigate('appearance');
   assert.equal(await settings.locator('#memory-style').inputValue(), 'rings');
   assert.equal(await settings.locator('#process-graphs').isChecked(), true);
@@ -678,91 +724,95 @@ try {
     await settings.locator('[data-section="dimming"],[data-section="motion"]').count(),
     0,
   );
-  await navigate('computer');
-  assert.equal(await settings.locator('#computer-fx-enabled').isChecked(), true);
-  await settings.locator('#computer-fx-theme').selectOption('blackwall');
-  await saveSettings(settings);
-  await settings.waitForFunction(
-    async () => (await window.capri.computerAppearance()).theme === 'blackwall',
-  );
-  await settings.locator('#computer-fx-intensity').fill('72');
-  await settings.locator('#computer-fx-intensity').dispatchEvent('change');
-  await saveSettings(settings);
-  await settings.waitForFunction(
-    async () => (await window.capri.computerAppearance()).intensity === 72,
-  );
-  await settings.locator('#computer-fx-enabled').uncheck();
-  await saveSettings(settings);
-  await settings.waitForFunction(
-    async () => (await window.capri.computerAppearance()).enabled === false,
-  );
-  assert.equal(await settings.locator('#computer-fx-intensity').isDisabled(), true);
-  assert.equal((await settings.evaluate(() => window.capri.computerTaskStatus())).active, false);
-  await settings.locator('#computer-fx-enabled').check();
-  await saveSettings(settings);
-  await settings.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
-  await settings.evaluate(() => window.capri.previewComputerAppearance());
-  assert.equal(
-    await application.evaluate(
-      ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().filter((w) =>
-          w.webContents.getURL().endsWith('/control-overlay.html'),
-        ).length,
-    ),
-    0,
-  );
-  await navigate('general');
-  await navigate('computer');
-  assert.equal(await settings.locator('#computer-fx-theme').inputValue(), 'blackwall');
-  record(
-    'Control effects persist, disable cleanly and preview without granting or starting control',
-  );
-  assert.equal(await settings.locator('#computer-task-goal').isVisible(), true);
-  assert.equal(await settings.locator('#computer-task-run').isDisabled(), true);
-  const deniedTask = await settings.evaluate(async () => {
-    try {
-      await window.capri.runComputerTask('Open a fixture');
-      return '';
-    } catch (error) {
-      return error.message;
-    }
-  });
-  assert.match(deniedTask, /Full computer access/);
-  assert.equal((await settings.evaluate(() => window.capri.computerTaskStatus())).active, false);
-  await settings.screenshot({ path: path.join(folder, 'computer-task-panel.png') });
-  await settings.locator('#computer-access-toggle').click();
-  const fullAccessDialog = settings.locator('#confirmation-dialog[open]');
-  await fullAccessDialog.waitFor();
-  assert.equal(
-    await fullAccessDialog
-      .locator('.confirmation-card')
-      .evaluate((el) => getComputedStyle(el).borderTopWidth),
-    '0px',
-  );
-  assert.equal(await fullAccessDialog.locator('.confirmation-card > .panel-frame').count(), 1);
-  await settings.screenshot({ path: path.join(folder, 'single-outline-confirmation.png') });
-  const grantButton = fullAccessDialog.locator('[data-choice="confirm"]');
-  assert.equal(await grantButton.isDisabled(), true);
-  await grantButton.waitFor({ state: 'visible' });
-  await settings.waitForFunction(
-    () => !document.querySelector('#confirmation-dialog [data-choice="confirm"]').disabled,
-    null,
-    { timeout: 6000 },
-  );
-  await fullAccessDialog.locator('[data-choice="cancel"]').click();
-  assert.equal((await settings.evaluate(() => window.capri.computerAccessStatus())).enabled, false);
-  record('Full-computer access waits three seconds and cancellation keeps the grant disabled');
-  const encrypted = await application.evaluate(async ({ safeStorage }) => {
-    const value = 'capri-test-credential-not-a-real-key';
-    const encrypted = safeStorage.encryptString(value);
-    return {
-      available: safeStorage.isEncryptionAvailable(),
-      roundTrip: safeStorage.decryptString(encrypted) === value,
-      plaintextStored: encrypted.includes(Buffer.from(value)),
-    };
-  });
-  assert.deepEqual(encrypted, { available: true, roundTrip: true, plaintextStored: false });
-  record('Windows credential encryption round-trips without storing plaintext');
+  if (process.platform === 'win32') {
+    await navigate('computer');
+    assert.equal(await settings.locator('#computer-fx-enabled').isChecked(), true);
+    await settings.locator('#computer-fx-theme').selectOption('blackwall');
+    await saveSettings(settings);
+    await settings.waitForFunction(
+      async () => (await window.capri.computerAppearance()).theme === 'blackwall',
+    );
+    await settings.locator('#computer-fx-intensity').fill('72');
+    await settings.locator('#computer-fx-intensity').dispatchEvent('change');
+    await saveSettings(settings);
+    await settings.waitForFunction(
+      async () => (await window.capri.computerAppearance()).intensity === 72,
+    );
+    await settings.locator('#computer-fx-enabled').uncheck();
+    await saveSettings(settings);
+    await settings.waitForFunction(
+      async () => (await window.capri.computerAppearance()).enabled === false,
+    );
+    assert.equal(await settings.locator('#computer-fx-intensity').isDisabled(), true);
+    assert.equal((await settings.evaluate(() => window.capri.computerTaskStatus())).active, false);
+    await settings.locator('#computer-fx-enabled').check();
+    await saveSettings(settings);
+    await settings.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
+    await settings.evaluate(() => window.capri.previewComputerAppearance());
+    assert.equal(
+      await application.evaluate(
+        ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().filter((w) =>
+            w.webContents.getURL().endsWith('/control-overlay.html'),
+          ).length,
+      ),
+      0,
+    );
+    await navigate('general');
+    await navigate('computer');
+    assert.equal(await settings.locator('#computer-fx-theme').inputValue(), 'blackwall');
+    record(
+      'Control effects persist, disable cleanly and preview without granting or starting control',
+    );
+    await settings.locator('#computer-mode-legacy').click();
+    assert.equal(await settings.locator('#computer-task-goal').isVisible(), true);
+    assert.equal(await settings.locator('#realtime-desktop').isVisible(), false);
+    assert.equal(await settings.locator('#computer-task-run').isDisabled(), true);
+    const deniedTask = await settings.evaluate(async () => {
+      try {
+        await window.capri.runComputerTask('Open a fixture');
+        return '';
+      } catch (error) {
+        return error.message;
+      }
+    });
+    assert.match(deniedTask, /Full computer access/);
+    assert.equal((await settings.evaluate(() => window.capri.computerTaskStatus())).active, false);
+    await settings.screenshot({ path: path.join(folder, 'computer-task-panel.png') });
+    await settings.locator('#computer-access-toggle').click();
+    const fullAccessDialog = settings.locator('#confirmation-dialog[open]');
+    await fullAccessDialog.waitFor();
+    assert.equal(
+      await fullAccessDialog
+        .locator('.confirmation-card')
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+      '0px',
+    );
+    assert.equal(await fullAccessDialog.locator('.confirmation-card > .panel-frame').count(), 1);
+    await settings.screenshot({ path: path.join(folder, 'single-outline-confirmation.png') });
+    const grantButton = fullAccessDialog.locator('[data-choice="confirm"]');
+    assert.equal(await grantButton.isDisabled(), true);
+    await grantButton.waitFor({ state: 'visible' });
+    await settings.waitForFunction(
+      () => !document.querySelector('#confirmation-dialog [data-choice="confirm"]').disabled,
+      null,
+      { timeout: 6000 },
+    );
+    await fullAccessDialog.locator('[data-choice="cancel"]').click();
+    assert.equal((await settings.evaluate(() => window.capri.computerAccessStatus())).enabled, false);
+    record('Full-computer access waits three seconds and cancellation keeps the grant disabled');
+    const encrypted = await application.evaluate(async ({ safeStorage }) => {
+      const value = 'capri-test-credential-not-a-real-key';
+      const encrypted = safeStorage.encryptString(value);
+      return {
+        available: safeStorage.isEncryptionAvailable(),
+        roundTrip: safeStorage.decryptString(encrypted) === value,
+        plaintextStored: encrypted.includes(Buffer.from(value)),
+      };
+    });
+    assert.deepEqual(encrypted, { available: true, roundTrip: true, plaintextStored: false });
+    record('Windows credential encryption round-trips without storing plaintext');
+  }
   await navigate('models');
   const context = settings.locator('#models-context');
   assert.deepEqual(
@@ -793,7 +843,7 @@ try {
   await settings.locator('[data-section="models"][aria-current="page"]').waitFor({
     state: 'attached',
   });
-  assert.equal(await settings.locator('#settings-draft-actions').isHidden(), true);
+  await settings.locator('#settings-draft-actions').waitFor();
   assert.equal(await settings.locator('#confirmation-dialog[open]').count(), 0);
   assert.equal(
     await settings.locator('[data-section="models"]').getAttribute('aria-current'),
@@ -809,17 +859,19 @@ try {
     (await settings.evaluate(() => window.capri.bootstrap())).companion.glitchStrength,
     65,
   );
-  record('Search and sidebar navigation retain edits until explicit close');
-  await settingsView(application, 'microphone');
-  await navigate('microphone');
-  await settings.locator('#speech-pause').fill('1.8');
-  await navigate('general');
-  await saveSettings(settings);
-  assert.equal(
-    (await settings.evaluate(() => window.capri.bootstrap())).speech.trailingSilenceSeconds,
-    1.8,
-  );
-  record('Save on close keeps microphone settings across tabs without creating capture');
+  record('Search and sidebar navigation retain drafts until Apply or Discard');
+  if (await sectionAvailable('microphone')) {
+    await settingsView(application, 'microphone');
+    await navigate('microphone');
+    await settings.locator('#speech-pause').fill('1.8');
+    await navigate('general');
+    await saveSettings(settings);
+    assert.equal(
+      (await settings.evaluate(() => window.capri.bootstrap())).speech.trailingSilenceSeconds,
+      1.8,
+    );
+    record('Apply keeps microphone settings across tabs without creating capture');
+  }
   await navigate('appearance');
   await settings.locator('#settings-portrait-zoom').fill('300');
   await saveSettings(settings);
@@ -947,11 +999,13 @@ try {
         await settings.locator('#skill-composer-control span').textContent(),
         'Schaltfläche in der Nachrichtenleiste anzeigen',
       );
-      await navigate('spotify');
-      assert.equal(
-        await settings.locator('#skill-settings-description').textContent(),
-        'Findet Titel, steuert die Wiedergabe und passt die Spotify-Lautstärke an.',
-      );
+      if (await sectionAvailable('spotify')) {
+        await navigate('spotify');
+        assert.equal(
+          await settings.locator('#skill-settings-description').textContent(),
+          'Findet Titel, steuert die Wiedergabe und passt die Spotify-Lautstärke an.',
+        );
+      }
       assert.equal(
         await settings.locator('label:has(#skill-show-button) span').textContent(),
         'Schaltfläche in Capris Symbolleiste anzeigen',
@@ -961,7 +1015,7 @@ try {
         'Avatar-Interaktion',
       );
       record(
-        'German skill settings translate the Spotify description and both visibility switches',
+        'German skill settings translate descriptions and visibility switches',
       );
     }
     await settings.screenshot({ path: path.join(folder, 'settings-' + locale + '.png') });
@@ -1023,12 +1077,20 @@ try {
   const githubAccess = settings.locator('#updates-access-details');
   await githubAccess.evaluate((node) => (node.open = true));
   assert.equal(await githubAccess.locator('#updates-token').isVisible(), true);
-  await githubAccess.locator('details').evaluate((node) => (node.open = true));
+  assert.equal(
+    await githubAccess.locator('#updates-access-help').evaluate((node) => node.open),
+    true,
+  );
   assert.equal(await githubAccess.locator('#updates-token-page').isVisible(), true);
-  assert.equal(await githubAccess.locator('#updates-classic-token-page').isVisible(), true);
-  assert.match(await githubAccess.textContent(), /Contents: Read-only/);
-  assert.match(await githubAccess.textContent(), /classic token scopes are broader/);
-  record('GitHub access explains the read-only token and classic fallback scopes');
+  assert.match(await githubAccess.textContent(), /classic token.*repo scope.*other repositories/i);
+  assert.doesNotMatch(await githubAccess.textContent(), /fine-grained|Pending/);
+  assert.deepEqual(
+    await githubAccess
+      .locator('details button')
+      .evaluateAll((buttons) => buttons.map((button) => button.id)),
+    ['updates-token-page'],
+  );
+  record('GitHub access offers one classic token link with a scope warning');
   await application.evaluate(({ BrowserWindow }) => {
     const owner = BrowserWindow.getAllWindows().find(
       (w) => w.webContents.getURL() === 'capri://desktop/index.html',
@@ -1104,7 +1166,7 @@ try {
     (scope) => scope.kind === 'installation',
   );
   assert.equal(installation.root, folder);
-  assert.equal(installation.write, true);
+  assert.equal(installation.write, false);
   const fileAction = async (args, id) => {
     const response = await fetch(new URL('/action', endpoint.url), {
       method: 'POST',
@@ -1112,39 +1174,30 @@ try {
       body: JSON.stringify({ tool: 'filesystem_control', id: id.repeat(64), args }),
     });
     const result = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(result));
-    return result;
+    return { status: response.status, result };
   };
   const ownFile = { scopeId: installation.id, path: 'installation-access-fixture.json' };
-  assert.equal(
-    (await fileAction({ ...ownFile, action: 'write_text', text: '{"version":1}' }, 'a')).ok,
-    true,
-  );
+  writeFileSync(path.join(folder, ownFile.path), '{"version":1}');
   const original = await fileAction({ ...ownFile, action: 'read_text' }, 'b');
-  assert.equal(
-    (
-      await fileAction(
-        {
-          ...ownFile,
-          action: 'replace_text',
-          expectedHash: original.expectedHash,
-          text: '{"version":2}',
-        },
-        'c',
-      )
-    ).ok,
-    true,
+  assert.equal(original.status, 200, JSON.stringify(original.result));
+  assert.match(original.result.expectedHash, /^[a-f0-9]{64}$/);
+  const blocked = await fileAction(
+    {
+      ...ownFile,
+      action: 'replace_text',
+      expectedHash: original.result.expectedHash,
+      text: '{"version":2}',
+    },
+    'c',
   );
-  assert.equal(readFileSync(path.join(folder, ownFile.path), 'utf8'), '{"version":2}');
+  assert.notEqual(blocked.result.ok, true);
+  assert.equal(readFileSync(path.join(folder, ownFile.path), 'utf8'), '{"version":1}');
   await navigate('files');
-  assert.equal(
-    await settings.locator('#file-access-list input[type="checkbox"]').first().isChecked(),
-    true,
-  );
+  const installationWrite = settings.locator('#file-access-list input[type="checkbox"]').first();
+  assert.equal(await installationWrite.isChecked(), false);
+  assert.equal(await installationWrite.isDisabled(), true);
   assert.equal(await page.locator('#action-approval').isVisible(), false);
-  record(
-    'Default installation scope is visible and real native file replacement needs no extra dialog',
-  );
+  record('Default installation scope is visible and permits reading while denying replacement');
   await settings.screenshot({ path: path.join(folder, 'settings.png') });
   record('Repeated opening reuses two isolated windows', { prefs });
   assert.deepEqual(report.errors, []);

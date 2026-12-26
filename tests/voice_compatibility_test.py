@@ -1,6 +1,7 @@
 """GPU-family selection and CUDA execution regression tests without a GPU."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 from types import SimpleNamespace as NS
@@ -16,6 +17,25 @@ spec.loader.exec_module(selection)
 
 
 class VoiceCompatibilityTests(unittest.TestCase):
+    def test_voice_lock_pins_every_distribution_and_only_reviewed_git_commits(self):
+        commits = {
+            'chatterbox-tts': 'https://github.com/resemble-ai/chatterbox.git@' +
+                json.loads((ROOT / 'config/voice-upstream.json').read_text())['source']['revision'],
+            'resemble-perth': 'https://github.com/resemble-ai/Perth.git@ff1c8ac55a976971245cdd53c18d6131ca00d993',
+        }
+        for path in (ROOT / 'config').glob('requirements-voice-*.lock'):
+            lock = path.read_text().replace(chr(92) + chr(10), ' ')
+            for line in lock.splitlines():
+                if not line or line.startswith('#'):
+                    continue
+                if ' @ git+' in line:
+                    name, source = line.split(' @ git+')
+                    self.assertEqual(source, commits[name])
+                else:
+                    self.assertRegex(line, r'(?:--hash=sha256:|#sha256=)[a-f0-9]{64}(?: |$)')
+            self.assertFalse(re.search(r'^(?:gradio|gradio-client|fastapi|starlette|uvicorn)==', lock, re.M))
+
+
     def test_installer_runtime_probe_checks_pinned_source_and_gpu_without_model_io(self):
         from integrations.voice_training import __main__ as training
 
@@ -30,7 +50,7 @@ class VoiceCompatibilityTests(unittest.TestCase):
               patch.object(training, 'write_json') as write):
             report = training.doctor(config, runtime_only=True)
         source.assert_called_once_with()
-        compute.assert_called_once_with(torch)
+        compute.assert_called_once_with(torch, on_step=training.runtime_progress)
         model.assert_not_called()
         torch.cuda.mem_get_info.assert_not_called()
         write.assert_not_called()
@@ -138,6 +158,20 @@ class VoiceCompatibilityTests(unittest.TestCase):
         self.assertFalse(cuda_preflight(torch)['kernelReady'])
         torch.arange.assert_called_once()
 
+    def test_compute_probe_reports_last_attempted_stage_on_gpu_failure(self):
+        torch = self.fake_torch((12, 0), '12.8')
+        value = MagicMock()
+        ((value + 1) * 2).sum().item.return_value = 272.0
+        torch.arange.return_value = value
+        torch.eye.side_effect = RuntimeError('GPU matrix failure')
+        stages = []
+
+        report = cuda_preflight(torch, on_step=stages.append)
+
+        self.assertFalse(report['kernelReady'])
+        self.assertEqual(stages, ['checking GPU availability', 'reading GPU properties',
+                                  'verifying GPU arithmetic', 'verifying GPU matrix multiplication'])
+
     def test_compute_check_runs_arithmetic_and_matrix_operations(self):
         # No exact-SM equality gate: sm_86 cubins support Ada sm_89 too.
         for capability, runtime in [((6, 1), '12.4'), ((7, 5), '12.4'), ((8, 6), '12.4'), ((8, 9), '12.4'), ((9, 0), '12.4'), ((10, 0), '12.8'), ((12, 0), '12.8')]:
@@ -153,7 +187,7 @@ class VoiceCompatibilityTests(unittest.TestCase):
                 self.assertFalse(cuda_preflight(torch)['kernelReady'])
 
     def test_modern_lock_changes_only_reviewed_torch_audio_and_sympy_pins(self):
-        lines = lambda name: {v for v in (ROOT / 'config' / name).read_text(encoding='utf-8').splitlines() if v and not v.startswith('#')}
+        lines = lambda name: {v.split()[0] if '==' in v else v for v in (ROOT / 'config' / name).read_text(encoding='utf-8').splitlines() if v and v[0].isalnum()}
         legacy, modern = lines('requirements-voice-training.lock'), lines('requirements-voice-blackwell.lock')
         self.assertEqual(legacy - modern, {'torch==2.6.0+cu124', 'torchaudio==2.6.0+cu124', 'sympy==1.13.1'})
         self.assertEqual(modern - legacy, {'torch==2.7.1+cu128', 'torchaudio==2.7.1+cu128', 'sympy==1.14.0'})
@@ -162,10 +196,13 @@ class VoiceCompatibilityTests(unittest.TestCase):
         self.assertEqual(profiles['legacy']['backend'], 'cu124')
 
     def test_amd_matrix_is_explicit_and_hip_does_not_enter_nvidia_architecture_gate(self):
-        for name in ['AMD Radeon RX 9070 XT', 'AMD Radeon RX 7900 XTX', 'AMD Radeon RX 7700', 'AMD Radeon AI PRO R9700']:
-            self.assertTrue(selection.amd_supported([name]))
-        for name in ['AMD Radeon RX 6600', 'AMD Radeon 780M', 'AMD Radeon RX 7900 XT', 'Intel Arc A770']:
-            self.assertFalse(selection.amd_supported([name]))
+        models = json.loads((ROOT / 'config/voice-runtime.json').read_text(encoding='utf-8'))['amdWindows']['models']
+        for name in ['AMD Radeon RX 9070 XT', 'AMD Radeon RX 9070 GRE', 'AMD Radeon(TM) RX9070GRE',
+                     'AMD Radeon RX 7900 XTX', 'AMD Radeon RX 7700', 'AMD Radeon AI PRO R9700']:
+            self.assertTrue(selection.amd_supported([name], models))
+        for name in ['AMD Radeon RX 6600', 'AMD Radeon 780M', 'AMD Radeon RX 7900 XT',
+                     'AMD Radeon RX 7700 XT', 'AMD Radeon RX 9070 GRE Mobile', 'Intel Arc A770']:
+            self.assertFalse(selection.amd_supported([name], models))
         torch = self.fake_torch((12, 0), None)
         torch.version.hip = '7.2.53211'
         value, matrix = MagicMock(), MagicMock()

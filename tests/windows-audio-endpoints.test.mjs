@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { nativeMusicPackets } from '../apps/desktop/audio-routing.mjs';
 import {
   WINDOWS_AUDIO_PACKET_BYTES,
   WindowsAudioEndpoints,
@@ -96,6 +97,41 @@ test('capture opens only the requested endpoint and emits bounded whole PCM pack
   assert.equal(received.length, 2);
   assert.equal(child.exitCode, 0);
   assert.deepEqual(errors, []);
+});
+
+test('native music packet end times survive a delayed burst and an invalid timestamp', async () => {
+  const child = new FakeEndpointProcess();
+  const endpoints = new WindowsAudioEndpoints({
+    platform: 'win32',
+    prepare,
+    spawnProcess: (_helper, args) => {
+      assert.deepEqual(args, ['capture-timed', 'music-endpoint']);
+      return child;
+    },
+  });
+  const received = [];
+  const ready = endpoints.capture('music-endpoint', {
+    includeTimestamp: true,
+    onPacket: nativeMusicPackets({
+      muted: () => false,
+      deliver: (sequence, pcm, capturedAt) => received.push({ sequence, pcm, capturedAt }),
+    }),
+  });
+  await nextTurn();
+  const start = 1765000000000;
+  const frames = Array.from({ length: 15 }, (_, index) => {
+    const frame = Buffer.alloc(WINDOWS_AUDIO_PACKET_BYTES + 8, index + 1);
+    frame.writeDoubleLE(index === 14 ? NaN : start + 100 * (index + 1));
+    return frame;
+  });
+  child.stdout.write(Buffer.concat([Buffer.from('CAPRI-AUDIO-2\n'), frames[0].subarray(0, 3)]));
+  const capture = await ready;
+  child.stdout.write(Buffer.concat([frames[0].subarray(3), ...frames.slice(1)]));
+  assert.deepEqual(received.map(({ sequence, capturedAt }) => [sequence, capturedAt]), [
+    [0, start + 500], [1, start + 1000], [2, undefined],
+  ]);
+  assert.deepEqual(received[1].pcm, Buffer.concat(frames.slice(5, 10).map((frame) => frame.subarray(8))));
+  capture.stop();
 });
 
 test('the capture protocol rejects invalid startup and reports a disconnected endpoint once', async () => {

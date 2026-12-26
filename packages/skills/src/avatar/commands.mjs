@@ -14,27 +14,23 @@ export function isSettingsWindowTitle(title, localizedTitles = []) {
 const performanceCommands = [
   [
     'hang-next',
-    /^(?:(?:do|show(?: me)?|perform) (?:a|another|one more) (?:hanging|ledge) trick|(?:покажи|сделай)(?: ещё| еще)? (?:один )?трюк на весу)$/iu,
+    /^(?:do|show(?: me)?|perform) (?:a|another) hanging trick$|^(?:покажи|сделай) трюк на весу$/iu,
   ],
   [
     'hang-pullup',
-    /^(?:(?:(?:do|perform|try|show(?: me)?) )?(?:a |the |some |one |a few |another )?(?:hanging )?(?:pull[ -]?ups?|chin[ -]?ups?)(?: (?:animation|on the (?:ledge|edge|window)|while hanging))?|pull yourself up)$/iu,
-  ],
-  [
-    'hang-pullup',
-    /^(?:подтянись|подтянуться|(?:(?:сделай|сделать|покажи(?: мне)?|показать(?: мне)?) )?(?:(?:одно|несколько) )?подтягивани[еяй])(?: на (?:краю|перекладине))?$/iu,
+    /^(?:(?:do|perform) a (?:hanging )?(?:pull[ -]?up|chin[ -]?up)|pull yourself up|подтянись|сделай подтягивание)$/iu,
   ],
   [
     'hang-catch',
-    /^(?:(?:catch|toss and catch|flip and catch) (?:(?:a|the|that|your) )?(?:data )?chip|(?:поймай|поймать|подбрось и поймай|подбросить и поймать) чип)$/iu,
+    /^(?:catch|toss and catch) (?:a|the|that) (?:data )?chip$|^(?:поймай|подбрось и поймай) чип$/iu,
   ],
   [
     'hang-wrist-scan',
-    /^(?:(?:use|open|check|activate|show(?: me)?) (?:(?:your|the) )?wrist scanner|(?:проверь|проверить|включи|включить|покажи|показать) (?:наручный )?сканер(?: на запястье)?)$/iu,
+    /^(?:use|open|check) (?:your|the) wrist scanner$|^(?:проверь|включи|покажи) (?:наручный )?сканер(?: на запястье)?$/iu,
   ],
   [
     'ledge-keytar',
-    /^(?:play (?:(?:a|another) keytar (?:riff|solo)|(?:some |the |your )?keytar)|(?:сыграй|сыграть|поиграй|поиграть)(?: (?:риф|соло))? на (?:кейтаре|китаре))$/iu,
+    /^(?:play (?:a keytar (?:riff|solo)|(?:the |your )?keytar)|сыграй на кейтаре)$/iu,
   ],
   [
     'lean',
@@ -74,20 +70,16 @@ const performanceCommands = [
 export function desktopAvatarCommand(text) {
   const command = text
     .normalize('NFKC')
-    .replace(/[\u2010-\u2014\u2212]/gu, '-')
-    .replace(/\s+/gu, ' ')
     .trim()
     .replace(/[.!?…]+$/u, '')
-    .replace(/^(?:(?:hey|hi|эй|привет)[\s,]+)?(?:capri|капри)[\s,:!]+/iu, '')
-    .replace(/,\s*(?:capri|капри)$/iu, '')
-    .replace(/^(?:please|пожалуйста)[,\s]+/iu, '')
+    .replace(/^(?:(?:hey\s+)?capri|капри)[\s,:!]+/iu, '')
+    .replace(/^(?:please\s+|пожалуйста[,\s]+)/iu, '')
     .replace(/(?:,?\s+please|,?\s+пожалуйста)$/iu, '')
     .trim();
+  const act = command.replace(/^(?:can|could|would) you(?:,\s*|\s+)(?:please(?:,\s*|\s+))?/iu, '');
   if (
-    /^(?:(?:can|could|would) you )?(?:wave(?: at me| hello| to me)?|give me a wave)$/iu.test(
-      command,
-    ) ||
-    /^(?:помаши|махни|(?:можешь|могла бы) помахать)(?: мне(?: рукой)?| рукой(?: мне)?)?$/iu.test(
+    /^(?:wave(?: your hand)?(?: hello| hi)?(?: (?:at|to|for) me)?|give me a wave)$/iu.test(act) ||
+    /^(?:помаши|махни|(?:можешь|могла бы)(?:,? пожалуйста,?)? помахать)(?: мне(?: рукой)?| рукой(?: мне)?)?$/iu.test(
       command,
     ) ||
     /^(?:fais-moi (?:signe|coucou)(?: de la main)?|fais coucou|saluda con la mano|acena(?: para mim)?|winke?(?: mir)?(?: zu)?)$/iu.test(
@@ -95,10 +87,6 @@ export function desktopAvatarCommand(text) {
     )
   )
     return { action: 'wave' };
-  const act = command.replace(
-    /^(?:(?:can|could|would|will) you[, ]+(?:please[, ]+)?|how about |(?:(?:ты )?можешь(?: ли ты)?|(?:не )?могла бы ты|давай)[, ]+(?:пожалуйста[, ]+)?)\s*/iu,
-    '',
-  );
   const performance = performanceCommands.find(([, pattern]) => pattern.test(act));
   if (performance) return { action: 'performance', performance: performance[0] };
   if (

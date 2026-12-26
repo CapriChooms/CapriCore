@@ -9,6 +9,7 @@ import {
 import { PCMFramer } from '../apps/desktop/renderer/microphone-worklet.mjs';
 import { MicrophoneClient } from '../apps/desktop/renderer/microphone.mjs';
 import { handsFreeReply } from '../apps/desktop/lemonade-dialogue.mjs';
+import { CAPRI_HEADPAT_GUIDANCE } from '../apps/desktop/avatar-tap-dialogue.mjs';
 import { validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
 
 function fixture(config = {}) {
@@ -37,6 +38,107 @@ async function enable(f) {
   return state.sessionId;
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a queued voice command keeps its own ASR timing when a later decode is blank', async (t) => {
+  const f = fixture();
+  t.after(() => f.service.close());
+  const sessionId = await enable(f);
+  const heard = [];
+  const release = await f.service.bindRealtime({
+    signal: new AbortController().signal,
+    onText: (...args) => heard.push(args),
+    onLost() {},
+    onSpeech() {},
+  });
+  for (const utterance of [1, 2]) f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
+  f.worker.emit('transcript', { sessionId, utterance: 1, final: true, text: 'Next tab',
+    audioSeconds: 1.4, recognitionMs: 125, liveRetry: true, privateData: 'excluded' });
+  assert.deepEqual(heard, []);
+  f.worker.emit('transcript', { sessionId, utterance: 2, final: true, text: '',
+    audioSeconds: 2, recognitionMs: 390 });
+  assert.deepEqual(heard, [['Next tab', { audioSeconds: 1.4, recognitionMs: 125, retry: true }]]);
+  release();
+});
+
+test('a late live final cannot idle a newer utterance or stop its microphone', async (t) => {
+  const f = fixture();
+  t.after(() => f.service.close());
+  const sessionId = await enable(f);
+  const heard = [];
+  const release = await f.service.bindRealtime({
+    signal: new AbortController().signal,
+    onText: (text) => heard.push(text),
+    onLost() {},
+    onSpeech() {},
+  });
+  const say = (utterance, text) =>
+    f.worker.emit('transcript', { sessionId, utterance, text, final: true });
+  const begin = (utterance) => f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
+  begin(1);
+  begin(2);
+  say(1, 'Next tab');
+  assert.equal(f.service.snapshot().recognitionPhase, 'speech');
+  assert.deepEqual(heard, []);
+  begin(3);
+  say(3, 'Назад');
+  say(2, 'Stop listening');
+  assert.equal(f.service.status, 'listening');
+  assert.deepEqual(heard, ['Next tab', 'Назад']);
+  begin(4);
+  say(4, 'Выключи микрофон');
+  assert.equal(f.service.status, 'off');
+  release();
+});
+
+test('a late command waits for the ongoing voice and is revoked on handoff or microphone stop', async (t) => {
+  for (const ending of ['empty', 'new', 'stop', 'handoff']) {
+    const f = fixture();
+    t.after(() => f.service.close());
+    const sessionId = await enable(f);
+    const heard = [];
+    const release = await f.service.bindRealtime({
+      signal: new AbortController().signal,
+      onText: (text) => heard.push(text),
+      onLost() {},
+      onSpeech() {},
+    });
+    const say = (utterance, text) =>
+      f.worker.emit('transcript', { sessionId, utterance, text, final: true });
+    for (const utterance of [1, 2]) f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
+    say(1, 'Открой почту');
+    await settle();
+    assert.deepEqual(heard, []);
+    if (ending === 'handoff') release();
+    say(2, ending === 'stop' ? 'Stop listening' : ending === 'empty' ? '' : 'Next tab');
+    const expected = { empty: ['Открой почту'], new: ['Открой почту', 'Next tab'], stop: [], handoff: [] };
+    assert.deepEqual(heard, expected[ending], ending);
+    assert.deepEqual(f.submitted, []);
+    release();
+  }
+});
+
+test('retiring a live decoder revokes its pending transport failures and partial turn', async (t) => {
+  const f = fixture();
+  t.after(() => f.service.close());
+  const sessionId = await enable(f);
+  const pending = Promise.withResolvers();
+  const release = await f.service.bindRealtime({
+    signal: new AbortController().signal,
+    onText: assert.fail,
+    onSpeech: assert.fail,
+    onLost: assert.fail,
+    prepareDecoder: async () => ({ audio: () => pending.promise, close() {} }),
+  });
+  const packet = { sessionId, sequence: 0, pcm: new Uint8Array(64) };
+  const inFlight = f.service.audio(packet);
+  release();
+  pending.reject(new Error('Retired decoder'));
+  assert.equal((await inFlight).accepted, true);
+  assert.equal(f.service.status, 'listening');
+  assert.equal(f.worker.commands.findLast((c) => c.type === 'configure').resetTurn, true);
+  assert.equal((await f.service.audio({ ...packet, sequence: 1 })).accepted, true);
+  assert.equal(f.worker.commands.at(-1).type, 'pcm');
+});
 
 test('hands-free conversation is opt-in, keeps listening, and routes only addressed commands to skills', async () => {
   assert.equal(validateCompanionSettings({}).conversationMode, false);
@@ -120,10 +222,12 @@ test('hands-free inference keeps the silence marker private and accepts ordinary
       history: [],
       persona: 'You are Capri.',
       languages: { conversation: 'en' },
+      avatarMood: CAPRI_HEADPAT_GUIDANCE,
       model: 'test-model',
       signal: new AbortController().signal,
       request: async (payload) => {
         assert.match(payload.messages[0].content, /exactly \[no response\]/u);
+        assert.ok(payload.messages[0].content.includes(CAPRI_HEADPAT_GUIDANCE));
         assert.equal(payload.messages.at(-1).role, 'user');
         assert.equal(payload.stream, false);
         assert.equal(payload.tools, undefined);
@@ -162,6 +266,35 @@ test('changing microphone gain updates the live input without changing the syste
   ]);
   assert.equal(client.run, run);
   assert.equal(client.run.systemAudio, systemAudio);
+});
+
+test('recognition installation blocks capture with the specific reason and preserves the worker', async (t) => {
+  const f = fixture();
+  const errors = [];
+  const original = globalThis.AudioContext;
+  globalThis.AudioContext = class {
+    async resume() {}
+    async close() {}
+  };
+  t.after(() => {
+    if (original === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = original;
+  });
+  const client = new MicrophoneClient({
+    api: {
+      startMicrophone: async () => f.service.startBlocked('ASR_START_INSTALLING'),
+      stopMicrophone: async () => assert.fail('No capture was opened'),
+    },
+    onState() {},
+    onLevel() {},
+    onError: (message) => errors.push(message),
+  });
+  client.settings({ available: true });
+  await client.start();
+  assert.equal(client.run, null);
+  assert.deepEqual(errors, ['Wait for speech installation to finish, or cancel it in Languages.']);
+  assert.equal(f.service.diagnostics().lastFailure.code, 'ASR_START_INSTALLING');
+  assert.deepEqual(f.worker.commands, []);
 });
 
 test('startup failure survives capture shutdown as a bounded diagnostic', async () => {

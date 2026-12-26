@@ -1,4 +1,6 @@
 import { ComputerAppearancePanel } from './computer-appearance-panel.mjs';
+import { RealtimePanel } from './realtime-panel.mjs';
+import { ComputerModes } from './computer-modes.mjs';
 export class ApplicationsPanel {
   constructor({
     api,
@@ -78,7 +80,7 @@ export class ApplicationsPanel {
     };
     const access = document.createElement('div');
     access.className = 'settings-card';
-    access.innerHTML = `<h3>Full computer access <small class="beta-badge">BETA</small></h3>
+    access.innerHTML = `<h3>Full computer access</h3>
       <p class="settings-help">Optional access to supported actions on local drives and applications without repeated confirmation. Windows permissions still apply. Turn this off to restore your individual grants.</p>
       <p id="computer-access-status" role="status"></p>
       <div class="settings-actions">
@@ -91,8 +93,17 @@ export class ApplicationsPanel {
     controlPanel.hidden = true;
     controlPanel.dataset.panelCut = '12';
     controlPanel.innerHTML =
-      '<h2>Computer control <small class="beta-badge">BETA</small></h2><div class="preferences-content"></div>';
+      '<h2>Computer control</h2><div class="preferences-content"></div>';
     controlPanel.querySelector('.preferences-content').append(access);
+    this.realtime = new RealtimePanel({
+      container: controlPanel.querySelector('.preferences-content'),
+      api, ui, onError,
+      onActive: (active) => {
+        if (this.realtimeActive && !active) this.realtimeStopUntil = performance.now() + 300;
+        this.realtimeActive = active;
+        this.showComputerTask(this.taskStatus ?? { active: false });
+      },
+    });
     const task = document.createElement('div');
     task.className = 'settings-card computer-task-card';
     task.innerHTML = `<h3>Computer control</h3>
@@ -103,6 +114,13 @@ export class ApplicationsPanel {
       <p id="computer-task-status" role="status" aria-live="polite"></p>
       <button id="computer-task-stop" class="danger-action" type="button" hidden>Stop computer control (Esc)</button></div>`;
     controlPanel.querySelector('.preferences-content').append(task);
+    this.modes = new ComputerModes({
+      realtime: this.realtime, task, ui, onError,
+      stopTask: async () => {
+        await api.stopComputerControl();
+        this.showComputerTask(await api.computerTaskStatus());
+      },
+    });
     this.appearance = new ComputerAppearancePanel({
       api,
       ui,
@@ -142,8 +160,9 @@ export class ApplicationsPanel {
       }
     };
     document.getElementById('computer-task-run').onclick = async () => {
+      if (this.modes.visible !== 'legacy') return;
       const text = document.getElementById('computer-task-goal').value.trim();
-      if (!text || this.taskPending || this.taskStatus?.active) return;
+      if (!text || this.taskPending || this.taskStatus?.active || this.realtimeActive || this.modes.busy) return;
       this.taskPending = true;
       this.showComputerTask({ active: true, phase: 'planning', steps: 0 });
       try {
@@ -230,6 +249,7 @@ export class ApplicationsPanel {
     if (value.paused === undefined)
       value = { ...value, paused: this.computerAccess?.paused ?? this.access?.enabled === false };
     this.computerAccess = value;
+    this.realtime.access(value);
     document.getElementById('computer-access-resume').hidden = !value.paused;
     const button = document.getElementById('computer-access-toggle');
     button.textContent = this.ui.text(
@@ -245,17 +265,20 @@ export class ApplicationsPanel {
           : 'Individual application and folder grants are in use.',
     );
     if (this.taskStatus) this.showComputerTask(this.taskStatus);
-    else document.getElementById('computer-task-run').disabled = !value.enabled || value.paused;
+    else document.getElementById('computer-task-run').disabled = !value.enabled || value.paused || this.realtimeActive;
   }
   showComputerTask(value) {
     this.taskStatus = value;
+    this.modes.taskActive = value.active || !!this.taskPending;
+    this.modes.render();
     document.getElementById('computer-task-run').disabled =
       !this.computerAccess?.enabled ||
       this.computerAccess?.paused ||
+      this.realtimeActive ||
       value.active ||
       this.taskPending;
     document.getElementById('computer-task-stop').hidden = !value.active && !this.taskPending;
-    document.getElementById('computer-task-goal').disabled = value.active || this.taskPending;
+    document.getElementById('computer-task-goal').disabled = value.active || this.taskPending || this.realtimeActive;
     const labels = {
       observing: 'Observing the current window',
       planning: 'Thinking',
@@ -357,12 +380,19 @@ export class ApplicationsPanel {
   async open(open) {
     if ((await this.onOpen(open)) === false) return false;
     this.panel.hidden = !open;
-    if (open) {
-      this.showAccess(await this.api.applicationAccess());
-      this.showComputerAccess(await this.api.computerAccessStatus());
-      this.showSpotify(await this.api.spotifyStatus());
-      this.showCatalog(await this.api.appCatalog());
-    }
+    if (open) await this.refresh();
     document.getElementById(open ? 'application-notepad' : 'settings-open').focus();
+  }
+  async refresh({ includeComputer = true } = {}) {
+    const [access, computer, spotify, catalog] = await Promise.all([
+      this.api.applicationAccess(),
+      includeComputer ? this.api.computerAccessStatus() : null,
+      this.api.spotifyStatus(),
+      this.api.appCatalog(),
+    ]);
+    this.showAccess(access);
+    if (includeComputer) this.showComputerAccess(computer);
+    this.showSpotify(spotify);
+    this.showCatalog(catalog);
   }
 }

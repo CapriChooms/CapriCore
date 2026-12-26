@@ -1,7 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { exactApplications } from './application-target.mjs';
+import { observedBrowserPageUrl, youtubeMusicHomeDestination } from './browser-search-state.mjs';
+import { canClickTarget } from './computer-click-target.mjs';
+import { computerTaskCommand, youtubeBrowseRequest } from './computer-mode-request.mjs';
 
 const browserActions = new Set(['open_url', 'browser_search', 'browser_input']);
+
+export const sameProcess = (a, b) =>
+  String(a?.processId) === String(b?.processId) && a?.startedAtTicks === b?.startedAtTicks;
+
+// Match all identity evidence available before inference. A changing
+// title alone is harmless when a stable document or tab is still present.
+export function sameObservedPage(before, after, title, nextTitle, address) {
+  const keys = ['selectedTabId', 'documentId', 'documentKey'];
+  if (keys.some((key) => before?.[key] && before[key] !== after?.[key])) return false;
+  return !!address || keys.some((key) => before?.[key]) || title === nextTitle;
+}
+
+// Keep this binding local. A model's independent review can be in flight
+// while the user changes documents or Windows reuses a window handle.
+export function reviewSurface(view, identity) {
+  const { windowId, browserExecutable, untrustedTitle } = view.window ?? {};
+  const { processId, startedAtTicks } = identity ?? {};
+  const address = browserExecutable && observedBrowserPageUrl(view)?.href;
+  return (fresh, current) => {
+    if (!windowId || fresh.window?.windowId !== windowId) return false;
+    if ((processId || startedAtTicks) && !sameProcess({ processId, startedAtTicks }, current)) return false;
+    if (browserExecutable !== fresh.window.browserExecutable) return false;
+    if (address && observedBrowserPageUrl(fresh)?.href !== address) return false;
+    return sameObservedPage(identity, current, untrustedTitle, fresh.window.untrustedTitle, address);
+  };
+}
 const inputActions = new Set([
   'click',
   'move_pointer',
@@ -64,7 +93,12 @@ export function ownerRequestsWeb(goal, opening) {
     )
   )
     return true;
-  if (/^(?:youtube|netflix)$/iu.test(opening?.name ?? '')) return true;
+  if (
+    /^(?:youtube|netflix)$/iu.test(opening?.name ?? '') ||
+    youtubeMusicHomeDestination(computerTaskCommand(goal)) ||
+    youtubeBrowseRequest(goal)
+  )
+    return true;
   if (opening) return false;
   return /\b(?:search|look up|find (?:where|how|the official)|chrome|edge|firefox|youtube|netflix)\b|^\s*in\s+[^,]{1,180}\btab\s*,|\bfind\b[^.!?]{0,180}\b(?:where|how)\b[^.!?]{0,100}\b(?:download|buy|get|order)\b|(?:^|\s)(?:поищи|найди где|найди как|найди официальный)|\b(?:cherche|recherche|busca)\b/iu.test(
     source,
@@ -140,27 +174,57 @@ export class ComputerTaskScope {
   ownsForeground(view, identity) {
     const bound = this.window;
     if (!bound) return false;
-    const sameProcess =
-      String(identity?.processId) === String(bound.processId) &&
-      identity?.startedAtTicks === bound.startedAtTicks;
-    if (view.window?.windowId === bound.windowId) return !bound.startedAtTicks || sameProcess;
+    const sameInstance = sameProcess(identity, bound);
+    if (view.window?.windowId === bound.windowId) return !bound.startedAtTicks || sameInstance;
     // A modal can have its own HWND. Require the original process instance.
-    return view.window?.modal === true && Boolean(bound.startedAtTicks) && sameProcess;
+    return view.window?.modal === true && Boolean(bound.startedAtTicks) && sameInstance;
+  }
+
+  // These are options for the planner, never authorizations. Only suggest
+  // controls from the new observation, and never infer identity from a title.
+  recoveryRoutes(view, identity, { rejected, available, unavailable }) {
+    const routes = { rejected: rejected.slice(-3) };
+    if (this.web || (!this.opening && !this.window)) return routes;
+    const active = this.ownsForeground(view, identity) && this.window.app;
+    const names = new Set([this.opening?.name, this.window?.app?.name, ...available.map(app => app.name)]);
+    routes.launchQueries = [...names].filter(name =>
+      name && name.length <= 80 && !/[:/\\\r\n]/u.test(name) &&
+      this.requestedApplication(name) && !unavailable(name) &&
+      !(active && exactApplications([active], name).length));
+    if (this.opening && !this.window) {
+      const match = this.taskbarRestoreTarget(view, this.opening);
+      routes.entryTargetIds = match ? [match.targetId] : [];
+    }
+    return routes;
+  }
+
+  taskbarRestoreTarget(view, app = this.window?.app) {
+    if (!app) return null;
+    const matches = (view.targets ?? []).filter((target) => {
+      const name = taskbarApplication(target);
+      return (
+        name &&
+        /\.(?:Button|ListItem)$/u.test(target.role ?? '') &&
+        exactApplications([app], name).length === 1 &&
+        canClickTarget(target)
+      );
+    });
+    return matches.length === 1 ? matches[0] : null;
   }
 
   followWindow(view, identity, appName) {
     const bound = this.window;
     if (
-      !bound ||
+      (!bound && !appName) ||
       !identity?.startedAtTicks ||
       !identity.processId ||
       !view.window?.windowId ||
-      bound.windowId === view.window.windowId
+      bound?.windowId === view.window.windowId
     )
       return false;
     const sameInstance =
-      String(identity.processId) === String(bound.processId) &&
-      identity.startedAtTicks === bound.startedAtTicks;
+      String(identity.processId) === String(bound?.processId) &&
+      identity.startedAtTicks === bound?.startedAtTicks;
     if (appName) {
       // A mutable window title is not proof that the switch reached the named app.
       if (
@@ -203,6 +267,8 @@ export class ComputerTaskScope {
       (step.clickCount ?? 1) === 1
     )
       return '';
+    if (this.opening && !this.window && inputActions.has(step.action))
+      return 'Launch or focus the requested application and verify its window before sending input.';
     if (
       inputActions.has(step.action) &&
       (selected?.surface ||
@@ -229,11 +295,19 @@ const sectionAliases = [
   ['inbox', 'входящие'],
 ];
 
+function sectionNames(section) {
+  const key = labelKey(section);
+  return sectionAliases.find((names) => names.includes(key)) ?? [key];
+}
+
+export function matchesSection(section, label) {
+  return sectionNames(section).includes(labelKey(label));
+}
+
 /** A native selected control or exact title can prove a requested UI section is open. */
 export function observedSection(view, section, application) {
-  const key = labelKey(section),
-    app = labelKey(application);
-  const labels = sectionAliases.find((names) => names.includes(key)) ?? [key];
+  const app = labelKey(application);
+  const labels = sectionNames(section);
   const title = labelKey(view.window?.untrustedTitle);
   const control = (target) => !target.surface && labels.includes(labelKey(target.untrustedLabel));
   const candidates = (view.targets ?? []).filter(control);

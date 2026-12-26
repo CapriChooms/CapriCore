@@ -136,6 +136,9 @@ internal static class ResolverHarness {
         Type type = assembly.GetType("CapriUninstallLauncher", true);
         MethodInfo resolver = type.GetMethod("LauncherRoot", BindingFlags.Static | BindingFlags.NonPublic);
         Console.WriteLine((string)resolver.Invoke(null, new object[]{args[2]}) ?? "MISSING");
+      } else if(args.Length == 2 && args[0] == "--linked-path") {
+        MethodInfo finder = typeof(CapriUninstallLauncher).GetMethod("FindLinkedPath", BindingFlags.Static | BindingFlags.NonPublic);
+        Console.WriteLine((string)finder.Invoke(null, new object[]{args[1]}) ?? "NONE");
       } else Console.WriteLine(CapriUninstallLauncher.ResolveScript(args[0],args[1],args[2]) ?? "MISSING");
       return 0;
     } catch(Exception error) { Console.Error.WriteLine(error.GetType().Name); return 1; }
@@ -255,6 +258,32 @@ test(
 );
 
 test(
+  'native uninstall diagnostics identify the first blocking junction rather than its target',
+  { skip: !windows },
+  () => {
+    const base = folder();
+    const target = path.join(base, 'real-install-parent');
+    const install = path.join(target, 'Capri');
+    const alias = path.join(base, 'linked-install-parent');
+    mkdirSync(install, { recursive: true });
+    symlinkSync(target, alias, 'junction');
+    symlinkSync(install, path.join(target, 'nested-junction'), 'junction');
+    const inspect = (location) => {
+      const result = spawnSync(compileHarness(), ['--linked-path', location], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 10000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    assert.equal(inspect(install), 'NONE');
+    assert.equal(inspect(path.join(alias, 'Capri')), alias);
+    assert.equal(inspect(path.join(alias, 'nested-junction')), alias);
+  },
+);
+
+test(
   'native uninstall resolver rejects identity root, GUID, and relative-path mismatches',
   { skip: !windows },
   () => {
@@ -328,7 +357,10 @@ test(
       version: '1.0.0',
       installId: id,
     });
-    put(path.join(install, 'README.md'), '# Resolver fixture\n[Help](docs/help.md)\n');
+    put(
+      path.join(install, 'README.md'),
+      '# Resolver fixture\n[Help](docs/help.md)\n[Commands](scripts/windows/README.md)\n<img src="docs/readme/capri-standing.webp">\n',
+    );
     json(path.join(install, '.runtime/installer/source-files.json'), {
       files: [
         ...copied.map((name) => 'packages/installer/windows/' + name),
@@ -407,6 +439,9 @@ try {
       receipt.files.some((entry) => entry.path === 'README.md'),
       false,
     );
+    const help = readFileSync(path.join(install, 'Support/README.md'), 'utf8');
+    assert.ok(help.includes('[Commands](../scripts/windows/README.md)'));
+    assert.ok(help.includes('src="../docs/readme/capri-standing.webp"'));
     const tidy = receipt.files.find((entry) => entry.path === 'Support/README.md');
     assert.equal(tidy.sha256, digest(readFileSync(path.join(install, 'Support/README.md'))));
     const cachedScript = path.join(registration.recovery, 'uninstall.ps1');

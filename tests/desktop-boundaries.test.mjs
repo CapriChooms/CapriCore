@@ -1,44 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { mkdtempDisposableSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { paths } from '../packages/runtime/src/host/paths.mjs';
 import { resourceResponse } from '../apps/desktop/main/protocol.mjs';
 import { createDesktopResources } from '../apps/desktop/main/resources.mjs';
+import { desktopModuleReferences } from '../tools/release/desktop-resources.mjs';
 import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
 import { SETTINGS_CHANNELS } from '../apps/desktop/main/settings-channels.mjs';
 import { PointerController } from '../apps/desktop/main/pointer-controller.mjs';
+import { resizeWindowBounds, WINDOW_RESIZE_EDGES } from '../apps/desktop/geometry.mjs';
+import { WindowResizeSurface } from '../apps/desktop/main/window-resize-surface.mjs';
+import { ActionApprovals } from '../apps/desktop/action-broker.mjs';
+import { Preferences } from '../apps/desktop/preferences.mjs';
+import {
+  VOICE_DELIVERY_DEFAULTS,
+  validateVoiceDeliverySettings,
+} from '../apps/desktop/voice-delivery-settings.mjs';
 
-test('window drag doubles native polling only until release, cancellation or shutdown', ({
-  mock,
-}) => {
-  mock.timers.enable({ apis: ['setInterval'] });
-  const pointer = new PointerController({
-    window: { getBounds: () => ({ x: 0, y: 0, width: 480, height: 660 }) },
-    screen: { getCursorScreenPoint: () => ({ x: 10, y: 10 }) },
+test('microphone confirmation cannot accept pending desktop actions', async () => {
+  let runs = 0;
+  const approvals = new ActionApprovals({ emit() {} });
+  const { proposal } = approvals.propose({
+    title: 'Confirm change',
+    kind: 'fixture',
+    execute: () => ({ ok: ++runs === 1 }),
   });
-  let samples = 0;
-  pointer.tick = () => samples++;
-  const sample = (expected) => {
-    samples = 0;
-    mock.timers.tick(32);
-    assert.equal(samples, expected);
-  };
-  pointer.start();
-  sample(2);
-  pointer.beginWindow();
-  sample(4);
-  pointer.endWindow();
-  sample(2);
-  pointer.beginWindow();
-  sample(4);
-  pointer.cancel();
-  sample(2);
-  pointer.beginWindow();
-  pointer.stop();
-  sample(0);
+  assert.equal((await approvals.text('yes', { source: 'voice' })).ok, false);
+  assert.equal(approvals.pending.id, proposal.id);
+  assert.equal(runs, 0);
+  assert.equal((await approvals.text('yes', { source: 'text' })).ok, true);
+  assert.equal(runs, 1);
 });
 
 test('holding a transparent window does not repeatedly move it or accumulate fractional-DPI size drift', () => {
@@ -107,11 +102,273 @@ test('resizing a transparent window by its corner holds the opposite edges and r
   assert.equal(calls.length, 3);
 });
 
+test('resizing preserves the initial bounds and untouched edges of a partly off-screen window', () => {
+  const start = { x: -12, y: 20, width: 480, height: 660 };
+  const area = { x: 0, y: 0, width: 1000, height: 800 };
+  const minimum = { width: 380, height: 520 };
+  assert.deepEqual(resizeWindowBounds(start, 'e', { x: 0, y: 0 }, area, minimum), start);
+  assert.deepEqual(resizeWindowBounds(start, 's', { x: 25, y: 15 }, area, minimum), {
+    ...start,
+    height: 675,
+  });
+  assert.deepEqual(resizeWindowBounds(start, 'nw', { x: 8, y: 12 }, area, minimum), {
+    x: -4,
+    y: 32,
+    width: 472,
+    height: 648,
+  });
+});
+
+test('Windows resize presents each requested rectangle without rebasing the native window', () => {
+  const start = { x: -1100, y: -100, width: 690, height: 550 };
+  const workArea = { x: -1280, y: -260, width: 1280, height: 950 };
+  const minimum = { width: 525, height: 235 };
+  for (const edge of WINDOW_RESIZE_EDGES) {
+    const origin = { x: -960, y: -98 };
+    const nativeChanges = [];
+    const viewChanges = [];
+    let bounds = start;
+    let cursor = origin;
+    const window = Object.assign(new EventEmitter(), {
+      getBounds: () => ({ ...bounds, width: bounds.width - 1 }),
+      getContentBounds: () => bounds,
+      setContentBounds: (next) => {
+        bounds = next;
+        nativeChanges.push(next);
+        window.emit('resize');
+      },
+      isVisible: () => true,
+      isDestroyed: () => false,
+    });
+    const surface = new WindowResizeSurface(window, {
+      setBounds: (view) => viewChanges.push(view),
+    });
+    const pointer = new PointerController({
+      window,
+      screen: { getCursorScreenPoint: () => cursor },
+      getRegions: () => null,
+      applyWindowBounds: (next) => surface.place(next),
+    });
+    const expected = [];
+    pointer.beginWindow({ edge, workArea, minimum }, false, { x: origin.x - 1, y: origin.y + 1 });
+    pointer.sampleWindow();
+    assert.deepEqual(nativeChanges, [], edge);
+    for (const offset of [-1400, -1, 0, 1, 1400]) {
+      cursor = { x: origin.x + offset, y: origin.y + offset };
+      pointer.sampleWindow();
+      const next = resizeWindowBounds(start, edge, { x: offset, y: offset }, workArea, minimum);
+      if (
+        !expected.length ||
+        !['x', 'y', 'width', 'height'].every((key) => expected.at(-1)[key] === next[key])
+      )
+        expected.push(next);
+      assert.deepEqual(surface.bounds, next, edge);
+      if (!edge.includes('w')) assert.equal(next.x, start.x, edge);
+      if (!edge.includes('n')) assert.equal(next.y, start.y, edge);
+      if (!edge.includes('e')) assert.equal(next.x + next.width, start.x + start.width, edge);
+      if (!edge.includes('s')) assert.equal(next.y + next.height, start.y + start.height, edge);
+    }
+    pointer.endWindow(true);
+    assert.deepEqual(nativeChanges, expected, edge);
+    assert.deepEqual(
+      viewChanges,
+      [start, ...expected].map(({ width, height }) => ({ x: 0, y: 0, width, height })),
+      edge,
+    );
+  }
+});
+
+test('live resize keeps the host stationary while the view tracks the last northwest sample', async () => {
+  const start = { x: -420, y: 120, width: 410, height: 190 };
+  const resize = { edge: 'nw', workArea: { x: -900, y: 0, width: 900, height: 500 } };
+  const first = { x: -435, y: 105, width: 425, height: 205 };
+  const last = { x: -460, y: 80, width: 450, height: 230 };
+  let bounds = start;
+  const writes = [];
+  let viewport;
+  const window = Object.assign(new EventEmitter(), {
+    getContentBounds: () => bounds,
+    isDestroyed: () => false,
+    setContentBounds(next) {
+      bounds = next;
+      writes.push(next);
+      window.emit('resize');
+    },
+  });
+  const surface = new WindowResizeSurface(window, {
+    webContents: { capturePage: async () => null },
+    setBounds(next) {
+      viewport = next;
+    },
+  });
+  surface.resize(first, start, resize);
+  const ready = surface.gesture.ready;
+  surface.resize(last, start, resize);
+  await ready;
+  assert.equal(surface.active, true);
+  assert.deepEqual(surface.bounds, last);
+  assert.deepEqual(writes, [{ x: -900, y: 0, width: 890, height: 310 }]);
+  assert.deepEqual(viewport, { x: 440, y: 80, width: 450, height: 230 });
+  surface.resize(first, start, resize);
+  assert.deepEqual(viewport, { x: 465, y: 105, width: 425, height: 205 });
+  assert.equal(writes.length, 1);
+  assert.equal(await surface.finish(), true);
+  assert.equal(surface.active, false);
+  assert.deepEqual(bounds, first);
+  assert.deepEqual(viewport, { x: 0, y: 0, width: 425, height: 205 });
+  surface.resize(last, first, resize);
+  const pending = surface.finish();
+  surface.cancel();
+  assert.equal(await pending, false);
+  assert.deepEqual(bounds, first);
+  assert.equal(writes.length, 2);
+});
+
+test('a relocated native host never places the companion view outside its own window', async () => {
+  const start = { x: -571, y: 217, width: 571, height: 768 };
+  const target = { x: -610, y: 200, width: 610, height: 785 };
+  let bounds = start;
+  const window = Object.assign(new EventEmitter(), {
+    getContentBounds: () => bounds,
+    isDestroyed: () => false,
+    setContentBounds(next) {
+      // Simulate Windows moving the host to another display during the gesture.
+      bounds = { ...next, x: 0, y: 0 };
+      window.emit('resize');
+    },
+  });
+  const view = {
+    webContents: { capturePage: async () => null },
+    setBounds: (rect) => (view.bounds = rect),
+  };
+  const surface = new WindowResizeSurface(window, view);
+  surface.resize(target, start, {
+    edge: 'nw', workArea: { x: -1920, y: 0, width: 1920, height: 1080 },
+  });
+  await surface.gesture.ready;
+  assert.ok(view.bounds.x >= 0 && view.bounds.x + view.bounds.width <= bounds.width);
+  assert.equal(await surface.finish(), true);
+  assert.deepEqual(view.bounds, bounds);
+  assert.deepEqual(surface.bounds, bounds);
+  window.emit('resize');
+  assert.deepEqual(view.bounds, bounds);
+});
+
+test('outward rounding cannot grow the visible viewport across repeated right-edge drags', async () => {
+  const start = { x: 40, y: 50, width: 480, height: 320 };
+  const target = { ...start, width: 493 };
+  let bounds = start;
+  const window = Object.assign(new EventEmitter(), {
+    getContentBounds: () => bounds,
+    isDestroyed: () => false,
+    setContentBounds(next) {
+      bounds = { ...next, width: next.width + 1 };
+      window.emit('resize');
+    },
+  });
+  const view = { setBounds: (rect) => (view.bounds = rect) };
+  const surface = new WindowResizeSurface(window, view);
+  surface.resize(target, start, { edge: 'e' });
+  assert.equal(await surface.finish(), true);
+  window.emit('resize');
+  assert.equal(view.bounds.width, 493);
+  assert.deepEqual(surface.bounds, target);
+  surface.resize({ ...target, width: 520 }, surface.bounds, { edge: 'e' });
+  surface.cancel();
+  assert.deepEqual(surface.bounds, target);
+});
+
+test('a frame-driven drag applies one current cursor sample and the final release point', () => {
+  let cursor = { x: -300, y: 12 };
+  const bounds = { x: -300, y: 0, width: 600, height: 720 };
+  const frames = [];
+  const pointer = new PointerController({
+    window: { getBounds: () => bounds, isDestroyed: () => false, isVisible: () => true },
+    screen: { getCursorScreenPoint: () => cursor },
+    getRegions: () => null,
+    applyWindowBounds: (next) => frames.push(next),
+  });
+  pointer.beginWindow(undefined, true);
+  cursor = { x: -320, y: 22 };
+  pointer.tick();
+  assert.equal(frames.length, 0);
+  assert.equal(pointer.sampleWindow(), true);
+  pointer.sampleWindow();
+  assert.deepEqual(frames, [{ ...bounds, x: -320, y: 10 }]);
+  cursor = { x: -325, y: 25 };
+  pointer.endWindow(true);
+  assert.deepEqual(frames[1], { ...bounds, x: -325, y: 13 });
+  assert.equal(pointer.sampleWindow(), false);
+});
+
+test('pointer release commits the last resize sample and a stationary pointer reuses its hit test', () => {
+  let bounds = { x: 100, y: 100, width: 480, height: 600 };
+  let cursor = { x: 103, y: 105 };
+  let contentReads = 0;
+  let released;
+  let releaseAccepted;
+  const regions = {
+    controls: [{ x: 0, y: 0, width: 20, height: 20 }],
+    sprite: { x: 0, y: 0, width: 100, height: 100, enabled: false },
+  };
+  const pointer = new PointerController({
+    window: {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getBounds: () => bounds,
+      getContentBounds: () => {
+        contentReads++;
+        return bounds;
+      },
+      setBounds: (value) => {
+        bounds = value;
+      },
+      setIgnoreMouseEvents: () => {},
+    },
+    screen: { getCursorScreenPoint: () => cursor },
+    getRegions: () => regions,
+    getMask: () => null,
+    onEnd: (drag, commit) => {
+      released = drag.last;
+      releaseAccepted = commit;
+    },
+  });
+  pointer.tick();
+  pointer.tick();
+  assert.equal(contentReads, 1);
+  pointer.invalidateHitTest();
+  pointer.tick();
+  assert.equal(contentReads, 2);
+  // A quick first movement may already be visible to Electron when IPC starts the resize.
+  cursor = { x: 114, y: 112 };
+  pointer.beginWindow(
+    {
+      edge: 'nw',
+      workArea: { x: 0, y: 0, width: 1000, height: 800 },
+      minimum: { width: 380, height: 520 },
+    },
+    false,
+    { x: 103, y: 105 },
+  );
+  pointer.tick();
+  assert.deepEqual(bounds, { x: 111, y: 107, width: 469, height: 593 });
+  cursor = { x: 124, y: 119 };
+  pointer.endWindow(true);
+  assert.deepEqual(bounds, { x: 121, y: 114, width: 459, height: 586 });
+  assert.deepEqual(released, bounds);
+  assert.equal(releaseAccepted, true);
+  pointer.beginWindow({
+    edge: 'e',
+    workArea: { x: 0, y: 0, width: 1000, height: 800 },
+    minimum: { width: 380, height: 520 },
+  });
+  pointer.endWindow();
+  assert.equal(releaseAccepted, false);
+});
+
 test('desktop resources admit only exact local allowlisted GET requests', async () => {
-  const parent = path.join(paths.cache, 'test-data/protocol');
-  mkdirSync(parent, { recursive: true });
-  const folder = mkdtempSync(path.join(parent, 'fixture-')),
-    file = path.join(folder, 'safe.txt');
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-resource-protocol-'));
+  const file = path.join(fixture.path, 'safe.txt');
   writeFileSync(file, 'safe');
   const resources = new Map([['/safe', { file, type: 'text/plain' }]]);
   for (const url of [
@@ -140,7 +397,7 @@ test('desktop resources admit only exact local allowlisted GET requests', async 
   assert(!settingsPolicy.includes('https:'));
 });
 
-test('allowlisted renderer modules and locale catalogs serve only shipped resources', () => {
+test('allowlisted renderer modules and locale catalogs serve only shipped resources', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const resources = createDesktopResources({
     root,
@@ -151,8 +408,7 @@ test('allowlisted renderer modules and locale catalogs serve only shipped resour
   });
   for (const name of ['en', 'ru', 'ar'])
     assert.equal(
-      resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)
-        .status,
+      (await resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)).status,
       200,
     );
   for (const name of ['unknown.json', '%2e%2e/locales/ru.json?source=external'])
@@ -161,21 +417,39 @@ test('allowlisted renderer modules and locale catalogs serve only shipped resour
       404,
     );
   for (const [pathname, resource] of resources) {
-    if (!resource.type?.startsWith('text/javascript')) continue;
+    if (!/^text\/(?:javascript|html)\b/.test(resource.type)) continue;
     const source = readFileSync(resource.file, 'utf8');
-    const imports = source.matchAll(
-      /\b(?:import\s*(?:\(\s*)?|export\s+)(?:[^'";]*?\bfrom\s*)?['"]((?:\.\.?\/|capri:\/\/desktop\/)[^'"]+)['"]/gu,
-    );
-    for (const [, target] of imports) {
-      const url = new URL(target, 'capri://desktop' + pathname);
+    for (const url of desktopModuleReferences(pathname, source)) {
       assert.equal(
-        resourceResponse({ url: url.href, method: 'GET' }, resources).status,
+        (await resourceResponse({ url: url.href, method: 'GET' }, resources)).status,
         200,
         `${pathname} imports unserved renderer module ${url.pathname}`,
       );
     }
   }
 });
+
+test('bounded assets reject oversize files and cache only the current immutable entry', async () => {
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-resource-'));
+  const file = path.join(fixture.path, 'asset.bin');
+  const route = '/asset.bin';
+  const request = { url: 'capri://desktop' + route, method: 'GET' };
+  const asset = { file, maximumBytes: 4, type: 'application/octet-stream' };
+  const entry = { ...asset, asyncRead: true, immutable: true };
+  const resources = new Map([[route, entry]]);
+  const load = () => resourceResponse(request, resources);
+  writeFileSync(file, 'old');
+  assert.equal(await (await load()).text(), 'old');
+  writeFileSync(file, 'new');
+  assert.equal(await (await load()).text(), 'old');
+  resources.set(route, { ...entry });
+  assert.equal(await (await load()).text(), 'new');
+  resources.set(route, { ...asset, stream: true });
+  assert.equal(await (await load()).text(), 'new');
+  writeFileSync(file, 'too large');
+  assert.equal((await load()).status, 413);
+});
+
 test('IPC rejects subframes, old windows and foreign senders', () => {
   const handlers = new Map(),
     ipc = { handle: (name, callback) => handlers.set(name, callback) },
@@ -228,7 +502,7 @@ test('API settings and the credential cross the restricted settings IPC in one p
   });
 });
 
-test('model folder and device controls are admitted from the actual Settings frame', () => {
+test('model and voice controls are admitted from the actual Settings frame', () => {
   const handlers = new Map(),
     frame = { url: 'capri://desktop/settings.html' };
   const settings = { isDestroyed: () => false, webContents: { mainFrame: frame } };
@@ -246,6 +520,7 @@ test('model folder and device controls are admitted from the actual Settings fra
     'capri:models-folder',
     'capri:model-devices',
     'capri:model-devices-apply',
+    'capri:voice-delivery',
   ]) {
     handle(channel, (value, { role }) => ({ value, role }));
     assert.deepEqual(handlers.get(channel)(event, 'fixture'), {
@@ -257,6 +532,21 @@ test('model folder and device controls are admitted from the actual Settings fra
       /Untrusted/,
     );
   }
+});
+
+test('Breeze playback defaults to streaming and persists only valid modes', () => {
+  using fixture = mkdtempDisposableSync(path.join(tmpdir(), 'capri-voice-delivery-'));
+  const file = path.join(fixture.path, 'voice-delivery.json');
+  const read = () => new Preferences(file, VOICE_DELIVERY_DEFAULTS, validateVoiceDeliverySettings);
+  assert.deepEqual(read().snapshot(), { mode: 'stream' });
+  for (const mode of ['buffered', 'synchronized']) {
+    assert.deepEqual(read().set({ mode }), { mode });
+    assert.deepEqual(read().snapshot(), { mode });
+  }
+  assert.throws(() => read().set({ mode: 'unknown' }), /Invalid Breeze playback mode/);
+  assert.deepEqual(read().snapshot(), { mode: 'synchronized' });
+  assert.deepEqual(read().set(VOICE_DELIVERY_DEFAULTS), { mode: 'stream' });
+  assert.deepEqual(read().snapshot(), { mode: 'stream' });
 });
 test('opaque decoration never affects native hit testing, and drag gestures expire', () => {
   let cursor = { x: 10, y: 10 },
@@ -333,4 +623,69 @@ test('only an opaque sprite press can begin a gesture and be acknowledged on rel
   time += 800;
   assert.equal(pointer.endAvatar(hair, record), true);
   assert.deepEqual(taps, ['head', 'body']);
+});
+
+test('3D press uses the rendered surface instead of the static portrait silhouette', () => {
+  const pointer = new PointerController({ now: () => 10 });
+  const sprite = { x: 10, y: 10, width: 100, height: 100 };
+  const mask = { alpha: new Uint8Array([0]), imageSize: { width: 1, height: 1 } };
+  const point = { x: 23, y: 62 };
+  const reactions = [];
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, 'right-hand'), true);
+  assert.equal(pointer.endAvatar(point, (part) => reactions.push(part)), true);
+  assert.deepEqual(reactions, ['right-hand']);
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, null), false);
+  assert.equal(pointer.beginAvatar({ x: 2, y: 3 }, sprite, mask, true, 'head'), false);
+  assert.equal(pointer.beginAvatar(point, sprite, mask, true, 'head'), true);
+  pointer.endAvatar({ x: 40, y: 62 }, (part) => reactions.push(part));
+  assert.deepEqual(reactions, ['right-hand']);
+});
+
+
+test('redacted Telegram connection details cross the actual Settings preload and IPC allowlist', () => {
+  const handlers = new Map();
+  const frame = { url: 'capri://desktop/settings.html' };
+  const settingsWindow = { isDestroyed: () => false, webContents: { mainFrame: frame } };
+  const event = { sender: settingsWindow.webContents, senderFrame: frame };
+  const handle = createIpcHandler(
+    { handle: (name, callback) => handlers.set(name, callback) },
+    { getWindow: () => null, getSettingsWindow: () => settingsWindow,
+      settingsUrl: frame.url, settingsChannels: SETTINGS_CHANNELS },
+  );
+  const details = { ownerId: '111', guestId: '222', proxy: { mode: 'system', uri: '' } };
+  handle('capri:telegram-connection-details', (_value, { role }) => {
+    assert.equal(role, 'settings');
+    return details;
+  });
+  let preloadApi;
+  runInNewContext(readFileSync(new URL('../apps/desktop/preload.cjs', import.meta.url), 'utf8'), {
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (_name, api) => (preloadApi = api) },
+      ipcRenderer: { invoke: (channel, ...args) => handlers.get(channel)(event, ...args) },
+    }),
+  });
+  assert.deepEqual(preloadApi.telegramConnectionDetails(), details);
+  assert.throws(() => handlers.get('capri:telegram-connection-details')({
+    ...event, senderFrame: { url: frame.url },
+  }), /Untrusted/);
+});
+
+
+test('gateway metadata mutation remains busy until underlying RPC settles after caller cancellation', async () => {
+  const { CompanionRpc } = await import('../apps/desktop/gateway-rpc.mjs');
+  const rpc = new CompanionRpc({url:'http://127.0.0.1:18789',token:()=> 'synthetic'});
+  let finish, started;
+  const began = new Promise(resolve=>{started=resolve;});
+  rpc.connected=true;
+  rpc.client={request:()=>new Promise(resolve=>{finish=resolve;started();})};
+  const controller=new AbortController();
+  const request=rpc.call('chat.inject',{}, {signal:controller.signal});
+  assert.equal(rpc.mutationsPending,true);
+  await began;
+  controller.abort();
+  await assert.rejects(request);
+  assert.equal(rpc.mutationsPending,true);
+  finish({ok:true});
+  await Promise.resolve();
+  assert.equal(rpc.mutationsPending,false);
 });

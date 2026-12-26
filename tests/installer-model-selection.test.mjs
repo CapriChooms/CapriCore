@@ -135,9 +135,34 @@ test(
       models: [
         { name: 'capri-qwen3.5:2b' },
         { name: 'gemma4:e2b' },
+        { name: 'lfm3-vl:2b' },
+        { name: 'qwen4:35b-a3b' },
         { name: 'capri-embed:latest' },
       ],
     });
+    const textDigest = 'c'.repeat(64),
+      visionDigest = 'd'.repeat(64),
+      projectorDigest = 'e'.repeat(64),
+      qwenDigest = 'f'.repeat(64),
+      engramDigest = '1'.repeat(64);
+    writeJsonAtomic(path.join(folder, 'registry.json'), {
+      'lfm3:1.7b-qad': { nativeModel: { sha256: textDigest, bytes: 12 } },
+      'lfm3-vl:2b': {
+        nativeModel: { sha256: visionDigest, bytes: 12 },
+        extraProjector: { sha256: projectorDigest, bytes: 16 },
+      },
+      'qwen4:35b-a3b': {
+        nativeModel: { sha256: qwenDigest, bytes: 12 },
+        extraWeights: [{ sha256: engramDigest, bytes: 16 }],
+      },
+    });
+    mkdirSync(path.join(folder, 'data/models/blobs'), { recursive: true });
+    for (const sha of [textDigest, visionDigest, qwenDigest])
+      writeFileSync(path.join(folder, 'data/models/blobs', 'sha256-' + sha), Buffer.alloc(12));
+    writeFileSync(
+      path.join(folder, 'data/models/blobs', 'sha256-' + engramDigest + '.partial'),
+      Buffer.alloc(5),
+    );
     writeJsonAtomic(path.join(folder, 'data/huggingface/packages', hf, 'receipt.json'), {
       id: hf,
       task: 'llm',
@@ -156,10 +181,30 @@ test(
       script,
       `param($Source,$Target)
 . (Join-Path $Source 'packages/installer/windows/common.ps1')
+. (Join-Path $Source 'packages/installer/windows/storage-estimate.ps1')
 . (Join-Path $Source 'packages/installer/windows/installed-models.ps1')
-$profiles=@(Get-CapriSetupModels $Target (Read-CapriJson (Join-Path $Source 'config/installer.json')).profiles)
+$registry=Read-CapriJson (Join-Path $Target 'registry.json')
+$catalog=(Read-CapriJson (Join-Path $Source 'config/installer.json')).profiles
+$profiles=@(Get-CapriSetupModels $Target $catalog $registry)
+$downloaded=@($script:installedModelNames)
 $selected=Get-CapriSetupProfileForConfig (Read-CapriJson (Join-Path $Target 'config/core.local.json')) $profiles
-[pscustomobject]@{count=$profiles.Count;selected=$selected;downloaded=@($script:installedModelNames);hf=@($profiles|Where-Object{$_.PSObject.Properties['source'] -and $_.source -eq 'huggingface'}).Count}|ConvertTo-Json -Compress
+$missingVision=Get-CapriRegistryDownloadBytes $Target $registry.'lfm3-vl:2b' 28
+$qwen=$registry.'qwen4:35b-a3b'
+$qwenMissing=Get-CapriRegistryDownloadBytes $Target $qwen 28
+$storage=Read-CapriStorageCatalog $Source
+$storage.source=$Target
+$storage.models.'qwen4:35b-a3b'=28
+$storage.registry.'qwen4:35b-a3b'=$qwen
+$manifest=Read-CapriJson (Join-Path $Source 'config/installer.json')
+$selection=@{target='';profile='qwen4-35b-a3b';inferenceMode='local';downloadModels=$true;conversationLanguage='en';recognition=$false;voicePack=$false}
+$clean=Get-CapriStorageEstimate $selection $manifest $storage
+$selection.target=$Target
+$partial=Get-CapriStorageEstimate $selection $manifest $storage
+$engram=$qwen.extraWeights[0];$blob=Join-Path $Target ('data/models/blobs/sha256-'+$engram.sha256)
+[IO.File]::WriteAllBytes($blob,(New-Object 'byte[]' $engram.bytes))
+$null=Get-CapriSetupModels $Target $catalog $registry
+$complete=Get-CapriStorageEstimate $selection $manifest $storage
+[pscustomobject]@{count=$profiles.Count;selected=$selected;downloaded=$downloaded;missingVision=$missingVision;qwenMissing=$qwenMissing;qwenInstalled=$script:installedModelNames.Contains('qwen4:35b-a3b');partialSavings=$clean.requiredBytes-$partial.requiredBytes;completeSavings=$clean.requiredBytes-$complete.requiredBytes;hf=@($profiles|Where-Object{$_.PSObject.Properties['source'] -and $_.source -eq 'huggingface'}).Count}|ConvertTo-Json -Compress
 `,
     );
     const result = spawnSync(
@@ -178,12 +223,20 @@ $selected=Get-CapriSetupProfileForConfig (Read-CapriJson (Join-Path $Target 'con
     );
     assert.equal(result.status, 0, result.stderr);
     const value = JSON.parse(result.stdout);
-    assert.equal(value.count, 7);
+    assert.equal(value.count, json(path.join(root, 'config/installer.json')).profiles.length + 1);
     assert.equal(value.selected, 'gemma4-e2b');
     assert.equal(value.hf, 1);
     assert(
       value.downloaded.includes('capri-qwen3.5:2b') && value.downloaded.includes('gemma4:e2b'),
     );
+    assert.ok(value.downloaded.includes('lfm3:1.7b-qad'));
+    assert.ok(!value.downloaded.includes('lfm3-vl:2b'));
+    assert.equal(value.missingVision, 16);
+    assert.ok(!value.downloaded.includes('qwen4:35b-a3b'));
+    assert.equal(value.qwenMissing, 11);
+    assert.equal(value.qwenInstalled, true);
+    assert.equal(value.partialSavings, 17);
+    assert.equal(value.completeSavings, 28);
   },
 );
 test('installer accepts only a verified imported receipt and excludes its existing weights from downloads', async () => {

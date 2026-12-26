@@ -8,6 +8,9 @@ import {
   ApplicationService,
   callApplicationBridge,
 } from '../../integrations/desktop-actions/service.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
+
+requireWindowsVerification('Native application action verification');
 const parent = path.join(root, '.runtime/application-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
@@ -53,7 +56,8 @@ try {
   );
   report.checks.push('completed calculation retry did not change Calculator');
   for (const [expression, angleUnit, expected] of [
-    ['134^4 - sqrt(14) + ln(cos(24))', 'deg', '3.224179321679205e+8'],
+    ['115*3', 'deg', '345'],
+    ['134^4 - sqrt(14) + ln(cos(24))', 'deg', '322417932.1679205'],
     ['cos(pi) + sin(pi/2)', 'rad', '0'],
     ['tan(50)', 'grad', '1'],
     ['cos(60)', 'deg', '0.5'],

@@ -1,12 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { voiceRuntimeEnvironment } from '../integrations/voice_runtime/environment.mjs';
-test('only a valid AMD runtime receipt selects the packaged SDK before Python starts', () => {
+import { voiceRuntimeEnvironment, voiceWorkerEnvironment } from '../integrations/voice_runtime/environment.mjs';
+
+test('voice inference inherits OS and GPU settings without gateway or ambient credentials', () => {
+  assert.deepEqual(voiceWorkerEnvironment({
+    Path: 'runtime-path',
+    SYSTEMROOT: 'system-dir',
+    HIP_VISIBLE_DEVICES: '1',
+    OPENCLAW_GATEWAY_TOKEN: 'gateway-secret',
+    GH_TOKEN: 'github-secret',
+    OPENAI_API_KEY: 'provider-secret',
+    PYTHONPATH: 'foreign-python-dir',
+  }), {
+    Path: 'runtime-path',
+    SYSTEMROOT: 'system-dir',
+    HIP_VISIBLE_DEVICES: '1',
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PYTHONNOUSERSITE: '1',
+  });
+});
+
+test('multilingual streaming requires an explicit opt-in in the voice worker', () => {
+  const key = 'CAPRI_EXPERIMENTAL_MTL_STREAMING';
+  for (const value of [undefined, '0', 'true', '1 ']) {
+    assert.equal(Object.hasOwn(voiceWorkerEnvironment({ [key]: value }), key), false);
+  }
+  assert.equal(voiceWorkerEnvironment({ [key]: '1' })[key], '1');
+});
+
+test('only a valid AMD runtime receipt selects the packaged SDK before Python starts', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'capri-voice-env-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, '.runtime'));
   const file = path.join(root, '.runtime/voice-runtime.json');
   assert.deepEqual(voiceRuntimeEnvironment(root), {});

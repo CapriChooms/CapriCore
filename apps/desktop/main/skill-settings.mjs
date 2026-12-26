@@ -3,13 +3,29 @@ import {
   COMPOSER_SKILLS,
   REASONING_BUDGETS,
   SKILL_BY_ID,
+  TURN_MODE_SKILLS,
   skillPreferences,
 } from '../../../packages/skills/src/settings-catalog.mjs';
 import { SkillError } from '../../../packages/skill-sdk/src/index.mjs';
 import { Preferences } from '../preferences.mjs';
 import { webSearchSettings } from '../../../packages/skills/src/web-search/settings.mjs';
 
+// Application launching and YouTube Music control drive Windows desktop APIs.
+const windowsSkills = new Set([
+  'capri.applications',
+  'capri.chess',
+  'capri.music',
+  'capri.spotify',
+  'capri.user-tools',
+  'capri.voice-calls',
+  'capri.workflows',
+  'capri.youtube-music',
+]);
+
 const protectedCommands = {
+  'capri.clipping': ['start', 'start-recording', 'save', 'resize'],
+  'capri.mobile': ['start'],
+  'capri.telegram': ['start', 'test'],
   'capri.microphone': ['start', 'confirm', 'listen'],
   'capri.music': ['start', 'ready'],
   'capri.reasoning': ['prepare'],
@@ -17,7 +33,6 @@ const protectedCommands = {
   'capri.coding': ['run'],
   'capri.computer': ['run'],
   'capri.avatar-interaction': ['react'],
-  'capri.initiative': ['test'],
   'capri.attachment-viewer': ['open'],
   'capri.applications': ['execute'],
   'capri.calculator': ['calculate'],
@@ -30,7 +45,8 @@ const protectedCommands = {
 };
 
 export class SkillSettings {
-  constructor(file) {
+  constructor(file, { platform = process.platform } = {}) {
+    this.platform = platform;
     this.preferences = new Preferences(file, skillPreferences(), skillPreferences);
     this.controllers = new Map(
       Object.keys(SKILL_BY_ID)
@@ -43,11 +59,39 @@ export class SkillSettings {
     return this.preferences.snapshot();
   }
 
+  supported(id) {
+    return this.platform === 'win32' || !windowsSkills.has(id);
+  }
+
+  publicSnapshot() {
+    const snapshot = this.snapshot();
+    for (const id of windowsSkills) {
+      if (!this.supported(id)) snapshot[id] = { ...snapshot[id], enabled: false, supported: false };
+    }
+    return snapshot;
+  }
+
   enabled(id) {
-    return this.preferences.value[id]?.enabled === true;
+    return this.supported(id) && this.preferences.value[id]?.enabled === true;
+  }
+
+  turnMode(id) {
+    return this.enabled(id) && this.preferences.value[id].turnMode === true;
+  }
+
+  setTurnMode(id, enabled) {
+    if (!TURN_MODE_SKILLS.includes(id) || typeof enabled !== 'boolean')
+      throw new SkillError('invalid_skill_input', 'Invalid skill setting.');
+    if (enabled) this.require(id);
+    if (this.preferences.value[id].turnMode === enabled) return;
+    const next = this.snapshot();
+    next[id].turnMode = enabled;
+    this.preferences.set(next);
   }
 
   require(id) {
+    if (!this.supported(id))
+      throw new SkillError('skill_unsupported', 'This skill is available on Windows.');
     if (!this.enabled(id))
       throw new SkillError('skill_disabled', 'Enable this skill in Settings → Skills first.');
   }
@@ -75,23 +119,28 @@ export class SkillSettings {
     }).filter(([, value]) => value !== undefined);
     if (
       !Object.hasOwn(SKILL_BY_ID, id) ||
-      changes.length !== 1 ||
-      (effort !== undefined
-        ? id !== 'capri.reasoning' ||
-          typeof effort !== 'string' ||
-          !Object.hasOwn(REASONING_BUDGETS, effort)
-        : search !== undefined
-          ? id !== 'capri.web-search' ||
-            !search ||
-            typeof search !== 'object' ||
-            Array.isArray(search)
-          : typeof changes[0][1] !== 'boolean') ||
+      changes.length === 0 ||
+      // Apply sends all edited fields for one skill in a single transaction.
+      changes.some(([key, value]) => {
+        if (key === 'effort')
+          return (
+            id !== 'capri.reasoning' ||
+            typeof value !== 'string' ||
+            !Object.hasOwn(REASONING_BUDGETS, value)
+          );
+        if (key === 'search')
+          return (
+            id !== 'capri.web-search' || !value || typeof value !== 'object' || Array.isArray(value)
+          );
+        return typeof value !== 'boolean';
+      }) ||
       (showComposer !== undefined && !Object.hasOwn(COMPOSER_SKILLS, id)) ||
       (showWindow !== undefined && id !== 'capri.calculator') ||
       (automatic !== undefined && id !== 'capri.owner-memory') ||
       (preferred !== undefined && id !== 'capri.youtube-music')
     )
       throw new SkillError('invalid_skill_input', 'Invalid skill setting.');
+    if (enabled === true && !this.supported(id)) this.require(id);
     const next = this.snapshot();
     next[id] = { ...next[id], ...Object.fromEntries(changes) };
     if (search !== undefined) next[id].search = webSearchSettings(search);
@@ -100,7 +149,8 @@ export class SkillSettings {
 
   replace(value) {
     const saved = this.preferences.set(value);
-    for (const [id, { enabled }] of Object.entries(saved)) {
+    for (const id of Object.keys(saved)) {
+      const enabled = this.enabled(id);
       if (enabled && !this.controllers.has(id)) this.controllers.set(id, new AbortController());
       if (!enabled && this.controllers.has(id)) {
         this.controllers.get(id).abort();
@@ -113,13 +163,12 @@ export class SkillSettings {
   operationSignal({ skillId, command, input }) {
     const operational =
       protectedCommands[skillId]?.includes(command) ||
-      (['capri.reasoning', 'capri.web-search'].includes(skillId) &&
-        command === 'setMode' &&
-        input === true) ||
+      (TURN_MODE_SKILLS.includes(skillId) && command === 'setMode' && input === true) ||
       (skillId === 'capri.coding' && command === 'mode' && input === true) ||
       (skillId === 'capri.voice-output' && command === 'setEnabled' && input === true) ||
       (skillId === 'capri.computer' && command === 'requestAccess' && input === true) ||
-      (skillId === 'capri.owner-memory' && command === 'save') ||
+      (skillId === 'capri.computer' && command === 'realtime' &&
+        !['status', 'stop', 'cancel'].includes(input?.op)) ||
       (skillId === 'capri.timers' &&
         command === 'execute' &&
         !['cancel', 'list', 'stop'].includes(input?.action));

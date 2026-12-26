@@ -295,10 +295,16 @@ test('stereo channel selection preserves anti-phase music, and resampling emits 
   const selected = dominantAudioChannel([left, right]);
   assert.equal(selected, left);
   assert.equal(dominantAudioChannel([new Float32Array(48000), right]), right);
-  const frames = [],
-    framer = new PCMFramer(48000, 16000, MUSIC_PACKET_SAMPLES, (value) => frames.push(value));
-  for (let i = 0; i < selected.length; i += 128) framer.accept(selected.subarray(i, i + 128));
+  const frames = [], endFrames = [];
+  let quantumStart = 0;
+  const framer = new PCMFramer(48000, 16000, MUSIC_PACKET_SAMPLES, (value, offset) => {
+    frames.push(value);
+    endFrames.push(quantumStart + offset);
+  });
+  for (; quantumStart < selected.length; quantumStart += 128)
+    framer.accept(selected.subarray(quantumStart, quantumStart + 128));
   assert.equal(frames.length, 2);
+  assert.deepEqual(endFrames, [24000, 48000], 'Timestamps follow the packet end inside a quantum');
   assert(
     frames.every(
       ({ pcm, rms }) =>

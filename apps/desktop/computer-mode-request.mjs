@@ -2,15 +2,33 @@
 import { cyberpunkSteamLaunch } from './steam-game-launch.mjs';
 import { edgerunnersTeaserRequest } from './edgerunners-teaser.mjs';
 import { callTaskRequest } from './call-computer-task.mjs';
-import { youtubeHomeDestination } from './browser-search-state.mjs';
+import {
+  explicitBrowserDestination,
+  ownerYouTubeRequest,
+  youtubeHomeDestination,
+  youtubeMusicHomeDestination,
+} from './browser-search-state.mjs';
 import { steamGameCommand } from './steam-task-state.mjs';
+import {
+  action,
+  chainSeparator,
+  computerTaskCommand,
+  enable,
+  englishMode,
+  mode,
+  ownerExecutableLaunch,
+  personalComputer,
+  personalComputerCommand,
+  prefix,
+  recoveredMode,
+  requestText,
+  trailing,
+  using,
+} from './renderer/computer-command.mjs';
 
-// Fast paths for common requests. Ambiguous and other-language requests can use
-// the desktop intent classifier without starting an ordinary chat turn.
-const russianMode = String.raw`(?:режим\s+)?полн(?:ого|ое|ый|ом|ым)\s+(?:управлени[ея]|доступ[а]?)\s+(?:ко?\s+)?(?:(?:всему|моим|моему|моего|всего)\s+)*(?:компьютер(?:ом|у|а)?|пк)`;
-const englishMode = String.raw`(?:full\s+(?:computer|pc|desktop)\s+(?:control|access)|full\s+(?:control|access)\s+(?:of|to|over)\s+(?:(?:my|the|this|entire|whole)\s+)*(?:computer|pc|desktop)|computer\s+control)(?:\s+mode)?`;
-const mode = String.raw`(?:${russianMode}|${englishMode})`;
-const prefix = /^(?:(?:hi|hey|hello|привет)[,\s]+)?(?:capr[ie]|капри)[,.!\s:]+/iu;
+export { computerTaskCommand, ownerExecutableLaunch };
+
+// Recognize owner wording so the model can be offered the appropriate tools.
 const accessStatusQuestions = [
   new RegExp(
     String.raw`^(?:(?:do you (?:currently )?have|have you got) (?:${englishMode})|is (?:the )?${englishMode}(?: (?:enabled|active|on))?)[.?]*$`,
@@ -25,26 +43,10 @@ export function computerAccessStatusQuestion(text) {
   return accessStatusQuestions.some((pattern) => pattern.test(request));
 }
 
-const polite =
-  /^(?:(?:please|пожалуйста)[,\s]+|(?:can|could|would)\s+you\s+(?:please\s+)?|(?:можешь|можете)\s+(?:пожалуйста\s+)?)/iu;
-const enable = new RegExp(
-  String.raw`^(?:enable|activate|turn\s+on|switch\s+to|use|включи(?:ть)?|активируй|используй|задействуй|перейди\s+в)\s+(?:the\s+)?${mode}(?=$|[\s,.:;!?])`,
-  'iu',
-);
 const disable = new RegExp(
   String.raw`^(?:disable|deactivate|turn\s+off|revoke|отключи(?:ть)?|выключи(?:ть)?|отзови)\s+(?:the\s+)?${mode}(?=$|[\s,.:;!?])`,
   'iu',
 );
-const using = new RegExp(
-  String.raw`^(?:using|with|in|через|используя|в(?:\s+режиме)?)\s+${mode}(?=$|[\s,.:;!?])`,
-  'iu',
-);
-const trailing = new RegExp(
-  String.raw`\s+(?:using|with|через|используя|в(?:\s+режиме)?)\s+${mode}[.!?\s]*$`,
-  'iu',
-);
-const action =
-  /^(?:open|launch|start|find|search|type|write|click|move|create|copy|delete|play|calculate|открой|запусти|найди|поищи|введи|напиши|нажми|перемести|создай|скопируй|удали|включи|посчитай)(?=\s)/iu;
 const mention = new RegExp(String.raw`(?:^|\s)${mode}(?=$|[\s,.:;!?])`, 'iu');
 const spanishMode = String.raw`(?:control|acceso) (?:total|completo) (?:del?|al?|sobre) (?:(?:el|la|mi|tu) )?(?:ordenador|computadora?|equipo|pc)`;
 const settingId = String.raw`(?:fullComputerAccess?|"fullComputerAccess?"|“fullComputerAccess?”|«fullComputerAccess?»)`;
@@ -56,17 +58,6 @@ const accessTask =
   /(?:^|[\s,])(?:use|using|with)\s+(?:uh\s+)?(?:(?:my|your|the)\s+)?computer\s+access(?=\s|[.!?,]|$)/iu;
 const taskCommand =
   /^(?:open|launch|start|search|find|google|use|открой|открыть|запусти|запустить|найди|найти|поищи|используй)(?=\s)/iu;
-const requestText = (text) =>
-  String(text)
-    .normalize('NFKC')
-    .trim()
-    .replace(prefix, '')
-    .replace(/^(?:hi|hey|hello|привет|здравствуй)[,!.]\s+/iu, '')
-    .replace(/^(?:короче|так вот|so|okay)[,:]\s+/iu, '')
-    .replace(polite, '')
-    .replace(/^(?:i\s+(?:want|need|would\s+like)\s+you\s+to\s+|я\s+(?:хочу|прошу)\s+)/iu, '')
-    .replace(/^(?:uh|um|please|пожалуйста)\s+/iu, '');
-
 const openReference =
   /^(?:(?:and\s+)?then\s+)?(?:open|launch|start)\s+(?:it|that)[.!?\s]*$|^(?:тогда\s+)?(?:открой|запусти)\s+(?:его|её|ее|это)[.!?\s]*$/iu;
 const computerAppReference = (text) => openReference.test(requestText(text));
@@ -75,48 +66,85 @@ export const rejectsDesktopAction = (text) =>
     requestText(text),
   );
 
-const recoveredMode =
-  /^(?:useful\s+(?:computer|pc|desktop)\s+(?:access|control)|use\s+my\s+(?:computer|pc|desktop)\s+via\s+full\s+access|используй\s+(?:(?:мой|этот)\s+)?(?:компьютер|пк)(?=\s*[,.:;]|\s+и\s))(?=\s|[,.:;!?]|$)/iu;
-const personalComputer =
-  /^(?:use\s+(?:my|the|this)\s+(?:computer|pc|desktop)(?:\s+to\s+|\s*[,;:]\s*)|(?:используй|использовать)\s+(?:мой|этот)\s+(?:компьютер|пк)\s*,?\s*чтобы\s+)/iu;
-const personalComputerCommand = (request) => {
-  const match = personalComputer.exec(request);
-  if (!match) return null;
-  const task = request.slice(match[0].length);
-  return action.test(task) || /^(?:открыть|запустить|найти|ввести|нажать)\s+\S/iu.test(task)
-    ? task
-    : null;
-};
+export function youtubeBrowseRequest(text) {
+  const command = computerTaskCommand(text).replace(personalComputer, '');
+  const value = command.replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/gu, '');
+  if (
+    /\b(?:without\s+(?:a\s+|the\s+)?browser|(?:do not|don['’]t|never)\s+(?:use|open)\s+(?:a\s+|the\s+)?browser)\b|не\s+(?:используй|открывай)\s+браузер/iu.test(
+      value,
+    )
+  )
+    return false;
+  if (ownerYouTubeRequest(command)?.recommendation) return true;
+  const findVideo = /^(?:finde?|search|pick|choose|recommend|suggest|найди|поищи|подбери|выбери|посоветуй|порекомендуй)\s/iu;
+  const [opening, followUp] = value.split(
+    /\s*[,;:]\s*(?:(?:and|then|и|затем|потом)\s+)?|\s+(?:and(?:\s+then)?|then|и|затем|потом)\s+/iu,
+    2,
+  );
+  if (followUp && youtubeHomeDestination(opening) && findVideo.test(followUp)) return true;
+  const withVideos =
+    /^(.*?)\s*,?\s+(?:with|с)\s+(?:[\p{L}\p{N}'’\-]+\s+){0,6}(?:[vw]ideos?\b|видео(?!\p{L})|ролик\p{L}*(?!\p{L}))/iu.exec(
+      value,
+    );
+  if (withVideos && youtubeHomeDestination(withVideos[1])) return true;
+  return (
+    findVideo.test(value) &&
+    !/(?:\b(?:youtube|yt)\s+music\b|ютуб[-\s]+музык)/iu.test(value) &&
+    (/(?:\b(?:on|in)\s+(?:the\s+)?youtube\b|(?:^|\s)(?:на|в)\s+(?:youtube(?!\p{L})|ютуб\p{L}*))/iu.test(
+      value,
+    ) ||
+      (/\b[vw]ideos?\b/iu.test(value) && /\b(?:on|in)\s+yt\b/iu.test(value)))
+  );
+}
+
+/** A direct request to browse on the PC can refer to the immediately preceding YouTube request. */
+export function youtubeBrowseFollowUp(text, previous) {
+  const task = personalComputerCommand(requestText(text));
+  return Boolean(
+    previous &&
+      youtubeBrowseRequest(previous) &&
+      /^(?:find|search for|choose|pick)\s+(?:something|anything)(?:\s+(?:interesting|for me|on your own|you (?:like|recommend)).*)?[.!?]*$/iu.test(
+        task ?? '',
+      ),
+  );
+}
 const launchPrefix =
   /^(?:open|launch|start|открой|открыть|запусти|запустить|abre|abrir|inicia|iniciar|lanza|lanzar|ouvre|ouvrez|ouvrir|lance|lancez|lancer|démarre|démarrez|démarrer)\s+/iu;
-const chainSeparator =
-  /(?:[,.;:!?]\s*(?:(?:then|потом|затем|puis|ensuite)\s+)?|\s+(?:and\s+(?:then\s+)?|then\s+|потом\s+|затем\s+|и\s+|et\s+(?:(?:puis|ensuite)\s+)?|puis\s+|ensuite\s+))(?=(?:go\s+to|switch\s+to|click|open|launch|search|find|google|type|write|press|show|play|do|close|quit|перейди|переключись|открой|нажми|найди|напиши|введи|запусти|закрой|va|ouvre|ouvrez|lance|lancez|clique|cliquez|cherche|recherche|tape|écris|ferme|quitte)(?:\s|$))/iu;
+export function browserNavigationAfterLaunch(command) {
+  const continuation = chainSeparator.exec(command);
+  return Boolean(
+    continuation &&
+      /^(?:(?:uh+|um+|erm+|э+|эм)[,\s]+){0,4}(?:google|search|find|go\s+to|перейди|найди|va\s+sur|cherche|recherche)\s/iu.test(
+        command.slice(continuation.index + continuation[0].length),
+      ),
+  );
+}
 const section = String.raw`(?:library|settings|preferences|downloads|history|inbox|biblioth[eè]que|param[eè]tres|pr[eé]f[eé]rences|t[eé]l[eé]chargements|historique|библиотек[ау]|настройки|загрузки|истори[яю]|входящие)`;
 const sectionFirst = new RegExp(
-  String.raw`^(?:(?:the|my|la|les|ma|mes|мою)\s+)?(${section})\s+(?:(?:in|of|dans|de|в)\s+)?(.+)$`,
+  String.raw`^(?:(?:the|my|la|les|ma|mes|мою)\s+)?(${section})(?:\s+(?:(?:in|of|dans|de|в)\s+)?(.+))?$`,
   'iu',
 );
 const sectionLast = new RegExp(String.raw`^(.+?)\s+(${section})$`, 'iu');
 const appName = /^[\p{L}\p{N}][\p{L}\p{N} ._+&'’\-]{0,79}$/u;
-const clientName = (name) =>
-  name.replace(
+function clientName(value) {
+  const name = value.replace(
     /^(?:l['’](?:application|appli)|le client|the (?:app|application|client)|приложение|клиент)\s+/iu,
     '',
   );
+  return /^стим(?:а|е)?$/iu.test(name) ? 'Steam' : name;
+}
 
-export function computerTaskCommand(text) {
-  const request = requestText(text).replace(
-    /^(?:(?:por\s+favor|s['’]il (?:te|vous) plaît)[,\s]+|(?:puedes|podrías|peux-tu|pourrais-tu|pouvez-vous)\s+)/iu,
-    '',
-  );
-  const access = enable.exec(request) ?? using.exec(request);
-  const command = access
-    ? request.slice(access[0].length)
-    : (personalComputerCommand(request) ?? request.replace(recoveredMode, ''));
-  return command
-    .replace(/^[,.:;\s]+/u, '')
-    .replace(/^(?:and|to|и)\s+/iu, '')
-    .replace(trailing, '');
+// A section may stand on its own. A suffix inferred from a longer title
+// is only a candidate until it resolves to an application in the catalog.
+export function sectionDestination(value) {
+  if (!value) return null;
+  const first = sectionFirst.exec(value);
+  const last = first ? null : sectionLast.exec(value);
+  if (!first && !last) return null;
+  const subject = first?.[2] ?? last?.[1];
+  const name = subject && clientName(subject);
+  if (name && !appName.test(name)) return null;
+  return { section: first?.[1] ?? last[2], name, suffix: Boolean(last) };
 }
 
 /** Keep desktop tools available for indirect owner requests, even after a classifier miss. */
@@ -135,26 +163,64 @@ export function computerModelCandidate(text) {
   );
 }
 
+// Application lookup needs only the leading destination. The next clause
+// belongs to the model even when its verb is unknown to the shortcut parser.
+// Preserve quoted names, dotted product names, and a possible literal title.
+function applicationClause(text) {
+  const quoted = /^(?:"[^"]+"|«[^»]+»|“[^”]+”)/u.exec(text)?.[0].length ?? 0;
+  const rest = text.slice(quoted);
+  const known = rest.search(chainSeparator);
+  const boundary = rest.search(/(?:[,;!?，；。！？]\s*|[.:]\s+|\s+(?:and|then|и|потом|затем|et|puis|ensuite)\s+)(?=\S)/iu);
+  const end = boundary < 0 ? known : known < 0 ? boundary : Math.min(boundary, known);
+  if (end < 0) return { name: text, single: true };
+  const fullName = text.replace(/[.!?]+$/u, '').trim();
+  return {
+    name: text.slice(0, quoted + end),
+    single: false,
+    ...(end !== known && appName.test(fullName) && { literalName: fullName }),
+  };
+}
+
+// Navigation may refer to a section in the current app. Only the leading
+// destination is a lookup hint, never a name from a later message or label.
+export function chainedAppDestination(text) {
+  const command = computerTaskCommand(text);
+  const leading = applicationClause(command);
+  if (leading.single) return null;
+  const clause = leading.name.trim();
+  const match = /^(?:switch to|go (?:back )?to|перейди в|переключись (?:в|на)|вернись в|passe à|va dans|wechsel zu|cambia a)\s+(.+)$/iu.exec(clause);
+  if (!match || sectionDestination(match[1])) return null;
+  const name = clientName(match[1]);
+  return appName.test(name) ? name : null;
+}
+
 export function ownerAppLaunch(text) {
   const command = computerTaskCommand(text);
   if (steamGameCommand(command)) return { name: 'Steam', single: false };
+  if (
+    youtubeHomeDestination(command) ||
+    youtubeMusicHomeDestination(command) ||
+    youtubeBrowseRequest(command)
+  )
+    return null;
   if (!launchPrefix.test(command) || computerAppReference(command)) return null;
   const remainder = command.replace(launchPrefix, '');
-  const separator = remainder.search(chainSeparator);
-  let name = (separator < 0 ? remainder : remainder.slice(0, separator))
+  const leading = applicationClause(remainder);
+  let name = leading.name
     .replace(/[.!?]+$/u, '')
-    .replace(/(?:\s+please|,?\s+(?:пожалуйста|s['’]il (?:te|vous) plaît))$/iu, '')
+    .replace(/^мне\s+/iu, '')
+    .replace(/(?:\s+(?:please|for me)|,?\s+(?:пожалуйста|s['’]il (?:te|vous) plaît))$/iu, '')
     .trim()
     .replace(
       /^(?:"([^"]+)"|«([^»]+)»|“([^”]+)”)$/u,
       (_, straight, french, curly) => straight ?? french ?? curly,
     );
-  const before = sectionFirst.exec(name),
-    after = before ? null : sectionLast.exec(name);
-  const destination = before?.[1] ?? after?.[2];
+  const part = sectionDestination(name);
+  // Keep exact single-name applications eligible (e.g. system settings).
+  if (part && !part.name && part.section !== name) return null;
+  const destination = part?.name && part.section;
   const literalName = name;
-  name = clientName(before?.[2] ?? after?.[1] ?? name);
-  if (/^стим(?:а|е)?$/iu.test(name)) name = 'Steam';
+  name = part?.name ?? clientName(name);
   if (!appName.test(name)) return null;
   if (destination)
     return {
@@ -162,12 +228,17 @@ export function ownerAppLaunch(text) {
       single: false,
       section: destination,
       literalName,
-      ...(separator < 0 && { sectionOnly: true }),
+      ...(leading.single && { sectionOnly: true }),
     };
+  // An owner can name both the app and the surface to create. Keep creation
+  // in the original goal and use only the app name for identity verification.
+  const newSurface = /^(?:(?:a|an|the)\s+)?(?:new|fresh|blank|empty)\s+(.+?)\s+(?:document|window|tab)$/iu.exec(name);
+  if (newSurface && appName.test(newSurface[1]))
+    return { name: newSurface[1], single: false, literalName: name };
   const appWithoutType = name.replace(/\s+(?:app(?:lication)?|window)$/iu, '');
   if (appWithoutType !== name && appName.test(appWithoutType))
-    return { name: appWithoutType, single: separator < 0, literalName: name };
-  return { name, single: separator < 0 };
+    return { name: appWithoutType, single: leading.single, literalName: name };
+  return { ...leading, name };
 }
 
 /** Resolve an app substitution only after an explicit, single-app launch. */
@@ -234,6 +305,49 @@ export function spotifyPlaybackCandidate(text) {
   return /^(?:play|put\s+on|turn\s+on|resume|pause|skip|next|previous|включи|поставь|воспроизведи|продолжи|приостанови|останови)(?=\s|[.!?]|$)/iu.test(
     requestText(scoped),
   );
+}
+
+const spotifyPlaybackControls = [
+  [
+    'pause',
+    /^(?:pause|stop|приостанови|останови)(?:\s+(?:the\s+)?(?:music|playback|музыку|воспроизведение))?$/iu,
+  ],
+  [
+    'resume',
+    /^(?:play|resume|continue|включи|поставь|продолжи|возобнови)(?:\s+(?:(?:some|any|the|good|nice|great|любую|хорошую|какую-нибудь)\s+)*(?:music|playback|музыку|воспроизведение|something|что-нибудь))?$/iu,
+  ],
+  [
+    'next',
+    /^(?:(?:play\s+(?:the\s+)?|skip\s+to\s+(?:the\s+)?)?next(?:\s+(?:song|track))?|skip(?:\s+(?:the\s+|this\s+)?(?:song|track))?|следующ(?:ий трек|ую песню)|переключи трек)$/iu,
+  ],
+  [
+    'previous',
+    /^(?:(?:play\s+(?:the\s+)?|go\s+to\s+(?:the\s+)?)?previous(?:\s+(?:song|track))?|предыдущ(?:ий трек|ую песню))$/iu,
+  ],
+];
+
+export function explicitSpotifyControl(text) {
+  const scoped = musicRequestScope(text);
+  if (scoped === null) return null;
+  const request = requestText(scoped)
+    .replace(/[.!?\s]+$/u, '')
+    .replace(/[, \t]+(?:please|пожалуйста)$/iu, '');
+  if (/^(?:pausiere\s+spotify|spotify\s+pausieren)$/iu.test(request)) return { action: 'pause' };
+  if (
+    /^(?:what(?:['’]s| is)\s+(?:(?:now|currently)\s+)?playing|(?:what|which)\s+(?:song|track)\s+is\s+(?:(?:now|currently)\s+)?playing)\s+(?:on|in)\s+spotify$/iu.test(
+      request,
+    ) ||
+    /^(?:что|какая песня|какой трек)\s+(?:сейчас\s+)?(?:играет|воспроизводится)\s+в\s+(?:spotify|спотифа[йе])$/iu.test(
+      request,
+    ) ||
+    /^(?:welcher (?:titel|song|track)|welches lied|was)\s+(?:läuft|spielt)\s+(?:gerade\s+)?(?:auf|in)\s+spotify$/iu.test(
+      request,
+    )
+  )
+    return { action: 'status' };
+  const subject = /^(.*?)\s+(?:(?:in|on|в|на)\s+)?(?:spotify|спотифа[йе])$/iu.exec(request)?.[1];
+  const match = subject && spotifyPlaybackControls.find(([, pattern]) => pattern.test(subject));
+  return match ? { action: match[0] } : null;
 }
 
 /** Only an explicit, single owner request can bypass generated tool syntax. */
@@ -462,11 +576,16 @@ export function computerModeRequest(text, { fullComputerAccess = false } = {}) {
   }
   if (action.test(value) && trailing.test(value)) return { enabled: true, run: true };
   if (fullComputerAccess && windowsMediaPlayerTask(value)) return { enabled: true, run: true };
+  if (fullComputerAccess && youtubeMusicHomeDestination(computerTaskCommand(value)))
+    return { enabled: true, run: true };
   // "Open Spotify and turn on music" can look like one application name to
   // the permissive app launcher. Keep playback on its dedicated permission.
   if (dedicatedMusicRequest(value)) return null;
   if (fullComputerAccess) {
+    if (ownerExecutableLaunch(text)) return { enabled: true, run: true };
+    if (explicitBrowserDestination(computerTaskCommand(value))) return { enabled: true, run: true };
     if (youtubeHomeDestination(computerTaskCommand(value))) return { enabled: true, run: true };
+    if (youtubeBrowseRequest(computerTaskCommand(value))) return { enabled: true, run: true };
     if (authorizedDiscordCommand(text)) return { enabled: true, run: true };
     if (exactClickLabel(text)) return { enabled: true, run: true };
     if (cyberpunkSteamLaunch(value) || edgerunnersTeaserRequest(value))

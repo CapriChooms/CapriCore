@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -267,7 +267,7 @@ try {
     'Using ChatGPT plan',
   );
   await settings.locator('#api-vision').check();
-  assert.equal(await settings.locator('#api-save').isEnabled(), true);
+  assert.equal(await settings.locator('#settings-apply').isVisible(), true);
   report.checks.push(
     'Saved plan models and vision remain editable without accepting or exposing an API key.',
   );

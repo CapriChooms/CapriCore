@@ -5,10 +5,19 @@ import { nodePath } from './executables.mjs';
 import { settings } from '../config/settings.mjs';
 import { runtime, headers } from '../context.mjs';
 
+export function takeKeenableKey(env = process.env) {
+  const key = env.KEENABLE_API_KEY;
+  for (const name of Object.keys(env))
+    if (name.toUpperCase() === 'KEENABLE_API_KEY') delete env[name];
+  return key;
+}
+
 export function environment(rt = runtime()) {
   const directories = [nodePath].filter(Boolean).map((file) => path.dirname(file));
+  const inherited = { ...process.env };
+  takeKeenableKey(inherited);
   return {
-    ...process.env,
+    ...inherited,
     PATH: [...directories, process.env.PATH ?? process.env.Path ?? ''].join(path.delimiter),
     CAPRI_NODE_PATH: nodePath ?? '',
     OPENCLAW_STATE_DIR: rt.stateDir,

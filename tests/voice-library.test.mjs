@@ -10,6 +10,7 @@ import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 import catalog from '../config/tts-catalog.json' with { type: 'json' };
 import {
   RUSSIAN_QWEN_ID,
+  selectedJohnnyVoiceModel,
   selectedVoiceModel,
   VoiceCatalogService,
   voiceDataPath,
@@ -19,11 +20,18 @@ import {
   voiceRuntimeKind,
 } from '../apps/desktop/voice-catalog-service.mjs';
 import { VoiceTrainingService } from '../apps/desktop/voice-training-service.mjs';
+import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
 import { speechModelsInstalled } from '../apps/desktop/language-models.mjs';
+import { LINUX_SYSTEM_VOICE, linuxSystemVoiceExecutable } from '../apps/desktop/linux-system-voice.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import {
   readVoiceSettings,
   readTrainingSettings,
 } from '../packages/runtime/src/voice-settings.mjs';
+
+const windowsVoiceCatalog = (options) => new VoiceCatalogService({ platform: 'win32', ...options });
+const windowsSpeechModelsInstalled = (root, language) =>
+  speechModelsInstalled(root, language, 'capri', 'win32');
 
 function fixture(t) {
   const parent = path.resolve('.runtime/voice-library-tests');
@@ -58,6 +66,8 @@ function fixture(t) {
   });
   write('data/voices/capri/en/exports/original/voice-profile.json', { id: 'original' });
   write('.runtime/voice-training-venv/Scripts/python.exe', 'fixture');
+  if (process.platform !== 'win32')
+    write(path.relative(root, runtimePython(root, 'voice-training-venv')), 'fixture');
   write('data/speech/turbo/model-receipt.json', {});
   write('data/speech/multilingual/weights.safetensors', 'abc');
   write('data/voices/capri/en/metadata.csv', 'fixture,'.repeat(30));
@@ -86,11 +96,11 @@ function result(write, jobId) {
 test('voice library persists independent supported languages and stops speech before switching', async (t) => {
   const { root } = fixture(t);
   let stopped = 0;
-  const library = new VoiceCatalogService({ root, beforeChange: async () => stopped++ });
+  const library = windowsVoiceCatalog({ root, beforeChange: async () => stopped++ });
   assert.equal(library.snapshot().models.length, catalog.models.length);
   await library.select({ language: 'en', modelId: 'chatterbox-multilingual-v3' });
   await library.select({ language: 'ru', modelId: 'chatterbox-multilingual-v3' });
-  const restored = new VoiceCatalogService({ root }).snapshot();
+  const restored = windowsVoiceCatalog({ root }).snapshot();
   assert.equal(restored.selections.en, 'chatterbox-multilingual-v3');
   assert.equal(restored.selections.ru, 'chatterbox-multilingual-v3');
   assert.equal(stopped, 2);
@@ -103,13 +113,19 @@ test('voice library persists independent supported languages and stops speech be
 
 test('Brazilian Portuguese uses its own Chatterbox weights and keeps the shared Portuguese voice separate', (t) => {
   const { root, write } = fixture(t);
-  const brazilian = selectedVoiceModel(root, 'pt-BR');
-  const portuguese = selectedVoiceModel(root, 'pt');
+  const brazilian = selectedVoiceModel(root, 'pt-BR', root, 'win32');
+  const portuguese = selectedVoiceModel(root, 'pt', root, 'win32');
   assert.equal(brazilian.id, 'chatterbox-multilingual-pt-br');
   assert.equal(portuguese.id, 'chatterbox-multilingual-v3');
+  for (const language of ['pt', 'pt-BR'])
+    assert.equal(selectedVoiceModel(root, language, root, 'linux').id, LINUX_SYSTEM_VOICE.id);
+  write('data/speech/voice-selections.json', {
+    schemaVersion: 1,
+    languages: { pt: portuguese.id, 'pt-BR': brazilian.id },
+  });
   assert.equal(voiceBackendChanged(root, 'pt', 'pt-BR'), true);
-  assert.equal(speechModelsInstalled(root, 'pt'), true);
-  assert.equal(speechModelsInstalled(root, 'pt-BR'), false);
+  assert.equal(windowsSpeechModelsInstalled(root, 'pt'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'pt-BR'), false);
 
   const config = path.join(root, 'config/multilingual-runtime.json');
   const specs = JSON.parse(readFileSync(config, 'utf8'));
@@ -119,10 +135,10 @@ test('Brazilian Portuguese uses its own Chatterbox weights and keeps the shared 
   };
   write('config/multilingual-runtime.json', specs);
   write('data/speech/multilingual-pt-br/weights.safetensors', 'xyz');
-  assert.equal(speechModelsInstalled(root, 'pt-BR'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'pt-BR'), true);
 });
 
-test('Qwen installs in its own runtime and selected CPU voices do not require the CUDA environment', async (t) => {
+test('French Qwen installs on RX 7600 XT without a CUDA or ROCm runtime', async (t) => {
   const { root, write } = fixture(t);
   write('config/qwen-tts-upstream.json', {
     directory: 'data/speech/qwen',
@@ -130,9 +146,14 @@ test('Qwen installs in its own runtime and selected CPU voices do not require th
   });
   let prepared = false,
     stopped = false;
-  const library = new VoiceCatalogService({
+  const library = windowsVoiceCatalog({
     root,
     free: () => 20 * 1024 ** 3,
+    hardware: async () => ({
+      platform: 'win32',
+      osRelease: '10.0.26300',
+      gpus: [{ name: 'AMD Radeon RX 7600 XT', vendor: 'amd' }],
+    }),
     ownerStamp: () => '123',
     beforeChange: async () => {
       stopped = true;
@@ -146,38 +167,43 @@ test('Qwen installs in its own runtime and selected CPU voices do not require th
       assert.equal(executable, 'powershell.exe');
       assert.ok(args.includes('qwen'));
       assert.ok(args.includes('-OwnerStamp'));
+      const encoded = args[args.indexOf('-ArgumentsBase64') + 1];
+      assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64')), []);
       assert.equal(options.env.HF_TOKEN, undefined);
       write('.runtime/qwen-tts-venv/Scripts/python.exe', 'fixture');
       write('data/speech/qwen/model.safetensors', 'abc');
       options.output('{"stage":"models","progress":50}');
     },
   });
+  const compatibility = await library.refresh();
+  assert.equal(compatibility.qwenRocmSupported, false);
+  assert.equal(compatibility.chatterboxInstallBlock.code, 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED');
   assert.equal(
-    library.install({ modelId: 'qwen3-tts-0.6b-base', language: 'ru' }).phase,
+    library.install({ modelId: 'qwen3-tts-0.6b-base', language: 'fr' }).phase,
     'installing',
   );
   await library.task;
   assert.equal(library.snapshot().phase, 'ready');
   assert.equal(library.busy(), false);
-  await library.select({ modelId: 'qwen3-tts-0.6b-base', language: 'ru' });
-  assert.equal(voiceBackendChanged(root, 'ru', 'en'), true);
-  assert.equal(voiceBackendChanged(root, 'en', 'ru'), true);
-  assert.equal(voiceBackendChanged(root, 'ru', 'off'), false);
+  await library.select({ modelId: 'qwen3-tts-0.6b-base', language: 'fr' });
+  assert.equal(voiceBackendChanged(root, 'fr', 'en'), true);
+  assert.equal(voiceBackendChanged(root, 'en', 'fr'), true);
+  assert.equal(voiceBackendChanged(root, 'fr', 'off'), false);
   await library.select({ modelId: 'qwen3-tts-0.6b-base', language: 'en' });
-  assert.equal(voiceBackendChanged(root, 'ru', 'en'), false);
+  assert.equal(voiceBackendChanged(root, 'fr', 'en'), false);
   rmSync(path.join(root, '.runtime/voice-training-venv'), { recursive: true });
-  assert.equal(speechModelsInstalled(root, 'ru'), true);
-  assert.equal(speechModelsInstalled(root, 'en'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'fr'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'en'), true);
 });
 
 test('voice installation checks free space and cancellation releases the shared installer lock', async (t) => {
   const { root } = fixture(t);
-  const insufficient = new VoiceCatalogService({ root, free: () => 1 });
+  const insufficient = windowsVoiceCatalog({ root, free: () => 1 });
   assert.throws(
     () => insufficient.install({ modelId: 'qwen3-tts-0.6b-base', language: 'en' }),
     /space/i,
   );
-  const library = new VoiceCatalogService({
+  const library = windowsVoiceCatalog({
     root,
     free: () => 20 * 1024 ** 3,
     ownerStamp: () => '123',
@@ -209,7 +235,7 @@ test('Russian LoRA requires its reference and accent files and keeps an independ
   write('config/qwen-ru-voice.json', spec);
   write('config/qwen-tts-upstream.json', group('qwen'));
   write('data/speech/qwen/fixture', 'abc');
-  const library = new VoiceCatalogService({
+  const library = windowsVoiceCatalog({
     root,
     free: () => 20 * 1024 ** 3,
     ownerStamp: () => '123',
@@ -252,9 +278,9 @@ test('Russian LoRA requires its reference and accent files and keeps an independ
   assert.equal(model().installed, true);
   await library.select({ modelId: 'qwen3-tts-0.6b-base', language: 'en' });
   await library.select({ modelId: RUSSIAN_QWEN_ID, language: 'ru' });
-  assert.equal(new VoiceCatalogService({ root }).snapshot().selections.ru, RUSSIAN_QWEN_ID);
+  assert.equal(windowsVoiceCatalog({ root }).snapshot().selections.ru, RUSSIAN_QWEN_ID);
   assert.equal(voiceBackendChanged(root, 'ru', 'en'), true);
-  assert.equal(speechModelsInstalled(root, 'ru'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'ru'), true);
   stages.length = 0;
   library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru', cuda: true });
   await library.task;
@@ -268,8 +294,8 @@ test('Russian LoRA requires its reference and accent files and keeps an independ
   ]);
   write('data/speech/accent/fixture', 'incomplete');
   assert.equal(model().installed, false);
-  assert.equal(speechModelsInstalled(root, 'ru'), false);
-  assert.equal(speechModelsInstalled(root, 'en'), true);
+  assert.equal(windowsSpeechModelsInstalled(root, 'ru'), false);
+  assert.equal(windowsSpeechModelsInstalled(root, 'en'), true);
 });
 
 test('Qwen ROCm installs as a shared runtime without replacing CPU or CUDA', async (t) => {
@@ -305,30 +331,72 @@ test('Qwen ROCm installs as a shared runtime without replacing CPU or CUDA', asy
     },
   };
   const selection = { modelId: model.id, language: 'en', rocm: true };
-  const unsupported = new VoiceCatalogService(options);
+  const unsupported = windowsVoiceCatalog(options);
   unsupported.install(selection);
   await unsupported.task;
   assert.match(unsupported.snapshot().error, /supported Radeon/);
   assert.equal(installs, 0);
-  gpu = 'AMD Radeon RX 9060 XT';
-  const library = new VoiceCatalogService(options);
+  gpu = 'AMD Radeon RX 9070 GRE';
+  const library = windowsVoiceCatalog(options);
   assert.equal((await library.refresh()).qwenRocmSupported, true);
   library.install(selection);
   await library.task;
   assert.equal(installs, 1);
   assert.equal(library.snapshot().qwenRocmReady, true);
   assert.deepEqual(
-    voiceRuntimes(root, model).map(({ backend }) => backend),
-    ['rocm', 'cpu'],
+    voiceRuntimes(root, model, 'win32').map(({ backend }) => backend),
+    ['rocm', 'cuda', 'cpu'],
   );
-  assert.equal(voiceRuntime(root, model).backend, 'rocm');
-  assert.equal(voiceRuntime(root, model, 'cpu').backend, 'cpu');
+  assert.equal(voiceRuntime(root, model, 'auto', 'win32').backend, 'rocm');
+  assert.equal(voiceRuntime(root, model, 'cpu', 'win32').backend, 'cpu');
   const russian = catalog.models.find(({ id }) => id === RUSSIAN_QWEN_ID);
-  assert.equal(voiceRuntime(root, russian).backend, 'cuda');
+  assert.equal(voiceRuntime(root, russian, 'auto', 'win32').backend, 'cuda');
   assert.equal(
-    voiceRuntime(root, russian, 'rocm:1:0000000000000000').env.ROCM_SDK_TARGET_FAMILY,
+    voiceRuntime(root, russian, 'rocm:1:0000000000000000', 'win32').env.ROCM_SDK_TARGET_FAMILY,
     'custom',
   );
+  for (const platform of ['darwin', 'linux']) {
+    assert.deepEqual(voiceRuntimes(root, russian, platform), [
+      { backend: 'cpu', python: path.join(root, '.runtime/qwen-tts-venv/bin/python'), env: {} },
+    ]);
+    assert.equal(
+      voiceRuntime(root, { backend: 'chatterbox-turbo' }, 'auto', platform).python,
+      path.join(root, '.runtime/voice-training-venv/bin/python'),
+    );
+    assert.equal(
+      speechModelsInstalled(root, 'ru', 'capri', platform),
+      Boolean(linuxSystemVoiceExecutable(platform)),
+    );
+  }
+});
+
+test('NVIDIA Qwen runtime can be installed before downloading the multilingual model', async (t) => {
+  const { root, write } = fixture(t);
+  const model = catalog.models.find(({ id }) => id === 'qwen3-tts-0.6b-base');
+  let finish;
+  const blocked = new Promise((resolve) => { finish = resolve; });
+  const library = windowsVoiceCatalog({
+    root,
+    free: () => 20 * 1024 ** 3,
+    ownerStamp: () => '123',
+    prepare: () => blocked,
+    run: async (_executable, args) => {
+      const encoded = args[args.indexOf('-ArgumentsBase64') + 1];
+      assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64')), ['-Cuda']);
+      write('.runtime/qwen-tts-cuda-venv/Scripts/python.exe', 'CUDA');
+      write('.runtime/qwen-tts-cuda-venv/cuda-ready.json', { schemaVersion: 1, backend: 'cu128' });
+    },
+  });
+  const ready = () => library.snapshot().models.find(({ id }) => id === model.id).installed;
+  assert.equal(ready(), false);
+  assert.equal(library.install({ modelId: model.id, language: 'ja', cuda: true }).phase, 'installing');
+  assert.equal(library.installingAcceleration(), true);
+  finish();
+  await library.task;
+  assert.equal(library.installingAcceleration(), false);
+  assert.equal(library.snapshot().phase, 'ready');
+  assert.equal(ready(), false);
+  assert.equal(voiceRuntime(root, model, 'auto', 'win32').backend, 'cuda');
 });
 
 test(
@@ -359,7 +427,7 @@ test(
       files: [{ file: 'model.safetensors', bytes: 3 }],
     });
     let verified = false;
-    const library = new VoiceCatalogService({
+    const library = windowsVoiceCatalog({
       root,
       free: () => 20 * 1024 ** 3,
       ownerStamp: () => '123',
@@ -387,7 +455,7 @@ test(
 test('Qwen failure diagnostics retain the stage and fixed reason without raw output or secrets', async (t) => {
   const { root } = fixture(t);
   const canary = 'PRIVATE-ERROR-TEXT-credential-983174';
-  const library = new VoiceCatalogService({
+  const library = windowsVoiceCatalog({
     root,
     free: () => 20 * 1024 ** 3,
     ownerStamp: () => '123',
@@ -520,7 +588,7 @@ test('dataset import changes only the validated dataset after success and expose
 
 test('voice switch failure preserves saved selection and missing weights remain unselectable', async (t) => {
   const { root, write } = fixture(t);
-  const library = new VoiceCatalogService({
+  const library = windowsVoiceCatalog({
     root,
     beforeChange: async () => {
       throw new Error('busy');
@@ -692,4 +760,63 @@ test('concurrent service instances cannot start a second training worker', async
   assert.throws(() => new VoiceTrainingService({ root }).start(), /already running/);
   finish();
   await service.task;
+});
+test('Johnny offers the standard multilingual voice alongside his separate personal voices', async (t) => {
+  const { root } = fixture(t);
+  const selectionRoot = characterProfile(root, path.join(root, 'data/desktop'), { characterId: 'johnny' }, 'agent:capri:test').state;
+  const ready = new Set();
+  const multilingual = 'chatterbox-multilingual-v3';
+  const library = windowsVoiceCatalog({
+    root, selectionRoot, characterId: 'johnny', capriProfile: false,
+    characterVoiceReady: (id, _language, model) => id === 'johnny' && ready.has(model),
+  });
+  assert.deepEqual(library.snapshot().models.map(({ id, installed }) => [id, installed]), [[multilingual, false]]);
+  assert.equal(selectedJohnnyVoiceModel(root, 'fr').id, multilingual);
+  assert.equal(selectedJohnnyVoiceModel(root, 'en').id, 'chatterbox-turbo');
+  assert.equal(selectedJohnnyVoiceModel(root, 'ru').id, RUSSIAN_QWEN_ID);
+  assert.equal(selectedJohnnyVoiceModel(root, 'arbitrary-unsupported'), null);
+  await assert.rejects(library.select({ language: 'en', modelId: 'chatterbox-turbo' }), /Install/);
+  await assert.rejects(library.select({ language: 'fr', modelId: multilingual }), /Install/);
+  ready.add('chatterbox-turbo');
+  const { models } = await library.refresh();
+  assert.equal(models.length, 2);
+  assert.equal(models[0].name, 'Johnny Silverhand · Chatterbox Turbo');
+  const selected = await library.select({ language: 'en', modelId: models[0].id });
+  assert.equal(selected.selections.en, models[0].id);
+  assert.equal(existsSync(path.join(root, 'data/speech/voice-selections.json')), false);
+  ready.add(RUSSIAN_QWEN_ID);
+  assert.equal(library.snapshot().models[1].name, 'Johnny Silverhand · Qwen3-TTS 1.7B');
+  ready.add(multilingual);
+  await library.select({ language: 'ru', modelId: multilingual });
+  assert.equal(selectedJohnnyVoiceModel(root, 'ru').voiceIdentity, 'standard');
+  library.setCharacter(true, root, 'capri');
+  assert.equal(library.snapshot().models.find(({ id }) => id === multilingual).voiceIdentity, 'capri-reference');
+  assert.equal(library.snapshot().selections.ru, undefined);
+});
+
+test('Johnny’s installed Russian voice can add the shared CUDA runtime without the Capri voice pack', async (t) => {
+  const { root, write } = fixture(t);
+  let installs = 0;
+  const library = windowsVoiceCatalog({
+    root,
+    characterId: 'johnny',
+    capriProfile: false,
+    characterVoiceReady: (_id, language) => language === 'ru',
+    free: () => 20 * 1024 ** 3,
+    ownerStamp: () => '123',
+    prepare: async () => {},
+    run: async (_executable, args) => {
+      installs++;
+      const encoded = args[args.indexOf('-ArgumentsBase64') + 1];
+      assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64')), ['-Russian', '-Cuda']);
+      write('.runtime/qwen-tts-cuda-venv/Scripts/python.exe', 'CUDA');
+      write('.runtime/qwen-tts-cuda-venv/cuda-ready.json', { schemaVersion: 1, backend: 'cu128' });
+    },
+  });
+  assert.throws(() => library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru' }), /character voice packs/);
+  library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru', cuda: true });
+  await library.task;
+  assert.equal(installs, 1);
+  assert.equal(library.snapshot().phase, 'ready');
+  assert.equal(library.snapshot().russianQwenCudaReady, true);
 });

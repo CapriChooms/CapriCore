@@ -17,7 +17,7 @@ import { profileRamRequirement } from '../../packages/runtime/src/hardware/memor
 import { pullModel } from '../../packages/runtime/src/providers/pull-model.mjs';
 import { ensureNativeLanguageModel } from '../../packages/runtime/src/providers/native-model.mjs';
 import { verifyImportedChat } from '../../packages/runtime/src/providers/model-residency.mjs';
-import { startLlama } from '../../packages/runtime/src/providers/services.mjs';
+import { ensureQwen4Runtime, startLlama } from '../../packages/runtime/src/providers/services.mjs';
 import { LlamaModelStore } from '../../packages/runtime/src/providers/llama-model-store.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { request } from '../../packages/runtime/src/http.mjs';
@@ -39,6 +39,7 @@ export class ModelService {
         ? { models: new LlamaModelStore(root).list() }
         : request(`${rt.ollamaUrl}/api/tags`),
     ensure = () => startLlama(rt),
+    ensureRuntime = ensureQwen4Runtime,
     pull = pullModel,
     native = ensureNativeLanguageModel,
     probeImported = verifyImportedChat,
@@ -58,6 +59,7 @@ export class ModelService {
       hardware,
       inventory,
       ensure,
+      ensureRuntime,
       pull,
       native,
       probeImported,
@@ -179,6 +181,7 @@ export class ModelService {
       this.device ??= await this.hardware();
       const profile = imported ?? selectModelChoice(id, this.device);
       signal.throwIfAborted();
+      await this.ensureRuntime(profile.model, { signal });
       await this.ensure();
       signal.throwIfAborted();
       const catalog = await this.catalog();

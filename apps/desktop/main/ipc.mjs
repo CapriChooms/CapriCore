@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from 'node:crypto';
-export const settingsVersion = (value) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const settingsVersion = (value, characterEpoch = 0) =>
+  createHash('sha256')
+    .update(JSON.stringify([characterEpoch, value]))
+    .digest('hex');
 /** IPC is admitted only from the current window's exact local main frame. */
 export function createIpcHandler(
   ipcMain,
@@ -12,6 +14,8 @@ export function createIpcHandler(
     settingsUrl,
     settingsChannels = [],
     revisionReaders = {},
+    epoch = () => 0,
+    changing = () => false,
   },
 ) {
   const writes = new Map();
@@ -37,15 +41,32 @@ export function createIpcHandler(
         event.senderFrame.url !== expectedUrl
       )
         throw new Error('Untrusted IPC sender');
+      if (
+        changing(channel, value, role) &&
+        ![
+          'capri:bootstrap',
+          'capri:characters',
+          'capri:avatar-ready',
+          'capri:avatar-frame-ready',
+          'capri:avatar-failed',
+        ].includes(channel)
+      )
+        return false;
       if (role === 'settings' && revisionReaders[channel]) {
+        const requestEpoch = epoch();
         const task = Promise.resolve(writes.get(channel))
           .catch(() => {})
           .then(async () => {
-            if (!value || value.expectedRevision !== settingsVersion(revisionReaders[channel]()))
+            if (changing() || epoch() !== requestEpoch)
+              throw new Error('The active character changed. Reopen these settings.');
+            if (
+              !value ||
+              value.expectedRevision !== settingsVersion(revisionReaders[channel](), requestEpoch)
+            )
               throw new Error('Settings changed elsewhere. Apply or discard your draft.');
             await callback(value.payload, { role });
             const settings = revisionReaders[channel]();
-            return { settings, revision: settingsVersion(settings) };
+            return { settings, revision: settingsVersion(settings, requestEpoch) };
           });
         writes.set(channel, task);
         task

@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { findExecutable, root } from '../host/paths.mjs';
+import { DESKTOP_PLATFORMS, desktopPlatformSupported } from '../host/desktop-platform.mjs';
+import { readSystemRam } from './memory.mjs';
 const run = promisify(execFile);
 const probeOptions = { windowsHide: true, timeout: 5000, maxBuffer: 65536, encoding: 'utf8' };
 const inventoryFile = path.join(root, 'packages/installer/windows/gpu-inventory.ps1');
@@ -208,7 +210,10 @@ export async function probeHardware({
   platform: hostPlatform = platform(),
   arch: hostArch = arch(),
   env = process.env,
+  systemRam = readSystemRam,
 } = {}) {
+  // macOS counts reclaimable file cache as used memory in os.freemem().
+  const macRam = hostPlatform === 'darwin' ? await systemRam() : null;
   const report = {
     platform: hostPlatform,
     arch: hostArch,
@@ -216,7 +221,7 @@ export async function probeHardware({
     cpu: cpus()[0]?.model ?? 'Unknown',
     cpuThreads: availableParallelism(),
     ramBytes: totalmem(),
-    availableRamBytes: freemem(),
+    availableRamBytes: macRam?.freeBytes ?? freemem(),
     gpus: [],
     warnings: [],
   };
@@ -304,7 +309,9 @@ export async function probeHardware({
   };
   const [nvidiaGpus, windowsGpus] = await Promise.all([queryNvidia(), queryWindows()]);
   report.gpus = mergeGpuInventory(windowsGpus, nvidiaGpus);
-  if (report.platform !== 'win32' || report.arch !== 'x64')
-    report.warnings.push('The desktop is currently qualified for Windows x64 only.');
+  // The merged inventory represents display/monitoring devices. Runtime setup
+  // needs the independent NVIDIA driver inventory when Windows reports aliases.
+  report.cudaDeviceNames = nvidiaGpus.map(({ name }) => name);
+  if (!desktopPlatformSupported(report.platform, report.arch)) report.warnings.push(DESKTOP_PLATFORMS);
   return report;
 }

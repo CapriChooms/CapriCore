@@ -5,12 +5,12 @@ import torch
 
 def initialization_threads(initialize):
     @wraps(initialize)
-    def load(self, config):
+    def load(self, config, *args, **kwargs):
         inference = config['cpuThreads']
         startup = config.get('startupCpuThreads', inference)
         torch.set_num_threads(startup)
         try:
-            return initialize(self, config)
+            return initialize(self, config, *args, **kwargs)
         finally:
             torch.set_num_threads(inference)
     return load

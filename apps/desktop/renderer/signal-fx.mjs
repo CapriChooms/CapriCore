@@ -1,9 +1,10 @@
 import { SIGNAL_STATES, signalRandom, interfaceFloat } from './presence-model.mjs';
-import { PanelFrames, panelPath } from './panel-frames.mjs';
+import { PanelFrames, dockScrollViewports, panelPath } from './panel-frames.mjs';
 import { CRTScreen } from './crt-screen.mjs';
 import { GlitchSchedule } from './glitch-settings.mjs';
 import { validateMotionSettings, floatLimits } from './motion-settings.mjs';
 import { interfaceThemeColors } from './interface-theme.mjs';
+import { cancelInterfaceFrame, requestInterfaceFrame } from './interface-animation.mjs';
 
 /** Small transparent Canvas layer. No videos, animation textures or network. */
 export class SignalFX {
@@ -17,7 +18,6 @@ export class SignalFX {
     onLayout,
     onMovement,
     onFrame,
-    windowMotion,
     text = (value) => value,
   }) {
     Object.assign(this, {
@@ -30,7 +30,6 @@ export class SignalFX {
       onLayout,
       onMovement,
       onFrame,
-      windowMotion,
       text,
     });
     this.ctx = canvas.getContext('2d', { alpha: true });
@@ -75,7 +74,7 @@ export class SignalFX {
   start() {
     if (!this.running && !document.hidden) {
       this.running = true;
-      this.raf = requestAnimationFrame(this.tick);
+      this.raf = requestInterfaceFrame(this.tick);
     }
   }
   invalidate() {
@@ -117,7 +116,8 @@ export class SignalFX {
   }
   stop() {
     this.running = false;
-    cancelAnimationFrame(this.raf);
+    cancelInterfaceFrame(this.raf);
+    this.lastFloatFrame = undefined;
   }
   destroy() {
     clearTimeout(this.previewTimer);
@@ -163,7 +163,7 @@ export class SignalFX {
   }
   tick(now) {
     if (!this.running) return;
-    this.raf = requestAnimationFrame(this.tick);
+    this.raf = requestInterfaceFrame(this.tick);
     const snapshot = this.model.snapshot();
     const detached = document.body.dataset.avatarDetach !== 'attached';
     const arriving = document.body.dataset.avatarArriving === 'true';
@@ -199,31 +199,11 @@ export class SignalFX {
       this.reveal = reveal;
       document.body.style.setProperty('--reveal', String(reveal));
     }
-    const motion = this.windowMotion();
-    // Let Chromium render at its display cadence while the companion moves.
-    // Outside these gestures, keep the regular effects budget and reduced-motion behavior.
-    if (
-      !changed &&
-      !this.dirty &&
-      !motion.active &&
-      ((reduced && snapshot.state !== 'speaking') ||
-        now - this.lastDraw <
-          1000 /
-            (reduced
-              ? 12
-              : intro === 'playing' || document.body.dataset.musicListening === 'true'
-                ? 60
-                : snapshot.expanded
-                  ? 30
-                  : 24))
-    )
-      return;
-    this.dirty = false;
-    this.lastDraw = intro === 'playing' ? now - ((now - this.lastDraw) % (1000 / 60)) : now;
-    this.onFrame?.(now, snapshot, reduced);
     // Float only within the transparent native window. Freeze during interaction
     // so dragging, selection and wheel anchors never chase a moving target.
     const previous = this.floatY;
+    const dt = Math.min(50, Math.max(0, now - (this.lastFloatFrame ?? now)));
+    this.lastFloatFrame = now;
     if (changed || !this.motionMeasuredAt || now - this.motionMeasuredAt > 500) {
       const rectangles = [
         ...document.querySelectorAll(
@@ -240,8 +220,8 @@ export class SignalFX {
     if (reduced || !this.floatSettings.floatEnabled || !this.floatSettings.floatAmplitude)
       this.floatY = 0;
     else if (
-      !motion.active &&
       !this.model.interacting &&
+      !document.body.hasAttribute('data-window-resizing') &&
       !(
         ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName) &&
         document.activeElement.value
@@ -252,7 +232,7 @@ export class SignalFX {
         periodSeconds: this.floatSettings.floatPeriodSeconds,
       });
       const bounded = Math.max(this.motionLimits.min, Math.min(this.motionLimits.max, target));
-      this.floatY += (bounded - this.floatY) * 0.065;
+      this.floatY += (bounded - this.floatY) * (1 - 0.935 ** (dt / (1000 / 30)));
       this.floatY = Math.max(this.motionLimits.min, Math.min(this.motionLimits.max, this.floatY));
     }
     if (Math.abs(previous - this.floatY) > 0.001 || reduced)
@@ -262,6 +242,25 @@ export class SignalFX {
       this.lastRegion = now;
       this.onMovement?.();
     }
+    // Keep idle scanline work inexpensive. Actual movement is paced by the
+    // compositor rather than by a fixed 30/60 Hz animation timer.
+    const moving =
+      revealAge < 500 ||
+      intro === 'playing' ||
+      snapshot.state === 'speaking' ||
+      document.body.dataset.musicListening === 'true' ||
+      this.sentGlitch;
+    if (
+      !changed &&
+      !this.dirty &&
+      (reduced
+        ? snapshot.state !== 'speaking' || now - this.lastDraw < 1000 / 12
+        : !moving && now - this.lastDraw < 1000 / (snapshot.expanded ? 30 : 24))
+    )
+      return;
+    this.dirty = false;
+    this.lastDraw = now;
+    this.onFrame?.(now, snapshot, reduced);
     const scheduledInterference = this.glitches.frame(
       now,
       Math.max(snapshot.burstAt, this.stateAt),
@@ -283,44 +282,46 @@ export class SignalFX {
       });
     this.sentGlitch = interference.strength > 0.04;
     const ratio = Math.min(devicePixelRatio || 1, 1.25),
-      surfaceHeight = motion.surfaceHeight ?? innerHeight,
-      width = Math.round(innerWidth * ratio),
-      height = Math.round(surfaceHeight * ratio),
       origin = this.canvas.getBoundingClientRect();
     for (const [canvas, ctx] of [
       [this.canvas, this.ctx],
       [this.frameCanvas, this.frameCtx],
     ]) {
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
+      if (
+        canvas.width !== Math.round(innerWidth * ratio) ||
+        canvas.height !== Math.round(innerHeight * ratio)
+      ) {
+        canvas.width = Math.round(innerWidth * ratio);
+        canvas.height = Math.round(innerHeight * ratio);
+      }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, innerWidth, surfaceHeight);
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
       ctx.translate(-origin.x, -origin.y);
     }
     const frame = this.frame.getBoundingClientRect();
-    this.crt.draw({
+    const spriteEffects = document.body.dataset.characterRig !== 'mesh3d';
+    if (spriteEffects) this.crt.draw({
       now,
       frame,
       avatar: this.sprite.getBoundingClientRect(),
       origin,
       ratio,
-      surfaceHeight,
       glitch: interference.strength,
       reduced,
       visible: snapshot.expanded && !detached && intro !== 'pending',
     });
-    if (snapshot.expanded && !detached && !arriving && !introActive)
-      this.drawPortrait(now, snapshot, interference);
+    if (snapshot.expanded && !detached && !arriving && !introActive) {
+      if (spriteEffects) this.drawPortrait(interference, now, frame);
+      this.drawVoiceMeter(now, snapshot, frame);
+    }
     if (interference.strength > 0.04) this.drawFrameDamage(interference, detached || arriving);
     this.canvas.dataset.effect = document.body.dataset.glitch;
     // The portrait scales during reveal. Recompute its image anchor until the
     // transition settles; otherwise the first drag would resize the sprite.
     if (changed || revealAge < 500) this.onLayout();
   }
-  drawPortrait(now, snapshot, interference) {
-    const ctx = this.ctx,
-      frame = this.frame.getBoundingClientRect();
-    const color = this.signalColor(snapshot.state);
+  drawPortrait(interference, now, frame) {
+    const ctx = this.ctx;
     ctx.save();
     ctx.beginPath();
     ctx.rect(frame.x + 8, frame.y + 10, frame.width - 16, frame.height - 20);
@@ -402,6 +403,10 @@ export class SignalFX {
       }
     }
     ctx.restore();
+  }
+  drawVoiceMeter(now, snapshot, frame) {
+    const ctx = this.ctx;
+    const color = this.signalColor(snapshot.state);
     const level = Math.min(1, this.audioLevel() * 5);
     const x = frame.right - 94,
       y = frame.bottom - 20;
@@ -431,6 +436,7 @@ export class SignalFX {
       (node) => !node.hidden,
     );
     const cover = popup?.getBoundingClientRect();
+    const dockViewports = dockScrollViewports();
     for (const host of document.querySelectorAll('[data-panel-cut]')) {
       if (detached && this.frame.contains(host)) continue;
       if (!host.getClientRects().length || getComputedStyle(host).visibility === 'hidden') continue;
@@ -447,11 +453,10 @@ export class SignalFX {
       )
         continue;
       ctx.save();
-      const notifications =
-        document.body.dataset.presence === 'core' ? host.closest('.dock-notifications') : null;
-      const clipping = host.closest('#reply-slot[data-resizing]') ?? notifications;
-      if (clipping) {
-        const clip = clipping.getBoundingClientRect();
+      const clip =
+        host.closest('#reply-slot[data-resizing]')?.getBoundingClientRect() ??
+        dockViewports.find((viewport) => viewport.element.contains(host))?.bounds;
+      if (clip) {
         ctx.beginPath();
         ctx.rect(clip.x, clip.y, clip.width, clip.height);
         ctx.clip();

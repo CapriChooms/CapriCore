@@ -36,6 +36,38 @@ class VoiceCompatibilityTests(unittest.TestCase):
             self.assertFalse(re.search(r'^(?:gradio|gradio-client|fastapi|starlette|uvicorn)==', lock, re.M))
 
 
+    def test_voice_workers_omit_the_demo_server_and_its_json_codec(self):
+        config = ROOT / 'config'
+        for path in [config / 'requirements-qwen-tts.lock', *config.glob('requirements-voice-*.lock')]:
+            with self.subTest(profile=path.name):
+                lock = path.read_text()
+                self.assertNotRegex(lock, r'(?m)^(?:gradio|gradio-client|orjson|fastapi|starlette|uvicorn)==')
+                if path.name == 'requirements-qwen-tts.lock':
+                    self.assertNotRegex(lock, r'(?m)^pillow==')
+                    self.assertIn('qwen-tts==', lock)
+
+    def test_qwen_acceleration_replaces_both_cpu_wheels_and_preserves_hashes(self):
+        import tempfile
+        from integrations.voice_runtime.qwen_gpu_setup import prepare_lock, PACKAGES
+        from contextlib import redirect_stdout
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            (root / 'config').mkdir()
+            for filename in ['requirements-qwen-tts.lock', 'voice-runtime.json']:
+                (root / 'config' / filename).write_bytes((ROOT / 'config' / filename).read_bytes())
+            for backend, packages in PACKAGES.items():
+                target = root / '.runtime' / f'qwen-tts-{backend}-venv'
+                target.mkdir(parents=True)
+                lock = target / f"requirements-{backend}-{'1'*32}.lock"
+                prepare_lock(root, lock, backend, download=lambda url, destination, *args, **kwargs: destination)
+                staged = lock.read_text()
+                self.assertNotIn('+cpu', staged)
+                for name, (_, _, checksum) in packages.items():
+                    self.assertEqual(staged.count(f'{name} @ file:'), 1)
+                    self.assertIn(f'--hash=sha256:{checksum}', staged)
+
     def test_installer_runtime_probe_checks_pinned_source_and_gpu_without_model_io(self):
         from integrations.voice_training import __main__ as training
 
@@ -190,7 +222,7 @@ class VoiceCompatibilityTests(unittest.TestCase):
         lines = lambda name: {v.split()[0] if '==' in v else v for v in (ROOT / 'config' / name).read_text(encoding='utf-8').splitlines() if v and v[0].isalnum()}
         legacy, modern = lines('requirements-voice-training.lock'), lines('requirements-voice-blackwell.lock')
         self.assertEqual(legacy - modern, {'torch==2.6.0+cu124', 'torchaudio==2.6.0+cu124', 'sympy==1.13.1'})
-        self.assertEqual(modern - legacy, {'torch==2.7.1+cu128', 'torchaudio==2.7.1+cu128', 'sympy==1.14.0'})
+        self.assertEqual(modern - legacy, {'torch==2.10.0+cu128', 'torchaudio==2.10.0+cu128', 'sympy==1.14.0'})
         profiles = json.loads((ROOT / 'config/voice-runtime.json').read_text())['profiles']
         self.assertEqual(profiles['blackwell']['backend'], 'cu128')
         self.assertEqual(profiles['legacy']['backend'], 'cu124')

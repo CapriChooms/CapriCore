@@ -23,7 +23,10 @@ export function applyDependencySecurityPatches(workspace, { manifest, verifyOnly
   const receipts = [];
   const seen = new Set();
   for (const patch of manifest.targets) {
-    if (!['minimatch', 'glob'].includes(patch.package) || !Array.isArray(patch.edits))
+    if (
+      !['minimatch', 'glob', 'promzard', 'npm', 'tar'].includes(patch.package) ||
+      !Array.isArray(patch.edits)
+    )
       throw new Error('Invalid dependency security patch.');
     const file = path.resolve(base, patch.file),
       packageFile = path.resolve(base, patch.packageFile);
@@ -46,12 +49,17 @@ export function applyDependencySecurityPatches(workspace, { manifest, verifyOnly
     const source = readFileSync(file, 'utf8'),
       hash = digest(source);
     if (hash !== patch.afterSha256) {
-      if (hash !== patch.beforeSha256)
+      // Existing installations may already have the exact 1.5.0 backport.
+      const offset = hash === patch.previous?.sha256 ? patch.previous.appliedEdits : 0;
+      if (
+        hash !== patch.beforeSha256 &&
+        !(Number.isInteger(offset) && offset > 0 && offset < patch.edits.length)
+      )
         throw new Error(
           'Dependency differs from its reviewed security patch source: ' + patch.file,
         );
       let updated = source;
-      for (const edit of patch.edits) {
+      for (const edit of patch.edits.slice(offset)) {
         const count = edit.count ?? 1;
         if (
           !Number.isInteger(count) ||

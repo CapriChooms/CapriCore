@@ -41,8 +41,15 @@ function fixture() {
 test('security backports preflight all vendor hashes, are idempotent, and retain truthful upstream versions', () => {
   const directory = fixture();
   const first = applyDependencySecurityPatches(directory, { manifest });
-  assert.equal(first.changed, 8);
-  assert.equal(first.targets.filter((item) => item.advisories.length === 2).length, 2);
+  assert.equal(first.changed, manifest.targets.length);
+  assert.equal(
+    first.targets.filter(
+      (item) =>
+        item.advisories.includes('GHSA-qxr8-q827-836c') &&
+        item.advisories.includes('GHSA-c859-jr93-m5j4'),
+    ).length,
+    2,
+  );
   assert.equal(applyDependencySecurityPatches(directory, { manifest }).changed, 0);
   for (const target of manifest.targets) {
     assert.equal(hash(fs.readFileSync(path.join(directory, target.file))), target.afterSha256);
@@ -97,6 +104,14 @@ test('installed minimatch CJS and ESM copies bound amplification while keeping t
     const cjs = require(path.join(root, directory));
     const esm = await import(pathToFileURL(path.join(root, directory, 'dist/esm/index.js')).href);
     for (const api of [cjs, esm]) {
+      for (const literal of ['!notes.txt', '#1.txt', '!!two']) {
+        for (const windowsPathsNoEscape of [true, false]) {
+          const options = { windowsPathsNoEscape };
+          const escaped = api.escape(literal, options);
+          assert.equal(api.minimatch(literal, escaped, options), true);
+          assert.equal(api.minimatch('unrelated.txt', escaped, options), false);
+        }
+      }
       assert.equal(typeof api.makeRe, 'function');
       assert.equal(typeof api.AST, 'function');
       const expanded = new api.Minimatch(Array(12).fill('**/../a/b').join('/'), {
@@ -120,6 +135,8 @@ test('glob public CJS and ESM bundles also patch their inlined minimatch copies'
   const cjs = require(directory);
   const esm = await import(pathToFileURL(path.join(directory, 'dist/esm/index.min.js')).href);
   for (const api of [cjs, esm]) {
+    assert.equal(api.escape('#notes'), '\\#notes');
+    assert.equal(api.escape('!notes'), '\\!notes');
     const parsed = new api.Glob(Array(12).fill('**/../a/b').join('/'), { braceExpandMax: 64 });
     assert.equal(parsed.patterns.length, 64);
   }
@@ -161,4 +178,66 @@ test('glob cancellation stops new filesystem reads in both public module formats
     assert.equal(calls, atReject);
     assert.ok(calls <= 1, 'aborted traversal must not schedule child directories');
   }
+});
+
+test('upgrades a reviewed 1.5.0 partial backport without accepting arbitrary edits', () => {
+  const directory = fixture();
+  for (const target of manifest.targets.filter((t) => t.previous)) {
+    const file = path.join(directory, target.file);
+    let source = fs.readFileSync(file, 'utf8');
+    for (const edit of target.edits.slice(0, target.previous.appliedEdits))
+      source = source.replaceAll(edit.before, edit.after);
+    assert.equal(hash(source), target.previous.sha256);
+    fs.writeFileSync(file, source);
+  }
+  applyDependencySecurityPatches(directory, { manifest });
+  assert.equal(
+    applyDependencySecurityPatches(directory, { manifest, verifyOnly: true }).changed,
+    0,
+  );
+});
+
+test('npm query uses the fixed selector parser and pacote can still extract local packages', async (t) => {
+  const vendor = path.join(root, 'node_modules/npm/node_modules');
+  const parser = require(path.join(vendor, '@npmcli/query'));
+  assert.ok(parser.parser(':root > .prod').nodes.length);
+  const parent = path.join(root, '.runtime/test-data/dependency-security');
+  fs.mkdirSync(parent, { recursive: true });
+  const target = fs.mkdtempSync(path.join(parent, 'pack-'));
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  const pkg = path.join(target, 'package');
+  fs.mkdirSync(pkg);
+  const metadata = JSON.stringify({ name: 'capri-local-probe', version: '1.0.0' });
+  fs.writeFileSync(path.join(pkg, 'package.json'), metadata);
+  const archive = path.join(target, 'probe.tgz');
+  await require('tar').c({ cwd: target, file: archive }, ['package']);
+  const dest = path.join(target, 'out');
+  await require(path.join(vendor, 'pacote')).extract(archive, dest, {
+    cache: path.join(target, 'cache'),
+    offline: true,
+  });
+  assert.equal(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'), metadata);
+  const query = require.resolve(path.join(vendor, '@npmcli/query'));
+  assert.ok(
+    require.cache[query].children.some(
+      (child) => child.filename === require.resolve('postcss-selector-parser'),
+    ),
+  );
+});
+
+test('npm templates accept normal parameter names and reject non-identifiers', async () => {
+  const wizard = require(path.join(root, 'node_modules/npm/node_modules/promzard'));
+  const input = 'module.exports = { title: projectName }';
+  assert.equal((await wizard.fromBuffer(input, { projectName: 'Capri' })).title, 'Capri');
+  await assert.rejects(
+    wizard.fromBuffer(input, { 'project name': 'Capri' }),
+    /Invalid template parameter/,
+  );
+});
+
+test('the installed OpenClaw DOM stack parses and selects nested elements', () => {
+  const { parseHTML } = require('linkedom');
+  const { document } = parseHTML('<html><body><main><p>Capri <b>Core</b></p></main></body></html>');
+  assert.equal(document.querySelector('main > p').textContent, 'Capri Core');
+  assert.equal(document.querySelector('b').outerHTML, '<b>Core</b>');
 });

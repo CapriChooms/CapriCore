@@ -27,8 +27,8 @@
       "requirements": "config/requirements-voice-training.lock"
     },
     "blackwell": {
-      "torch": "2.7.1+cu128",
-      "torchaudio": "2.7.1+cu128",
+      "torch": "2.10.0+cu128",
+      "torchaudio": "2.10.0+cu128",
       "backend": "cu128",
       "transportConstraints": "config/voice-pytorch-cu128.constraints.txt",
       "requirements": "config/requirements-voice-blackwell.lock",

@@ -19,7 +19,7 @@ profile and adapter checksum matched. This was a wheel-architecture failure.
 Setup now chooses a pinned family using NVIDIA compute capability (with an RTX 50
 name fallback for older inventory tools). CUDA_VISIBLE_DEVICES limits the selected
 devices when specified. Legacy GPUs retain torch/torchaudio 2.6.0+cu124. Blackwell
-uses torch/torchaudio 2.7.1+cu128 and sympy 1.14.0. The remaining dependency pins,
+uses torch/torchaudio 2.10.0+cu128 and sympy 1.14.0. The remaining dependency pins,
 Chatterbox/Perth source commits, model revision, trained adapter, reference audio
 and FP32 inference policy are unchanged. Profile metadata is in config/voice-runtime.json.
 
@@ -31,9 +31,9 @@ and FP32 inference policy are unchanged. Profile metadata is in config/voice-run
 | GTX 16xx and RTX 20xx / Turing                   | 7.5                   | PyTorch 2.6.0 / cu124  |
 | RTX 30xx / Ampere                                | 8.6                   | PyTorch 2.6.0 / cu124  |
 | RTX 40xx / Ada                                   | 8.9                   | PyTorch 2.6.0 / cu124  |
-| RTX 50xx / Blackwell (including laptop variants) | 12.0                  | PyTorch 2.7.1 / cu128  |
+| RTX 50xx / Blackwell (including laptop variants) | 12.0                  | PyTorch 2.10.0 / cu128 |
 | Quadro P / Quadro RTX / RTX A / RTX Ada          | 6.1 / 7.5 / 8.6 / 8.9 | PyTorch 2.6.0 / cu124  |
-| RTX PRO Blackwell                                | 12.0                  | PyTorch 2.7.1 / cu128  |
+| RTX PRO Blackwell                                | 12.0                  | PyTorch 2.10.0 / cu128 |
 
 This is CUDA architecture coverage, not a promise that every card can fit the
 voice and language models at once. Older low-VRAM cards require a smaller Qwen

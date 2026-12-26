@@ -12,7 +12,7 @@ from integrations.model_download import _regular_path, download_verified
 from .compatibility import qwen_gpu_ready
 
 ROOT = Path(__file__).resolve().parents[2]
-CPU_TORCH_VERSION = '2.7.1'
+CPU_PACKAGES = {'torch': '2.16.0', 'torchaudio': '2.11.0'}
 ROCM_BASE = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/'
 ROCM = {
     'rocm-sdk-core': ('rocm_sdk_core-7.2.1-py3-none-win_amd64.whl', 644793492,
@@ -29,10 +29,10 @@ ROCM = {
                    '62835605995c7812a3224733abf08e222afddb7a487c493521e613ca46e578ab'),
 }
 CUDA = {
-    'torch': ('torch-2.7.1+cu128-cp311-cp311-win_amd64.whl', 3273066072,
-              '138c66dcd0ed2f07aafba3ed8b7958e2bed893694990e0b4b55b6b2b4a336aa6'),
-    'torchaudio': ('torchaudio-2.7.1+cu128-cp311-cp311-win_amd64.whl', 4660477,
-                   '37a42de8c0f601dc0bc7dcccc4049644ef5adcf45920dd5813c339121e5b5a8c'),
+    'torch': ('torch-2.10.0+cu128-cp311-cp311-win_amd64.whl', 2867372330,
+              '3523fda6e2cfab2b04ae09b1424681358e508bb3faa11ceb67004113d5e7acad'),
+    'torchaudio': ('torchaudio-2.10.0+cu128-cp311-cp311-win_amd64.whl', 1950314,
+                   '680fb8dd4e682ecb67c9465ffb3c08cf87926a08b2431eddfc527cc5facefdab'),
 }
 PACKAGES = {'cuda': CUDA, 'rocm': ROCM}
 
@@ -50,9 +50,9 @@ def prepare_lock(root, lock, backend, *, download=download_verified):
         raise ValueError('Invalid acceleration dependency lock path.')
     source = (root / 'config/requirements-qwen-tts.lock').read_text(encoding='utf-8')
     patterns = {}
-    for package in ('torch', 'torchaudio'):
+    for package, cpu_version in CPU_PACKAGES.items():
         pattern = re.compile(
-            rf'^{package}=={re.escape(CPU_TORCH_VERSION)}\+cpu[^\n]*\n'
+            rf'^{package}=={re.escape(cpu_version)}\+cpu[^\n]*\n'
             r'(?:[ ]+--hash=sha256:[a-f0-9]{64}[^\n]*\n)+', re.MULTILINE
         )
         if len(pattern.findall(source)) != 1:
@@ -107,7 +107,7 @@ def verify_runtime(root, backend, *, check_device=True):
     from ruaccent import RUAccent  # noqa: F401
 
     tag = 'rocm7.2.1' if backend == 'rocm' else 'cu128'
-    expected = f'2.9.1+{tag}' if backend == 'rocm' else f'2.7.1+{tag}'
+    expected = f'2.9.1+{tag}' if backend == 'rocm' else f'2.10.0+{tag}'
     hip = getattr(torch.version, 'hip', None)
     matching = bool(hip and hip.startswith('7.2')) if backend == 'rocm' else torch.version.cuda == '12.8' and not hip
     if not matching or any(version(package) != expected for package in ('torch', 'torchaudio')):

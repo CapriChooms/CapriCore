@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Deep thinking</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><path d="M24 76H336 M180 6V146" stroke="#515d66" opacity=".35" stroke-dasharray="3 5"></path><g fill="none" stroke="#00f452" stroke-width="2"><path d="M69 76H94L133 30H167M94 76H167M94 76L133 122H167" opacity=".3"></path><path class="sk-flow" d="M69 76H94L133 30H167M94 76H167M94 76L133 122H167" stroke-dasharray="7 9"></path></g><g fill="none" stroke="#ff315f" stroke-width="2"><path d="M193 30H218L258 76H291M193 76H258M193 122H218L258 76" opacity=".3"></path><path class="sk-flow" d="M193 30H218L258 76H291M193 76H258M193 122H218L258 76" stroke-dasharray="7 9"></path></g><rect x="37" y="56" width="40" height="40" rx="4" fill="#ebf1ef" stroke="#ebf1ef"></rect><svg xmlns="http://www.w3.org/2000/svg" width="22.400000000000002" height="22.400000000000002" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lightbulb" aria-hidden="true" x="45.8" y="64.8"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg><g><path d="M160 30l9-15h22l9 15-9 15h-22Z" fill="#171d23" stroke="#96a4ad"></path><text x="172" y="35" fill="#ebf1ef" font-size="14" font-weight="700" font-family="Consolas, monospace">01</text><circle cx="150" cy="30" r="3" fill="#00f452"></circle></g><g><path d="M160 76l9-15h22l9 15-9 15h-22Z" fill="#171d23" stroke="#00f452"></path><text x="172" y="81" fill="#00f452" font-size="14" font-weight="700" font-family="Consolas, monospace">02</text><circle cx="130" cy="76" r="3" fill="#00f452"></circle></g><g><path d="M160 122l9-15h22l9 15-9 15h-22Z" fill="#171d23" stroke="#96a4ad"></path><text x="172" y="127" fill="#ebf1ef" font-size="14" font-weight="700" font-family="Consolas, monospace">03</text><circle cx="150" cy="122" r="3" fill="#00f452"></circle></g><circle cx="302" cy="76" r="25" fill="#00f452"></circle><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true" x="286" y="60"><path d="M20 6 9 17l-5-5"></path></svg></svg>

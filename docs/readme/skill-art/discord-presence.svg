@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Discord presence</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="82" y="15" width="195" height="122" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M83 19 86 16H273L276 19V53H83Z" fill="#5865f2"></path><image class="sk-discord" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjUiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA2NSA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQxLjIzNTEgMEM0MC42MTY0IDEuMDk4NjYgNDAuMDYwNyAyLjIzNTIgMzkuNTU1NiAzLjM5N0MzNC43NTY5IDIuNjc3MTkgMjkuODY5NyAyLjY3NzE5IDI1LjA1ODQgMy4zOTdDMjQuNTY1OCAyLjIzNTIgMjMuOTk3NiAxLjA5ODY2IDIzLjM3ODggMEMxOC44NzA1IDAuNzcwMzI0IDE0LjQ3NTkgMi4xMjE1NSAxMC4zMDg1IDQuMDI4NDFDMi4wNDk2NyAxNi4yNjUyIC0wLjE4NTUzMSAyOC4xODYzIDAuOTI1NzU1IDM5Ljk0MzJDNS43NjIzOCA0My41MTcgMTEuMTc5OSA0Ni4yNDQ3IDE2Ljk1MSA0Ny45ODc0QzE4LjI1MTcgNDYuMjQ0NyAxOS40MDA5IDQ0LjM4ODMgMjAuMzg1OSA0Mi40NTYyQzE4LjUxNjkgNDEuNzYxNiAxNi43MTExIDQwLjg5MDMgMTQuOTgxIDM5Ljg4QzE1LjQzNTYgMzkuNTUxNyAxNS44Nzc2IDM5LjIxMDcgMTYuMzA3IDM4Ljg4MjRDMjYuNDQ3NSA0My42NTU5IDM4LjE5MTcgNDMuNjU1OSA0OC4zNDQ5IDM4Ljg4MjRDNDguNzc0MiAzOS4yMzYgNDkuMjE2MiAzOS41NzcgNDkuNjcwOCAzOS44OEM0Ny45NDA4IDQwLjkwMjkgNDYuMTM0OSA0MS43NjE2IDQ0LjI1MzMgNDIuNDY4OEM0NS4yMzgzIDQ0LjQwMDkgNDYuMzg3NSA0Ni4yNTczIDQ3LjY4ODIgNDhDNTMuNDU5MyA0Ni4yNTczIDU4Ljg3NjggNDMuNTQyMiA2My43MTM0IDM5Ljk2ODRDNjUuMDI2OCAyNi4zMjk5IDYxLjQ2NTYgMTQuNTA5OSA1NC4zMDU0IDQuMDQxMDRDNTAuMTUwNyAyLjEzNDE4IDQ1Ljc1NjEgMC43ODI5NTIgNDEuMjQ3OCAwLjAyNTI1NjVMNDEuMjM1MSAwWk0yMS44MDAzIDMyLjcwNzJDMTguNjgxMSAzMi43MDcyIDE2LjA5MjMgMjkuODc4NSAxNi4wOTIzIDI2LjM4MDRDMTYuMDkyMyAyMi44ODI0IDE4LjU4MDEgMjAuMDQxIDIxLjc4NzYgMjAuMDQxQzI0Ljk5NTIgMjAuMDQxIDI3LjU0NjEgMjIuODk1IDI3LjQ5NTYgMjYuMzgwNEMyNy40NDUxIDI5Ljg2NTggMjQuOTgyNiAzMi43MDcyIDIxLjgwMDMgMzIuNzA3MlpNNDIuODM4OSAzMi43MDcyQzM5LjcwNzEgMzIuNzA3MiAzNy4xNDM2IDI5Ljg3ODUgMzcuMTQzNiAyNi4zODA0QzM3LjE0MzYgMjIuODgyNCAzOS42MzE0IDIwLjA0MSA0Mi44Mzg5IDIwLjA0MUM0Ni4wNDY1IDIwLjA0MSA0OC41ODQ4IDIyLjg5NSA0OC41MzQzIDI2LjM4MDRDNDguNDgzOCAyOS44NjU4IDQ2LjAyMTMgMzIuNzA3MiA0Mi44Mzg5IDMyLjcwNzJaIiBmaWxsPSIjNTg2NUYyIi8+Cjwvc3ZnPgo=" x="242" y="24" width="21" height="19"></image><circle cx="119" cy="50" r="25" fill="#171d23" stroke="#0a0e12" stroke-width="4"></circle><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-round" aria-hidden="true" x="106" y="37"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg><circle class="sk-click" cx="139" cy="64" r="9" stroke="#00f452" fill="none"></circle><circle cx="139" cy="64" r="7" stroke="#0a0e12" stroke-width="2" fill="#00f452"></circle><g fill="#96a4ad"><rect x="157" y="65" width="79" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="94" y="84" width="171" height="42" rx="4" fill="#0a0e12" stroke="#515d66"></rect><image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDciIGhlaWdodD0iNDE0Ljc2NSIgdmlld0JveD0iMCAwIDMwNyA0MTQuNzY1IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkNhcHJpQ29yZSDCtyBCb2x0Ij4KICA8dGl0bGU+Q2FwcmlDb3JlIMK3IEJvbHQ8L3RpdGxlPgogIDxnIGlkPSJib2x0Ij4KICAgIDxwYXRoIGlkPSJzaGVsbCIgZmlsbD0iI0ZGMDAzRCIgZD0iTTE5MiAwTDAgMjAwTDI3IDI0Ni43NjVMMTA4LjMwOSAyNDYuNzY1TDc4IDM2OEwxMDUgNDE0Ljc2NUwzMDcgMTc0Ljc2NUwyODAgMTI4TDE5OC42OTEgMTI4TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0ibGVkZ2UiIGZpbGw9IiNCQzAwMkUiIGQ9Ik0wIDIwMEwyNyAyNDYuNzY1TDE0NyAyNDYuNzY1TDEyMCAyMDBaIi8+CiAgICA8cGF0aCBpZD0icmlkZ2UiIGZpbGw9IiNGRjAwM0QiIGQ9Ik03OCAzNjhMMTA1IDQxNC43NjVMMzA3IDE3NC43NjVMMjgwIDEyOFoiLz4KICAgIDxwYXRoIGlkPSJ0aXAiIGZpbGw9IiNGRjI0NTQiIGQ9Ik0xNjAgMTI4TDE4NyAxNzQuNzY1TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0iZmFjZSIgZmlsbD0iIzAwRjQ1MiIgZD0iTTE5MiAwTDAgMjAwTDEyMCAyMDBMNzggMzY4TDI4MCAxMjhMMTYwIDEyOFoiLz4KICA8L2c+Cjwvc3ZnPgo=" x="104" y="91" width="24" height="28"></image><text x="142" y="103" fill="#ebf1ef" font-size="14" font-weight="700" font-family="Consolas, monospace">CapriCore</text><g fill="#96a4ad"><rect x="142" y="111" width="69" height="3.5" rx="1.75" opacity="1"></rect></g></svg>

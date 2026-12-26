@@ -2,6 +2,18 @@
 
 [Back to the README](../../README.md) · [Skill guide](skills.md)
 
+## Desktop chat
+
+![Chat example](motion/chat-still.webp)
+
+## Look up a note and set a phone reminder
+
+![Local Brain and Android](motion/session-still.webp)
+
+## Android pairing
+
+![Pairing controls](motion/pairing-still.webp)
+
 ## Capri pulling up, sleeping and moving to music
 
 ![Capri pulling up, sleeping and moving to music](stills/capri-poses-still.webp)

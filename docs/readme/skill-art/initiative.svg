@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Initiative</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }@keyframes rise{0%,100%,74%{translate:0 0}36%{translate:0 -10px}}@keyframes pulse{0%,92%,100%{opacity:1}50%{opacity:.42}}@keyframes pop{0%,60%,100%{scale:1}27%{scale:1.26}}@keyframes ring{to{stroke-dashoffset:-45}}@keyframes meter{0%,100%{transform:scaleX(1)}60%{transform:scaleX(1.7)}}@keyframes seek{0%,100%{transform:translateX(0px)}60%{transform:translateX(47.6px)}}@media (prefers-reduced-motion: no-preference){circle[cx="244"],text[x="240"]{animation:pop 3.8s ease-out infinite;transform-box:fill-box;transform-origin:center}}</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="85" y="22" width="212" height="104" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M85 37h212" stroke="#515d66"></path><circle cx="95" cy="30" r="2.2" fill="#ff315f"></circle><circle cx="103" cy="30" r="2.2" fill="#96a4ad"></circle><circle cx="111" cy="30" r="2.2" fill="#00f452"></circle><path d="M273 30h14" stroke="#96a4ad" stroke-width="2"></path><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#96a4ad" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon" aria-hidden="true" x="106" y="51"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg><text x="136" y="66" fill="#ebf1ef" font-size="14" font-weight="700" font-family="Consolas, monospace">23:00 – 08:00</text><rect x="252" y="51" width="32" height="17" rx="8.5" fill="#113a2a" stroke="#00f452"></rect><circle cx="275" cy="59.5" r="5" fill="#00f452"></circle><rect x="55" y="78" width="194" height="54" rx="4" fill="#0a0e12" stroke="#00f452"></rect><image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDciIGhlaWdodD0iNDE0Ljc2NSIgdmlld0JveD0iMCAwIDMwNyA0MTQuNzY1IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkNhcHJpQ29yZSDCtyBCb2x0Ij4KICA8dGl0bGU+Q2FwcmlDb3JlIMK3IEJvbHQ8L3RpdGxlPgogIDxnIGlkPSJib2x0Ij4KICAgIDxwYXRoIGlkPSJzaGVsbCIgZmlsbD0iI0ZGMDAzRCIgZD0iTTE5MiAwTDAgMjAwTDI3IDI0Ni43NjVMMTA4LjMwOSAyNDYuNzY1TDc4IDM2OEwxMDUgNDE0Ljc2NUwzMDcgMTc0Ljc2NUwyODAgMTI4TDE5OC42OTEgMTI4TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0ibGVkZ2UiIGZpbGw9IiNCQzAwMkUiIGQ9Ik0wIDIwMEwyNyAyNDYuNzY1TDE0NyAyNDYuNzY1TDEyMCAyMDBaIi8+CiAgICA8cGF0aCBpZD0icmlkZ2UiIGZpbGw9IiNGRjAwM0QiIGQ9Ik03OCAzNjhMMTA1IDQxNC43NjVMMzA3IDE3NC43NjVMMjgwIDEyOFoiLz4KICAgIDxwYXRoIGlkPSJ0aXAiIGZpbGw9IiNGRjI0NTQiIGQ9Ik0xNjAgMTI4TDE4NyAxNzQuNzY1TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0iZmFjZSIgZmlsbD0iIzAwRjQ1MiIgZD0iTTE5MiAwTDAgMjAwTDEyMCAyMDBMNzggMzY4TDI4MCAxMjhMMTYwIDEyOFoiLz4KICA8L2c+Cjwvc3ZnPgo=" x="66" y="90" width="25" height="30"></image><g fill="#96a4ad"><rect x="103" y="95" width="120" height="3.5" rx="1.75" opacity="1"></rect><rect x="103" y="104" width="85" height="3.5" rx="1.75" opacity="0.6"></rect><rect x="103" y="113" width="49" height="3.5" rx="1.75" opacity="0.6"></rect></g><circle cx="244" cy="80" r="14" fill="#ff315f"></circle><text x="240" y="85" fill="#0a0e12" font-size="15" font-weight="700" font-family="Consolas, monospace">1</text></svg>

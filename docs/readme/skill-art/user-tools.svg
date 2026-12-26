@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>User tools</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="120" y="21" width="175" height="111" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M120 36h175" stroke="#515d66"></path><circle cx="130" cy="29" r="2.2" fill="#ff315f"></circle><circle cx="138" cy="29" r="2.2" fill="#96a4ad"></circle><circle cx="146" cy="29" r="2.2" fill="#00f452"></circle><path d="M271 29h14" stroke="#96a4ad" stroke-width="2"></path><g><g fill="#96a4ad"><rect x="156" y="57" width="55" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="242" y="51" width="34" height="16" rx="8" fill="#00f452"></rect><circle cx="268" cy="59" r="5.5" fill="#0a0e12"></circle></g><g><g fill="#96a4ad"><rect x="156" y="85" width="62" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="242" y="79" width="34" height="16" rx="8" fill="#515d66"></rect><circle cx="250" cy="87" r="5.5" fill="#0a0e12"></circle></g><g><g fill="#96a4ad"><rect x="156" y="113" width="69" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="242" y="107" width="34" height="16" rx="8" fill="#00f452"></rect><circle cx="268" cy="115" r="5.5" fill="#0a0e12"></circle></g><rect x="61" y="40" width="77" height="77" rx="4" fill="#113a2a" stroke="#00f452"></rect><svg xmlns="http://www.w3.org/2000/svg" width="45" height="45" viewBox="0 0 24 24" fill="none" stroke="#00f452" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-puzzle" aria-hidden="true" x="77" y="55"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg><rect x="116" y="99" width="28" height="28" rx="4" fill="#ebf1ef" stroke="#ebf1ef"></rect><svg xmlns="http://www.w3.org/2000/svg" width="15.680000000000001" height="15.680000000000001" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true" x="122.16" y="105.16"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><g transform="translate(268 60)"><circle class="sk-click" cx="0" cy="0" r="11" fill="none" stroke="#00f452" stroke-width="1.5"></circle><path d="M0 0 7 28 13 19 21 29 26 25 18 15 29 13Z" stroke="#0a0e12" stroke-width="2" fill="#ebf1ef" stroke-linejoin="round"></path></g></svg>

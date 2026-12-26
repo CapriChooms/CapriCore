@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Attachments</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }@keyframes rise{0%,100%,74%{translate:0 0}36%{translate:0 -10px}}@keyframes pulse{0%,92%,100%{opacity:1}50%{opacity:.42}}@keyframes pop{0%,60%,100%{scale:1}27%{scale:1.26}}@keyframes ring{to{stroke-dashoffset:-45}}@keyframes meter{0%,100%{transform:scaleX(1)}60%{transform:scaleX(1.7)}}@keyframes seek{0%,100%{transform:translateX(0px)}60%{transform:translateX(47.6px)}}@media (prefers-reduced-motion: no-preference){g[transform^="rotate(10"]{animation:rise 3.2s ease-in-out infinite}}</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><g transform="rotate(-12 105 85)"><rect x="59" y="30" width="78" height="93" rx="4" fill="#171d23" stroke="#515d66"></rect><text x="72" y="53" fill="#ff315f" font-size="13" font-weight="700" font-family="Consolas, monospace">PDF</text><g fill="#96a4ad"><rect x="72" y="64" width="52" height="3.5" rx="1.75" opacity="1"></rect><rect x="72" y="73" width="41" height="3.5" rx="1.75" opacity="0.6"></rect><rect x="72" y="82" width="51" height="3.5" rx="1.75" opacity="0.6"></rect><rect x="72" y="91" width="38" height="3.5" rx="1.75" opacity="0.6"></rect><rect x="72" y="100" width="51" height="3.5" rx="1.75" opacity="0.6"></rect></g></g><g transform="rotate(10 244 83)"><rect x="202" y="33" width="93" height="84" rx="4" fill="#441527" stroke="#ff315f"></rect><path d="M208 41h80M208 109h80" stroke="#ff315f" stroke-dasharray="6 6" stroke-width="5"></path><svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#ff315f" stroke="#ff315f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true" x="236" y="61"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg></g><rect x="106" y="22" width="129" height="96" rx="4" fill="#171d23" stroke="#515d66"></rect><g transform="translate(114 30) scale(.884)"><rect x="0" y="0" width="128" height="64" fill="#123329"></rect><circle cx="88" cy="17" r="10" fill="#ff315f"></circle><path d="M0 64V52L33 17 51 35 65 21 108 64Z" fill="#007c42"></path><path d="M0 64H128V48L106 29 90 44 79 36 45 64Z" fill="#00f452"></path><path d="M0 64 28 39 45 53 62 45 82 64Z" fill="#104e39"></path></g><g fill="#96a4ad"><rect x="116" y="99" width="71" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="205" y="92" width="41" height="41" rx="4" fill="#00f452" stroke="#00f452"></rect><svg xmlns="http://www.w3.org/2000/svg" width="22.96" height="22.96" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-paperclip" aria-hidden="true" x="214.02" y="101.02"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"></path></svg></svg>

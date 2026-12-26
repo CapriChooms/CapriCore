@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="334" viewBox="0 0 1140 334" role="img" aria-labelledby="name description">
+  <title id="name">Electron → OpenClaw → llama.cpp or an API provider</title>
+  <desc id="description">Electron sends the message to the active character’s session. The selected model runs through the local bridge or the API adapter.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif }
+    .halo, .packet { opacity:0 }
+    .packet { stroke-dasharray:20 140 }
+    @keyframes send {
+      0% { opacity:0; stroke-dashoffset:20 }
+      2%, 10% { opacity:1 }
+      12%, 100% { opacity:0; stroke-dashoffset:-100 }
+    }
+    @keyframes select {
+      0%, 12%, 100% { opacity:0 }
+      3%, 7% { opacity:1 }
+    }
+    @keyframes arrive {
+      0%, 17%, 100% { opacity:0 }
+      3%, 11% { opacity:1 }
+    }
+    @media (prefers-reduced-motion:no-preference) {
+      .halo.ui { animation:select 4s ease-in-out infinite }
+      .packet.one { animation:send 4s linear .24s infinite }
+      .halo.agent { animation:select 4s ease-in-out .59s infinite }
+      .packet.two { animation:send 4s linear .92s infinite }
+      .packet.local { animation:send 8s linear 1.41s infinite }
+      .packet.api { animation:send 8s linear 5.41s infinite }
+      .halo.local { animation:arrive 8s ease-in-out 2.12s infinite }
+      .halo.api { animation:arrive 8s ease-in-out 6.12s infinite }
+    }
+  </style>
+  <defs>
+    <linearGradient id="neutral" x2="1" y2=".6"><stop stop-color="#242b33"/><stop offset="1" stop-color="#12161d"/></linearGradient>
+    <linearGradient id="local" x2="1" y2=".6"><stop stop-color="#133927"/><stop offset="1" stop-color="#0b1814"/></linearGradient>
+    <linearGradient id="api" x2="1" y2=".6"><stop stop-color="#461627"/><stop offset="1" stop-color="#1b1018"/></linearGradient>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#a5bbd6" fill-opacity=".12"/></pattern>
+  </defs>
+  <rect width="1140" height="334" rx="16" fill="#0c0e12"/>
+  <path d="M0 26 79 0H212L52 52 163 34 0 135Z" fill="#00f452" opacity=".13"/>
+  <path d="M0 81 153 0H173L0 100Z" fill="#00f452" opacity=".3"/>
+  <g transform="translate(1140 334) rotate(180)" fill="#ff003d">
+    <path d="M0 26 79 0H212L52 52 163 34 0 135Z" opacity=".17"/>
+    <path d="M0 81 153 0H173L0 100Z" opacity=".38"/>
+  </g>
+  <rect width="1140" height="334" rx="16" fill="url(#dots)"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#eaf0f3">
+    <path stroke-width="3" opacity=".58" d="M255 167H334"/>
+    <path class="packet one" pathLength="100" stroke-width="6" d="M255 167H334"/>
+    <path stroke-width="3.5" d="M325 157l10 10-10 10"/>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#eaf0f3">
+    <path stroke-width="3" opacity=".58" d="M615 167H694"/>
+    <path class="packet two" pathLength="100" stroke-width="6" d="M615 167H694"/>
+
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#00f452">
+    <path stroke-width="3" opacity=".58" d="M727 139V87H797"/>
+    <path class="packet local" pathLength="100" stroke-width="6" d="M727 139V87H797"/>
+    <path stroke-width="3.5" d="M788 77l10 10-10 10"/>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#ff426a">
+    <path stroke-width="3" opacity=".58" d="M727 195V247H797"/>
+    <path class="packet api" pathLength="100" stroke-width="6" d="M727 195V247H797"/>
+    <path stroke-width="3.5" d="M788 237l10 10-10 10"/>
+  </g>
+  <g transform="translate(727 167)">
+    <path d="M-32-14-18-28H32V14L18 28H-32Z" fill="#1e222b" stroke="#707882" stroke-width="2"/>
+    <text text-anchor="middle" y="8" font-size="23" font-weight="700" fill="#f3f6fa">OR</text>
+  </g>
+  <g transform="translate(28 83)">
+    <path d="M1 17 17 1H227V151L211 167H1Z" fill="url(#neutral)" stroke="#535f6c" stroke-width="2"/>
+    <path class="halo ui" d="M1 17 17 1H227V151L211 167H1Z" fill="none" stroke="#e0e6ea" stroke-width="2.75"/>
+    <path d="M1 31V17L17 1H49M195 167h16l16-16v-14" stroke="#e0e6ea" fill="none" stroke-width="3.5"/>
+    <g transform="translate(114 43)" fill="none" stroke="#e0e6ea" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-21" y="-17" width="42" height="28" rx="4"/><path d="M-19-9h38M-6 12l-2 6m14-6 2 6M-12 18h24"/><path d="M-15-13h1m5 0h1" stroke-width="2.5"/></g>
+    <g text-anchor="middle">
+      <text x="114" y="106" font-size="34" font-weight="700" fill="#f3f6fa">Electron</text>
+      <text x="114" y="143" font-size="24" fill="#bcc7d0">Main process</text>
+    </g>
+  </g>
+  <g transform="translate(346 83)">
+    <path d="M1 17 17 1H268V151L252 167H1Z" fill="url(#neutral)" stroke="#687280" stroke-width="2"/>
+    <path class="halo agent" d="M1 17 17 1H268V151L252 167H1Z" fill="none" stroke="#e0e6ea" stroke-width="2.75"/>
+    <path d="M1 31V17L17 1H49M236 167h16l16-16v-14" stroke="#e0e6ea" fill="none" stroke-width="3.5"/>
+    <g transform="translate(134.5 43)" fill="none" stroke="#e0e6ea" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-10 9h-10v-26H13v7M-9-6h30v22H6l-7 6v-6h-8Z"/><path d="M-1 5h1m5 0h1m5 0h1" stroke-width="3.6"/></g>
+    <g text-anchor="middle">
+      <text x="134.5" y="106" font-size="34" font-weight="700" fill="#f3f6fa">OpenClaw</text>
+      <text x="134.5" y="143" font-size="24" fill="#bcc7d0">Character session</text>
+    </g>
+  </g>
+  <g transform="translate(808 25)">
+    <path d="M1 17 17 1H303V107L287 123H1Z" fill="url(#local)" stroke="#168749" stroke-width="2"/>
+    <path class="halo local" d="M1 17 17 1H303V107L287 123H1Z" fill="none" stroke="#49ff88" stroke-width="2.75"/>
+    <path d="M1 31V17L17 1H49M271 123h16l16-16v-14" stroke="#49ff88" fill="none" stroke-width="3.5"/>
+    <g transform="translate(46 62)" fill="none" stroke="#49ff88" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-15" y="-15" width="30" height="30" rx="4"/><path d="M-8-21v6m8-6v6m8-6v6M-8 21v-6m8 6v-6m8 6v-6M-21-8h6m-6 8h6m-6 8h6M21-8h-6m6 8h-6m6 8h-6"/><path d="M-6-6H6V6H-6Z"/></g>
+    <g text-anchor="start">
+      <text x="88" y="59" font-size="34" font-weight="700" fill="#f3f6fa">llama.cpp</text>
+      <text x="88" y="96" font-size="24" fill="#49ff88">Local bridge</text>
+    </g>
+  </g>
+  <g transform="translate(808 185)">
+    <path d="M1 17 17 1H303V107L287 123H1Z" fill="url(#api)" stroke="#a63251" stroke-width="2"/>
+    <path class="halo api" d="M1 17 17 1H303V107L287 123H1Z" fill="none" stroke="#ff6488" stroke-width="2.75"/>
+    <path d="M1 31V17L17 1H49M271 123h16l16-16v-14" stroke="#ff6488" fill="none" stroke-width="3.5"/>
+    <g transform="translate(46 62)" fill="none" stroke="#ff6488" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-10 13h-2a10 10 0 0 1-2-20 13 13 0 0 1 25 0A10 10 0 0 1 11 13h-1M0 19V-1M-6 5l6-6 6 6"/></g>
+    <g text-anchor="start">
+      <text x="88" y="59" font-size="31" font-weight="700" fill="#f3f6fa">API provider</text>
+      <text x="88" y="96" font-size="24" fill="#ff6488">API adapter</text>
+    </g>
+  </g>
+</svg>

@@ -1,13 +1,19 @@
-<div align="center">
+<p align="center"><a href="../../README.md"><img src="./flags/en-link.svg" width="73" height="31" alt="English"></a>
+<a href="README.ru.md"><img src="./flags/ru-link.svg" width="78" height="31" alt="Русский"></a>
+<a href="README.pt-BR.md"><img src="./flags/pt-BR-link.svg" width="90" height="31" alt="Português"></a>
+<a href="README.es.md"><img src="./flags/es-link.svg" width="77" height="31" alt="Español"></a>
+<a href="README.fr.md"><img src="./flags/fr-link.svg" width="78" height="31" alt="Français"></a>
+<a href="README.de.md"><img src="./flags/de-link.svg" width="77" height="31" alt="Deutsch"></a>
+<a href="README.zh-CN.md"><img src="./flags/zh-CN-link.svg" width="79" height="31" alt="简体中文"></a>
+<strong><img src="./flags/hi-selected.svg" width="64" height="31" alt="हिन्दी"></strong>
+<a href="README.ar.md"><img src="./flags/ar-link.svg" width="70" height="31" alt="العربية"></a>
+<a href="README.ja.md"><img src="./flags/ja-link.svg" width="68" height="31" alt="日本語"></a></p>
 
-[English](../../README.md) · [Русский](./README.ru.md) · [Português](./README.pt-BR.md) · [Español](./README.es.md) · [Français](./README.fr.md) · [Deutsch](./README.de.md) · [简体中文](./README.zh-CN.md) · **हिन्दी** · [العربية](./README.ar.md) · [日本語](./README.ja.md)
+<h1 align="center"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="./motion/cover-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="./motion/cover-still.webp"><source media="(max-width: 640px)" srcset="./motion/cover-small.webp"><img src="./motion/cover.webp" width="100%" alt="CapriCore"></picture></h1>
 
-</div>
+<p align="center"><strong>डेस्कटॉप और Android के लिए ओपन सोर्स AI साथी।</strong><br>Capri या Johnny से लिखकर या बोलकर बात करें। अपने कंप्यूटर पर मॉडल चलाएँ या अपनी पसंद की सेवा जोड़ें।</p>
 
-<h1 align="center"><img src="./showcase/cover.webp" width="100%" alt="CapriCore"></h1>
-
-<p align="center"><strong>आपके डेस्कटॉप पर रहने वाला ओपन सोर्स AI साथी</strong><br>
-Capri या Johnny से लिखकर या बोलकर बात करें। अपने कंप्यूटर पर मॉडल चलाएँ या अपनी पसंद की सेवा जोड़ें।</p>
+<p align="center"><strong>Android पर Capri बिना पीसी के भी काम करता है।</strong><br>टाइमर, नोट्स और कैलकुलेटर ऑफ़लाइन चलते हैं। क्लाउड चैट के लिए इंटरनेट चाहिए।</p>
 
 <div align="center">
 
@@ -23,14 +29,11 @@ Capri या Johnny से लिखकर या बोलकर बात क�
 
 <p align="center"><sub>Linux और macOS संस्करण अभी प्रयोग के चरण में हैं। &nbsp; <a href="https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.0">सार्वजनिक संस्करण 1.5.0</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.0/Capri-1.5.0-source.zip">ZIP</a></sub></p>
 
-<p align="center"><a href="#शुरुआत-करें">सेटअप</a> &nbsp;·&nbsp; <a href="#एक-झलक">डेमो</a> &nbsp;·&nbsp; <a href="#सुविधाएँ-आज़माएँ">कौशल</a> &nbsp;·&nbsp; <a href="#गोपनीयता-और-अनुमतियाँ">गोपनीयता</a> &nbsp;·&nbsp; <a href="#डेवलपर-के-लिए">डेवलपर के लिए</a></p>
+<p align="center"><a href="#शुरुआत-करें">सेटअप</a> · <a href="#एक-झलक">डेमो</a> · <a href="#सुविधाएँ-आज़माएँ">कौशल</a> · <a href="#गोपनीयता-और-अनुमतियाँ">गोपनीयता</a> · <a href="#डेवलपर-के-लिए">डेवलपर के लिए</a></p>
 
-<picture>
-  <source media="(max-width: 640px)" srcset="./showcase/chat-small.webp">
-  <img src="./showcase/chat.webp" width="100%" alt="CapriCore 1.5.0 में बातचीत का उदाहरण। स्टूडियो B में साउंडचेक शाम 6:30 बजे शुरू होगा।">
-</picture>
+<picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="./motion/chat-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="./motion/chat-still.webp"><source media="(max-width: 640px)" srcset="./motion/chat-small.webp"><img src="./motion/chat.webp" width="100%" alt="CapriCore 1.5.0E5 में बातचीत का उदाहरण। स्टूडियो B में साउंडचेक शाम 6:30 बजे शुरू होगा।"></picture>
 
-<p align="center"><sub>CapriCore 1.5.0 में बातचीत का उदाहरण। स्टूडियो B में साउंडचेक शाम 6:30 बजे शुरू होगा।</sub></p>
+<p align="center"><sub>CapriCore 1.5.0E5 में बातचीत का उदाहरण। स्टूडियो B में साउंडचेक शाम 6:30 बजे शुरू होगा। · <a href="#कंप्यूटर-पर-नोट-देखें-और-फ़ोन-पर-रिमाइंडर-लगाएँ">उदाहरण आज़माएँ</a></sub></p>
 
 ## शुरुआत करें
 
@@ -55,7 +58,9 @@ Apple Silicon के लिए arm64 और Intel Mac के लिए x64 च�
 </details>
 
 <details>
-<summary><strong>Android फ़ोन को CapriCore से जोड़ें</strong></summary>
+<summary><strong>पीसी के साथ या उसके बिना Android का इस्तेमाल</strong></summary>
+
+**फ़ोन** मोड में चैट के लिए अपना API इस्तेमाल करें। पीसी का मॉडल इस्तेमाल करने या बातचीत साझा करने के लिए ही पेयर करें।
 
 **क्या आप Android का परीक्षण संस्करण इस्तेमाल कर रहे हैं?** सार्वजनिक ऐप अलग से इंस्टॉल होता है। आपका डेटा पुराने ऐप में ही रहता है। नए ऐप में फ़ोन को फिर से पेयर करें।
 
@@ -65,57 +70,101 @@ Apple Silicon के लिए arm64 और Intel Mac के लिए x64 च�
 
 पीसी पर **Settings → Skills → Mobile connection** खोलें। अनुमतियाँ जाँचकर नया कोड बनाएँ। फ़ोन पर **Devices → Scan QR** खोलें। पुष्टि से पहले छह अंक मिलाएँ। चैट जारी रखने के लिए **Shared conversation** चालू करें। दोनों डिवाइस पर इंटरनेट चाहिए। [कनेक्शन गाइड](./skills.md#mobile-connection)
 
-<picture>
-  <source media="(max-width: 640px)" srcset="./showcase/pairing-small.webp">
-  <img src="./showcase/pairing.webp" width="100%" alt="पीसी पर सत्र की अनुमतियाँ और Android पर QR स्कैन करने का बटन।">
-</picture>
+<picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="./motion/pairing-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="./motion/pairing-still.webp"><source media="(max-width: 640px)" srcset="./motion/pairing-small.webp"><img src="./motion/pairing.webp" width="100%" alt="पीसी पर सत्र की अनुमतियाँ और Android पर QR स्कैन करने का बटन।"></picture>
 
 </details>
 
 ## एक झलक
 
-### कंप्यूटर पर नोट देखें और फ़ोन पर रिमाइंडर लगाएँ
-
-[Local Brain](./skills.md#local-brain) में **soundcheck** खोजकर नोट में समय जाँचें। **फ़ोन मोड** में शाम 6:30 बजे का रिमाइंडर लगाने को कहें। इसके लिए पीसी से जोड़ना ज़रूरी नहीं है। [Session notes.md](./showcase/Session%20notes.md)
-
-<picture>
-  <source media="(max-width: 640px)" srcset="./showcase/session-small.webp">
-  <img src="./showcase/session.webp" width="100%" alt="Local Brain में खोज का नतीजा और Android पर सेव किया गया रिमाइंडर।">
-</picture>
-
 ### Capri & Johnny Silverhand
 
 Capri को विंडो के किनारे खींचें या संगीत चलाकर उसे नाचते देखें। Johnny ताल पर गिटार बजाता है। दोनों की यादें और चैट अलग रहती हैं।
 
-<p align="center"><a href="https://capri-core.com/#media/watch-trailer-150"><img src="./trailer-afterglow.jpg" width="32%" alt="Afterglow · 1.5.0"></a> <a href="https://capri-core.com/#media/watch-trailer"><img src="./showcase/trailer-capri.webp" width="32%" alt="Capri · 1.0"></a> <a href="https://capri-core.com/#media/watch-trailer-140"><img src="./showcase/trailer-johnny.webp" width="32%" alt="Johnny Silverhand · 1.4"></a></p>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/capri-poses-still.webp"><img src="./capri-poses.webp" width="100%" alt="Capri · 2D"></picture>
 
-<p align="center"><a href="https://capri-core.com/#media/watch-trailer-150">Afterglow · 1.5.0</a> &nbsp; · &nbsp; <a href="https://capri-core.com/#media/watch-trailer">Capri · 1.0 · 0:47</a> &nbsp; · &nbsp; <a href="https://capri-core.com/#media/watch-trailer-140">Johnny Silverhand · 1.4 · 0:32</a></p>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/johnny-poses-still.webp"><img src="./johnny-poses.webp" width="100%" alt="Johnny Silverhand · 3D"></picture>
+
+<details>
+<summary><strong>Capri के नौ हावभाव और Johnny की 3D लाइटिंग</strong></summary>
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/capri-expressions-still.webp"><img src="./capri-expressions.webp" width="68%" alt="Capri · 3 × 3"></picture></p>
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/scene-lights-still.webp"><img src="./scene-lights.webp" width="100%" alt="Johnny · 3D"></picture>
+
+</details>
 
 [गैलरी](./gallery.md) · [स्थिर चित्र](./stills.md) · [3D स्टूडियो](./reference.md#3d-character-studio)
 
-<details>
-<summary><strong>किरदार और डेमो देखें</strong></summary>
+### कंप्यूटर पर नोट देखें और फ़ोन पर रिमाइंडर लगाएँ
 
-<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/capri-poses-still.webp"><img src="./capri-poses.webp" width="100%" alt="Capri · 2D"></picture><br>
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="./stills/johnny-poses-still.webp"><img src="./johnny-poses.webp" width="100%" alt="Johnny Silverhand · 3D"></picture></p>
+[Local Brain](./skills.md#local-brain) में **soundcheck** खोजकर नोट में समय जाँचें। **फ़ोन मोड** में शाम 6:30 बजे का रिमाइंडर लगाने को कहें। इसके लिए पीसी से जोड़ना ज़रूरी नहीं है। [Session notes.md](./showcase/Session%20notes.md)
 
-</details>
+<picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="./motion/session-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="./motion/session-still.webp"><source media="(max-width: 640px)" srcset="./motion/session-small.webp"><img src="./motion/session.webp" width="100%" alt="Local Brain में खोज का नतीजा और Android पर सेव किया गया रिमाइंडर।"></picture>
+
+### ट्रेलर
+
+<p align="center"><a href="https://capri-core.com/#media/watch-trailer-150"><picture><source media="(prefers-reduced-motion: reduce)" srcset="./motion/afterglow-still.webp"><img src="./motion/afterglow.webp" width="32%" alt="Afterglow · 1.5.0"></picture></a> <a href="https://capri-core.com/#media/watch-trailer"><picture><source media="(prefers-reduced-motion: reduce)" srcset="./motion/capri-still.webp"><img src="./motion/capri.webp" width="32%" alt="Capri · 1.0"></picture></a> <a href="https://capri-core.com/#media/watch-trailer-140"><picture><source media="(prefers-reduced-motion: reduce)" srcset="./motion/johnny-still.webp"><img src="./motion/johnny.webp" width="32%" alt="Johnny Silverhand · 1.4"></picture></a></p>
+
+<p align="center"><sub><a href="https://capri-core.com/#media/watch-trailer-150">Afterglow · 1.5.0</a> &nbsp; · &nbsp; <a href="https://capri-core.com/#media/watch-trailer">Capri · 1.0</a> &nbsp; · &nbsp; <a href="https://capri-core.com/#media/watch-trailer-140">Johnny Silverhand · 1.4</a></sub></p>
 
 ## सुविधाएँ आज़माएँ
 
 **Settings → Skills** में सुविधा चालू करके **Apply changes** दबाएँ।
 
-<img src="./icons/microphone.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#voice-input">वॉइस इनपुट</a></strong> &nbsp; Capri को नाम से बुलाकर पाँच मिनट का टाइमर लगाने को कहें।
+|                                                      झलक                                                       | कौशल                                                                                                                                                                                                                |
+| :------------------------------------------------------------------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  <a href="./skills.md#mobile-connection"><img src="./skill-art/mobile.svg" width="192" alt="फ़ोन कनेक्ट करें"></a>  | <strong><a href="./skills.md#mobile-connection">फ़ोन कनेक्ट करें</a></strong><br>Android फ़ोन को QR कोड से जोड़ें और चुनें कि फ़ोन कंप्यूटर की किन सुविधाओं का इस्तेमाल कर सकता है।                                                       |
+|     <a href="./skills.md#clipping"><img src="./skill-art/clipping.svg" width="192" alt="वीडियो क्लिप"></a>      | <strong><a href="./skills.md#clipping">वीडियो क्लिप</a></strong><br>Windows में रिकॉर्डिंग बफ़र चालू करें। पिछले 15 सेकंड से 10 मिनट तक का वीडियो आवाज़ से या <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> दबाकर MP4 में सेव करें। |
+|       <a href="./skills.md#telegram"><img src="./skill-art/telegram.svg" width="192" alt="Telegram"></a>       | <strong><a href="./skills.md#telegram">Telegram</a></strong><br>अपने बॉट से कंप्यूटर की बातचीत Telegram पर जारी रखें।                                                                                                      |
+| <a href="./skills.md#screen-observation"><img src="./skill-art/screen.svg" width="192" alt="स्क्रीन अवलोकन"></a> | <strong><a href="./skills.md#screen-observation">स्क्रीन अवलोकन</a></strong><br>चयनित विंडो या मॉनिटर तक पहुंच की अनुमति दें और आप जो देखते हैं उसके बारे में पूछें। छवि समर्थन मॉडल के अनुसार भिन्न हो सकता है.                            |
+|    <a href="./skills.md#music-listening"><img src="./skill-art/music.svg" width="192" alt="संगीत सुनना"></a>     | <strong><a href="./skills.md#music-listening">संगीत सुनना</a></strong><br>Windows पर, Capri देखने के लिए संगीत सुनना चालू करें, हेडफोन लगाएं और अपने सिस्टम ऑडियो की बीट पर जाएं।                                                  |
 
-<img src="./icons/screen.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#screen-observation">स्क्रीन देखना</a></strong> &nbsp; सिर्फ़ ज़रूरी विंडो दिखाएँ और त्रुटि का अर्थ पूछें।
+<details>
+<summary><strong>बातचीत · 7</strong></summary>
 
-<img src="./icons/knowledge.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#local-brain">Local Brain</a></strong> &nbsp; मैनुअल जोड़कर सवाल पूछें और संबंधित अंश में जवाब जाँचें।
+|                                                          झलक                                                           | कौशल                                                                                                                                                                                                              |
+| :--------------------------------------------------------------------------------------------------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|       <a href="./skills.md#voice-input"><img src="./skill-art/microphone.svg" width="192" alt="आवाज़ से इनपुट"></a>       | <strong><a href="./skills.md#voice-input">आवाज़ से इनपुट</a></strong><br>सक्रिय करने वाला वाक्यांश सुनती है और आपकी बात को लिखती है।                                                                                        |
+|        <a href="./skills.md#spoken-replies"><img src="./skill-art/voice.svg" width="192" alt="बोलकर जवाब"></a>         | <strong><a href="./skills.md#spoken-replies">बोलकर जवाब</a></strong><br>स्थानीय आवाज़ या वॉइस API से Capri के जवाब पढ़कर सुनाती है।                                                                                      |
+|      <a href="./skills.md#deep-thinking"><img src="./skill-art/thinking.svg" width="192" alt="गहराई से सोचना"></a>      | <strong><a href="./skills.md#deep-thinking">गहराई से सोचना</a></strong><br>मुश्किल सवालों पर सोचने के लिए Capri को ज़्यादा समय देती है।                                                                                     |
+| <a href="./skills.md#conversation-memory"><img src="./skill-art/dialogue.svg" width="192" alt="बातचीत की याददाश्त"></a> | <strong><a href="./skills.md#conversation-memory">बातचीत की याददाश्त</a></strong><br>साझा इतिहास और दीर्घकालिक स्मृति आपकी बातचीत को जोड़े रखती है। किसी महत्वपूर्ण चीज़ को याद रखने के लिए Capri पूछें, फिर बाद में उस पर वापस आएं। |
+|         <a href="./skills.md#attachments"><img src="./skill-art/attachments.svg" width="192" alt="संलग्नक"></a>          | <strong><a href="./skills.md#attachments">संलग्नक</a></strong><br>संदेशों में फ़ाइलें जोड़ती है और बातचीत के इतिहास से उनका पूर्वावलोकन खोलती है।                                                                                  |
+|           <a href="./skills.md#voice-calls"><img src="./skill-art/calls.svg" width="192" alt="वॉयस कॉल"></a>           | <strong><a href="./skills.md#voice-calls">वॉयस कॉल</a></strong><br>Windows पर, वॉयस कॉल एक वर्चुअल ऑडियो केबल के माध्यम से Capri की आवाज़ और आपके माइक्रोफ़ोन को कॉलिंग ऐप पर रूट कर सकता है।                                  |
+|   <a href="./skills.md#private-memory"><img src="./skill-art/private-memory.svg" width="192" alt="निजी याददाश्त"></a>   | <strong><a href="./skills.md#private-memory">निजी याददाश्त</a></strong><br>संवेदनशील नोट पासवर्ड से सुरक्षित तिजोरी में रखती है।                                                                                            |
 
-<img src="./icons/music.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#music-listening">संगीत</a></strong> &nbsp; गाना चलाकर किरदार को ताल पर चलते देखें।
+</details>
 
-<img src="./icons/clipping.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#clipping">क्लिप</a></strong> &nbsp; खेलने से पहले माइक के पास गोला दबाएँ। **Save clip** से पिछला हिस्सा सहेजें।
+<details>
+<summary><strong>डेस्कटॉप · 5</strong></summary>
 
-<img src="./icons/telegram.svg" width="20" align="middle" alt=""> <strong><a href="./skills.md#telegram">Telegram</a></strong> &nbsp; अपना बॉट जोड़ें। मेहमान आपकी बातचीत देखे बिना चैट कर सकते हैं।
+|                                                             झलक                                                              | कौशल                                                                                                                                                                                                    |
+| :--------------------------------------------------------------------------------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|     <a href="./skills.md#application-access"><img src="./skill-art/applications.svg" width="192" alt="अनुप्रयोग पहुंच"></a>      | <strong><a href="./skills.md#application-access">अनुप्रयोग पहुंच</a></strong><br>जिन ऐप्स को आप नाम से मंज़ूरी देते हैं, उन्हें खोलती और इस्तेमाल करती है।                                                                 |
+| <a href="./skills.md#avatar-interaction"><img src="./skill-art/avatar-interaction.svg" width="192" alt="अवतार से इंटरैक्शन"></a> | <strong><a href="./skills.md#avatar-interaction">अवतार से इंटरैक्शन</a></strong><br>Capri को टैप पर और हिलने-डुलने के अनुरोधों पर प्रतिक्रिया देने देती है।                                                              |
+|            <a href="./skills.md#initiative"><img src="./skill-art/initiative.svg" width="192" alt="प्रारंभिक"></a>             | <strong><a href="./skills.md#initiative">प्रारंभिक</a></strong><br>वैकल्पिक सक्रिय टिप्पणियाँ उसे अधिक उपस्थित होने का एहसास कराती हैं। आवृत्ति, शांत घंटे और ऐप अपवाद सेट करें।                                            |
+|        <a href="./skills.md#computer-control"><img src="./skill-art/control.svg" width="192" alt="कंप्यूटर नियंत्रण"></a>         | <strong><a href="./skills.md#computer-control">कंप्यूटर नियंत्रण</a></strong><br>Windows पर, Capri को एक ऐप खोलने, एक पेज ढूंढने या इंटरफ़ेस में कोई कार्रवाई करने के लिए कहें। कंप्यूटर नियंत्रण के लिए आपकी अनुमति की आवश्यकता है. |
+|  <a href="./skills.md#discord-presence"><img src="./skill-art/discord-presence.svg" width="192" alt="Discord उपस्थिति"></a>   | <strong><a href="./skills.md#discord-presence">Discord उपस्थिति</a></strong><br>Discord पर Capri को एक गतिविधि के तौर पर दिखाती है।                                                                        |
+
+</details>
+
+<details>
+<summary><strong>उपकरण · 11</strong></summary>
+
+|                                                         झलक                                                          | कौशल                                                                                                                                                                                  |
+| :------------------------------------------------------------------------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|         <a href="./skills.md#web-search"><img src="./skill-art/web-search.svg" width="192" alt="वेब खोज"></a>         | <strong><a href="./skills.md#web-search">वेब खोज</a></strong><br>वेब पर ताज़ा जानकारी ढूँढती है और उसके स्रोत दिखाती है।                                                                       |
+| <a href="./skills.md#timers-and-reminders"><img src="./skill-art/timers.svg" width="192" alt="टाइमर और अनुस्मारक"></a> | <strong><a href="./skills.md#timers-and-reminders">टाइमर और अनुस्मारक</a></strong><br>टाइमर, स्टॉपवॉच और एक बार के अनुस्मारक भाषा-मॉडल लोड से स्वतंत्र रूप से स्थानीय समय सेवा का उपयोग करते हैं।      |
+|         <a href="./skills.md#calculator"><img src="./skill-art/calculator.svg" width="192" alt="कैलकुलेटर"></a>         | <strong><a href="./skills.md#calculator">कैलकुलेटर</a></strong><br>कैलकुलेटर से अंकगणितीय और वैज्ञानिक गणनाओं की जाँच करती है।                                                                     |
+|               <a href="./skills.md#chess"><img src="./skill-art/chess.svg" width="192" alt="शतरंज"></a>               | <strong><a href="./skills.md#chess">शतरंज</a></strong><br>Stockfish से शतरंज की स्थितियों का विश्लेषण करें।                                                                                    |
+|           <a href="./skills.md#spotify"><img src="./skill-art/spotify.svg" width="192" alt="Spotify"></a>            | <strong><a href="./skills.md#spotify">Spotify</a></strong><br>Spotify में गाना बजाने के लिए Capri से पूछें, वॉल्यूम कम करें, एक ट्रैक छोड़ें या कतार में एक जोड़ें। पाठ और ध्वनि एक ही उपकरण का उपयोग करते हैं। |
+|  <a href="./skills.md#youtube-music"><img src="./skill-art/youtube-music.svg" width="192" alt="YouTube Music"></a>   | <strong><a href="./skills.md#youtube-music">YouTube Music</a></strong><br>गाने ढूँढती है, प्लेबैक नियंत्रित करती है और YouTube Music का वॉल्यूम बदलती है।                                          |
+|         <a href="./skills.md#coding-mode"><img src="./skill-art/coding.svg" width="192" alt="कोडिंग मोड"></a>         | <strong><a href="./skills.md#coding-mode">कोडिंग मोड</a></strong><br>कनेक्ट किए गए एडिटर के ज़रिए चुने हुए कोड प्रोजेक्ट में काम करती है।                                                           |
+|         <a href="./skills.md#file-access"><img src="./skill-art/files.svg" width="192" alt="फ़ाइल एक्सेस"></a>          | <strong><a href="./skills.md#file-access">फ़ाइल एक्सेस</a></strong><br>सिर्फ़ आपके साझा किए गए फ़ोल्डरों में फ़ाइलें पढ़ती या बदलती है।                                                               |
+|        <a href="./skills.md#local-brain"><img src="./skill-art/brain.svg" width="192" alt="स्थानीय Brain"></a>        | <strong><a href="./skills.md#local-brain">स्थानीय Brain</a></strong><br>आपके Brain फ़ोल्डर के दस्तावेज़ों से काम के अंश ढूँढती है।                                                                   |
+|       <a href="./skills.md#task-training"><img src="./skill-art/tools.svg" width="192" alt="कार्य प्रशिक्षण"></a>       | <strong><a href="./skills.md#task-training">कार्य प्रशिक्षण</a></strong><br>आप Capri को जो काम सिखाते हैं, उसके चरण रिकॉर्ड करके दोबारा चलाती है।                                               |
+|    <a href="./skills.md#user-tools"><img src="./skill-art/user-tools.svg" width="192" alt="उपयोगकर्ता उपकरण"></a>     | <strong><a href="./skills.md#user-tools">उपयोगकर्ता उपकरण</a></strong><br>उपयोगकर्ता के इंस्टॉल किए टूल उनकी बताई अनुमतियों के साथ सेट करती और चलाती है।                                         |
+
+</details>
 
 [सभी 28 कौशल](./catalog.md) · [चित्रों सहित गाइड](./skills.md) · [पीसी नियंत्रण](../companion-controls.md)
 
@@ -145,9 +194,21 @@ Capri को विंडो के किनारे खींचें या
 
 Electron ऐप हर किरदार के संदेश अलग OpenClaw सत्र में भेजता है। आरेख में देखें कि अनुरोध स्थानीय llama.cpp सर्वर या आपके API प्रदाता के अडैप्टर तक कैसे पहुँचता है।
 
-<a href="./reference.md#inside-capricore"><img src="./showcase/runtime.svg" width="100%" alt="Electron → OpenClaw → llama.cpp / API"></a>
+<a href="./reference.md#inside-capricore"><picture><source media="(max-width: 640px)" srcset="./motion/runtime-small.svg"><img src="./motion/runtime.svg" width="100%" alt="Electron → OpenClaw → llama.cpp / API"></picture></a>
 
-[संरचना](./reference.md#inside-capricore) · [सोर्स से बनाएँ](./reference.md#start-from-source) · सोर्स कोड → [`main.mjs`](../../apps/desktop/main.mjs) · [`settings-catalog.mjs`](../../packages/skills/src/settings-catalog.mjs) · [`llama-bridge.mjs`](../../packages/runtime/src/providers/llama-bridge.mjs)
+[संरचना](./reference.md#inside-capricore) · [सोर्स से बनाएँ](./reference.md#start-from-source)
+
+<details>
+<summary><strong>सोर्स कोड</strong></summary>
+
+- **डेस्कटॉप ऐप** · [`main.mjs`](../../apps/desktop/main.mjs)
+- **संदेश** · [`chat-service.mjs`](../../apps/desktop/chat-service.mjs)
+- **कौशल और सेटिंग्स** · [`settings-catalog.mjs`](../../packages/skills/src/settings-catalog.mjs)
+- **स्थानीय मॉडल** · [`llama-bridge.mjs`](../../packages/runtime/src/providers/llama-bridge.mjs)
+- **बाहरी API** · [`inference-api.mjs`](../../apps/desktop/inference-api.mjs)
+- **चेहरे के भाव** · [`avatar-layered-blink.mjs`](../../apps/desktop/renderer/avatar-layered-blink.mjs)
+
+</details>
 
 ## समुदाय
 
@@ -157,7 +218,8 @@ Electron ऐप हर किरदार के संदेश अलग OpenC
 
 [वेबसाइट](https://capri-core.com/) · [संस्करण](https://github.com/CapriChooms/CapriCore/releases)
 
-### GitHub सितारों की संख्या
+<details>
+<summary><strong>GitHub सितारों की संख्या</strong></summary>
 
 <a href="https://www.star-history.com/?repos=caprichooms%2Fcapricore&amp;type=date&amp;legend=top-left">
   <picture>
@@ -165,6 +227,8 @@ Electron ऐप हर किरदार के संदेश अलग OpenC
     <img src="https://api.star-history.com/svg?repos=caprichooms%2Fcapricore&amp;type=date&amp;legend=top-left" width="100%" alt="GitHub सितारों की संख्या">
   </picture>
 </a>
+
+</details>
 
 ---
 

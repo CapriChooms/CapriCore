@@ -34,8 +34,8 @@
     },
     {
       "path": ".github/dependabot.yml",
-      "bytes": 1107,
-      "sha256": "70904f4f040b8775d1d7a9db3441f2cc2cecacf7f2612fbf56570af1cc555fe7"
+      "bytes": 1307,
+      "sha256": "fc6ccd934f435fe0461cab26ab25b1ed58d39af6066f294c44dca028df260966"
     },
     {
       "path": ".github/pull_request_template.md",
@@ -64,13 +64,13 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "bytes": 3362,
-      "sha256": "daa862a5b7836923c4a26b423d72815de6079abf00650ad22c59351b7b44dcdd"
+      "bytes": 3366,
+      "sha256": "dbdbb0524048397d217bcdd1490920b4f6191be30eef57dda4dc633ea2584a0c"
     },
     {
       "path": ".github/workflows/dependency-audit.yml",
-      "bytes": 3301,
-      "sha256": "e66cd182116820cefb7fa54db40a27bcbf319287503e2789ae2e3c6b0bcffeb4"
+      "bytes": 3305,
+      "sha256": "1a6bb5f3de410f9a8a0008a0c6c993c2b7963d8e5bd89844b56f29f920981787"
     },
     {
       "path": ".github/workflows/installer-posix.yml",
@@ -80,7 +80,7 @@
     {
       "path": ".github/workflows/platform-preview.yml",
       "bytes": 14767,
-      "sha256": "51b162576c6e31d46c94226c17811b67cf8996d15e71ec8a668aacb72d3b6fb0"
+      "sha256": "31aa9aaee0f81697d71ba761530d812d5409f7f06ae4097c96e52208fca17410"
     },
     {
       "path": ".github/workflows/private-downloads.yml",
@@ -1860,7 +1860,7 @@
     {
       "path": "apps/desktop/package.json",
       "bytes": 374,
-      "sha256": "0534ec28d6e7372d21df285203d7de6b131b3a64e5d96d5db5db69c3ea1e4687"
+      "sha256": "7e61b9f83d879f21a4d46fb4192e1c5721fdf4e234917a1bb8ae4f335a12f4fd"
     },
     {
       "path": "apps/desktop/patch-notes.mjs",
@@ -3949,8 +3949,8 @@
     },
     {
       "path": "config/asr-requirements.lock.txt",
-      "bytes": 30621,
-      "sha256": "be68f49c9b63292bf92ee379524234bc8cff4fa0d8f98382f3eca62eb22a3bfd"
+      "bytes": 31641,
+      "sha256": "6832de5673912498d5d3154f5c4950ad475079fc41d1bdc11d98820f2a464ceb"
     },
     {
       "path": "config/asr-vad-upstream.json",
@@ -3969,8 +3969,8 @@
     },
     {
       "path": "config/cohere-asr-requirements.lock.txt",
-      "bytes": 69689,
-      "sha256": "46eb853f484ed6689ff536fee7f83e52ce44d00e82f95888090f5256c8059352"
+      "bytes": 69690,
+      "sha256": "e803db2583cfccd7f9511fea8e66f181d58f571eea8122f5175bf1e398ccf4e8"
     },
     {
       "path": "config/cohere-asr-torch.json",
@@ -4100,7 +4100,7 @@
     {
       "path": "config/installer.json",
       "bytes": 4323,
-      "sha256": "9261d2fa3141ef71f7fec481f0fc4f1e159d437802142a6560b45d14d8b10bf1"
+      "sha256": "d724f9d041bfc8649ba56deb99f1fc287d37538bb8a79e31ff6f6d91b89f0e58"
     },
     {
       "path": "config/interface-glossary.json",
@@ -4160,7 +4160,7 @@
     {
       "path": "config/npu-requirements.lock.txt",
       "bytes": 10320,
-      "sha256": "400706efcac1cf62f1e9461501fd1f2180bf2fcb44e1bacd06ed23ec14563adc"
+      "sha256": "6b1037d9cb9b088b5eb3a21bdb71ca83d4165a4439ceeb5541842ccaca646abc"
     },
     {
       "path": "config/qwen-download-sizes.json",
@@ -4230,12 +4230,12 @@
     {
       "path": "config/router-requirements.in",
       "bytes": 52,
-      "sha256": "7066bd1f20c27aaf7eb94c78b1c0140676093062f2edecc66e72713adf29a3e9"
+      "sha256": "2fd4016f9e101de9d357131afb1b1192d7601e70b993ee6ba8dda59aecfc7d2e"
     },
     {
       "path": "config/router-requirements.lock.txt",
-      "bytes": 22223,
-      "sha256": "199d41c7baa2579f2f60dab5c462c00e31ae42f3726bdbc92cf1838e4dcf3e2d"
+      "bytes": 22478,
+      "sha256": "69601a74f0e5561f14c508eedc3d34b58b6d20379c8ad05fc7f09daff13d9655"
     },
     {
       "path": "config/tts-catalog.json",
@@ -4250,7 +4250,7 @@
     {
       "path": "config/upstream-lock.json",
       "bytes": 1528,
-      "sha256": "bb8d00849f3908b52808b3681dc0b103adbf2fbc679bd6a91c46fed6e3cfbbb9"
+      "sha256": "bbcb297f3e5aeb9dd7ff0848f8876c99164cfb5090b1f80794b565dbde996631"
     },
     {
       "path": "config/voice-amd-overrides.txt",
@@ -4265,12 +4265,12 @@
     {
       "path": "config/voice-build-requirements.in",
       "bytes": 129,
-      "sha256": "e042f5e5eca6cebd6fff1dce6965305a2adf23d56d7f333b38b6d3a5c52540fa"
+      "sha256": "bb5958f2f823207119c0cc25a6d453225e1dba94e84e3abefd25eaabd391f055"
     },
     {
       "path": "config/voice-build-requirements.lock.txt",
-      "bytes": 2192,
-      "sha256": "3a90cae5a1c25b660b3b72e2126ddfb84a22c0b0e50f34fa6eb3d8371f0c8763"
+      "bytes": 2191,
+      "sha256": "8e6c6ecbefccb83ccc2c0d0b5490e143de7181910d5b4ce0779e7ba0b9071361"
     },
     {
       "path": "config/voice-evaluation.en.json",
@@ -4379,8 +4379,8 @@
     },
     {
       "path": "docs/audit/npm-sbom.cdx.json",
-      "bytes": 517336,
-      "sha256": "276f68b4c02b39fcc3368ea5e13bf593c088d3447df3dc46dc40c8a9b698af1b"
+      "bytes": 518111,
+      "sha256": "341aef49f0dfa16b41a838bb8c49c989e7053b0ab4d0f216be2cd6b42ce0c0cd"
     },
     {
       "path": "docs/branding.md",
@@ -6489,13 +6489,13 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 283619,
-      "sha256": "9cae94845ac85422b6fc8bb85efda3c6a0967b04d40d98c715cd4045901c9dc2"
+      "bytes": 283623,
+      "sha256": "9ec192ea8a09439013e912ac111d8a0e3ed288d9b59e86e26634302ad307a834"
     },
     {
       "path": "package.json",
-      "bytes": 5982,
-      "sha256": "7d78a518cd1d035dceaa3000fb83655366d00f4a3270391dbe75a511769044b7"
+      "bytes": 5984,
+      "sha256": "7f2a6162dc7225d53da5c5db808e9829789a9a769db03becdfe6fd58c8ae553b"
     },
     {
       "path": "packages/characters/catalog.json",
@@ -7135,7 +7135,7 @@
     {
       "path": "packages/runtime/package.json",
       "bytes": 294,
-      "sha256": "f7274285bb2f736984a17352136539e7dc224cbc1c4107b4e4b97f102b24a0f0"
+      "sha256": "bab943c85d7db10f352f545c0317a57a1de18479ce1d6db45f59e4806845b611"
     },
     {
       "path": "packages/runtime/src/atomic-json.mjs",
@@ -7549,8 +7549,8 @@
     },
     {
       "path": "packages/runtime/src/providers/openclaw-compat.mjs",
-      "bytes": 2414,
-      "sha256": "08e3e684918d6728e3c482becc806fc045e040b7f98956091ff5166cbfd068c1"
+      "bytes": 2516,
+      "sha256": "338af1f47b31196fc9c65966c558c1defd1c18e3a7c3a30df6df3243a9c52334"
     },
     {
       "path": "packages/runtime/src/providers/pull-model.mjs",
@@ -9009,8 +9009,8 @@
     },
     {
       "path": "tests/desktop-launcher.test.mjs",
-      "bytes": 13972,
-      "sha256": "9bd70f649589b340035ac2c24d6c095d7fdc05a8d1df044c76df2f06b40257f2"
+      "bytes": 14098,
+      "sha256": "7dc627b9d108d57567bd731c9110b5a047a5f75bc8ccd9997a22389869290155"
     },
     {
       "path": "tests/desktop-platform.test.mjs",
@@ -9744,8 +9744,8 @@
     },
     {
       "path": "tests/openclaw-compat.test.mjs",
-      "bytes": 14380,
-      "sha256": "464969360a2e473690bf0b20d30676d51bea425c8d81d70fe076f2856e194122"
+      "bytes": 14427,
+      "sha256": "67b9ef0f84c49a7f13e54dbb9bd7ec6d85ee510ab389ed523176c94ec5b77cbb"
     },
     {
       "path": "tests/openclaw-continuation.test.mjs",

@@ -155,8 +155,10 @@ function prepareRuntime(f) {
     if (name === 'electron.exe') copyFileSync(process.execPath, file);
     else writeFileSync(file, 'fixture component');
   }
-  writeFileSync(path.join(electron, 'package.json'), '{"version":"45.5.0"}');
-  writeFileSync(path.join(electron, 'dist/version'), '45.5.0');
+  const { version } = JSON.parse(readFileSync(path.join(root, 'config/installer.json'), 'utf8'))
+    .artifacts.electron;
+  writeFileSync(path.join(electron, 'package.json'), JSON.stringify({ version }));
+  writeFileSync(path.join(electron, 'dist/version'), version);
   const executable = path.join(electron, 'dist/Capri.exe');
   copyFileSync(process.execPath, executable);
   writeFileSync(

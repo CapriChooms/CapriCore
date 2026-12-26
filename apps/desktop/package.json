@@ -10,8 +10,8 @@
   "dependencies": {
     "diff": "9.0.0",
     "ignore": "7.0.18",
-    "koffi": "3.3.2",
-    "libopus-wasm": "0.5.1",
+    "koffi": "3.5.1",
+    "libopus-wasm": "0.5.2",
     "qrcode": "1.5.4"
   }
 }

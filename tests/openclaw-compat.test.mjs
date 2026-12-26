@@ -97,7 +97,10 @@ test('an unknown dependency version or changed file prevents all compatibility w
   assert.throws(() => applyOpenClawCompatibility(f.dir), /differs from the reviewed version/);
   assert.equal(readFileSync(f.file('a'), 'utf8'), 'before a');
   writeFileSync(path.join(f.dir, 'node_modules/openclaw/package.json'), '{"version":"fixture-2"}');
-  assert.throws(() => applyOpenClawCompatibility(f.dir), /need review/);
+  assert.throws(
+    () => applyOpenClawCompatibility(f.dir),
+    /need review for fixture-2.*Expected fixture-1/,
+  );
   assert.equal(readFileSync(f.file('a'), 'utf8'), 'before a');
   const malicious = {
     version: 'fixture-2',

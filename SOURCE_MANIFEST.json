@@ -11824,8 +11824,8 @@
     },
     {
       "path": "tools/verify/verify-languages.mjs",
-      "bytes": 19638,
-      "sha256": "60444144e60b8f114f62be88204f97f2d1f7569a9858198017b1b47e40f14620"
+      "bytes": 20394,
+      "sha256": "c06f3c0083116885a5c80353e4724493644d8a3d8dda7fe55ce74f6e1d84c0fe"
     },
     {
       "path": "tools/verify/verify-linux-launcher.mjs",

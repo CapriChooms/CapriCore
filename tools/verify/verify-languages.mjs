@@ -65,11 +65,27 @@ const report = {
   ownerHistoryChanged: false,
   startupPresentations: [],
 };
+// Exercise the installable Windows voice path on machines with or without a GPU.
+// Only the test process supplies the hardware probe. The unsupported Radeon
+// and CPU-only paths are exercised separately in this verifier.
+const entry = path.join(folder, 'languages-main.mjs');
+writeFileSync(
+  entry,
+  `
+import { VoiceCatalogService } from ${JSON.stringify(new URL('../../apps/desktop/voice-catalog-service.mjs', import.meta.url).href)};
+const refresh = VoiceCatalogService.prototype.refresh;
+VoiceCatalogService.prototype.refresh = function () {
+  this.hardware = () => ({ platform: 'win32', gpus: [{ vendor: 'NVIDIA', name: 'NVIDIA test adapter' }] });
+  return refresh.call(this);
+};
+await import(${JSON.stringify(new URL('../../apps/desktop/main.mjs', import.meta.url).href)});
+`,
+);
 async function launch() {
   application = await electron.launch({
     executablePath: require('electron'),
     env,
-    args: [path.join(root, 'apps/desktop/main.mjs'), '--verification'],
+    args: [entry, '--verification'],
     timeout: 60000,
   });
   companion = await application.firstWindow();

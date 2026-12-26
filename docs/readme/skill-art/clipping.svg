@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Clipping</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="62" y="13" width="236" height="125" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M62 28h236" stroke="#515d66"></path><circle cx="72" cy="21" r="2.2" fill="#ff315f"></circle><circle cx="80" cy="21" r="2.2" fill="#96a4ad"></circle><circle cx="88" cy="21" r="2.2" fill="#00f452"></circle><path d="M274 21h14" stroke="#96a4ad" stroke-width="2"></path><rect x="70" y="35" width="220" height="62" fill="#441527"></rect><circle cx="204" cy="65" r="26" fill="#ff315f"></circle><g><rect x="70" y="77" width="16" height="20" fill="#0a0e12"></rect><path d="M74 81h7" stroke="#ff315f" stroke-width="2"></path></g><g><rect x="88.5" y="70" width="16" height="27" fill="#0a0e12"></rect><path d="M92.5 74h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="107" y="81" width="16" height="16" fill="#0a0e12"></rect><path d="M111 85h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="125.5" y="56" width="16" height="41" fill="#0a0e12"></rect><path d="M129.5 60h7" stroke="#ff315f" stroke-width="2"></path></g><g><rect x="144" y="75" width="16" height="22" fill="#0a0e12"></rect><path d="M148 79h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="162.5" y="66" width="16" height="31" fill="#0a0e12"></rect><path d="M166.5 70h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="181" y="71" width="16" height="26" fill="#0a0e12"></rect><path d="M185 75h7" stroke="#ff315f" stroke-width="2"></path></g><g><rect x="199.5" y="84" width="16" height="13" fill="#0a0e12"></rect><path d="M203.5 88h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="218" y="61" width="16" height="36" fill="#0a0e12"></rect><path d="M222 65h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="236.5" y="45" width="16" height="52" fill="#0a0e12"></rect><path d="M240.5 49h7" stroke="#ff315f" stroke-width="2"></path></g><g><rect x="255" y="79" width="16" height="18" fill="#0a0e12"></rect><path d="M259 83h7" stroke="#96a4ad" stroke-width="2"></path></g><g><rect x="273.5" y="67" width="16" height="30" fill="#0a0e12"></rect><path d="M277.5 71h7" stroke="#96a4ad" stroke-width="2"></path></g><circle class="sk-click" cx="83" cy="46" r="7" stroke="#ff315f"></circle><circle cx="83" cy="46" r="4" fill="#ff315f"></circle><text x="95" y="50" fill="#ebf1ef" font-size="12" font-weight="700" font-family="Consolas, monospace">00:15</text><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="#ebf1ef" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true" x="74" y="108"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg><path d="M101 116h176" stroke="#515d66" stroke-width="4"></path><path d="M174 116h91M174 107v18m91 0v-18" stroke="#00f452" stroke-width="4"></path><rect x="246" y="68" width="32" height="32" rx="4" fill="#00f452" stroke="#00f452"></rect><svg xmlns="http://www.w3.org/2000/svg" width="17.92" height="17.92" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scissors" aria-hidden="true" x="253.04" y="75.03999999999999"><circle cx="6" cy="6" r="3"></circle><path d="M8.12 8.12 12 12"></path><path d="M20 4 8.12 15.88"></path><circle cx="6" cy="18" r="3"></circle><path d="M14.8 14.8 20 20"></path></svg></svg>

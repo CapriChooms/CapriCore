@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Web search</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><g stroke="#00f452" fill="none" stroke-width="1.35" opacity=".8"><circle cx="95" cy="75" r="55" fill="#113021"></circle><ellipse cx="95" cy="75" rx="26" ry="55"></ellipse><path d="M40 75h110M95 20v110 M49 45q46 19 92 0M49 105q46-19 92 0"></path><circle cx="72" cy="52" r="4" fill="#ebf1ef"></circle><circle cx="95" cy="95" r="4" fill="#ebf1ef"></circle></g><rect x="122" y="17" width="184" height="117" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M122 32h184" stroke="#515d66"></path><circle cx="132" cy="25" r="2.2" fill="#ff315f"></circle><circle cx="140" cy="25" r="2.2" fill="#96a4ad"></circle><circle cx="148" cy="25" r="2.2" fill="#00f452"></circle><path d="M282 25h14" stroke="#96a4ad" stroke-width="2"></path><rect x="135" y="43" width="159" height="25" rx="4" fill="#0a0e12" stroke="#515d66"></rect><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true" x="142" y="48"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg><g fill="#ebf1ef"><rect x="166" y="54" width="59" height="3.5" rx="1.75" opacity="1"></rect></g><path class="sk-caret" d="M230 49v13" stroke="#00f452" stroke-width="2"></path><g><rect x="136" y="79" width="16" height="16" rx="3" fill="#113a2a"></rect><text x="141" y="91" fill="#00f452" font-size="11" font-weight="700" font-family="Consolas, monospace">1</text><g fill="#96a4ad"><rect x="161" y="80" width="97" height="3.5" rx="1.75" opacity="1"></rect><rect x="161" y="89" width="121" height="3.5" rx="1.75" opacity="0.6"></rect></g></g><g><rect x="136" y="105" width="16" height="16" rx="3" fill="#441527"></rect><text x="141" y="117" fill="#ff315f" font-size="11" font-weight="700" font-family="Consolas, monospace">2</text><g fill="#96a4ad"><rect x="161" y="106" width="132" height="3.5" rx="1.75" opacity="1"></rect><rect x="161" y="115" width="75" height="3.5" rx="1.75" opacity="0.6"></rect></g></g><g transform="translate(254 83)"><circle class="sk-click" cx="0" cy="0" r="11" fill="none" stroke="#00f452" stroke-width="1.5"></circle><path d="M0 0 7 28 13 19 21 29 26 25 18 15 29 13Z" stroke="#0a0e12" stroke-width="2" fill="#ebf1ef" stroke-linejoin="round"></path></g></svg>

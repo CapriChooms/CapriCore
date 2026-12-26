@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Computer control</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="61" y="18" width="208" height="116" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M61 33h208" stroke="#515d66"></path><circle cx="71" cy="26" r="2.2" fill="#ff315f"></circle><circle cx="79" cy="26" r="2.2" fill="#96a4ad"></circle><circle cx="87" cy="26" r="2.2" fill="#00f452"></circle><path d="M245 26h14" stroke="#96a4ad" stroke-width="2"></path><g fill="#96a4ad"><rect x="76" y="51" width="62" height="3.5" rx="1.75" opacity="1"></rect><rect x="76" y="60" width="87" height="3.5" rx="1.75" opacity="0.6"></rect></g><rect x="73" y="74" width="180" height="24" rx="3" fill="#113a2a"></rect><g fill="#00f452"><rect x="79" y="83" width="82" height="3.5" rx="1.75" opacity="1"></rect></g><rect x="214" y="79" width="30" height="14" rx="7" fill="#00f452"></rect><circle cx="236" cy="86" r="5" fill="#0a0e12"></circle><g fill="#96a4ad"><rect x="76" y="110" width="71" height="3.5" rx="1.75" opacity="1"></rect><rect x="76" y="119" width="93" height="3.5" rx="1.75" opacity="0.6"></rect></g><g transform="translate(221 87)"><circle class="sk-click" cx="0" cy="0" r="11" fill="none" stroke="#00f452" stroke-width="1.5"></circle><path d="M0 0 7 28 13 19 21 29 26 25 18 15 29 13Z" stroke="#0a0e12" stroke-width="2" fill="#ebf1ef" stroke-linejoin="round"></path></g><rect x="235" y="32" width="66" height="31" rx="4" fill="#441527" stroke="#ff315f"></rect><text x="255" y="53" fill="#ebf1ef" font-size="15" font-weight="700" font-family="Consolas, monospace">Esc</text></svg>

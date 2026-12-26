@@ -25,11 +25,13 @@ In **Settings → Skills**, the switch beside a skill enables it. Where availabl
 
 ## Mobile connection
 
+**Phone mode works independently of your PC.** Timers, notes and the calculator work offline. To chat, connect your own API provider. Cloud chat requires internet access.
+
 [Download the public Android app](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk) for Android 10 or later. Starting with 1.0.0, the public package (`com.capricore.mobile`) installs alongside the test app (`com.capricore.mobile.prototype`). Data and pairings stay in the test app. Keep it installed if you still need them and pair the public app separately.
 
 The QR code in the README opens this guide. A pairing code is created on your computer for your devices only.
 
-Use the PC model from your phone. You can continue your desktop conversation or keep the phone chat separate.
+**Pairing is optional.** Pair to use the PC model from your phone. You can continue your desktop conversation or keep the phone chat separate.
 
 ![Mobile connection in 1.5 showing session permissions before a QR code is created](ui/mobile.png)
 

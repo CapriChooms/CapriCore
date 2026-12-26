@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Voice input</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="41" y="20" width="251" height="70" rx="4" fill="#171d23" stroke="#515d66"></rect><circle cx="74" cy="55" r="21" fill="#441527"></circle><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff315f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mic" aria-hidden="true" x="61" y="42"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg><g transform="translate(108 55) scale(0.9)" fill="#00f452"><rect class="sk-bar" style="animation-delay:0s" width="4.3" height="8" rx="1.7" x="0" y="-4"></rect><rect class="sk-bar" style="animation-delay:-0.135s" width="4.3" height="18" rx="1.7" x="7" y="-9"></rect><rect class="sk-bar" style="animation-delay:-0.27s" width="4.3" height="28" rx="1.7" x="14" y="-14"></rect><rect class="sk-bar" style="animation-delay:-0.405s" width="4.3" height="12" rx="1.7" x="21" y="-6"></rect><rect class="sk-bar" style="animation-delay:-0.54s" width="4.3" height="24" rx="1.7" x="28" y="-12"></rect><rect class="sk-bar" style="animation-delay:-0.675s" width="4.3" height="44" rx="1.7" x="35" y="-22"></rect><rect class="sk-bar" style="animation-delay:-0.81s" width="4.3" height="28" rx="1.7" x="42" y="-14"></rect><rect class="sk-bar" style="animation-delay:-0.9450000000000001s" width="4.3" height="36" rx="1.7" x="49" y="-18"></rect><rect class="sk-bar" style="animation-delay:-1.08s" width="4.3" height="13" rx="1.7" x="56" y="-6.5"></rect><rect class="sk-bar" style="animation-delay:-1.215s" width="4.3" height="9" rx="1.7" x="63" y="-4.5"></rect><rect class="sk-bar" style="animation-delay:-1.35s" width="4.3" height="15" rx="1.7" x="70" y="-7.5"></rect><rect class="sk-bar" style="animation-delay:-1.485s" width="4.3" height="26" rx="1.7" x="77" y="-13"></rect><rect class="sk-bar" style="animation-delay:-1.62s" width="4.3" height="34" rx="1.7" x="84" y="-17"></rect><rect class="sk-bar" style="animation-delay:-1.7550000000000001s" width="4.3" height="21" rx="1.7" x="91" y="-10.5"></rect><rect class="sk-bar" style="animation-delay:-1.8900000000000001s" width="4.3" height="48" rx="1.7" x="98" y="-24"></rect><rect class="sk-bar" style="animation-delay:-2.0250000000000004s" width="4.3" height="38" rx="1.7" x="105" y="-19"></rect><rect class="sk-bar" style="animation-delay:-2.16s" width="4.3" height="12" rx="1.7" x="112" y="-6"></rect><rect class="sk-bar" style="animation-delay:-2.295s" width="4.3" height="24" rx="1.7" x="119" y="-12"></rect><rect class="sk-bar" style="animation-delay:-2.43s" width="4.3" height="15" rx="1.7" x="126" y="-7.5"></rect><rect class="sk-bar" style="animation-delay:-2.5650000000000004s" width="4.3" height="10" rx="1.7" x="133" y="-5"></rect><rect class="sk-bar" style="animation-delay:-2.7s" width="4.3" height="19" rx="1.7" x="140" y="-9.5"></rect><rect class="sk-bar" style="animation-delay:-2.835s" width="4.3" height="32" rx="1.7" x="147" y="-16"></rect><rect class="sk-bar" style="animation-delay:-2.97s" width="4.3" height="14" rx="1.7" x="154" y="-7"></rect><rect class="sk-bar" style="animation-delay:-3.1050000000000004s" width="4.3" height="9" rx="1.7" x="161" y="-4.5"></rect><rect class="sk-bar" style="animation-delay:-3.24s" width="4.3" height="16" rx="1.7" x="168" y="-8"></rect><rect class="sk-bar" style="animation-delay:-3.375s" width="4.3" height="24" rx="1.7" x="175" y="-12"></rect><rect class="sk-bar" style="animation-delay:-3.5100000000000002s" width="4.3" height="9" rx="1.7" x="182" y="-4.5"></rect></g><path d="M62 90v23h21m-5-5 5 5-5 5" fill="none" stroke="#96a4ad" stroke-width="2"></path><rect x="96" y="79" width="217" height="51" rx="4" fill="#113a2a" stroke="#00f452"></rect><image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDciIGhlaWdodD0iNDE0Ljc2NSIgdmlld0JveD0iMCAwIDMwNyA0MTQuNzY1IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkNhcHJpQ29yZSDCtyBCb2x0Ij4KICA8dGl0bGU+Q2FwcmlDb3JlIMK3IEJvbHQ8L3RpdGxlPgogIDxnIGlkPSJib2x0Ij4KICAgIDxwYXRoIGlkPSJzaGVsbCIgZmlsbD0iI0ZGMDAzRCIgZD0iTTE5MiAwTDAgMjAwTDI3IDI0Ni43NjVMMTA4LjMwOSAyNDYuNzY1TDc4IDM2OEwxMDUgNDE0Ljc2NUwzMDcgMTc0Ljc2NUwyODAgMTI4TDE5OC42OTEgMTI4TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0ibGVkZ2UiIGZpbGw9IiNCQzAwMkUiIGQ9Ik0wIDIwMEwyNyAyNDYuNzY1TDE0NyAyNDYuNzY1TDEyMCAyMDBaIi8+CiAgICA8cGF0aCBpZD0icmlkZ2UiIGZpbGw9IiNGRjAwM0QiIGQ9Ik03OCAzNjhMMTA1IDQxNC43NjVMMzA3IDE3NC43NjVMMjgwIDEyOFoiLz4KICAgIDxwYXRoIGlkPSJ0aXAiIGZpbGw9IiNGRjI0NTQiIGQ9Ik0xNjAgMTI4TDE4NyAxNzQuNzY1TDIxOSA0Ni43NjVMMTkyIDBaIi8+CiAgICA8cGF0aCBpZD0iZmFjZSIgZmlsbD0iIzAwRjQ1MiIgZD0iTTE5MiAwTDAgMjAwTDEyMCAyMDBMNzggMzY4TDI4MCAxMjhMMTYwIDEyOFoiLz4KICA8L2c+Cjwvc3ZnPgo=" x="109" y="92" width="21" height="25"></image><g fill="#ebf1ef"><rect x="142" y="99" width="148" height="3.5" rx="1.75" opacity="1"></rect><rect x="142" y="108" width="85" height="3.5" rx="1.75" opacity="0.6"></rect></g><path class="sk-caret" d="M234 103v13" stroke="#00f452" stroke-width="2"></path></svg>

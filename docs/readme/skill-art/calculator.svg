@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Calculator</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="68" y="16" width="190" height="119" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M68 31h190" stroke="#515d66"></path><circle cx="78" cy="24" r="2.2" fill="#ff315f"></circle><circle cx="86" cy="24" r="2.2" fill="#96a4ad"></circle><circle cx="94" cy="24" r="2.2" fill="#00f452"></circle><path d="M234 24h14" stroke="#96a4ad" stroke-width="2"></path><text x="83" y="57" fill="#ebf1ef" font-size="18" font-weight="700" font-family="Consolas, monospace">√144 × 8</text><g fill="#36424b"><rect x="84" y="74" width="26" height="19" rx="2"></rect><rect x="116" y="74" width="26" height="19" rx="2"></rect><rect x="148" y="74" width="26" height="19" rx="2"></rect><rect x="180" y="74" width="26" height="19" rx="2"></rect><rect x="212" y="74" width="26" height="19" rx="2"></rect><rect x="84" y="99" width="26" height="19" rx="2"></rect><rect x="116" y="99" width="26" height="19" rx="2"></rect><rect x="148" y="99" width="26" height="19" rx="2"></rect><rect x="180" y="99" width="26" height="19" rx="2"></rect><rect x="212" y="99" width="26" height="19" rx="2" fill="#00f452"></rect></g><text x="213" y="114" fill="#0a0e12" font-size="16" font-weight="700" font-family="Consolas, monospace">=</text><g transform="translate(225 109)"><circle class="sk-click" cx="0" cy="0" r="11" fill="none" stroke="#00f452" stroke-width="1.5"></circle><path d="M0 0 7 28 13 19 21 29 26 25 18 15 29 13Z" stroke="#0a0e12" stroke-width="2" fill="#ebf1ef" stroke-linejoin="round"></path></g><rect x="206" y="35" width="91" height="52" rx="4" fill="#113a2a" stroke="#00f452"></rect><text x="232" y="72" fill="#00f452" font-size="35" font-weight="700" font-family="Consolas, monospace">96</text></svg>

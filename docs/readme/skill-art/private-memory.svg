@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Private memory</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }@keyframes rise{0%,100%,74%{translate:0 0}36%{translate:0 -10px}}@keyframes pulse{0%,92%,100%{opacity:1}50%{opacity:.42}}@keyframes pop{0%,60%,100%{scale:1}27%{scale:1.26}}@keyframes ring{to{stroke-dashoffset:-45}}@keyframes meter{0%,100%{transform:scaleX(1)}60%{transform:scaleX(1.7)}}@keyframes seek{0%,100%{transform:translateX(0px)}60%{transform:translateX(47.6px)}}@media (prefers-reduced-motion: no-preference){circle[r="44"]{animation:ring 3.6s linear infinite}}</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="65" y="21" width="182" height="110" rx="4" fill="#171d23" stroke="#515d66"></rect><g fill="#96a4ad"><rect x="81" y="38" width="102" height="3.5" rx="1.75" opacity="1"></rect><rect x="81" y="47" width="77" height="3.5" rx="1.75" opacity="0.6"></rect></g><rect x="80" y="63" width="148" height="28" rx="4" fill="#0a0e12" stroke="#515d66"></rect><circle cx="94" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="107" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="120" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="133" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="146" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="159" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="172" cy="77" r="3" fill="#ebf1ef"></circle><circle cx="185" cy="77" r="3" fill="#ebf1ef"></circle><rect x="81" y="102" width="78" height="16" rx="3" fill="#113a2a"></rect><path d="M97 110h46" stroke="#00f452" stroke-width="3"></path><circle cx="252" cy="78" r="44" stroke="#ff315f" stroke-dasharray="4 5" fill="#0a0e12"></circle><circle cx="252" cy="78" r="36" fill="#441527" stroke="#ff315f"></circle><svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#ff6387" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock-keyhole" aria-hidden="true" x="233" y="58"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg></svg>

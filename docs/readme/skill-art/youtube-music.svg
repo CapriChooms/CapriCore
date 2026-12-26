@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>YouTube Music</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }@keyframes rise{0%,100%,74%{translate:0 0}36%{translate:0 -10px}}@keyframes pulse{0%,92%,100%{opacity:1}50%{opacity:.42}}@keyframes pop{0%,60%,100%{scale:1}27%{scale:1.26}}@keyframes ring{to{stroke-dashoffset:-45}}@keyframes meter{0%,100%{transform:scaleX(1)}60%{transform:scaleX(1.7)}}@keyframes seek{0%,100%{transform:translateX(0px)}60%{transform:translateX(47.6px)}}@media (prefers-reduced-motion: no-preference){path[d="M72 113h68"]{animation:meter 4s ease-in-out infinite;transform-box:fill-box;transform-origin:left}circle[cx="140"]{animation:seek 4s ease-in-out infinite}}</style><defs><radialGradient id="glow"><stop stop-color="#311622"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="55" y="17" width="227" height="116" rx="4" fill="#171d23" stroke="#515d66"></rect><path d="M55 32h227" stroke="#515d66"></path><circle cx="65" cy="25" r="2.2" fill="#ff315f"></circle><circle cx="73" cy="25" r="2.2" fill="#96a4ad"></circle><circle cx="81" cy="25" r="2.2" fill="#00f452"></circle><path d="M258 25h14" stroke="#96a4ad" stroke-width="2"></path><circle cx="96" cy="71" r="26" fill="#ff315f"></circle><circle cx="96" cy="71" r="18" stroke="#ebf1ef" fill="none"></circle><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#ebf1ef" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true" x="89" y="62"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg><text x="137" y="57" fill="#ebf1ef" font-size="12" font-weight="700" font-family="Consolas, monospace">YouTube Music</text><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#96a4ad" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-skip-back" aria-hidden="true" x="137" y="72"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"></path><path d="M3 20V4"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="#ebf1ef" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true" x="174" y="70"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#96a4ad" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-skip-forward" aria-hidden="true" x="215" y="72"><path d="M21 4v16"></path><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"></path></svg><path stroke="#515d66" stroke-width="4" d="M72 113h193"></path><path stroke="#ff315f" stroke-width="4" d="M72 113h68"></path><circle cx="140" cy="113" r="5" fill="#ff315f"></circle><rect x="255" y="40" width="50" height="83" rx="4" fill="#0a0e12" stroke="#515d66"></rect><path stroke="#515d66" stroke-width="5" d="M280 51v36"></path><path stroke="#00f452" stroke-width="5" d="M280 63v24"></path><circle cx="280" cy="63" r="5" fill="#00f452"></circle><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ebf1ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-volume2 lucide-volume-2" aria-hidden="true" x="270" y="93"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.364 18.364a9 9 0 0 0 0-12.728"></path></svg></svg>

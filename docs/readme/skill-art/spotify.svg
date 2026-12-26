@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="152" viewBox="0 0 360 152" fill="none"><title>Spotify</title><style>text{font-family:Arial,sans-serif}.sk-discord{filter:brightness(0) invert(1)}@keyframes sk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  40% {
+    transform: scaleY(1.1);
+  }
+  75% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sk-click {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+@keyframes sk-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+@keyframes sk-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes sk-scan {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sk-bar,
+    .sk-beat,
+    .sk-click {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .sk-bar,
+    .sk-beat {
+      animation-name: sk-wave;
+      animation-duration: 1s;
+      animation-iteration-count: infinite;
+    }
+    .sk-beat {
+      transform-origin: center bottom;
+    }
+    .sk-click {
+      animation: sk-click 1.5s ease-out infinite;
+    }
+    .sk-caret {
+      animation: sk-caret 1.3s steps(1) infinite;
+    }
+    .sk-scan {
+      animation: sk-scan 1.8s ease-in-out alternate infinite;
+    }
+    .sk-flow {
+      animation: sk-flow 1.9s linear infinite;
+    }
+  }</style><defs><radialGradient id="glow"><stop stop-color="#112a24"/><stop offset="1" stop-color="#0b0f12"/></radialGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#a4d6ff" stroke-opacity=".08"/></pattern></defs><rect width="360" height="152" rx="8" fill="url(#glow)"/><rect width="360" height="152" rx="8" fill="url(#grid)"/><path stroke="#536167" stroke-width="1.25" d="M12 23V12H23M337 12H348V23"/><rect x="49" y="22" width="260" height="108" rx="4" fill="#171d23" stroke="#515d66"></rect><rect x="62" y="35" width="82" height="82" fill="#0a0e12"></rect><circle cx="103" cy="76" r="31" fill="#113a2a" stroke="#00f452"></circle><circle cx="103" cy="76" r="21" fill="none" stroke="#00f452"></circle><circle cx="103" cy="76" r="7" fill="#ff315f"></circle><path d="M62 112 102 48 94 75 144 37 96 103 104 79Z" fill="#00f452"></path><text x="161" y="47" fill="#ebf1ef" font-size="14" font-weight="700" font-family="Consolas, monospace">Spotify</text><g transform="translate(161 71) scale(0.45)" fill="#00f452"><rect class="sk-bar" style="animation-delay:0s" width="4.3" height="8" rx="1.7" x="0" y="-4"></rect><rect class="sk-bar" style="animation-delay:-0.135s" width="4.3" height="18" rx="1.7" x="7" y="-9"></rect><rect class="sk-bar" style="animation-delay:-0.27s" width="4.3" height="28" rx="1.7" x="14" y="-14"></rect><rect class="sk-bar" style="animation-delay:-0.405s" width="4.3" height="12" rx="1.7" x="21" y="-6"></rect><rect class="sk-bar" style="animation-delay:-0.54s" width="4.3" height="24" rx="1.7" x="28" y="-12"></rect><rect class="sk-bar" style="animation-delay:-0.675s" width="4.3" height="44" rx="1.7" x="35" y="-22"></rect><rect class="sk-bar" style="animation-delay:-0.81s" width="4.3" height="28" rx="1.7" x="42" y="-14"></rect><rect class="sk-bar" style="animation-delay:-0.9450000000000001s" width="4.3" height="36" rx="1.7" x="49" y="-18"></rect><rect class="sk-bar" style="animation-delay:-1.08s" width="4.3" height="13" rx="1.7" x="56" y="-6.5"></rect><rect class="sk-bar" style="animation-delay:-1.215s" width="4.3" height="9" rx="1.7" x="63" y="-4.5"></rect><rect class="sk-bar" style="animation-delay:-1.35s" width="4.3" height="15" rx="1.7" x="70" y="-7.5"></rect><rect class="sk-bar" style="animation-delay:-1.485s" width="4.3" height="26" rx="1.7" x="77" y="-13"></rect><rect class="sk-bar" style="animation-delay:-1.62s" width="4.3" height="34" rx="1.7" x="84" y="-17"></rect><rect class="sk-bar" style="animation-delay:-1.7550000000000001s" width="4.3" height="21" rx="1.7" x="91" y="-10.5"></rect><rect class="sk-bar" style="animation-delay:-1.8900000000000001s" width="4.3" height="48" rx="1.7" x="98" y="-24"></rect></g><g fill="#96a4ad"><rect x="221" y="65" width="69" height="3.5" rx="1.75" opacity="1"></rect><rect x="221" y="74" width="42" height="3.5" rx="1.75" opacity="0.6"></rect></g><path d="M161 92h134" stroke="#515d66"></path><g fill="#96a4ad"><rect x="161" y="104" width="77" height="3.5" rx="1.75" opacity="1"></rect><rect x="161" y="113" width="59" height="3.5" rx="1.75" opacity="0.6"></rect></g><rect x="261" y="96" width="36" height="36" rx="4" fill="#00f452" stroke="#00f452"></rect><svg xmlns="http://www.w3.org/2000/svg" width="20.160000000000004" height="20.160000000000004" viewBox="0 0 24 24" fill="none" stroke="#0a0e12" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true" x="268.92" y="103.92"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><g transform="translate(283 114)"><circle class="sk-click" cx="0" cy="0" r="11" fill="none" stroke="#00f452" stroke-width="1.5"></circle><path d="M0 0 7 28 13 19 21 29 26 25 18 15 29 13Z" stroke="#0a0e12" stroke-width="2" fill="#ebf1ef" stroke-linejoin="round"></path></g></svg>

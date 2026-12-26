@@ -692,7 +692,9 @@ verifyLayout: try {
         [accent, background],
       );
     const palette = () =>
-      owner.evaluate(() => {
+      owner.evaluate(async () => {
+        // A palette update can schedule its transitions on the next paint.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         for (const animation of document.getAnimations())
           if (animation instanceof CSSTransition) animation.finish();
         const read = (selector, property) =>

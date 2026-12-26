@@ -229,9 +229,8 @@ export class GuideOverlay {
     this.refresh();
     (beginner || notes ? this.title : this.start).focus({ preventScroll: true });
     if (notes) {
-      const tag = this.notesPending;
+      this.notesAwaitingDisplay = this.notesPending;
       this.notesPending = null;
-      void this.patchNotes(tag).catch(() => {});
       this.loadNotes();
     }
   }
@@ -377,12 +376,12 @@ export class GuideOverlay {
   }
 
   loadNotes() {
-    if (this.notesRequest || this.notesBody) return;
+    if (this.notesRequest) return;
     this.notesBody = undefined;
     this.renderNotes();
     this.notesRequest = this.patchNotes()
       .then((body) => {
-        this.notesBody = typeof body === 'string' ? body : '';
+        this.notesBody = typeof body === 'string' ? body.trim() : '';
       })
       .catch(() => {
         this.notesBody = '';
@@ -397,8 +396,14 @@ export class GuideOverlay {
     byId('guide-patch-notes-back').textContent = this.faqText.back;
     byId('guide-patch-notes-close').textContent = this.ui.text('Close');
     this.notesContent.setAttribute('aria-busy', String(this.notesBody === undefined));
-    if (this.notesBody) renderPatchNoteBody(this.notesContent, this.notesBody);
-    else
+    if (this.notesBody) {
+      renderPatchNoteBody(this.notesContent, this.notesBody);
+      if (this.notesAwaitingDisplay && this.notesContent.textContent.trim()) {
+        const tag = this.notesAwaitingDisplay;
+        this.notesAwaitingDisplay = null;
+        void this.patchNotes(tag).catch(() => {});
+      }
+    } else
       this.notesContent.textContent = this.ui.text(
         this.notesBody === undefined
           ? 'Loading patch notes…'

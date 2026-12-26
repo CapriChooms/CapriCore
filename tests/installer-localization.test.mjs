@@ -150,8 +150,7 @@ test(
   { skip: process.platform !== 'win32' },
   () => {
     const folder = scratch();
-    const harness = path.join(folder, 'harness.cs'),
-      executable = path.join(folder, 'harness.exe');
+    const harness = path.join(folder, 'harness.cs');
     const settings = path.join(folder, 'data/desktop');
     mkdirSync(settings, { recursive: true });
     writeFileSync(path.join(settings, 'languages.json'), '{"settings":{"interface":"ar"}}');
@@ -176,6 +175,8 @@ return 0;}}`,
       [uninstallCatalogFile, uninstallCatalog, 'repairNeeded'],
       [shellCatalogFile, shellCatalog, 'launcherFailed'],
     ]) {
+      // The previous executable can still be locked briefly after the child exits.
+      const executable = path.join(folder, 'harness-' + errorKey + '.exe');
       const build = spawnSync(
         compiler,
         [

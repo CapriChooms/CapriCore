@@ -74,6 +74,7 @@ export function validateUpdateSettings(value, automaticDefault = true) {
 export class UpdateService {
   constructor({
     root,
+    notesRoot = root,
     state,
     node,
     emit = () => {},
@@ -140,7 +141,9 @@ export class UpdateService {
         /* A source checkout is never overwritten by the updater. */
       }
     }
-    this.patchNotes = new PatchNotes({ root, state, current: this.current, previous });
+    // On macOS the writable profile links to docs in the signed application.
+    // Read the bundle directly so patch notes never have to follow that link.
+    this.patchNotes = new PatchNotes({ root: notesRoot, state, current: this.current, previous });
     this.value = {
       phase: this.mode === 'manual' ? 'manual' : failed ? 'error' : 'idle',
       ...(failed && {
@@ -170,8 +173,8 @@ export class UpdateService {
   snapshot() {
     return structuredClone(this.value);
   }
-  async currentPatchNotes({ network = true } = {}) {
-    const local = this.patchNotes.localBody();
+  async currentPatchNotes({ network = true, locale } = {}) {
+    const local = this.patchNotes.localBody(locale);
     if (local || !network || !this.patchNotes.current) return local;
     this.patchNotesRequest ??= this.fetchCurrentPatchNotes().catch(() => '');
     const body = await this.patchNotesRequest;

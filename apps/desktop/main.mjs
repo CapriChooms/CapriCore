@@ -1489,6 +1489,7 @@ async function initializeDesktop() {
   const updates = new UpdateService({
     installSupported: process.platform === 'win32',
     root,
+    notesRoot: resourceRoot,
     state,
     node: nodePath,
     emit,
@@ -11647,7 +11648,7 @@ async function initializeDesktop() {
     handle('capri:patch-notes', (shown, { role }) => {
       if (role !== 'companion') throw new Error('Patch notes belong to the companion.');
       return shown === undefined
-        ? updates.currentPatchNotes({ network: !verification })
+        ? updates.currentPatchNotes({ network: !verification, locale: liveLanguages().interface })
         : updates.patchNotes.shown(shown);
     });
     handle('capri:bootstrap', (_value, { role }) => {

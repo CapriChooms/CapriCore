@@ -243,7 +243,8 @@ try {
     const canvas = document.getElementById('startup-intro');
     return document.body.dataset.startupIntro === 'playing' && canvas.avatarIntroTime >= 2860;
   });
-  const handoff = await restored.evaluate(() => {
+  const handoff = await restored.evaluate(async () => {
+    const { drawSantaHat } = await import('capri://desktop/new-year/santa.mjs');
     const intro = document.getElementById('startup-intro');
     const sprite = document.getElementById('sprite');
     const expected = document.createElement('canvas');
@@ -259,6 +260,7 @@ try {
       composite.drawImage(plate, position('left'), position('top'));
       ctx.drawImage(full, 0, 0, intro.width, intro.height);
     } else ctx.drawImage(sprite, 0, 0, intro.width, intro.height);
+    drawSantaHat(ctx, sprite.dataset.frame, intro.width);
     return {
       frame: sprite.dataset.frame,
       identical: expected.toDataURL() === intro.toDataURL(),

@@ -1,13 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PatchNotes } from '../apps/desktop/patch-notes.mjs';
 import { UpdateService } from '../apps/desktop/update-service.mjs';
 import { temporaryFolders } from './temporary-folders.mjs';
 
 const temporary = temporaryFolders('capri-patch-notes-');
+
+test('a stable desktop release always ships offline notes in English and Russian', async (t) => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const { tag } = JSON.parse(readFileSync(path.join(root, 'config/release.json'), 'utf8'));
+  if (tag.includes('-')) return t.skip('Preview releases can use the private release body.');
+  const state = temporary(t);
+  const service = new UpdateService({ root, state });
+  t.after(() => service.close());
+  const en = await service.currentPatchNotes({ network: false, locale: 'en' });
+  const ru = await service.currentPatchNotes({ network: false, locale: 'ru-RU' });
+  assert.match(en, /^## .+/m);
+  assert.match(ru, /[а-я]/iu);
+  assert.notEqual(en, ru);
+  assert.equal(await service.currentPatchNotes({ network: false, locale: 'fr' }), en);
+  service.patchNotes.remember({ tag_name: tag, body: 'GitHub download links' });
+  assert.equal(await service.currentPatchNotes({ locale: 'ru' }), ru);
+});
+
+test('a packaged app reads bundled notes separately from writable profile state', async (t) => {
+  const root = temporary(t);
+  const notesRoot = temporary(t);
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config/release.json'), '{"tag":"v1.5.0"}');
+  mkdirSync(path.join(notesRoot, 'docs/releases'), { recursive: true });
+  writeFileSync(path.join(notesRoot, 'docs/releases/1.5.0.md'), 'Bundled notes');
+  const service = new UpdateService({
+    root,
+    state: root,
+    notesRoot,
+    installSupported: false,
+    platform: 'darwin',
+    arch: 'arm64',
+  });
+  t.after(() => service.close());
+  assert.equal(await service.currentPatchNotes({ network: false }), 'Bundled notes');
+  assert.equal(service.patchNotes.file, path.join(root, 'patch-notes.json'));
+});
 
 test('patch notes open after an upgrade, persist on presentation and never open for a fresh install', (t) => {
   const root = temporary(t);

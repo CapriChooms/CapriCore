@@ -1324,8 +1324,8 @@
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 564725,
-      "sha256": "4aebf25499b1ef150e820790048e419380c1f6bec5fead2e14ae52a2ac399166"
+      "bytes": 564789,
+      "sha256": "5b492714b4ab64d3bc650d2aef340652832629add9ff1e7aebba79982232acb2"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -1864,8 +1864,8 @@
     },
     {
       "path": "apps/desktop/patch-notes.mjs",
-      "bytes": 2984,
-      "sha256": "1d9262daf394e9da5821fc5e61c2849abb7e6541cdbe7f26f3416a4bc71d8f94"
+      "bytes": 3312,
+      "sha256": "04c78af52283d624601f6a2bb5341c4f19df08052fd4ffaa763f5e8d37791464"
     },
     {
       "path": "apps/desktop/planner-json.mjs",
@@ -2704,8 +2704,8 @@
     },
     {
       "path": "apps/desktop/renderer/guide-overlay.mjs",
-      "bytes": 27449,
-      "sha256": "0f7f8987729c5c1ef62d59ab46522e5e94f9213c23376d5502b32a6f0ca5a3e4"
+      "bytes": 27642,
+      "sha256": "7c3cc62f588cdf7517e26d698094c8b1fc0e6419266c27db407f29f1b639e685"
     },
     {
       "path": "apps/desktop/renderer/guide.css",
@@ -3634,8 +3634,8 @@
     },
     {
       "path": "apps/desktop/update-service.mjs",
-      "bytes": 30896,
-      "sha256": "f3a1b2eab7089cf2e896a7a00acc373b5b69c192a4c0feb7b8bf45d1c12f3718"
+      "bytes": 31100,
+      "sha256": "fcbbc7771edb516c070867e81735946270becbd0a29ba91e4ea17a345943f0af"
     },
     {
       "path": "apps/desktop/user-tools.mjs",
@@ -5581,6 +5581,16 @@
       "path": "docs/releases/1.2.2.md",
       "bytes": 1307,
       "sha256": "50af01ad34b97e42988a00c4e77de78e45fc8cdd4280c2b19b247375b1649e3e"
+    },
+    {
+      "path": "docs/releases/1.5.0.md",
+      "bytes": 1409,
+      "sha256": "223b5524704c473d8474f00d092d0715fa0bc752d7cdb8ca3b4a299099040c69"
+    },
+    {
+      "path": "docs/releases/1.5.0.ru.md",
+      "bytes": 2877,
+      "sha256": "dbd711ba32556d0d25b93bbda41c950d20ae146a4d88537b7ba3b7c621ceb2b7"
     },
     {
       "path": "docs/releases/v0.3.0.md",
@@ -9349,8 +9359,8 @@
     },
     {
       "path": "tests/installer-localization.test.mjs",
-      "bytes": 9506,
-      "sha256": "ef49801a5fc15ae2da985b0cc32241bc1845523c03544ec70f78ea80c91e3202"
+      "bytes": 9613,
+      "sha256": "30c0b79e10019f407b2958d9bbeb5809f8fdca48ca6f0db0613240634c11ca86"
     },
     {
       "path": "tests/installer-mirrors.test.mjs",
@@ -9754,8 +9764,8 @@
     },
     {
       "path": "tests/patch-notes.test.mjs",
-      "bytes": 3408,
-      "sha256": "f39502c1cee2a03ebbdb883a8ae1e346dec582c3861a051d45ef3c6ab0e8485d"
+      "bytes": 5171,
+      "sha256": "893f35c6bdc8ec33e69d0e8a0c56acc40c0eec24ecec58b9b66c83550190befe"
     },
     {
       "path": "tests/personality.test.mjs",
@@ -11464,8 +11474,8 @@
     },
     {
       "path": "tools/verify/verify-avatar-only-mode.mjs",
-      "bytes": 35587,
-      "sha256": "feaec7097883ef8e47760ae712858fe6a6ae998f9b429253bcba072efa9ca741"
+      "bytes": 35895,
+      "sha256": "c709d5095faaf9e8baa6eaaf6a1863be596b42a6713a1c9c70071add0593cd5f"
     },
     {
       "path": "tools/verify/verify-avatar-pose-mouth.mjs",
@@ -11919,8 +11929,8 @@
     },
     {
       "path": "tools/verify/verify-music-settings.mjs",
-      "bytes": 9615,
-      "sha256": "c88461a2af096cd15768c7b6e88a4909cb5759d0d14ee5a088e38ff75297e637"
+      "bytes": 9671,
+      "sha256": "c0f17b7a0a5c2034ac61cb6e5b8f8cb77b6bd70ed95a8e3107c401d641ddd561"
     },
     {
       "path": "tools/verify/verify-native-catalog.mjs",
@@ -12054,8 +12064,8 @@
     },
     {
       "path": "tools/verify/verify-settings-layout.mjs",
-      "bytes": 39938,
-      "sha256": "7003192f47e82ff9efe8a75de60554c68fe4992344b1c7919af59d527bcf3ce7"
+      "bytes": 40121,
+      "sha256": "30ef84ce32ca603e37b57d71aafe3a2969209483d6731a7fef3001ba712f7b3a"
     },
     {
       "path": "tools/verify/verify-settings-lifecycle.mjs",
@@ -12114,8 +12124,8 @@
     },
     {
       "path": "tools/verify/verify-startup-intro.mjs",
-      "bytes": 12575,
-      "sha256": "57fa4cf5ca2ef52c1685d91dcefd2a2efaed1e2bd856d3dd5ea37620e96dad68"
+      "bytes": 12720,
+      "sha256": "0dc46cfdeda33b0c478da6d8176176280ae0eef842e9d30c379c3034c20cd407"
     },
     {
       "path": "tools/verify/verify-startup-updates.mjs",

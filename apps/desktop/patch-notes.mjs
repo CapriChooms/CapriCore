@@ -81,11 +81,17 @@ export class PatchNotes {
     this.save();
   }
 
-  localBody() {
+  localBody(locale) {
     if (!this.current) return '';
-    if (this.cached?.tag === this.current) return this.cached.body;
     const tag = this.current.slice(1);
-    for (const name of [tag + '.md', 'v' + tag + '.md']) {
+    // Prefer the short, localized in-app notes over the release's download links.
+    const language =
+      typeof locale === 'string' && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(locale)
+        ? locale.split('-')[0].toLowerCase()
+        : '';
+    const names = [tag + '.md', 'v' + tag + '.md'];
+    if (language) names.unshift(tag + '.' + language + '.md');
+    for (const name of names) {
       try {
         const file = path.join(this.root, 'docs', 'releases', name);
         noLinks(file);
@@ -98,6 +104,6 @@ export class PatchNotes {
         // Releases without bundled notes can still use release metadata.
       }
     }
-    return '';
+    return this.cached?.tag === this.current ? this.cached.body : '';
   }
 }

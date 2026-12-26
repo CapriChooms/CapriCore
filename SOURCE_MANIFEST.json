@@ -34,8 +34,8 @@
     },
     {
       "path": ".github/dependabot.yml",
-      "bytes": 376,
-      "sha256": "46e401729ad7ca0a2402459e9bb95944ba07d10608e7cc1a178f19d0a7bba90d"
+      "bytes": 1107,
+      "sha256": "70904f4f040b8775d1d7a9db3441f2cc2cecacf7f2612fbf56570af1cc555fe7"
     },
     {
       "path": ".github/pull_request_template.md",
@@ -3970,7 +3970,7 @@
     {
       "path": "config/cohere-asr-requirements.lock.txt",
       "bytes": 69689,
-      "sha256": "0bd9a9410534fd9f04f50bed2ef9bd6d04483cd20c04f55c96900b7360308e8b"
+      "sha256": "46eb853f484ed6689ff536fee7f83e52ce44d00e82f95888090f5256c8059352"
     },
     {
       "path": "config/cohere-asr-torch.json",
@@ -4024,8 +4024,8 @@
     },
     {
       "path": "config/dependency-security-patches.json",
-      "bytes": 11089,
-      "sha256": "428e5ec9076d26c22557686260c848c669e83dadbd72d1d730d7e1ee16aad922"
+      "bytes": 24097,
+      "sha256": "0b4276a48e10bf788cc432fc9e950c9e25a3fc7dd24315c442228d94a696342f"
     },
     {
       "path": "config/discord-presence.json",
@@ -4204,28 +4204,28 @@
     },
     {
       "path": "config/requirements-qwen-tts.in",
-      "bytes": 142,
-      "sha256": "e611f2d2ae86146844ea31f6d55d99190923d659157eb0cc3149509d09215d86"
+      "bytes": 144,
+      "sha256": "068a6760ff602787355d476ffc063359f3c77d6b5fc3e0de5b80cecb05830863"
     },
     {
       "path": "config/requirements-qwen-tts.lock",
-      "bytes": 154383,
-      "sha256": "b64cac2d2483959db49074821f1467ccad8d4bb9e076fa4d78afd273b54c17bf"
+      "bytes": 107594,
+      "sha256": "b80a71602d86c4aeae532d873c69eb20be97a40c6dec2d6f37cdc1123e14de87"
     },
     {
       "path": "config/requirements-voice-amd.lock",
-      "bytes": 32379,
-      "sha256": "ede4095d962d07df39f9718d110df2214387c85c7a21ab200d6638e1c5be18ba"
+      "bytes": 38291,
+      "sha256": "b42f55838914f3016fbd17b5b7f2adba7f33ab424deea27dd449d076df6bc8a2"
     },
     {
       "path": "config/requirements-voice-blackwell.lock",
-      "bytes": 31489,
-      "sha256": "15d84a78d2631b15ef2ef3002c49cbfe199a6032372105a0be15bed21824d954"
+      "bytes": 37403,
+      "sha256": "653d05768b6cb720a3d0506d8f88a83dd6648306c8a0d833ecadd1431ca0de4f"
     },
     {
       "path": "config/requirements-voice-training.lock",
-      "bytes": 31556,
-      "sha256": "40b4850bf771eda9df0a3e0dd4f0ee032c15343d47f5210e5ed8116ecc6ec8ba"
+      "bytes": 37468,
+      "sha256": "1603b91ac947219cc0b435f22e7f0d3ae2ecbc4b5d6878ea85afb43d3040262a"
     },
     {
       "path": "config/router-requirements.in",
@@ -4259,8 +4259,8 @@
     },
     {
       "path": "config/voice-blackwell-overrides.txt",
-      "bytes": 398,
-      "sha256": "3a914a43628e645230bea6e961be4ebd30af93435b98dea39763bf379409d50d"
+      "bytes": 400,
+      "sha256": "55cf122fe6ff35d412737de90931e39d8027afefcec0566114266d46f1866959"
     },
     {
       "path": "config/voice-build-requirements.in",
@@ -4289,13 +4289,13 @@
     },
     {
       "path": "config/voice-pytorch-cu128.constraints.txt",
-      "bytes": 591,
-      "sha256": "44f40f291bc02203dc95fdf6a194ef30d6a03627e0aee72ab09bdc20be11bd78"
+      "bytes": 593,
+      "sha256": "08bf87b5aae8967bf9f52f3a1f02de23ffa0863b8c1d5a77c3cd9b61fbac792e"
     },
     {
       "path": "config/voice-runtime.json",
-      "bytes": 1304,
-      "sha256": "b9497beff443a39af9150daca359cbb07b324668a59adcb1901b8751442fb7f3"
+      "bytes": 1306,
+      "sha256": "ee07a69e5c6ebfc6210f119993eaf39c304d9017c8b987ca92a1d51d8252698d"
     },
     {
       "path": "config/voice-training.json",
@@ -5719,8 +5719,8 @@
     },
     {
       "path": "docs/security-backports.md",
-      "bytes": 2997,
-      "sha256": "c7fc9a09c637df095f9201d4db1c1a1b41ddf88ff88034eefb35880f48f593bd"
+      "bytes": 5904,
+      "sha256": "c0fb0f74e3561edf527831e4fd19a3e9554411106683d573898c781b14d3a15b"
     },
     {
       "path": "docs/speech-language-compatibility.md",
@@ -5809,8 +5809,8 @@
     },
     {
       "path": "docs/voice-gpu-compatibility.md",
-      "bytes": 5882,
-      "sha256": "8373278c5e86576cc05a7f188df6dde65900636c5f5d7e320732ab17fc469280"
+      "bytes": 5883,
+      "sha256": "cff527448106e2c9967e7a5dec660f43b1802ad2c1c0ee02c386f671348ea0e7"
     },
     {
       "path": "docs/voice-installation.md",
@@ -6244,8 +6244,8 @@
     },
     {
       "path": "integrations/voice_runtime/compatibility.py",
-      "bytes": 3574,
-      "sha256": "6d7bf4b921d5814decfaf1e2667073689f561d741fdf32f6be885e79f4c57f86"
+      "bytes": 3575,
+      "sha256": "df28585295dee4933b2b9179cc2caa281f49ce9aedb7edb026d3cd6cbd6d6157"
     },
     {
       "path": "integrations/voice_runtime/cuda_graph.py",
@@ -6319,8 +6319,8 @@
     },
     {
       "path": "integrations/voice_runtime/qwen_gpu_setup.py",
-      "bytes": 6524,
-      "sha256": "e3b09ea5908b1d192f659e38161d870e94762242746c1e7c5a31182f8e5e354e"
+      "bytes": 6562,
+      "sha256": "54ed81c6c8cef862c47ca9fdcdfc7b9ca6d993c0842a802b28a19fed8af763b5"
     },
     {
       "path": "integrations/voice_runtime/qwen_provision.py",
@@ -6489,13 +6489,13 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 284214,
-      "sha256": "ad2092ae1dea25a4ac3f3ef95c7ce040e49a532a5dbfb378dfa25970e4846412"
+      "bytes": 283619,
+      "sha256": "9cae94845ac85422b6fc8bb85efda3c6a0967b04d40d98c715cd4045901c9dc2"
     },
     {
       "path": "package.json",
-      "bytes": 5847,
-      "sha256": "507b9675b599a17bd370bde69c4b822c71be7d730bd355a60dec522c7593de9e"
+      "bytes": 5982,
+      "sha256": "7d78a518cd1d035dceaa3000fb83655366d00f4a3270391dbe75a511769044b7"
     },
     {
       "path": "packages/characters/catalog.json",
@@ -7474,8 +7474,8 @@
     },
     {
       "path": "packages/runtime/src/providers/dependency-security.mjs",
-      "bytes": 3640,
-      "sha256": "d2cae5d3fba90e5c4a1bf73ac8dd40e8f3a686cf4a50e1f8fc949ebcd509a553"
+      "bytes": 3961,
+      "sha256": "a8cfd8e470f8ae10da9591014d6ec378f008be3b0eea661e286d52235de383b5"
     },
     {
       "path": "packages/runtime/src/providers/embedding-model.mjs",
@@ -8954,8 +8954,8 @@
     },
     {
       "path": "tests/dependency-security.test.mjs",
-      "bytes": 7051,
-      "sha256": "e2d931bb92dae9fed07929f47869ea2f14ad5712194455ecc1cdccdf38f33b92"
+      "bytes": 10591,
+      "sha256": "4abacdf1cf94968735d7e79c1b36833effc2f21072964c70b102f87096b3c9a8"
     },
     {
       "path": "tests/desktop-ai-discovery.test.mjs",
@@ -9519,8 +9519,8 @@
     },
     {
       "path": "tests/managed-shutdown.test.mjs",
-      "bytes": 15330,
-      "sha256": "ce5459087511912967df1d6fedcf2010f1a8d9f7c4936de452457e14c3ff379c"
+      "bytes": 15702,
+      "sha256": "c6054b648d41142996e8296975bc860f3d822872a856ce8d20c84abd343fd785"
     },
     {
       "path": "tests/memory-budget.test.mjs",
@@ -10499,8 +10499,8 @@
     },
     {
       "path": "tests/voice_compatibility_test.py",
-      "bytes": 12827,
-      "sha256": "73f5e1cd0f07bab7378eb673d5e77941c368949aa5fc5b35c54819b74160ed90"
+      "bytes": 14701,
+      "sha256": "9e8866797187f3d90201b3a0a27de49335123277c1ec4223cc2fc8bd0ff062cd"
     },
     {
       "path": "tests/voice_health_test.py",
@@ -12224,8 +12224,8 @@
     },
     {
       "path": "tools/verify/verify-window-dimming.mjs",
-      "bytes": 36151,
-      "sha256": "b5119745c01b7c94bd0908a30384c373134e340bf42f88406c29781e1102b4e7"
+      "bytes": 36577,
+      "sha256": "da595b84e6e6ae903e0a8961def624a26dbbb9c75778257fd3aee41d8022e1e6"
     },
     {
       "path": "tools/verify/verify-window-resize.mjs",

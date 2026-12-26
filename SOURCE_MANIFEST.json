@@ -129,8 +129,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 13965,
-      "sha256": "8ccba27654ce1e1b205c050a19076b5b574236f21f0c56197a7ed07f98d9a94b"
+      "bytes": 29241,
+      "sha256": "fb1168b552afd8d62c9bf19e2a1d0a8666e3e2ef9b84650304bc23d56d52a800"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
@@ -4834,48 +4834,48 @@
     },
     {
       "path": "docs/readme/README.ar.md",
-      "bytes": 15143,
-      "sha256": "81186c608f9a88bcbd89777ecdf5dce8ac834170d04b4d2aafe34eba8fde2e3f"
+      "bytes": 31339,
+      "sha256": "3842d7b96d607c29fd602852a1fe20e26472b74e0d7cfe65852b03c10160d8a4"
     },
     {
       "path": "docs/readme/README.de.md",
-      "bytes": 13723,
-      "sha256": "5924fa1267eb3c8f0897cf00eeedf9672de1499cac4fd0721958c0aef7b05aa6"
+      "bytes": 29914,
+      "sha256": "c195a0ccca804f797e9be61cd4ef8a25b6ccfca1f240e0ef50c76dd4c7b2a683"
     },
     {
       "path": "docs/readme/README.es.md",
-      "bytes": 13906,
-      "sha256": "e8b6ff74edc21c9ccfc45f4b2b2f993b53184e4d0118e1b4d28c61d0f715dc4e"
+      "bytes": 29679,
+      "sha256": "3cae86ea999f97c8de3c3085ebf423d474701ea04b3b1d3f08671f149512b7f3"
     },
     {
       "path": "docs/readme/README.fr.md",
-      "bytes": 14280,
-      "sha256": "f09fdd793a57370666919ca02c0b6a28a62342fe5fff78c0f984dcdfd80cf290"
+      "bytes": 30175,
+      "sha256": "d8aceff5ffc7dd0ca180940514e21993a2b48871c011e9bbb689956e57e7b10f"
     },
     {
       "path": "docs/readme/README.hi.md",
-      "bytes": 18739,
-      "sha256": "a3cb0eee7e0b11a427d352aba96b34bf3320aa56fddf4d5639f0c36e6c09255e"
+      "bytes": 37646,
+      "sha256": "94e1416c3b40216f39a6e9d5d0967f2d4314b9f16bf021a8c74a6306bcfc1f5d"
     },
     {
       "path": "docs/readme/README.ja.md",
-      "bytes": 14334,
-      "sha256": "24135a1c1cee1d10c21f0a54269900ffb61bcd948780d20e4b53430d8fb92177"
+      "bytes": 30339,
+      "sha256": "01ff9cb8823d99ac105811e3c8ff86684f5a6bbe652de116d55621b19804c509"
     },
     {
       "path": "docs/readme/README.pt-BR.md",
-      "bytes": 13256,
-      "sha256": "f5853ba3c1997a0eb7134f696b9269e7192b2e26ca15d71a110174846fd7dfc1"
+      "bytes": 28445,
+      "sha256": "75dcd323d9f53e0e2af3271535b01762adcbbb2c3d57ade67275c10f778bf634"
     },
     {
       "path": "docs/readme/README.ru.md",
-      "bytes": 18327,
-      "sha256": "547f378e9895f8c1783755873a8c935b30b9767226b94038b16b8b7b4d53205c"
+      "bytes": 34115,
+      "sha256": "7216993537ee857ab470c3770b38221fa8b144049737943044851457c5af4861"
     },
     {
       "path": "docs/readme/README.zh-CN.md",
-      "bytes": 12567,
-      "sha256": "29d2683acb73ee0582699b988d1955b0b53c0c6b37926239a0b3ecf527ac95a4"
+      "bytes": 25868,
+      "sha256": "725f9ea90230459a026d2ee7096bcaab23273e3a8c17773b6f71b0acbb00bf80"
     },
     {
       "path": "docs/readme/android-qr.svg",
@@ -4884,8 +4884,8 @@
     },
     {
       "path": "docs/readme/android.svg",
-      "bytes": 841,
-      "sha256": "b71df3199eb6a4910c9385c7c9b473484eb8857865cc3eebb78cc82bfd0968d8"
+      "bytes": 821,
+      "sha256": "4880807dcdce1b3e761871e37bd7a343d3967f430cc0b2fed23eeb4729eba47a"
     },
     {
       "path": "docs/readme/banner.svg",
@@ -4938,6 +4938,16 @@
       "sha256": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea"
     },
     {
+      "path": "docs/readme/flags/ar-link.svg",
+      "bytes": 10389,
+      "sha256": "0467c115417f5dbd27eaa79406ac43c0e6593de09f7130bc6195a9e62137911b"
+    },
+    {
+      "path": "docs/readme/flags/ar-selected.svg",
+      "bytes": 10389,
+      "sha256": "a6d0262a3cb9829b5ee234c4da174e0c61a4a53032dc583343a9b269c6def493"
+    },
+    {
       "path": "docs/readme/flags/br.svg",
       "bytes": 7167,
       "sha256": "d079a828be244afbfefccae98370ae404766e62e4716cb3e0ef2d9eed487b390"
@@ -4948,9 +4958,39 @@
       "sha256": "981da9bdf82d48e31691f20578cefcb26cf7d0bd95e4ebd5c0df00bdfe988c1a"
     },
     {
+      "path": "docs/readme/flags/de-link.svg",
+      "bytes": 598,
+      "sha256": "cf3e6a1acaba5cef2ce00ed09257a3baf83dccc6b1c678f6e1ad10a7dc8059e5"
+    },
+    {
+      "path": "docs/readme/flags/de-selected.svg",
+      "bytes": 598,
+      "sha256": "f38079c8a182748a2a19c9825e548535a68cc74229c02bd0e2f45a5c6a72413e"
+    },
+    {
       "path": "docs/readme/flags/de.svg",
       "bytes": 221,
       "sha256": "efd480af5a154a7651f29da23ee0d09dbc892410fb4041898ddf8face336c575"
+    },
+    {
+      "path": "docs/readme/flags/en-link.svg",
+      "bytes": 1027,
+      "sha256": "006445ec0bf7630beea8e68b8353d33922a20de752a4244fa768450e331e219c"
+    },
+    {
+      "path": "docs/readme/flags/en-selected.svg",
+      "bytes": 1027,
+      "sha256": "af33f39461aab9980da430a386bc557de96e09fd20b83a04a88d45dbea381a1d"
+    },
+    {
+      "path": "docs/readme/flags/es-link.svg",
+      "bytes": 82058,
+      "sha256": "6dfdc5ab9721be27a3a0a30226a2a4cb68cafade963e46a4e7ebee783e0b9d5e"
+    },
+    {
+      "path": "docs/readme/flags/es-selected.svg",
+      "bytes": 82058,
+      "sha256": "e9d7459a3b5684c06d107f6c632b5b84327d68fb81c3addbe3832a263405f263"
     },
     {
       "path": "docs/readme/flags/es.svg",
@@ -4958,9 +4998,29 @@
       "sha256": "1d60aebdd9ecfc669e11ea317a9f5ba8af6a9d6b98a841b9f70d8243e65b60eb"
     },
     {
+      "path": "docs/readme/flags/fr-link.svg",
+      "bytes": 614,
+      "sha256": "fe39da31a0877020c3871631147214c24498616bf2913d5b5a215853718944b5"
+    },
+    {
+      "path": "docs/readme/flags/fr-selected.svg",
+      "bytes": 614,
+      "sha256": "214f085762b7bcfe63e462e5e0e5c2db21f1c68741f8d3de3cb2010228c8a937"
+    },
+    {
       "path": "docs/readme/flags/fr.svg",
       "bytes": 231,
       "sha256": "8cdacc8d79bcf210cdca2777a2c0de1f9e5862526877bd3026c9d59ecdcd4578"
+    },
+    {
+      "path": "docs/readme/flags/hi-link.svg",
+      "bytes": 1491,
+      "sha256": "57a292266b5bd039d7c0b5f1da581b8a56c4c837f22ff4c844fffff1e041ba7c"
+    },
+    {
+      "path": "docs/readme/flags/hi-selected.svg",
+      "bytes": 1491,
+      "sha256": "d5cf82c6792369c5941944e11412353112cb665015b593ce2dc7a797e09fe1b1"
     },
     {
       "path": "docs/readme/flags/in.svg",
@@ -4968,9 +5028,39 @@
       "sha256": "91185efa1a9b52cdc0e470712518efeefc4e4d6a6555bae9de997ba71885bb98"
     },
     {
+      "path": "docs/readme/flags/ja-link.svg",
+      "bytes": 853,
+      "sha256": "aeafb0512495ae9beb5f5c52eb3c23390cdb6f651b1cdb2c43509c10ca8b271c"
+    },
+    {
+      "path": "docs/readme/flags/ja-selected.svg",
+      "bytes": 853,
+      "sha256": "8b83307749d9c7962457cec9a12073be495bbc8754d8ee394b4cb0014be0bbe7"
+    },
+    {
       "path": "docs/readme/flags/jp.svg",
       "bytes": 470,
       "sha256": "bfea80baf9989383dc4bf7ca594ed95be0df0ff125bfc88d0bfa878eb0198022"
+    },
+    {
+      "path": "docs/readme/flags/pt-BR-link.svg",
+      "bytes": 7552,
+      "sha256": "572740baa8288ab84e1eeb3e542abbde64b138cfd008f40c0cd13e7e6cce9bde"
+    },
+    {
+      "path": "docs/readme/flags/pt-BR-selected.svg",
+      "bytes": 7552,
+      "sha256": "eff801d3efe85236ca507ca30bbc4676b8caadd294dab5abfaa3cf03007b599a"
+    },
+    {
+      "path": "docs/readme/flags/ru-link.svg",
+      "bytes": 618,
+      "sha256": "ab114b24f63316f50f6dd932b9643507d238ceba8feaae1fb44dfca9337a6156"
+    },
+    {
+      "path": "docs/readme/flags/ru-selected.svg",
+      "bytes": 618,
+      "sha256": "ccec8b39e336ec7706fb9eb689be6fec61171270eb411fca88e9a3ded3fe7486"
     },
     {
       "path": "docs/readme/flags/ru.svg",
@@ -4986,6 +5076,16 @@
       "path": "docs/readme/flags/us.svg",
       "bytes": 648,
       "sha256": "e7be4240cf57987926673708f09233be1ab6bdf35acc7b86bd32a263f197a2a7"
+    },
+    {
+      "path": "docs/readme/flags/zh-CN-link.svg",
+      "bytes": 1200,
+      "sha256": "2e616e40b5425bfcc4656fe10768271fa28b7fa46bc1e765202fabae9010416d"
+    },
+    {
+      "path": "docs/readme/flags/zh-CN-selected.svg",
+      "bytes": 1200,
+      "sha256": "53cf6ae7abd8a2ef3105a0446c136d1654997a3ff92990d3ea24f571fe4d0e4d"
     },
     {
       "path": "docs/readme/gallery.md",
@@ -5144,8 +5244,8 @@
     },
     {
       "path": "docs/readme/linux.svg",
-      "bytes": 16574,
-      "sha256": "25b6703fe3cb70a1af85082e76d845792f9f9bbfa497963ba342eebabaee66c8"
+      "bytes": 16554,
+      "sha256": "c1b7b85ca55d491fa4bdec411dd857689145337b629df56df0c7f85aeb3bd6e7"
     },
     {
       "path": "docs/readme/local-search.webp",
@@ -5154,18 +5254,138 @@
     },
     {
       "path": "docs/readme/macos-intel.svg",
-      "bytes": 1404,
-      "sha256": "7ba68950c71dca84225dc91fcce2586acf10abfb02b145f5a5a92b342e7b87f1"
+      "bytes": 1384,
+      "sha256": "42ce12894112e04663e7dc91351073e844a3e737034d505f7b15e65a36d38619"
     },
     {
       "path": "docs/readme/macos.svg",
-      "bytes": 1406,
-      "sha256": "8d148abcae5ed014e79853ad3e503fc4eec42d76257348522b05948947c72a4b"
+      "bytes": 1386,
+      "sha256": "1497ada0de06ecaefc3d7faf97f341a48de35c0f94ae68632a65ea2925af50a8"
     },
     {
       "path": "docs/readme/memory-inspector.webp",
       "bytes": 79632,
       "sha256": "f5e1f79f575d6eab50ffd1ae77bdea20cad27b1d49996f337fd4581ff058b01e"
+    },
+    {
+      "path": "docs/readme/motion/afterglow-still.webp",
+      "bytes": 40246,
+      "sha256": "f3903a118fa605f11dee8848fe3f6b46469ad42e6e1eb7231851033c87d0549a"
+    },
+    {
+      "path": "docs/readme/motion/afterglow.webp",
+      "bytes": 60092,
+      "sha256": "876d2744b9683f658282c85cda36013eb86e31b8d278c892d4d7c7d3a1859ce6"
+    },
+    {
+      "path": "docs/readme/motion/capri-still.webp",
+      "bytes": 33970,
+      "sha256": "bf44277254d83c1f21cd68b0375e113f1c8eee9d01eef3ba3f3164ceec47be37"
+    },
+    {
+      "path": "docs/readme/motion/capri.webp",
+      "bytes": 66192,
+      "sha256": "124341490dfded3bca85a84bf5dfbcee7c96249693dcc92421debff388370c24"
+    },
+    {
+      "path": "docs/readme/motion/chat-small-still.webp",
+      "bytes": 81284,
+      "sha256": "b1f5ce2aaa50a4ab5b345b7075f9761fd2c9d09edb059c436296143f52b3f475"
+    },
+    {
+      "path": "docs/readme/motion/chat-small.webp",
+      "bytes": 87748,
+      "sha256": "ebaf0628a72217188dc6ad4eb5a7414b80e4af74c8f6ba08c451562958ae98a0"
+    },
+    {
+      "path": "docs/readme/motion/chat-still.webp",
+      "bytes": 69066,
+      "sha256": "c37337ff9a4a17937f86f1fba2ff399b042d6313619502c6a00250ced02b4baa"
+    },
+    {
+      "path": "docs/readme/motion/chat.webp",
+      "bytes": 81474,
+      "sha256": "5fcceb17dbf64fa5e6aa0afac9d2f93abff7e1667c49757ad1e4d068983b69a1"
+    },
+    {
+      "path": "docs/readme/motion/cover-small-still.webp",
+      "bytes": 94844,
+      "sha256": "4fbf3ed2444d654b5fe5011ddea989e82a005ae8a56ae2579c0bb38e18637bd2"
+    },
+    {
+      "path": "docs/readme/motion/cover-small.webp",
+      "bytes": 143930,
+      "sha256": "a2b8705c3f9ac5e76d1654f058cf5e2dd1566cafbde662ad0af30b11a2ce5b34"
+    },
+    {
+      "path": "docs/readme/motion/cover-still.webp",
+      "bytes": 122828,
+      "sha256": "076d300b69785c91dec9cef9eee6ba097962e499d3d36c08ef0a020355f3f9fa"
+    },
+    {
+      "path": "docs/readme/motion/cover.webp",
+      "bytes": 195352,
+      "sha256": "21ec14f818e1023286f059ea234b7e9a9cccffc10e467c591b977954779f41c7"
+    },
+    {
+      "path": "docs/readme/motion/johnny-still.webp",
+      "bytes": 31322,
+      "sha256": "cbc14cdaedf44382984498e772f4579844d25bcc4fc09ce153873391040fb4ff"
+    },
+    {
+      "path": "docs/readme/motion/johnny.webp",
+      "bytes": 64758,
+      "sha256": "23882ba8365cfd9871c76bc524b70fce1ba6499f4341cd76dad01533162fe904"
+    },
+    {
+      "path": "docs/readme/motion/pairing-small-still.webp",
+      "bytes": 66116,
+      "sha256": "e1bcb9b0452f2f03bb94d316dba598cf68d08cf7d79174589729760c4d82f9ae"
+    },
+    {
+      "path": "docs/readme/motion/pairing-small.webp",
+      "bytes": 168148,
+      "sha256": "fff1a97027fe5906e33f3fee7bad749703d7b91a89fb13d1ddef130d65ef438b"
+    },
+    {
+      "path": "docs/readme/motion/pairing-still.webp",
+      "bytes": 89564,
+      "sha256": "e14caca24e965dae82936e38a0dbc8b58bb8e2d005998c12da3e8063e2d4b23b"
+    },
+    {
+      "path": "docs/readme/motion/pairing.webp",
+      "bytes": 207078,
+      "sha256": "91f9178a39e0784d43fa1b47ee31272acf055b63e7deddd12bbba4a6c3371269"
+    },
+    {
+      "path": "docs/readme/motion/runtime-small.svg",
+      "bytes": 7140,
+      "sha256": "19dc90f956f39faac76e750ce5be92d26afa34365bc7e9f2a7579eb87caabb56"
+    },
+    {
+      "path": "docs/readme/motion/runtime.svg",
+      "bytes": 7150,
+      "sha256": "99eb6241cfad22b3d76a6accefe190e611c1a39ce5c833ad8bf675f210e75a27"
+    },
+    {
+      "path": "docs/readme/motion/session-small-still.webp",
+      "bytes": 64430,
+      "sha256": "f3e998864daf8d85a08a8208ce6b2abf34e8b00db430488eb27227f4e219b65f"
+    },
+    {
+      "path": "docs/readme/motion/session-small.webp",
+      "bytes": 169754,
+      "sha256": "cdb934a3d04014a8633316a0a5b606ecf2415ee61bf952418fa16378d4119314"
+    },
+    {
+      "path": "docs/readme/motion/session-still.webp",
+      "bytes": 97300,
+      "sha256": "2c92d866f83bfa51cca96c63e570744f32d8a06e723f1a7c1da577606a1e0200"
+    },
+    {
+      "path": "docs/readme/motion/session.webp",
+      "bytes": 173908,
+      "sha256": "860616b7206388da59daf3d6123da7043150027b055baf71f30dddbb904fb6c3"
     },
     {
       "path": "docs/readme/music-controls.webp",
@@ -5263,14 +5483,159 @@
       "sha256": "39c185a2c43d27b85b91d648352d8ad70731f5be0e65595f2f5efd4e16f1ad80"
     },
     {
+      "path": "docs/readme/skill-art/LICENSE-lucide.txt",
+      "bytes": 3208,
+      "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
+    },
+    {
+      "path": "docs/readme/skill-art/applications.svg",
+      "bytes": 5795,
+      "sha256": "555c34288bfc23d391449ed217c18f24216fe3508025872daae2fbb157d33288"
+    },
+    {
+      "path": "docs/readme/skill-art/attachments.svg",
+      "bytes": 4617,
+      "sha256": "f41d6348630d4e07cfee4b2b10e32ce6f21f0ad5290fa7ede073792474beff7a"
+    },
+    {
+      "path": "docs/readme/skill-art/avatar-interaction.svg",
+      "bytes": 86084,
+      "sha256": "deabe5ca6bc67ad8494576deefd0d92479bf85d585be6245859e338bb6c2e881"
+    },
+    {
+      "path": "docs/readme/skill-art/brain.svg",
+      "bytes": 4001,
+      "sha256": "890c2ef07b11355c8988660a7da2ae47adac474e59f29c0e5dd5e30096432a7c"
+    },
+    {
+      "path": "docs/readme/skill-art/calculator.svg",
+      "bytes": 3566,
+      "sha256": "254c8e91954744976e99a38de677f87499abc61e5f72555bd61b7ca43067f9e8"
+    },
+    {
+      "path": "docs/readme/skill-art/calls.svg",
+      "bytes": 6738,
+      "sha256": "3538c2ffcff147059b55d731adb9f633954ae1640fc846e591db3fa24bd2130d"
+    },
+    {
+      "path": "docs/readme/skill-art/chess.svg",
+      "bytes": 6608,
+      "sha256": "779d26403841cc1a2b0e4a17f531f5cc0e9bc31e1878a6ecbea3ffa25e2e999a"
+    },
+    {
+      "path": "docs/readme/skill-art/clipping.svg",
+      "bytes": 5268,
+      "sha256": "cefc246d3b8b7d0cf0131e8224838a8ec84bc2276cababbbd2242458d6014d9f"
+    },
+    {
+      "path": "docs/readme/skill-art/coding.svg",
+      "bytes": 4670,
+      "sha256": "10b349e5915b57a98e1954dafff632db0430410349181512f70b6aca46c8e488"
+    },
+    {
+      "path": "docs/readme/skill-art/control.svg",
+      "bytes": 3363,
+      "sha256": "4b428eee450593ca671c7405f6e2145d5e4ee25c06751c78f56bea5c7708dda0"
+    },
+    {
+      "path": "docs/readme/skill-art/dialogue.svg",
+      "bytes": 4818,
+      "sha256": "068482ed3d7c46995ace7889d5f2b19ed0cfa4088a2c4060322b341e1a3f9cab"
+    },
+    {
+      "path": "docs/readme/skill-art/discord-presence.svg",
+      "bytes": 5886,
+      "sha256": "2d6496484e8aa1790d39bd7d5ba3aed17f8aba15d939af6f0d8d2d2b475d407c"
+    },
+    {
+      "path": "docs/readme/skill-art/files.svg",
+      "bytes": 3952,
+      "sha256": "51ecc6cc1405a7fa0ba5e8563a38905a2d28319316b0d63a255428f91787895e"
+    },
+    {
+      "path": "docs/readme/skill-art/initiative.svg",
+      "bytes": 4931,
+      "sha256": "61a808d4b3f44b864ee86f8cf763b363f3a68a3b0faef482ae12e46cc110e6b9"
+    },
+    {
+      "path": "docs/readme/skill-art/microphone.svg",
+      "bytes": 6883,
+      "sha256": "7f63cc2c47f31c0a4ab9771570c68ba79a441ead8c501779e0223a51eb6da62e"
+    },
+    {
+      "path": "docs/readme/skill-art/mobile.svg",
+      "bytes": 5444,
+      "sha256": "f4f8e01a2f05a4ec7fcbf36f4fbc85c0f8d8b15787dee9bd218ddda4413dd132"
+    },
+    {
+      "path": "docs/readme/skill-art/music.svg",
+      "bytes": 38042,
+      "sha256": "c49e3dc70dcfb473673d23e93a812d1f726f0754992d4193f1966fc67d4d6274"
+    },
+    {
+      "path": "docs/readme/skill-art/private-memory.svg",
+      "bytes": 3835,
+      "sha256": "29652ab1fb8f71aebac68bed5543bebf0b20e031798af632fcf28e7010f92477"
+    },
+    {
+      "path": "docs/readme/skill-art/screen.svg",
+      "bytes": 3812,
+      "sha256": "4244a7e30c07d717890873045323f1f05104b4a96f3d90e016da181c5346bdb8"
+    },
+    {
+      "path": "docs/readme/skill-art/spotify.svg",
+      "bytes": 5223,
+      "sha256": "dee4cac2e127113391acb4868a35cc1efc78d3c4d496a68090acb884967d7629"
+    },
+    {
+      "path": "docs/readme/skill-art/telegram.svg",
+      "bytes": 4570,
+      "sha256": "aa408d2037aaa3850ab97baa2fe711726dafcff102254e6d29db2e3b6bdffd2a"
+    },
+    {
+      "path": "docs/readme/skill-art/thinking.svg",
+      "bytes": 4099,
+      "sha256": "450c4a1c9206b34ab874da3f9ae2718a62994bff78a5669b3ec28ce9c94e22c6"
+    },
+    {
+      "path": "docs/readme/skill-art/timers.svg",
+      "bytes": 3129,
+      "sha256": "a346a382979d1126a410b4bd7f9167f845f1135a203de30d65cf9281e90cca82"
+    },
+    {
+      "path": "docs/readme/skill-art/tools.svg",
+      "bytes": 5456,
+      "sha256": "ed4ec903743e395de657f787426fa390d49c8ad4f57bf26651c7058f39b025a4"
+    },
+    {
+      "path": "docs/readme/skill-art/user-tools.svg",
+      "bytes": 4462,
+      "sha256": "ab1e3c6940be17e04be80a9fea60d0b0b5b1f959253a2723e3107dc5daa986f3"
+    },
+    {
+      "path": "docs/readme/skill-art/voice.svg",
+      "bytes": 7125,
+      "sha256": "8e6f283a1802ac7d05dbe68bc36b3ee633b9ccd2f358d81a94010bff68313acf"
+    },
+    {
+      "path": "docs/readme/skill-art/web-search.svg",
+      "bytes": 4194,
+      "sha256": "bf2f5b70664926680ef8679b88215fb942e04a34508e8af4f77ef9afaf6cb2d8"
+    },
+    {
+      "path": "docs/readme/skill-art/youtube-music.svg",
+      "bytes": 5511,
+      "sha256": "cd5e06e39a8fd9bb1f46016287b3a62bc87303a756421f22e04ee8ce5cd3efb1"
+    },
+    {
       "path": "docs/readme/skills.md",
-      "bytes": 52426,
-      "sha256": "1329eea947b57e34341e34beda467e0743a352b509b7eb15db58cb0ff9a95ffb"
+      "bytes": 52631,
+      "sha256": "b45d39926630fad648540095d9f9a47d6ff73e58c4ae7d7b102187b7df2d1c25"
     },
     {
       "path": "docs/readme/stills.md",
-      "bytes": 1583,
-      "sha256": "72e238b51b4c427c699a2221cab45705a69faf67248fedc89a7c886620423c45"
+      "bytes": 1808,
+      "sha256": "de34d1cc90d347afc68f17b9b1c1afcf0d669fc26bd8930358c43045cb754978"
     },
     {
       "path": "docs/readme/stills/capri-expressions-still.webp",
@@ -5489,8 +5854,8 @@
     },
     {
       "path": "docs/readme/windows.svg",
-      "bytes": 1132,
-      "sha256": "86935c43f585f03ef09839ff0bab871e3ddb733cce9c5cdba9dd6a6e22e0e884"
+      "bytes": 1112,
+      "sha256": "b97bb2f6aef614a9851936ed7f46333a6d091eb67fcbfc181ed57a17bf8a9eca"
     },
     {
       "path": "docs/readme/wordmark-dark.svg",

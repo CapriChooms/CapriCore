@@ -20,7 +20,7 @@
     "@napi-rs/canvas": "1.1.0",
     "@scoriiu/fenshot": "0.1.5",
     "chess.js": "1.4.0",
-    "mathjs": "15.2.0",
+    "mathjs": "15.3.0",
     "onnxruntime-web": "1.31.1",
     "openclaw": "2026.10.33",
     "pdfjs-dist": "6.5.438",

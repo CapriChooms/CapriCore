@@ -11,12 +11,52 @@ Capri uses the Windows proxy route when one is configured for ProxyAPI. If
 the connection times out before HTTPS starts, check how the VPN or proxy routes
 `api.proxyapi.ru`.
 
-For airub, use an airub key and a model ID from the
-[airub model list](https://airub.ru/models), such as `claude-sonnet-5-5`.
-The preset uses `https://api.airub.ru/v1`.
-See the [airub documentation](https://airub.ru/docs).
+For [OpenCode Go](https://opencode.ai/docs/console/harnesses/), select **Custom**
+and enter `https://opencode.ai/inference/go/openai/v1` as the base URL. Enter
+your API key and a model ID available on your plan. CapriCore supplies the
+session header automatically. Connection tests use a separate session.
 
 Enable tool calls and images only if the selected model supports them.
+You can still save screenshots with a text-only model. To ask about the screen
+or start continuous observation, switch to a model that supports images, such
+as a bundled Qwen3.5 model with its vision projector.
+
+Set **Maximum output tokens** in an API connection to control the length of
+ordinary replies. Existing connections default to 2,048 tokens. Choose 4,096,
+8,192, or enter a custom value up to 32,768. CapriCore reserves at least half the
+configured context window for the prompt, so the effective limit is at most
+half that window. The provider can enforce a lower limit. Deep Thinking has its
+own budgets.
+
+### KoboldCpp on the same PC
+
+In **Custom**, use KoboldCpp's loopback address with the `/v1` suffix, such as
+`http://127.0.0.1:5001/v1`. Set Capri's context size to match **Context Size**
+in KoboldCpp. KoboldCpp can reuse the part of the prompt that matches its
+cached prefix. A context summary, a tool call or another conversation can change
+that prefix. [KoboldCpp context settings](https://github.com/LostRuins/koboldcpp.net/blob/main/src/content/docs/docs/settings/context-size.mdoc)
+
+If each reply is slow, export a Capri diagnostic ZIP immediately after a slow
+reply. Include the KoboldCpp version, model, configured context size, and the
+console lines with the prompt token count, cache reuse and socket error. The
+Capri ZIP records the Gateway's context estimate and reserve when available.
+
+### airub
+
+Choose **airub** to fill in `https://api.airub.ru/v1`. Enter an airub API key
+and the exact model ID from the [airub model list](https://airub.ru/models).
+Check which features that model supports before enabling tools or images.
+Use **Test connection** before switching to the new profile.
+
+### Atlas Cloud
+
+Choose **Atlas Cloud** to fill in `https://api.atlascloud.ai/v1`. Enter your
+Atlas Cloud API key and copy the full model ID from the
+[Atlas Cloud catalog](https://www.atlascloud.ai/models), including the provider
+prefix (for example, `deepseek-ai/deepseek-v4-flash`). Leave the base URL as
+shown. CapriCore adds `/chat/completions` automatically. Check the model’s
+supported features in the [Atlas Cloud documentation](https://www.atlascloud.ai/docs)
+before enabling tools or images, then select **Test connection**.
 
 ### Google Gemini
 
@@ -51,8 +91,17 @@ this Phi model as text-only and tests a streamed reply using sample dialogue.
 Set Lemonade's model context to 8,192 tokens or higher and match the configured
 size in Capri.
 
-Custom plain-HTTP connections are limited to this PC's loopback addresses.
-Remote API connections still require HTTPS and a key. See the
+For a model on another device on a trusted LAN or hotspot, choose **Custom**
+and enter its private IPv4 address and port, for example `http://10.127.0.2:8080`.
+An address with no path uses `/v1/chat/completions`. Enter the exact model ID,
+confirm that you trust the server, save the connection and test it. If the
+server accepts requests without a key, leave the key field empty.
+
+HTTP sends chat content, any attached data and keys without encryption. Use
+HTTPS whenever possible. HTTP is available on loopback and, after confirmation,
+on numeric addresses in 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16.
+The server must listen on its LAN address. Keep access limited to your trusted
+network. Public API connections require HTTPS and a key. See the
 [Lemonade API reference](https://github.com/lemonade-sdk/lemonade/blob/main/docs/api/openai.md).
 
 This replaces local **language-model inference**, including enabled vision and

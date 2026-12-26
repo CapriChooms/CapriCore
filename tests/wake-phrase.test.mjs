@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { findWakePhrase, WakePhraseGate } from '../apps/desktop/wake-phrase.mjs';
+import {
+  characterWakeAddress,
+  findWakePhrase,
+  WakePhraseGate,
+} from '../apps/desktop/wake-phrase.mjs';
 import { MicrophoneService } from '../apps/desktop/microphone-service.mjs';
 import { MicrophoneClient } from '../apps/desktop/renderer/microphone.mjs';
 import { PresenceModel } from '../apps/desktop/renderer/presence-model.mjs';
 
 const options = { enabled: true, commandWindowMs: 3000, ambiguityHoldMs: 15 };
-async function fixture() {
+async function fixture(address) {
   const worker = new EventEmitter();
   worker.send = async () => {};
   worker.close = () => {};
@@ -17,7 +21,7 @@ async function fixture() {
     interrupted = [];
   const service = new MicrophoneService({
     worker,
-    config: { wakeWord: options, autoSend: true, bargeIn: true },
+    config: { wakeWord: { ...options, address }, autoSend: true, bargeIn: true },
     emit: (event) => events.push(event),
     submit: async (value) => submitted.push(value),
     interrupt: () => interrupted.push(true),
@@ -35,6 +39,39 @@ async function fixture() {
     });
   return { worker, service, events, submitted, interrupted, emit, sessionId: capture.sessionId };
 }
+
+test('only the active character responds to a wake address', async () => {
+  const johnny = characterWakeAddress('johnny', 'Johnny Silverhand');
+  for (const address of [
+    'Johnny',
+    'Hey, Johnny Silver Hand',
+    'HeyJohnny Silver Hand',
+    'Джонни Сильверхенд',
+    'Джонни Сильверхинт',
+    'Join me, Silver Hand',
+  ]) {
+    assert.equal(
+      findWakePhrase(`${address}, play music.`, false, johnny)?.body,
+      'play music.',
+      address,
+    );
+    assert.equal(findWakePhrase(address), null, address);
+  }
+  for (const phrase of ['Hey Capri', 'Join me in the lobby', 'I saw Johnny Silverhand'])
+    assert.equal(findWakePhrase(phrase, false, johnny), null, phrase);
+  const f = await fixture(johnny);
+  assert.equal(f.service.snapshot().wakeName, 'Johnny');
+  f.emit(0, 'Hey Capri, play music.', { final: true });
+  assert.equal(f.service.snapshot().wakeState, 'waiting');
+  f.emit(1, 'Hey Johnny Silverhand, play music.', { final: true });
+  await delay(0);
+  assert.equal(f.submitted[0]?.text, 'play music.');
+  f.service.setWakeAddress(characterWakeAddress('capri'));
+  f.emit(2, 'Johnny, stop.', { final: true });
+  assert.equal(f.service.snapshot().wakeName, 'Capri');
+  assert.equal(f.submitted.length, 1);
+  f.service.stop();
+});
 
 test('wake matcher tolerates phonetic and spacing errors but rejects ordinary near phrases', () => {
   for (const phrase of [
@@ -212,6 +249,68 @@ test('the utterance after a keyword-only wake and follow-up listening preserve f
     assert.equal(wakes.length, 1);
   } finally {
     gate.close();
+  }
+});
+
+test('automatic follow-ups show listening without replaying the wake acknowledgement', async (t) => {
+  const f = await fixture();
+  t.after(() => f.service.stop());
+  const acknowledgements = [];
+  const client = new MicrophoneClient({
+    onState() {},
+    onWake: (event) => acknowledgements.push(event),
+  });
+  client.run = { id: f.sessionId };
+  function deliver() {
+    for (const event of f.events.splice(0)) {
+      if (event.type === 'microphone.settings' || event.type === 'microphone.wake')
+        client.event(event);
+    }
+  }
+  for (const [index, text] of ['Tell me more.', 'What else?'].entries()) {
+    assert.equal(f.service.continueListening(5000, f.sessionId), true);
+    deliver();
+    assert.equal(client.state.wakeState, 'command');
+    assert.equal(acknowledgements.length, 0);
+    f.emit(index, text, { final: true });
+    await f.service.tail;
+    assert.equal(f.submitted[index]?.text, text);
+  }
+  f.emit(2, 'Hey Capri, play music.');
+  deliver();
+  assert.equal(acknowledgements.length, 1);
+  assert.equal(acknowledgements[0].utterance, 2);
+  f.service.listenNow(); // Close the active command window.
+  f.service.listenNow(); // Explicitly start listening again.
+  deliver();
+  assert.equal(acknowledgements.length, 2);
+  assert.equal(acknowledgements[1].manual, true);
+});
+
+test('follow-up accepts a prompt without the wake word, then silence restores it', async (t) => {
+  const f = await fixture();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const session = f.service.capture.id;
+    assert.equal(f.service.continueListening(5000, 'old-session'), false);
+    assert.equal(f.service.continueListening(5000, session), true);
+    f.emit(0, 'Tell me more.', { final: true });
+    await f.service.tail;
+    assert.deepEqual(
+      f.submitted.map(({ text }) => text),
+      ['Tell me more.'],
+    );
+    assert.equal(f.service.snapshot().wakeState, 'waiting');
+    assert.equal(f.service.continueListening(5000, session), true);
+    t.mock.timers.tick(4999);
+    assert.equal(f.service.snapshot().wakeState, 'command');
+    t.mock.timers.tick(1);
+    assert.equal(f.service.snapshot().wakeState, 'waiting');
+    f.emit(1, 'Some background speech.', { final: true });
+    await f.service.tail;
+    assert.equal(f.submitted.length, 1);
+  } finally {
+    f.service.stop();
   }
 });
 

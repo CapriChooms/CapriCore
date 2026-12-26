@@ -1,4 +1,5 @@
 import { ScreenWatch, waitForScreenFrame } from './screen-watch.mjs';
+import { IMAGE_WARNING, screenImageWarning, screenSourcesError } from './screen-source-errors.mjs';
 import {
   screenFrameCanvas,
   screenMosaic,
@@ -7,20 +8,7 @@ import {
   screenSnapshotWidth,
 } from './screen-mosaic.mjs';
 
-const IMAGE_WARNING = 'The active model cannot read images or video frames.';
-/** IPC may wrap a safe application message; never display arbitrary provider bodies. */
-export function screenImageWarning(value) {
-  const message = String(value?.message ?? value ?? '').replace(
-    /^Error invoking remote method 'capri:[a-z-]+': (?:Error: )?/,
-    '',
-  );
-  return [
-    IMAGE_WARNING,
-    'Enable vision for a compatible API model before sharing images.',
-  ].includes(message)
-    ? message
-    : null;
-}
+export { screenImageWarning } from './screen-source-errors.mjs';
 
 export function screenSourceLabel(ui, kind, label) {
   if (kind === '') return ui.text('Choose a window or monitor…');
@@ -29,7 +17,10 @@ export function screenSourceLabel(ui, kind, label) {
 }
 
 export function screenObservationText(ui, status = {}) {
-  if (status.warning) return ui.text(IMAGE_WARNING);
+  if (status.warning)
+    return status.blocked
+      ? ui.text(IMAGE_WARNING) + ' · ' + ui.text('Settings') + ' → ' + ui.text('Language model')
+      : ui.text(IMAGE_WARNING);
   if (status.blocked)
     return (
       ui.text('Screen observation is off.') +
@@ -95,8 +86,10 @@ export class ScreenPanel {
       .getElementById('screen-question')
       .addEventListener('input', () => this.availability(this.ready, this.busy));
   }
-  async startWatch() {
-    if (this.visionBlocked) return;
+  async startWatch({ saveSettings = true } = {}) {
+    const select = document.getElementById('screen-source');
+    const sourceId = select.value;
+    if (!sourceId || !this.ready || this.visionBlocked || this.watch.run) return;
     const interval = document.getElementById('screen-watch-interval'),
       duration = document.getElementById('screen-watch-duration');
     if (!interval.reportValidity() || !duration.reportValidity()) return;
@@ -104,17 +97,24 @@ export class ScreenPanel {
       intervalMs: Number(interval.value) * 1000,
       durationMs: Number(duration.value) * 60000,
     };
-    try {
-      await this.api.setScreenSettings(settings);
-    } catch (error) {
-      this.onError(error.message);
-      return;
+    if (saveSettings) {
+      const revision = this.generation;
+      try {
+        await this.api.setScreenSettings(settings);
+      } catch (error) {
+        this.onError(error.message);
+        return;
+      }
+      if (revision !== this.generation || !this.ready || this.visionBlocked || this.watch.run)
+        return;
     }
     this.clear();
-    return this.watch.start({
-      sourceId: document.getElementById('screen-source').value,
-      ...settings,
-    });
+    const revision = this.generation;
+    const started = await this.watch.start({ sourceId, ...settings });
+    if (started === false && revision === this.generation && sourceId === select.value) {
+      select.value = '';
+      this.watchControls();
+    }
   }
   settings(value) {
     document.getElementById('screen-watch-interval').value = String(value.intervalMs / 1000);
@@ -124,25 +124,37 @@ export class ScreenPanel {
     if (this.watch.run || this.captureState?.active) {
       this.watch.stop();
       await this.api.cancelScreen().catch(() => {});
-    } else if (
-      !this.visionBlocked &&
-      this.ready &&
-      document.getElementById('screen-source').value
-    ) {
-      await this.startWatch();
-    } else {
-      if (this.visionBlocked) return this.onError(IMAGE_WARNING);
-      if (!this.ready) return this.onError('Wait for the local core to finish starting.');
-      this.remoteAttached = true;
-      await this.refresh();
-      const select = document.getElementById('screen-source');
-      const sourceId = select.value || (await this.api.pickScreenSource());
-      if (!sourceId) return;
-      if (![...select.options].some((option) => option.value === sourceId))
-        await this.refresh(sourceId);
-      select.value = sourceId;
-      if (select.value) await this.startWatch();
+      return;
     }
+    if (this.visionBlocked) return this.onError(IMAGE_WARNING);
+    if (!this.ready) return this.onError('Wait for the local core to finish starting.');
+    if (this.pickerRevision !== undefined) return;
+    if (document.getElementById('screen-source').value) {
+      await this.startWatch({ saveSettings: false });
+      return;
+    }
+    this.pickerRevision = this.generation;
+    try {
+      await this.api.startScreenFromPicker();
+    } catch (error) {
+      if (this.pickerRevision === this.generation) this.onError(screenSourcesError(error));
+    } finally {
+      this.pickerRevision = undefined;
+    }
+  }
+  async startFromPicker({ sources, sourceId }) {
+    if (
+      this.pickerRevision !== this.generation ||
+      this.captureState?.active ||
+      this.watch.run ||
+      !this.ready ||
+      this.visionBlocked
+    )
+      return;
+    this.formError = null;
+    this.formWarning = null;
+    this.renderSources(sources, sourceId);
+    await this.startWatch({ saveSettings: false });
   }
   refresh(selectedId) {
     if (!this.refreshing) {
@@ -155,8 +167,18 @@ export class ScreenPanel {
   async refreshSources(selectedId = document.getElementById('screen-source').value) {
     this.watch.stop();
     this.clear();
-    const revision = this.generation,
-      select = document.getElementById('screen-source');
+    const revision = this.generation;
+    this.renderSources([]);
+    try {
+      const sources = await this.api.screenSources();
+      if (revision !== this.generation || (this.panel.hidden && !this.remoteAttached)) return;
+      this.renderSources(sources, selectedId);
+    } catch (error) {
+      if (revision === this.generation) this.onError(screenSourcesError(error));
+    }
+  }
+  renderSources(sources, selectedId) {
+    const select = document.getElementById('screen-source');
     select.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
@@ -164,24 +186,17 @@ export class ScreenPanel {
     placeholder.disabled = true;
     placeholder.selected = true;
     select.append(placeholder);
-    this.watchControls();
-    try {
-      const sources = await this.api.screenSources();
-      if (revision !== this.generation || (this.panel.hidden && !this.remoteAttached)) return;
-      for (const source of sources) {
-        const option = document.createElement('option');
-        option.value = source.id;
-        option.dataset.kind = source.type;
-        option.dataset.sourceLabel = source.label;
-        option.dataset.untranslated = 'true';
-        option.textContent = screenSourceLabel(this.ui, source.type, source.label);
-        select.append(option);
-      }
-      if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
-      this.watchControls();
-    } catch {
-      if (revision === this.generation) this.onError('Screen sources could not be listed.');
+    for (const source of sources) {
+      const option = document.createElement('option');
+      option.value = source.id;
+      option.dataset.kind = source.type;
+      option.dataset.sourceLabel = source.label;
+      option.dataset.untranslated = 'true';
+      option.textContent = screenSourceLabel(this.ui, source.type, source.label);
+      select.append(option);
     }
+    if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
+    this.watchControls();
   }
   refreshLocale() {
     for (const option of document.querySelectorAll('#screen-source option')) {
@@ -331,7 +346,15 @@ export class ScreenPanel {
   status(value) {
     this.captureState = value;
     this.renderIndicator();
-    if (value.stopRequested && value.stopRequested === this.watch.run?.id) this.watch.stop(false);
+    if (value.stopRequested && value.stopRequested === this.watch.run?.id) {
+      if (value.stopReason === 'source-unavailable') {
+        document.getElementById('screen-source').value = '';
+        this.watch.stop(false);
+        this.onError('The selected source could not be observed. Choose it again.');
+      } else {
+        this.watch.stop(false);
+      }
+    }
     if (value.stopRequested && value.stopRequested === this.captureId) {
       for (const track of this.stream?.getTracks() ?? []) track.stop();
       this.stream = null;
@@ -350,18 +373,25 @@ export class ScreenPanel {
         ? 'recording'
         : 'observation';
     indicator.title =
-      this.ui.text(value.active ? 'Stop screen access' : 'Screen observation (BETA)') +
+      this.ui.text(value.active ? 'Stop screen access' : 'Screen observation') +
       (value.source
         ? ': ' + (value.allMonitors ? this.ui.text('All monitors') : value.source)
         : '');
     indicator.setAttribute('aria-label', indicator.title);
+  }
+  setVision({ attachmentVision, inference }) {
+    // Bootstrap exposes the effective capability for local, NPU and remote models.
+    this.visionBlocked = attachmentVision !== true;
+    this.localVisionBlocked = this.visionBlocked && !inference?.remote;
+    this.observation(this.observationState);
+    this.watchControls();
   }
   observation(value) {
     const previousWarning = this.observationState?.warning;
     this.observationState = value;
     const status = document.getElementById('screen-watch-status');
     status.textContent = screenObservationText(this.ui, this.observationStatus());
-    status.dataset.severity = value?.warning ? 'warning' : '';
+    status.dataset.severity = value?.warning || this.visionBlocked ? 'warning' : '';
     if (value?.warning && value.warning !== previousWarning) this.onError(IMAGE_WARNING);
     this.onFormChange();
   }
@@ -372,7 +402,7 @@ export class ScreenPanel {
       active: Boolean(value?.active),
       analysing: Boolean(value?.analysing),
       skipped: Boolean(value?.error),
-      warning: Boolean(value?.warning),
+      warning: Boolean(value?.warning || this.localVisionBlocked),
       lastAnalysedAt: value?.lastAnalysedAt ?? null,
       changed: Boolean(value?.changed),
     };

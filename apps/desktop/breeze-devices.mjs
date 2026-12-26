@@ -1,73 +1,105 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { modelDevice } from '../../packages/runtime/src/hardware/model-devices.mjs';
+import {
+  deviceSelectionId,
+  readModelDevices,
+} from '../../packages/runtime/src/model-device-settings.mjs';
+import {
+  assertPrivatePath,
+  writePrivateBytesAtomic,
+} from '../../packages/runtime/src/safe-file.mjs';
+import { prepareNativeHelper } from './native-helper.mjs';
 
 const execute = promisify(execFile);
+const validSelection = (value) =>
+  value === 'auto' || value === 'cpu' || (deviceSelectionId(value) && value.startsWith('vulkan:'));
 
-export function breezeEnvironment(folder, ordinal) {
-  const env = { TEMP: folder, TMP: folder };
+function preferenceFile(root) {
+  const file = path.join(root, 'data/desktop/breeze-device.json');
+  assertPrivatePath(file);
+  return file;
+}
+
+function preferenceBytes(file) {
+  if (!existsSync(file)) return null;
+  const info = lstatSync(file);
+  if (!info.isFile() || info.nlink !== 1 || info.size > 4096)
+    throw new Error('Breeze device settings are unavailable.');
+  return readFileSync(file);
+}
+
+export function readBreezeDevice(root, legacyVoice) {
+  const bytes = preferenceBytes(preferenceFile(root));
+  if (!bytes) return (legacyVoice ?? readModelDevices(root).voice) === 'cpu' ? 'cpu' : 'auto';
+  let value;
+  try {
+    value = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    throw new Error('Invalid Breeze device settings.');
+  }
+  if (
+    value?.schemaVersion !== 1 ||
+    Object.keys(value).length !== 2 ||
+    !validSelection(value.device)
+  )
+    throw new Error('Invalid Breeze device settings.');
+  return value.device;
+}
+
+export function saveBreezeDevice(root, device) {
+  if (!validSelection(device)) throw new Error('Invalid Breeze device selection.');
+  const file = preferenceFile(root);
+  const previous = preferenceBytes(file);
+  writePrivateBytesAtomic(file, Buffer.from(JSON.stringify({ schemaVersion: 1, device }) + '\n'));
+  return () => {
+    if (previous) writePrivateBytesAtomic(file, previous);
+    else unlinkSync(preferenceFile(root));
+  };
+}
+
+export function breezeRuntimeEnvironment(temp = process.env.TEMP) {
+  const env = temp ? { TEMP: temp, TMP: temp } : {};
   for (const key of ['SystemRoot', 'WINDIR', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA'])
     if (process.env[key]) env[key] = process.env[key];
-  if (ordinal !== undefined) env.GGML_VK_VISIBLE_DEVICES = String(ordinal);
   return env;
 }
 
-function vulkanRows(stderr) {
-  if (typeof stderr !== 'string') return [];
-  return Array.from(
-    stderr.matchAll(/^ggml_vulkan: \d{1,2} = ([^\r\n]{1,256}) \(([^\r\n)]{1,128})\) \| uma:/gm),
-    ([, name, driver]) => ({ name, key: name + '\n' + driver }),
-  );
-}
-
-async function inspect(engine, { run, signal, ordinal }) {
-  // The pinned CLI initializes Vulkan before opening the model. A missing file
-  // exposes the inventory without reading weights or synthesizing speech.
-  const missing = path.join(engine.cwd, 'capri-device-probe-' + randomUUID() + '.gguf');
+export async function probeBreezeDevices(root, { signal } = {}) {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return [];
+  signal?.throwIfAborted();
   try {
-    await run(engine.executable, [missing, '--text', 'probe'], {
-      cwd: engine.cwd,
-      env: breezeEnvironment(process.env.TEMP ?? engine.cwd, ordinal),
-      signal,
+    const helper = await prepareNativeHelper(root, 'breeze-vulkan');
+    const { stdout } = await execute(helper, [], {
+      env: breezeRuntimeEnvironment(),
       windowsHide: true,
-      timeout: 4000,
-      maxBuffer: 65536,
       encoding: 'utf8',
+      timeout: 5000,
+      maxBuffer: 32768,
+      signal,
     });
-  } catch (error) {
-    const stderr = error.stderr;
-    if (error.code === 1 && typeof stderr === 'string' && stderr.includes('failed to load model'))
-      return stderr;
+    const entries = JSON.parse(stdout);
+    if (!Array.isArray(entries) || entries.length > 64) return [];
+    return entries.flatMap(({ ordinal, name, uuid }) => {
+      if (!/^[\da-f]{32}$/u.test(uuid) || /^0+$/u.test(uuid)) return [];
+      const device = modelDevice('vulkan', ordinal, name);
+      if (!device) return [];
+      const id = modelDevice('vulkan', ordinal, uuid).id;
+      return [{ ...device, id }];
+    });
+  } catch {
+    signal?.throwIfAborted();
+    return [];
   }
-  return '';
 }
 
-export async function probeBreezeDevices(engine, { run = execute } = {}) {
-  if (!engine) return [];
-  const signal = AbortSignal.timeout(7000);
-  const visible = vulkanRows(await inspect(engine, { run, signal }));
-  const devices = [];
-  // ggml reports compacted indices, but the visibility mask uses physical
-  // Vulkan indices. Match the default inventory against individually masked probes.
-  for (let ordinal = 0; visible.length && ordinal < 64 && !signal.aborted; ordinal++) {
-    const stderr = await inspect(engine, { run, signal, ordinal });
-    if (!stderr || stderr.includes('Invalid device index')) break;
-    const [row] = vulkanRows(stderr);
-    if (!row) continue;
-    const match = visible.findIndex(({ key }) => key === row.key);
-    if (match === -1) continue;
-    visible.splice(match, 1);
-    const device = modelDevice('vulkan', ordinal, row.name);
-    if (device) devices.push(device);
-  }
-  return devices;
-}
-
-export function breezeDeviceMatches(id, stderr) {
-  const [, ordinal] = id.split(':');
-  const rows = vulkanRows(stderr);
-  return rows.length === 1 && modelDevice('vulkan', Number(ordinal), rows[0].name)?.id === id;
+// Breeze reports the masked physical adapter first and the actual backend
+// after loading the model. The latter distinguishes a GPU from CPU fallback.
+export function breezeUsedVulkanDevice(result, device) {
+  if (!/^backend: Vulkan0, sample rate: \d+\s*$/m.test(result?.stdout ?? '')) return false;
+  const match = /^ggml_vulkan: 0 = (.{1,256}) \([^)]+\) \| uma: /m.exec(result?.stderr ?? '');
+  return match?.[1] === device.name;
 }

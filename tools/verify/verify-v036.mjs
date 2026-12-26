@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { GitHubAccess, credentialStorage } from '../../apps/desktop/github-access.mjs';
 import { saveSettings, settingsView } from './settings-view.mjs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 const parent = path.join(root, '.runtime/v036-verification');
 mkdirSync(parent, { recursive: true });
@@ -48,7 +48,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await page.locator('#presence-toggle').click({ force: true });
-  const controls = await settingsView(application, 'dialogue');
+  const controls = await settingsView(application, 'personality');
   controls.on('pageerror', (error) => errors.push(error.message));
   const original = readFileSync(path.join(rt.workspace, 'PERSONALITY.md'), 'utf8');
   for (const style of ['romantic', 'business', 'wild', 'neutral']) {
@@ -65,20 +65,19 @@ try {
     const button = controls.locator(selector);
     await button.scrollIntoViewIfNeeded();
     await controls.mouse.move(1, 1);
-    const before = await button.evaluate((node) => ({
-      filter: getComputedStyle(node).filter,
-      outline: getComputedStyle(node).outlineStyle,
-    }));
-    await button.hover({ force: true });
+    const appearance = () =>
+      button.evaluate((node) => {
+        const { filter, outlineStyle, boxShadow, backgroundColor, borderColor } =
+          getComputedStyle(node);
+        return { filter, outlineStyle, boxShadow, backgroundColor, borderColor };
+      });
     await controls.waitForTimeout(180);
-    const after = await button.evaluate((node) => ({
-      filter: getComputedStyle(node).filter,
-      outline: getComputedStyle(node).outlineStyle,
-    }));
-    assert.notDeepEqual(after, before, 'Missing hover feedback: ' + selector);
+    const before = await appearance();
+    await button.hover();
+    await controls.waitForTimeout(180);
+    assert.notDeepEqual(await appearance(), before, 'Missing hover feedback: ' + selector);
   };
   await controls.locator('#personality-text').fill('Synthetic draft for hover verification.');
-  await controls.locator('#settings-window-close').click();
   await hover('#settings-apply');
   await controls.locator('#settings-discard').click();
   await controls.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
@@ -145,13 +144,18 @@ try {
         connectGitHub: async (value) => {
           if (record.deny)
             throw new Error(
-              'GitHub access is unavailable for this private repository. Connect GitHub in Updates and check your Capri invitation and token approval.',
+              'Use the GitHub account that accepted your invitation to CapriChooms/Capri.',
             );
-          record.saved = value.startsWith('github_pat_');
+          record.saved = value.startsWith('ghp_');
           await new Promise((resolve) => (record.releaseConnect = resolve));
           return { connected: true, secureStorage: true };
         },
-        checkUpdates: async () => {
+        setUpdateSettings: async (settings) => {
+          record.channel = settings;
+          return Object.assign(status, settings);
+        },
+        checkUpdates: async (settings) => {
+          record.checked = settings.experimental;
           record.checks++;
           return { ...status, phase: 'current' };
         },
@@ -171,7 +175,7 @@ try {
     await panel.open(true);
   });
   await controls.locator('#updates-access-details > summary').click({ force: true });
-  await controls.locator('#updates-token').fill('github_pat_' + 'fixture'.repeat(7));
+  await controls.locator('#updates-token').fill('ghp_' + 'fixture'.repeat(5));
   await controls.locator('#updates-connect').click({ force: true });
   await controls.waitForFunction(() => Boolean(window.v036Updates.record.releaseConnect));
   for (const id of ['check', 'experimental', 'connect', 'forget', 'token'])
@@ -181,8 +185,12 @@ try {
   await controls.waitForFunction(() => !document.getElementById('updates-check').disabled);
   assert.equal(await controls.locator('#updates-token').inputValue(), '');
   assert.equal(await controls.evaluate(() => window.v036Updates.record.saved), true);
+  assert.deepEqual(await controls.evaluate(() => window.v036Updates.record.channel), {
+    experimental: true,
+  });
+  assert.equal(await controls.evaluate(() => window.v036Updates.record.checked), true);
   await controls.locator('#updates-access-details > summary').click({ force: true });
-  await controls.locator('#updates-token').fill('github_pat_' + 'fixture'.repeat(7));
+  await controls.locator('#updates-token').fill('ghp_' + 'fixture'.repeat(5));
   await controls.evaluate(() => window.v036Updates.panel.open(false));
   assert.equal(await controls.locator('#updates-token').inputValue(), '');
   checks.push('connect saves then checks updates and clears token input on submit or close');
@@ -190,25 +198,26 @@ try {
     window.v036Updates.record.deny = true;
     await window.v036Updates.panel.open(true);
     document.getElementById('updates-access-details').open = true;
+    document.getElementById('updates-access-help').open = false;
   });
-  await controls.locator('#updates-token').fill('github_pat_' + 'fixture'.repeat(7));
+  await controls.locator('#updates-token').fill('ghp_' + 'fixture'.repeat(5));
   await controls.locator('#updates-connect').click({ force: true });
   await controls.waitForFunction(() => !window.v036Updates.panel.accessBusy);
   assert.equal(await controls.locator('#updates-access-help').evaluate((node) => node.open), true);
   assert.equal(await controls.locator('#updates-token').inputValue(), '');
-  await controls.locator('#updates-classic-token-page').click({ force: true });
+  await controls.locator('#updates-token-page').click({ force: true });
   assert.equal(await controls.evaluate(() => window.v036Updates.record.tokenKind), 'classic');
   assert.equal(await controls.evaluate(() => window.capri.openGitHubTokenPage('classic')), true);
   await assert.rejects(
     controls.evaluate(() => window.capri.openGitHubTokenPage('https://untrusted.test')),
   );
   checks.push(
-    'denied access reveals outside-collaborator help and a fixed classic-token choice; no real token or browser navigation',
+    'denied access reveals the same fixed classic-token flow; no real token or browser navigation',
   );
   await controls.evaluate(() => window.capri.closeSettings());
-  await application.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL() === 'capri://desktop/index.html')
+  await application.evaluate(({ BaseWindow }) =>
+    BaseWindow.getAllWindows()
+      .find((w) => w.webContents?.getURL() === 'capri://desktop/index.html')
       .webContents.send('capri:event', {
         type: 'backend',
         phase: 'offline',
@@ -218,7 +227,7 @@ try {
   await page.waitForFunction(
     () =>
       document.body.dataset.sleeping === 'true' &&
-      document.getElementById('sprite').dataset.frame === 'idle-blink_closed',
+      document.getElementById('sprite').dataset.frame === 'pose-sleep',
   );
   assert.equal(await page.locator('#sleep-indicator').isVisible(), true);
   assert.equal(
@@ -226,13 +235,11 @@ try {
     'awake',
     'Resting artwork must not fake model unload',
   );
-  await page.waitForFunction(() =>
-    /^[zZ]{3}\.{1,3}$/.test(document.getElementById('sleep-indicator').textContent),
-  );
+  assert.equal(await page.locator('#sleep-indicator > i').count(), 3);
   await page.screenshot({ path: path.join(folder, 'disconnected.png') });
-  await application.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL() === 'capri://desktop/index.html')
+  await application.evaluate(({ BaseWindow }) =>
+    BaseWindow.getAllWindows()
+      .find((w) => w.webContents?.getURL() === 'capri://desktop/index.html')
       .webContents.send('capri:event', {
         type: 'backend',
         phase: 'ready',
@@ -242,7 +249,7 @@ try {
   await page.waitForFunction(() => document.body.dataset.sleeping === 'false');
   assert.equal(await page.locator('#sleep-indicator').isVisible(), false);
   checks.push(
-    'disconnect shows closed eyes and Zzz, reconnect restores normal visuals without changing power state',
+    'disconnect shows the sleep pose and indicator, reconnect restores normal visuals without changing power state',
   );
   assert.deepEqual(errors, []);
   const result = {

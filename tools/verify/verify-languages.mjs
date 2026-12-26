@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { uiText } from '../../apps/desktop/interface-translations.mjs';
 import conversationLanguages from '../../apps/shared/languages.json' with { type: 'json' };
@@ -65,11 +65,27 @@ const report = {
   ownerHistoryChanged: false,
   startupPresentations: [],
 };
+// Exercise the installable Windows voice path on machines with or without a GPU.
+// Only the test process supplies the hardware probe. The unsupported Radeon
+// and CPU-only paths are exercised separately in this verifier.
+const entry = path.join(folder, 'languages-main.mjs');
+writeFileSync(
+  entry,
+  `
+import { VoiceCatalogService } from ${JSON.stringify(new URL('../../apps/desktop/voice-catalog-service.mjs', import.meta.url).href)};
+const refresh = VoiceCatalogService.prototype.refresh;
+VoiceCatalogService.prototype.refresh = function () {
+  this.hardware = () => ({ platform: 'win32', gpus: [{ vendor: 'NVIDIA', name: 'NVIDIA test adapter' }] });
+  return refresh.call(this);
+};
+await import(${JSON.stringify(new URL('../../apps/desktop/main.mjs', import.meta.url).href)});
+`,
+);
 async function launch() {
   application = await electron.launch({
     executablePath: require('electron'),
     env,
-    args: [path.join(root, 'apps/desktop/main.mjs'), '--verification'],
+    args: [entry, '--verification'],
     timeout: 60000,
   });
   companion = await application.firstWindow();
@@ -173,6 +189,13 @@ try {
   assert.equal(s.voice.ready, false);
   assert.equal(s.languages.customConversation, 'Tamil');
   checks.push('Unsupported spoken language has an explicit text-only state');
+  await page.evaluate(() => window.capri.setSkill({ id: 'capri.voice-output', enabled: false }));
+  const speaker = companion.locator('#voice-toggle');
+  await speaker.waitFor({ state: 'hidden' });
+  s = await snapshot();
+  assert.equal(s.skills['capri.voice-output'].enabled, false);
+  assert.equal(s.voice.enabled, false);
+  checks.push('Disabling spoken replies hides the pinned speaker');
   await page.evaluate(async () => {
     await window.capri.setSkill({ id: 'capri.voice-output', enabled: true });
     await window.capri.setVoiceEnabled(true);
@@ -181,7 +204,8 @@ try {
     window.capri.send({ id: crypto.randomUUID(), text: 'A synthetic text-only UI check.' }),
   );
   assert.equal(await companion.evaluate(() => document.body.dataset.voiceBusy), 'false');
-  assert.equal(await companion.locator('#voice-toggle').isDisabled(), true);
+  await speaker.waitFor({ state: 'visible' });
+  assert.equal(await speaker.isDisabled(), true);
   checks.push(
     'A text-only reply does not leave speech playback busy even with automatic voice enabled',
   );
@@ -231,6 +255,31 @@ try {
       interface: 'ru',
     }),
   );
+  // Restart before ever opening the lazy report form. A saved non-English
+  // locale must not depend on that form being initialized during bootstrap.
+  await application.close();
+  application = null;
+  await launch();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  await openSection('bug');
+  const section = page.locator('#bug-category');
+  const item = page.locator('#bug-item');
+  await section.selectOption('skills');
+  await item.selectOption('computer');
+  assert.equal(await section.locator('option').first().textContent(), 'Выберите раздел');
+  await openSection('languages');
+  await page.selectOption('#language-interface', 'en');
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  await openSection('bug');
+  assert.equal(await section.locator('option').first().textContent(), 'Choose a section');
+  assert.equal(await section.inputValue(), 'skills');
+  assert.equal(await item.inputValue(), 'computer');
+  await openSection('languages');
+  await page.selectOption('#language-interface', 'ru');
+  await page.waitForFunction(() => document.documentElement.lang === 'ru');
+  checks.push(
+    'Saved Russian UI opens before the report form loads and locale changes preserve its selection',
+  );
   await openSection('voice');
   assert.equal(await page.locator('#language-speech option').count(), 2);
   assert.ok(
@@ -276,7 +325,7 @@ try {
   await page.evaluate(async () => {
     const { LanguagePanel } = await import('./language-panel.mjs');
     const { LANGUAGE_DEFAULTS } = await import('./language-settings.mjs');
-    const record = { selections: [], saved: [], enabled: [], errors: [], cancelled: 0 };
+    const record = { selections: [], saved: [], enabled: [], errors: [], cancelled: 0, cpu: [] };
     let status = { phase: 'idle' };
     const panel = new LanguagePanel({
       api: {
@@ -301,6 +350,8 @@ try {
       onOpen: async () => true,
       onError: (error) => record.errors.push(error),
       confirm: { ask: async () => 'install' },
+      cpuVoice: (language) => language === 'fr',
+      openCpuVoice: async (language) => record.cpu.push(language),
     });
     panel.installed({}, { pt: false });
     panel.show({ ...LANGUAGE_DEFAULTS, conversation: 'pt', recognition: 'off' });
@@ -361,6 +412,44 @@ try {
   await page
     .locator('#voice-local-settings')
     .screenshot({ path: path.join(folder, 'voice-installation.png') });
+  await page.evaluate(() => {
+    const fixture = window.speechInstallFixture;
+    fixture.panel.installScope = 'voice';
+    fixture.panel.windowsVoiceBlock = {
+      code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      message:
+        'Capri’s ROCm voice runtime requires a compatible Radeon GPU. Choose a CPU voice model or Voice API.',
+    };
+    fixture.panel.installed({}, { fr: false });
+    fixture.setStatus({ phase: 'idle' });
+    fixture.panel.show({ ...fixture.defaults, conversation: 'fr', recognition: 'off' });
+  });
+  assert.equal(await page.locator('#language-install-speech').isHidden(), true);
+  assert.match(await page.locator('#language-status').textContent(), /compatible Radeon GPU/);
+  await page.locator('#language-voice-cpu-alternative').click({ force: true });
+  assert.deepEqual(await page.evaluate(() => window.speechInstallFixture.record.cpu), ['fr']);
+  await page.evaluate(async () => {
+    const fixture = window.speechInstallFixture;
+    fixture.panel.platform = 'linux';
+    fixture.panel.windowsVoiceBlock = null;
+    fixture.setStatus({
+      phase: 'error',
+      selection: { speech: 'fr', recognition: 'off' },
+      errorCode: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      error: 'Windows-only error saved by an older version',
+    });
+    await fixture.panel.apply();
+  });
+  assert.equal(await page.locator('#language-install-speech').isHidden(), true);
+  assert.equal(await page.locator('#language-install-progress').isHidden(), true);
+  assert.equal(await page.locator('#language-voice-cpu-alternative').isHidden(), true);
+  assert.match(await page.locator('#language-status').textContent(), /eSpeak NG/);
+  const platformFixture = await page.evaluate(() => window.speechInstallFixture.record);
+  assert.equal(platformFixture.selections.length, 2);
+  assert.equal(platformFixture.saved.at(-1).conversation, 'fr');
+  checks.push(
+    'Unsupported Radeon offers a French CPU model, and Linux saves French without invoking Windows setup',
+  );
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

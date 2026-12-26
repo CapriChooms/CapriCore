@@ -3,7 +3,7 @@ import { VOICE_EFFECT_DEFAULTS, validateVoiceEffects } from './voice-effects-set
 import { CALL_VOICE_VOLUME_DEFAULT, validateCallVoiceVolume } from './call-audio-settings.mjs';
 import { isVerifiedSeparateCallCable } from './call-audio-route.mjs';
 import { MICROPHONE_GAIN, validateMicrophoneGain } from './speech-settings.mjs';
-import { VOICE_VOLUME_DEFAULT, VOICE_VOLUME_MAX, validateVoiceVolume } from './voice-volume.mjs';
+import { VOICE_VOLUME_DEFAULT, validateVoiceVolume } from './voice-volume.mjs';
 import {
   audioOutputDevice,
   bindAudioOutput,
@@ -21,17 +21,6 @@ const validCallOutput = (id) =>
 const unavailableCallMicrophone =
   'The selected microphone is unavailable. Choose a device in Menu → Microphone input.';
 const speakerReadyTimeoutMs = 3000;
-const maximumSpeakerGain = VOICE_VOLUME_MAX / 100;
-const speakerPeakCurve = Float32Array.from({ length: 4097 }, (_, index) => {
-  const sample = (index / 2048 - 1) * maximumSpeakerGain;
-  const level = Math.abs(sample);
-  // Keep normal speech linear and compress only peaks near full scale.
-  const knee = 0.9;
-  const headroom = 0.09;
-  return level <= knee
-    ? sample
-    : Math.sign(sample) * (knee + headroom * (1 - Math.exp(-(level - knee) / headroom)));
-});
 
 /** Float32 PCM stays in memory; generation and playback have separate lifetimes. */
 export class VoicePlayer {
@@ -71,6 +60,10 @@ export class VoicePlayer {
     this.turnId = null;
     this.queue = [];
     this.source = null;
+    this.activeSources = new Set();
+    this.activeStreamGroup = null;
+    this.scheduledEndTime = 0;
+    this.scheduledMirrorEndTime = 0;
     this.mirrorSources = new Set();
     this.revision = 0;
     this.generated = false;
@@ -115,10 +108,9 @@ export class VoicePlayer {
 
   connectSpeakers(connected) {
     const output = this.speakers;
-    const source = output.peakLimiter ?? output.voiceGain;
-    if (!source || Boolean(output.connected) === connected) return;
-    if (connected) source.connect(output.context.destination);
-    else source.disconnect(output.context.destination);
+    if (!output.voiceGain || Boolean(output.connected) === connected) return;
+    if (connected) output.voiceGain.connect(output.context.destination);
+    else output.voiceGain.disconnect(output.context.destination);
     output.connected = connected;
   }
 
@@ -253,15 +245,9 @@ export class VoicePlayer {
     this.mediaDevices?.removeEventListener?.('devicechange', output.deviceChange);
     output.effects?.destroy();
     output.analyser?.disconnect();
-    if (output.peakLimiter) {
-      output.voiceGain.disconnect();
-      output.limiterInput.disconnect();
-    }
     Object.assign(output, {
       context: null,
       voiceGain: null,
-      limiterInput: null,
-      peakLimiter: null,
       analyser: null,
       meter: null,
       effects: null,
@@ -281,23 +267,14 @@ export class VoicePlayer {
       output.voiceGain = context.createGain();
       output.voiceGain.gain.value =
         (output === this.speakers ? this.speakerVolume : this.callVoiceVolume) / 100;
-      if (output === this.speakers) {
-        if (context.createWaveShaper) {
-          output.limiterInput = context.createGain();
-          output.limiterInput.gain.value = 1 / maximumSpeakerGain;
-          output.peakLimiter = context.createWaveShaper();
-          output.peakLimiter.curve = speakerPeakCurve;
-          // WaveShaper input spans [-1, 1]. Scale the boosted signal into
-          // that range before applying the curve defined in speaker levels.
-          output.voiceGain.connect(output.limiterInput).connect(output.peakLimiter);
-        }
+      if (output === this.speakers)
         this.connectSpeakers(
           !this.speakerRoute &&
             !output.deviceProbe &&
             output.verifiedDevice === this.speakerDevice &&
             matchesAudioOutput(context, this.speakerDevice),
         );
-      } else output.voiceGain.connect(output.mixer ?? context.destination);
+      else output.voiceGain.connect(output.mixer ?? context.destination);
     }
     const destination = output.voiceGain ?? output.mixer ?? context.destination;
     if (!output.analyser && context.createAnalyser) {
@@ -614,7 +591,16 @@ export class VoicePlayer {
     if (this.output !== this.speakers) this.speakers.effects?.reset();
     this.clearTurnEffects();
     this.stopMirrors();
-    if (this.source) {
+    for (const active of this.activeSources) {
+      active.onended = null;
+      try {
+        active.stop();
+      } catch {
+        /* Already ended. */
+      }
+      active.disconnect();
+    }
+    if (this.source && !this.activeSources.has(this.source)) {
       this.source.onended = null;
       try {
         this.source.stop();
@@ -622,8 +608,12 @@ export class VoicePlayer {
         /* Already ended. */
       }
       this.source.disconnect();
-      this.source = null;
     }
+    this.activeSources.clear();
+    this.source = null;
+    this.activeStreamGroup = null;
+    this.scheduledEndTime = 0;
+    this.scheduledMirrorEndTime = 0;
     this.playing = null;
     this.output = this.speakers;
     if (turnId) this.onPlayback({ type: 'stopped', turnId });
@@ -656,6 +646,13 @@ export class VoicePlayer {
     const revision = this.revision,
       effects = this.output?.effects,
       tail = effects?.tailSeconds ?? 0;
+    const complete = () => {
+      this.clearTurnEffects();
+      this.onState({
+        busy: false,
+        ...(!this.firstPlayback && this.turnId && { completedTurnId: this.turnId }),
+      });
+    };
     clearTimeout(this.tailTimer);
     effects?.speaking(false);
     if (this.output !== this.speakers) this.speakers.effects?.speaking(false);
@@ -663,14 +660,11 @@ export class VoicePlayer {
       this.onState({ busy: true });
       this.tailTimer = setTimeout(() => {
         if (revision === this.revision && !this.source && !this.queue.length) {
-          this.clearTurnEffects();
-          this.onState({ busy: false });
+          complete();
         }
       }, tail * 1000);
-    } else {
-      if (this.generated) this.clearTurnEffects();
-      this.onState({ busy: !this.generated, waiting: !this.generated });
-    }
+    } else if (this.generated) complete();
+    else this.onState({ busy: true, waiting: true });
   }
   accept(event) {
     if (event.turnId !== this.turnId || event.sequence !== this.sequence) return;
@@ -680,7 +674,7 @@ export class VoicePlayer {
         event.sampleRate !== 24000 ||
         !(event.pcm instanceof Uint8Array) ||
         event.pcm.byteLength > 24000 * 4 * 45 ||
-        this.queue.length >= 100
+        this.queue.length >= 300
       )
         throw new Error('Invalid audio');
       const raw = event.pcm;
@@ -689,11 +683,98 @@ export class VoicePlayer {
       const samples = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
       for (const sample of samples)
         if (!Number.isFinite(sample)) throw new Error('Invalid PCM sample');
-      this.queue.push({ text: event.text, samples, sequence: event.sequence });
-      this.play();
+      this.queue.push({
+        text: event.text,
+        samples,
+        sequence: event.sequence,
+        streamGroup: event.streamGroup ?? null,
+        streamContinuation: Boolean(event.streamContinuation),
+      });
+      if (this.canScheduleContinuation()) this.scheduleContinuations();
+      else this.play();
     } catch (error) {
       this.stop();
       this.onError(error);
+    }
+  }
+  canScheduleContinuation() {
+    return Boolean(
+      this.turnId &&
+      this.playing &&
+      this.activeStreamGroup &&
+      this.activeSources.size > 0 &&
+      this.queue.length > 0 &&
+      this.queue[0].streamContinuation &&
+      this.queue[0].streamGroup === this.activeStreamGroup &&
+      this.output?.context &&
+      Number.isFinite(this.output.context.currentTime),
+    );
+  }
+  onSourceEnded(source, revision) {
+    source.disconnect();
+    this.activeSources.delete(source);
+    if (revision !== this.revision) return;
+    if (this.activeSources.size > 0) return;
+    const ended = this.playing;
+    this.playing = null;
+    this.source = null;
+    if (ended) this.onPlayback({ ...ended, type: 'ended' });
+    if (this.queue.length) this.play();
+    else this.endPlayback();
+  }
+  scheduleContinuations() {
+    const revision = this.revision;
+    const output = this.output;
+    const useCallOutput = output !== this.speakers;
+    const { context, analyser, effects } = output;
+    while (this.canScheduleContinuation()) {
+      const item = this.queue.shift();
+      const buffer = context.createBuffer(1, item.samples.length, 24000);
+      buffer.copyToChannel(item.samples, 0);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(
+        effects?.input ?? analyser ?? output.voiceGain ?? output.mixer ?? context.destination,
+      );
+      const now = context.currentTime;
+      const startAt = this.scheduledEndTime > now ? this.scheduledEndTime : now;
+      const chunkDurationSec = item.samples.length / 24000;
+      this.scheduledEndTime = startAt + chunkDurationSec;
+      this.activeSources.add(source);
+      this.source = source;
+      if (
+        useCallOutput &&
+        this.speakers.context?.state === 'running' &&
+        this.speakerDevice !== output.deviceId &&
+        !this.speakerRoute &&
+        matchesAudioOutput(this.speakers.context, this.speakerDevice)
+      ) {
+        const speakers = this.speakers.context;
+        const mirror = speakers.createBufferSource();
+        this.mirrorSources.add(mirror);
+        mirror.buffer = buffer;
+        mirror.connect(
+          this.speakers.effects?.input ??
+            this.speakers.analyser ??
+            this.speakers.voiceGain ??
+            speakers.destination,
+        );
+        mirror.onended = () => {
+          mirror.disconnect();
+          this.mirrorSources.delete(mirror);
+        };
+        const mirrorNow = speakers.currentTime;
+        const mirrorStart =
+          this.scheduledMirrorEndTime > mirrorNow ? this.scheduledMirrorEndTime : mirrorNow;
+        this.scheduledMirrorEndTime = mirrorStart + chunkDurationSec;
+        mirror.start(mirrorStart);
+      }
+      source.onended = () => this.onSourceEnded(source, revision);
+      source.start(startAt);
+      const chunkDurationMs = chunkDurationSec * 1000;
+      this.playing.actualDurationMs =
+        (this.playing.actualDurationMs ?? this.playing.durationMs) + chunkDurationMs;
+      this.playing.durationMs = Math.max(this.playing.durationMs, this.playing.actualDurationMs);
     }
   }
   async play() {
@@ -729,9 +810,12 @@ export class VoicePlayer {
       source.connect(
         effects?.input ?? analyser ?? output.voiceGain ?? output.mixer ?? context.destination,
       );
+      this.activeSources.add(source);
       this.source = source;
+      this.activeStreamGroup = item.streamGroup ?? null;
       effects?.speaking(true);
       const leadTime = useCallOutput ? 0.01 : 0;
+      const chunkDurationSec = item.samples.length / 24000;
       if (
         useCallOutput &&
         this.speakers.context?.state === 'running' &&
@@ -754,34 +838,42 @@ export class VoicePlayer {
           this.mirrorSources.delete(mirror);
         };
         this.speakers.effects?.speaking(true);
-        mirror.start(speakers.currentTime + leadTime);
+        const mirrorStart = speakers.currentTime + leadTime;
+        this.scheduledMirrorEndTime = Number.isFinite(mirrorStart)
+          ? mirrorStart + chunkDurationSec
+          : 0;
+        mirror.start(mirrorStart);
       }
       if (this.firstPlayback) {
         effects?.burst(true);
         if (useCallOutput) this.speakers.effects?.burst(true);
         this.firstPlayback = false;
       }
-      source.onended = () => {
-        source.disconnect();
-        if (revision !== this.revision) return;
-        this.onPlayback({ ...this.playing, type: 'ended' });
-        this.playing = null;
-        this.source = null;
-        if (this.queue.length) this.play();
-        else this.endPlayback();
-      };
+      source.onended = () => this.onSourceEnded(source, revision);
       const audioStartedAt = context.currentTime + leadTime;
+      this.scheduledEndTime = Number.isFinite(audioStartedAt)
+        ? audioStartedAt + chunkDurationSec
+        : 0;
       source.start(audioStartedAt);
+      const chunkDurationMs = chunkDurationSec * 1000;
+      const durationMs =
+        item.streamGroup && !item.streamContinuation
+          ? Math.max(chunkDurationMs, Math.min(25000, Math.round((item.text?.length || 0) * 62)))
+          : chunkDurationMs;
       this.playing = {
         turnId: this.turnId,
         sequence: item.sequence,
         text: item.text,
-        durationMs: (item.samples.length / 24000) * 1000,
+        durationMs,
+        actualDurationMs: chunkDurationMs,
         startedAt: performance.now(),
         audioStartedAt,
       };
+      // A late continuation after a real playback gap starts a new interval.
+      // Contiguous chunks go through scheduleContinuations instead.
       this.onPlayback({ ...this.playing, type: 'started' });
       this.onState({ busy: true, text: item.text, startedAt: performance.now() });
+      if (this.canScheduleContinuation()) this.scheduleContinuations();
     } catch (error) {
       if (revision === this.revision) {
         this.stop();

@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -17,6 +17,10 @@ const unsupportedAttachment = path.join(fixture, 'mini-input-unsupported.exe');
 writeFileSync(textAttachment, 'Synthetic mini composer attachment.');
 writeFileSync(unsupportedAttachment, 'Unsupported file fixture; never executed.');
 mkdirSync(path.join(fixture, 'desktop'));
+writeFileSync(
+  path.join(fixture, 'desktop/skills.json'),
+  JSON.stringify({ schemaVersion: 1, settings: { 'capri.microphone': { enabled: true } } }),
+);
 writeFileSync(
   path.join(fixture, 'desktop/companion.json'),
   JSON.stringify({ schemaVersion: 1, settings: { glitchEnabled: false } }),
@@ -358,6 +362,8 @@ try {
   assert.equal(await page.locator('#message').inputValue(), newerPrimaryDraft);
   assert.equal(await mini.locator('#message').inputValue(), newerPrimaryDraft);
   const question = 'Where do your answers appear while the interface is folded?';
+  if (await mini.locator('#mini-keyboard').isVisible())
+    await mini.locator('#mini-keyboard').click();
   await mini.locator('#message').fill(question);
   await page.waitForFunction(
     (draft) => document.getElementById('message').value === draft,
@@ -399,9 +405,12 @@ try {
     'draft',
     'draftRevision',
     'error',
+    'internet',
     'labels',
     'locale',
     'microphone',
+    'mode',
+    'showAttach',
     'status',
     'theme',
     'thinking',

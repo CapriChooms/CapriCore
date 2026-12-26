@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 const parent = path.join(root, '.runtime/inference-edit-verification');
@@ -83,11 +83,26 @@ try {
         activeId,
         saves: 0,
         cancellations: 0,
+        startupWrites: 0,
+        skipLocalModelOnApi: true,
         original: JSON.stringify(service.profile(editId).credential),
       };
-      for (const channel of ['capri:inference-api-status', 'capri:inference-api-save'])
+      const status = async () => ({
+        ...(await service.status()),
+        startup: { skipLocalModelOnApi: globalThis.apiEditFixture.skipLocalModelOnApi },
+      });
+      for (const channel of [
+        'capri:inference-api-status',
+        'capri:inference-api-save',
+        'capri:inference-startup-set',
+      ])
         ipcMain.removeHandler(channel);
-      ipcMain.handle('capri:inference-api-status', () => service.status());
+      ipcMain.handle('capri:inference-api-status', status);
+      ipcMain.handle('capri:inference-startup-set', (_event, { skipLocalModelOnApi }) => {
+        globalThis.apiEditFixture.startupWrites++;
+        globalThis.apiEditFixture.skipLocalModelOnApi = skipLocalModelOnApi;
+        return status();
+      });
       ipcMain.handle('capri:inference-api-save', async (_event, value) => {
         if (value.id === activeId) {
           globalThis.apiEditFixture.cancellations++;
@@ -105,6 +120,8 @@ try {
   );
   const page = await settingsView(app, 'api');
   page.on('pageerror', (error) => report.errors.push(error.message));
+  const apply = page.locator('#settings-apply');
+  const discard = page.locator('#settings-discard');
   assert.deepEqual(
     await page
       .locator(
@@ -116,6 +133,19 @@ try {
   report.checks.push('add, saved connections, active model, local discovery, ChatGPT');
   const card = (name) =>
     page.locator('.api-connection').filter({ has: page.getByText(name, { exact: true }) });
+  const startup = page.locator('#api-skip-local-model');
+  await startup.uncheck();
+  await apply.waitFor();
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.startupWrites), 0);
+  await discard.click();
+  assert.equal(await startup.isChecked(), true);
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.startupWrites), 0);
+  await startup.uncheck();
+  await apply.click();
+  await apply.waitFor({ state: 'hidden' });
+  assert.equal(await startup.isChecked(), false);
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.startupWrites), 1);
+  report.checks.push('Startup changes show draft controls immediately and persist only on Apply');
   await card('Second preview').getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await page.locator('#api-name').inputValue(), 'Second preview');
   assert.equal(await page.locator('#api-model').inputValue(), 'second-model');
@@ -131,7 +161,9 @@ try {
   await page.locator('#api-name').fill('Edited preview');
   await page.locator('#api-model').fill('updated-model');
   await page.locator('#api-context').fill('98304');
-  await page.locator('#api-save').click();
+  await apply.waitFor();
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.saves), 0);
+  await apply.click();
   await page.locator('#api-form').waitFor({ state: 'hidden' });
   const saved = await app.evaluate(() => {
     const { service, editId, original } = globalThis.apiEditFixture;
@@ -161,14 +193,18 @@ try {
   );
   await card('Edited preview').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('#api-url').fill('https://changed.example/v1');
-  await page.locator('#api-save').click();
+  await apply.click();
   await page
     .getByText('Enter a new API key when changing the provider address.', { exact: true })
     .first()
     .waitFor();
   assert.equal(await app.evaluate(() => globalThis.apiEditFixture.saves), 1);
   await page.locator('#api-key').fill('replacement-fixture-key');
-  await page.locator('#api-save').click();
+  await page.locator('[data-section="general"]').click();
+  await page.locator('[data-section="api"]').click();
+  assert.equal(await page.locator('#api-key').inputValue(), 'replacement-fixture-key');
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.saves), 1);
+  await apply.click();
   await page.locator('#api-form').waitFor({ state: 'hidden' });
   assert.equal(
     await app.evaluate(
@@ -179,10 +215,18 @@ try {
     'https://changed.example/v1',
   );
   report.checks.push('Provider address change is blocked until a replacement key is supplied');
+  await card('Edited preview').getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('#api-key').fill('discard-fixture-key');
+  await discard.click();
+  await page.locator('#api-form').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#api-key').inputValue(), '');
+  assert.equal(await app.evaluate(() => globalThis.apiEditFixture.saves), 2);
+  report.checks.push('Unapplied credentials stay in the local form and clear on Discard');
   await card('Active preview').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('#api-model').fill('cancelled-model');
-  await page.locator('#api-save').click();
-  await page.waitForFunction(() => !document.getElementById('api-save').disabled);
+  await apply.click();
+  await apply.waitFor();
+  await page.waitForFunction(() => !document.getElementById('settings-apply').disabled);
   assert.equal(await app.evaluate(() => globalThis.apiEditFixture.cancellations), 1);
   assert.equal(await page.locator('#api-form').isVisible(), true);
   assert.equal(await page.locator('#api-model').inputValue(), 'cancelled-model');

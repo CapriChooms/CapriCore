@@ -9,9 +9,9 @@ using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-[assembly:AssemblyTitle("Capri")]
-[assembly:AssemblyProduct("Capri")]
-[assembly:AssemblyCompany("Overyx and Capri contributors")]
+[assembly:AssemblyTitle("CapriCore")]
+[assembly:AssemblyProduct("CapriCore")]
+[assembly:AssemblyCompany("Overyx and CapriCore contributors")]
 internal static class CapriApplication {
     [STAThread] private static int Main(string[] args) {
         string root=Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
@@ -38,13 +38,13 @@ internal static class CapriApplication {
             return 0;
         } catch(Exception error) {
             CapriSetupLocale.SelectInstalled(root);
-            ShowFailure(CapriSetupLocale.Text("launcherFailed","Capri could not start.")+"\n"+error.Message,
+            ShowFailure(CapriSetupLocale.Text("launcherFailed","CapriCore could not start.")+"\n"+error.Message,
                 MessageBoxIcon.Error);
             return 1;
         }
     }
     private static void ShowFailure(string text, MessageBoxIcon icon) {
-        MessageBox.Show(text,"Capri",MessageBoxButtons.OK,icon,MessageBoxDefaultButton.Button1,
+        MessageBox.Show(text,"CapriCore",MessageBoxButtons.OK,icon,MessageBoxDefaultButton.Button1,
             CapriSetupLocale.RightToLeft ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : 0);
     }
 }
@@ -74,22 +74,55 @@ internal static class CapriUpdateState {
     private static object Value(Dictionary<string,object> record,string key) {
         object value;return record!=null&&record.TryGetValue(key,out value)?value:null;
     }
-    internal static bool BlocksStartup(string root) {
-        string active=Path.Combine(root,".runtime","updates","active.json");
+    private static bool Pending(string active,string backups,bool fullSetup) {
         if(!File.Exists(active))return false;
+        Dictionary<string,object> pending=Record(active,65536);
+        string id=Value(pending,"id") as string;
+        string pattern=fullSetup?"^setup-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$":"^[a-f0-9-]{36}$";
+        if(!Object.Equals(Value(pending,"schemaVersion"),1)||id==null||!System.Text.RegularExpressions.Regex.IsMatch(id,pattern))return true;
+        Dictionary<string,object> journal=Record(Path.Combine(backups,id,"journal.json"),(fullSetup?4:2)*1024*1024);
+        string phase=Value(journal,"phase") as string;
+        if(!Object.Equals(Value(journal,"schemaVersion"),1)||!Object.Equals(Value(journal,"id"),id))return true;
+        return fullSetup?(phase!="committed"&&phase!="reverted"):(phase!="complete"&&phase!="rolled-back");
+    }
+    private static bool OwnerActive(Dictionary<string,object> owner,string stamp) {
+        object value=Value(owner,"pid");
+        if(!(value is int)||(int)value<=0)return true;
         try {
-            Dictionary<string,object> pending=Record(active,65536);
-            string id=Value(pending,"id") as string;
-            if(!Object.Equals(Value(pending,"schemaVersion"),1)||id==null||!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-f0-9-]{36}$"))return true;
-            Dictionary<string,object> journal=Record(Path.Combine(root,".runtime","updates","backups",id,"journal.json"),2*1024*1024);
-            string phase=Value(journal,"phase") as string;
-            if(!Object.Equals(Value(journal,"schemaVersion"),1)||!Object.Equals(Value(journal,"id"),id)||(phase!="complete"&&phase!="rolled-back"))return true;
-            string file=Path.Combine(root,".runtime","installer","install.lock.json");
-            if(!File.Exists(file))return false;
-            object value=Value(Record(file,65536),"pid");
-            if(!(value is int)||(int)value<=0)return true;
-            try {using(Process worker=Process.GetProcessById((int)value)){return !worker.HasExited;}}
-            catch(ArgumentException){return false;}
+            using(Process worker=Process.GetProcessById((int)value)) {
+                if(worker.HasExited)return false;
+                return stamp==null||worker.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)==stamp;
+            }
+        } catch(ArgumentException){return false;}
+    }
+    private static bool LeaseActive(string cache) {
+        string directory=Path.Combine(cache,"install.lock.json");
+        if(Directory.Exists(directory)) {
+            if((File.GetAttributes(directory)&FileAttributes.ReparsePoint)!=0)return true;
+            string[] entries=Directory.GetFileSystemEntries(directory);
+            if(entries.Length>1)return true;
+            if(entries.Length==1) {
+                Dictionary<string,object> owner=Record(entries[0],65536);
+                string id=Value(owner,"id") as string, stamp=Value(owner,"startedAt") as string;
+                if(!Object.Equals(Value(owner,"schemaVersion"),1)||id==null||
+                    !System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")||
+                    Path.GetFileName(entries[0])!="owner-"+id+".json"||stamp==null||
+                    !System.Text.RegularExpressions.Regex.IsMatch(stamp,"^\\d{1,32}$"))return true;
+                if(OwnerActive(owner,stamp))return true;
+            }
+            return false;
+        }
+        string file=directory;
+        if(!File.Exists(file))return false;
+        if(new FileInfo(file).Length==0)return (DateTime.UtcNow-File.GetLastWriteTimeUtc(file)).TotalSeconds<30;
+        return OwnerActive(Record(file,65536),null);
+    }
+    internal static bool BlocksStartup(string root) {
+        string updates=Path.Combine(root,".runtime","updates"), setup=Path.Combine(root,".runtime","installer");
+        try {
+            return Pending(Path.Combine(updates,"active.json"),Path.Combine(updates,"backups"),false)||
+                Pending(Path.Combine(setup,"setup-active.json"),Path.Combine(setup,"backups"),true)||
+                LeaseActive(setup);
         } catch {return true;}
     }
 }

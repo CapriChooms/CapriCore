@@ -4,6 +4,7 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../atomic-json.mjs';
 import {
   downloadArtifact,
+  fileHash,
   noLinks,
   operationLock,
   safeFileName,
@@ -19,6 +20,11 @@ const registryHosts = new Set([
 const media = 'application/vnd.ollama.image.';
 const sha = /^[a-f0-9]{64}$/;
 const hubId = /^capri-(hf-[a-f0-9]{24}):latest$/;
+const nativeArtifacts = ({ nativeModel, extraWeights = [], extraProjector }) => [
+  nativeModel,
+  ...extraWeights,
+  ...(extraProjector ? [extraProjector] : []),
+];
 const missing = () =>
   Object.assign(new Error('The local model is missing or incomplete.'), {
     status: 404,
@@ -166,7 +172,8 @@ export class LlamaModelStore {
     const file = noLinks(path.join(folder, filename));
     try {
       const info = lstatSync(file);
-      if (info.isFile() && info.size === size) return { file, size };
+      if (info.isFile() && info.size === size)
+        return { file, size, sha256: filename.replace(/^sha256-/, '') };
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
@@ -228,7 +235,7 @@ export class LlamaModelStore {
       throw error;
     }
   }
-  cachedFiles(model, upstream) {
+  cachedModel(model, upstream) {
     const names = [...new Set([upstream, model])];
     const manifests = names.flatMap((name) => {
       const { namespace, base, tag } = coordinates(name);
@@ -242,12 +249,14 @@ export class LlamaModelStore {
     ];
     for (const read of candidates) {
       try {
-        return layers(read())
+        const manifest = read();
+        const files = layers(manifest)
           .filter((item) => item.mediaType !== media + 'license')
           .map((item) => ({
             ...this.blob(this.blobs, item.digest.replace(':', '-'), item.size),
             projector: item.mediaType === media + 'projector',
           }));
+        return { manifest, files };
       } catch (error) {
         if (error.code !== 'ENOENT' && error.status !== 404) throw error;
       }
@@ -257,18 +266,18 @@ export class LlamaModelStore {
   get(name) {
     const model = coordinates(name).name;
     const upstream = this.upstream(model);
-    let files;
+    const spec = pinned[upstream];
+    let files, manifest;
     if (hubId.test(model)) {
       files = this.hubModel(model);
-    } else if (pinned[upstream]?.nativeModel) {
-      files = [pinned[upstream].nativeModel, pinned[upstream].extraProjector].map(
-        (item, index) => ({
-          ...this.blob(this.blobs, 'sha256-' + item.sha256, item.bytes),
-          projector: index === 1,
-        }),
-      );
+    } else if (spec?.nativeModel) {
+      files = nativeArtifacts(spec).map((item) => ({
+        ...this.blob(this.blobs, 'sha256-' + item.sha256, item.bytes),
+        ...(item.path && { relative: item.path }),
+        projector: item === spec.extraProjector,
+      }));
     } else {
-      files = this.cachedFiles(model, upstream);
+      ({ files, manifest } = this.cachedModel(model, upstream));
     }
     const templateFile =
       upstream === 'ministral-3:3b'
@@ -283,10 +292,31 @@ export class LlamaModelStore {
       name: model,
       upstream,
       files,
+      manifest,
       templateFile,
       size: files.reduce((sum, item) => sum + item.size, 0),
       embedding: model === this.embeddingModel || model === 'bge-m3:latest',
     };
+  }
+  async verify(model, { signal, onProgress = () => {} } = {}) {
+    const verified = new Set();
+    let completed = 0;
+    for (const item of model.files) {
+      signal?.throwIfAborted();
+      onProgress({
+        status: 'verifying',
+        file: path.basename(item.file),
+        fileCompleted: 0,
+        fileTotal: item.size,
+        completed,
+        total: model.size,
+      });
+      if (sha.test(item.sha256) && (await fileHash(item.file, signal)) === item.sha256)
+        verified.add(item.sha256);
+      completed += item.size;
+    }
+    signal?.throwIfAborted();
+    return verified;
   }
   describe(model) {
     const item = model.files.find((file) => !file.projector);
@@ -345,7 +375,7 @@ export class LlamaModelStore {
       }
     });
   }
-  async pull(name, { signal, onProgress = () => {}, fetchImpl } = {}) {
+  async pull(name, { signal, onProgress = () => {}, fetchImpl, repair = false } = {}) {
     const requested = coordinates(name).name;
     const coords = coordinates(this.upstream(requested));
     const base = `https://${registry}/v2/${coords.namespace}/${coords.base}`;
@@ -356,27 +386,38 @@ export class LlamaModelStore {
         installed = this.get(requested);
       } catch {}
       const spec = pinned[coords.name];
-      if (installed) {
+      const verified =
+        installed && repair ? await this.verify(installed, { signal, onProgress }) : null;
+      if (installed && (!repair || installed.files.every(({ sha256 }) => verified.has(sha256)))) {
         onProgress({ status: 'success', completed: installed.size, total: installed.size });
         return;
       }
+      if (hubId.test(requested)) throw new Error('Repair this model in the Hugging Face library.');
       const manifest =
-        spec ?? (await registryManifest(`${base}/manifests/${coords.tag}`, { signal, fetchImpl }));
+        installed?.manifest ??
+        spec ??
+        (await registryManifest(`${base}/manifests/${coords.tag}`, { signal, fetchImpl }));
       const artifacts = spec?.nativeModel
-        ? [spec.nativeModel, spec.extraProjector]
-        : layers(manifest).map(({ size, digest }) => ({
-            bytes: size,
-            sha256: digest.slice(7),
-            url: `${base}/blobs/${digest}`,
-            registry: true,
-          }));
+        ? nativeArtifacts(spec)
+        : layers(manifest)
+            .filter(({ mediaType }) => !installed || mediaType !== media + 'license')
+            .map(({ size, digest }) => ({
+              bytes: size,
+              sha256: digest.slice(7),
+              url: `${base}/blobs/${digest}`,
+              registry: true,
+            }));
       const total = artifacts.reduce((sum, { bytes }) => sum + bytes, 0);
       let completed = 0;
       for (const [index, artifact] of artifacts.entries()) {
+        if (verified?.has(artifact.sha256)) {
+          completed += artifact.bytes;
+          continue;
+        }
         await downloadArtifact(artifact, this.blobs, {
           signal,
           fetchImpl,
-          source: 'Model registry',
+          source: artifact.registry ? 'Model registry' : 'Hugging Face',
           filename: 'sha256-' + artifact.sha256,
           ...(artifact.registry ? { requestFile: registryResponse } : {}),
           onProgress: (value) =>

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+  MAX_API_OUTPUT_TOKEN_LIMIT,
+} from '../../../packages/runtime/src/config/api-output-tokens.mjs';
+import {
   inferenceEndpoint,
   isLemonadeNpuEndpoint,
   isLemonadePhiEndpoint,
+  isLanApiEndpoint,
   isLocalApiEndpoint,
 } from './inference-endpoint.mjs';
 import { normalizeApiKey, apiKeyProblem, MAX_API_KEY_LENGTH } from './api-key.mjs';
@@ -17,6 +22,7 @@ const PROVIDER_URLS = new Map([
   ['deepseek', 'https://api.deepseek.com'],
   ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
   ['airub', 'https://api.airub.ru/v1'],
+  ['atlascloud', 'https://api.atlascloud.ai/v1'],
   ['lemonade', 'http://127.0.0.1:13305/api/v1'],
 ]);
 function providerDisplayName(hostname) {
@@ -28,6 +34,7 @@ function providerDisplayName(hostname) {
   if (hostname === new URL(PROVIDER_URLS.get('deepseek')).hostname) return 'DeepSeek';
   if (hostname === new URL(PROVIDER_URLS.get('gemini')).hostname) return 'Google Gemini';
   if (hostname === new URL(PROVIDER_URLS.get('airub')).hostname) return 'airub';
+  if (hostname === new URL(PROVIDER_URLS.get('atlascloud')).hostname) return 'Atlas Cloud';
   return hostname;
 }
 export function renderInferenceLabel(value, ui) {
@@ -40,10 +47,15 @@ export function renderInferenceLabel(value, ui) {
     : value.setupRequired
       ? ui.text('OFFLINE')
       : value.model;
-  label.querySelector('#inference-mode').textContent = mode;
-  label.querySelector('#inference-detail').textContent = detail ?? '';
   const model = label.querySelector('#inference-model');
-  model.textContent = value.remote ? value.model : '';
+  const labels = [
+    [label.querySelector('#inference-mode'), mode],
+    [label.querySelector('#inference-detail'), detail ?? ''],
+    [model, value.remote ? value.model : ''],
+  ];
+  for (const [element, text] of labels) {
+    if (element.textContent !== text) element.textContent = text;
+  }
   model.hidden = !model.textContent;
   label.dataset.mode = external ? 'api' : 'local';
   label.title = [mode, detail, model.textContent].filter(Boolean).join(' · ');
@@ -55,8 +67,8 @@ function origin(url) {
 }
 
 export class InferencePanel {
-  constructor({ api, ui, onError }) {
-    Object.assign(this, { api, ui, onError });
+  constructor({ api, ui, onError, onDraftChange, onDraftBaseline }) {
+    Object.assign(this, { api, ui, onError, onDraftChange, onDraftBaseline });
     this.panel = document.createElement('section');
     this.panel.id = 'inference-panel';
     this.panel.className = 'preferences-panel';
@@ -82,10 +94,12 @@ export class InferencePanel {
         <option value="deepseek" data-untranslated>DeepSeek</option>
         <option value="gemini" data-untranslated>Google Gemini</option>
         <option value="airub" data-untranslated>airub</option>
+        <option value="atlascloud" data-untranslated>Atlas Cloud</option>
         <option value="lemonade">Lemonade (local)</option>
         <option value="custom">Custom</option>
       </select>
       <label for="api-url">OpenAI-compatible API base URL</label><input id="api-url" type="url" maxlength="512" autocomplete="off" data-untranslated disabled>
+      <label id="api-lan-row" hidden><input id="api-lan-trust" type="checkbox" disabled> <span id="api-lan-warning"></span></label>
       <label for="api-model">Provider model ID</label><input id="api-model" type="text" maxlength="128" autocomplete="off" spellcheck="false" data-untranslated disabled>
       <label for="api-key">API key</label><input id="api-key" type="password" maxlength="${MAX_API_KEY_LENGTH}" autocomplete="new-password" spellcheck="false" data-untranslated disabled>
       <p class="settings-help" id="api-key-help">Each connection has its own encrypted key. Keys are never shown again or included in diagnostic reports.</p>
@@ -94,7 +108,12 @@ export class InferencePanel {
       <label><input id="api-vision" type="checkbox" disabled> This API model supports images</label>
       <label for="api-context">Provider context limit (tokens)</label><input id="api-context" type="number" min="32768" max="262144" step="1024" data-untranslated disabled>
       <p class="settings-help">Image support is required for screen questions. Set the same context limit as the server. Leave tool calls off for chat-only models.</p>
-      <div class="settings-actions"><button id="api-save" type="button" disabled>Save connection</button><button id="api-cancel" type="button">Cancel</button></div>
+      <div id="api-output-token-setting">
+      <label for="api-output-token-limit">Maximum output tokens</label><input id="api-output-token-limit" type="number" min="1" max="${MAX_API_OUTPUT_TOKEN_LIMIT}" step="1" required list="api-output-token-presets" aria-describedby="api-output-token-help" data-untranslated disabled>
+      <datalist id="api-output-token-presets"><option value="${DEFAULT_API_OUTPUT_TOKEN_LIMIT}"></option><option value="4096"></option><option value="8192"></option></datalist>
+      <p class="settings-help" id="api-output-token-help">Tokens are pieces of text. Ordinary replies can use up to 2048 tokens by default. The model service or a smaller context limit can shorten the reply.</p>
+      </div>
+      <div class="settings-actions"><button id="api-cancel" type="button">Cancel</button></div>
       </div></div>
       <div class="settings-card">
       <h3>Saved API connections</h3>
@@ -119,8 +138,12 @@ export class InferencePanel {
       onConnections: (value) => this.show(value),
       onUseConnection: (id) => this.use(id),
       onConfigure: (provider, baseUrl) => {
+        if (this.profileChanged()) {
+          this.onError(this.ui.text('Save or discard settings changes first.'));
+          return;
+        }
         this.resetForm();
-        this.setFormOpen(true);
+        this.openForm();
         this.get('provider').value = provider;
         this.get('provider').dispatchEvent(new Event('change'));
         if (baseUrl) {
@@ -129,21 +152,27 @@ export class InferencePanel {
         }
         this.get('form').scrollIntoView({ block: 'start', behavior: 'smooth' });
         this.get('model').focus();
+        this.edited();
       },
     });
-    this.get('skip-local-model').onchange = () => this.saveStartup();
+    this.get('skip-local-model').onchange = () => {
+      this.get('startup-status').textContent = '';
+      this.edited();
+    };
     this.get('add').onclick = () => {
+      if (this.profileChanged()) return;
       if (!this.get('form').hidden && !this.editingProfile) {
         this.resetForm();
         return;
       }
       this.resetForm();
       this.get('status').textContent = '';
-      this.setFormOpen(true);
+      this.openForm();
       this.get('name').focus();
     };
     this.get('cancel').onclick = () => {
       this.resetForm();
+      this.edited();
       this.get('add').focus();
     };
     this.get('test-all').onclick = () => this.testAll();
@@ -161,6 +190,8 @@ export class InferencePanel {
     this.get('url').oninput = () => this.syncProvider();
     this.get('model').oninput = () => this.syncProvider();
     this.get('key').oninput = () => this.syncEnabled();
+    this.get('form').addEventListener('input', () => this.edited());
+    this.get('form').addEventListener('change', () => this.edited());
     this.get('key').addEventListener('paste', (event) => {
       if (!event.clipboardData) return;
       event.preventDefault();
@@ -184,54 +215,125 @@ export class InferencePanel {
       field.setSelectionRange(value.length, value.length);
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    this.get('save').onclick = async () => {
-      if (this.get('form').hidden || this.saving) return;
-      const key = normalizeApiKey(this.get('key').value);
+    this.resetForm();
+  }
+  edited() {
+    this.syncEnabled();
+    this.onDraftChange?.();
+  }
+  formState() {
+    return JSON.stringify({
+      fields: ['name', 'url', 'model', 'context', 'output-token-limit'].map(
+        (id) => this.get(id).value,
+      ),
+      tools: this.get('tools').checked,
+      vision: this.get('vision').checked,
+      hasNewKey: this.get('key').value.length > 0,
+      lanTrust: this.get('lan-trust').checked,
+    });
+  }
+  profileChanged() {
+    return !this.get('form').hidden && this.formState() !== this.formBaseline;
+  }
+  startupChanged() {
+    return this.get('skip-local-model').checked !== this.skipLocalModelOnApi;
+  }
+  draftState() {
+    return { profileChanged: this.profileChanged(), startupChanged: this.startupChanged() };
+  }
+  requiresRestart() {
+    return (
+      this.profileChanged() &&
+      Boolean(this.editingProfile?.id) &&
+      this.editingProfile.id === this.activeId
+    );
+  }
+  discardDraft() {
+    this.resetForm();
+    this.get('skip-local-model').checked = this.skipLocalModelOnApi;
+    this.get('status').textContent = '';
+    this.get('startup-status').textContent = '';
+  }
+  async applyDraft(modelSettings) {
+    if (this.saving || this.startupSaving) return false;
+    const profileChanged = this.profileChanged();
+    const outputLimit = this.get('output-token-limit');
+    const editing = this.editingProfile;
+    const chatgpt = editing?.authMode === 'chatgpt';
+    const key = normalizeApiKey(this.get('key').value);
+    let payload;
+    if (profileChanged) {
+      if (this.lanEndpoint && !this.get('lan-trust').checked) {
+        this.onError(this.get('lan-warning').textContent);
+        this.get('lan-trust').focus();
+        return false;
+      }
+      if (!chatgpt && !outputLimit.reportValidity()) {
+        this.onError(this.ui.text('Enter a valid maximum output token limit.'));
+        return false;
+      }
       const problem = this.keyProblem(key);
       if (problem) {
-        onError(problem);
+        this.onError(problem);
         this.get('key').focus();
-        return; // Retain invalid input for correction without invoking IPC.
+        return false;
       }
-      this.get('key').value = key;
-      this.saving = true;
-      this.syncEnabled();
+      if (
+        (!(this.localEndpoint || this.lanEndpoint) || Boolean(key)) &&
+        this.secureStorage === false
+      ) {
+        this.onError(this.ui.text('Secure key storage is unavailable.'));
+        return false;
+      }
+      payload = {
+        ...(editing?.id && { id: editing.id }),
+        ...(this.requiresRestart() &&
+          modelSettings &&
+          Object.keys(modelSettings).length > 0 && {
+            modelSettings,
+          }),
+        name: this.get('name').value,
+        key,
+        settings: {
+          enabled: true,
+          ...(chatgpt && {
+            authMode: 'chatgpt',
+            accountId: editing.accountId,
+            visionMode: 'manual',
+          }),
+          baseUrl: this.get('url').value.trim(),
+          ...(this.lanEndpoint && { allowLanHttp: this.get('lan-trust').checked }),
+          model: this.get('model').value.trim(),
+          vision: this.get('vision').checked,
+          tools: this.get('tools').checked,
+          contextTokens: Number(this.get('context').value),
+          ...(!chatgpt && { outputTokenLimit: outputLimit.valueAsNumber }),
+        },
+      };
+    }
+    if (this.startupChanged() && !(await this.saveStartup())) return false;
+    if (!payload) return true;
+    this.saving = true;
+    this.syncEnabled();
+    try {
+      const saved = await this.api.saveInferenceApi(payload);
+      if (saved === false) return false;
+      if (editing?.id) this.health.delete(editing.id);
+      this.resetForm();
       try {
-        const editingId = this.editingProfile?.id;
-        const saved = await api.saveInferenceApi({
-          ...(editingId ? { id: editingId } : {}),
-          name: this.get('name').value,
-          key,
-          settings: {
-            enabled: true,
-            ...(this.editingProfile?.authMode === 'chatgpt'
-              ? {
-                  authMode: 'chatgpt',
-                  accountId: this.editingProfile.accountId,
-                  visionMode: 'manual',
-                }
-              : {}),
-            baseUrl: this.get('url').value.trim(),
-            model: this.get('model').value.trim(),
-            vision: this.get('vision').checked,
-            tools: this.get('tools').checked,
-            contextTokens: Number(this.get('context').value),
-          },
-        });
-        if (saved === false) return;
-        if (editingId) this.health.delete(editingId);
-        this.resetForm();
-        this.show(await api.inferenceApiStatus());
-        this.get('status').textContent = ui.text('Connection saved.');
+        this.show(await this.api.inferenceApiStatus());
       } catch (error) {
-        onError(error.message);
-      } finally {
-        this.saving = false;
-        this.clear();
-        this.syncEnabled();
+        this.onError(error.message);
       }
-    };
-    this.resetForm();
+      this.get('status').textContent = this.ui.text('Connection saved.');
+      return true;
+    } catch (error) {
+      this.onError(error.message);
+      return false;
+    } finally {
+      this.saving = false;
+      this.syncEnabled();
+    }
   }
   async open() {
     void this.ai.open();
@@ -240,12 +342,13 @@ export class InferencePanel {
       this.show(await this.api.inferenceApiStatus(), {
         startup: startupRevision === this.startupRevision,
       });
+      if (!this.profileChanged() && !this.startupChanged()) this.onDraftBaseline?.();
     } catch (error) {
       this.onError(error.message);
     }
   }
   async saveStartup() {
-    if (this.startupSaving) return;
+    if (this.startupSaving) return false;
     const checkbox = this.get('skip-local-model');
     const enabled = checkbox.checked;
     this.startupRevision++;
@@ -260,9 +363,10 @@ export class InferencePanel {
       this.get('startup-status').textContent = this.ui.text(
         'Applies on next startup or reconnect.',
       );
+      return true;
     } catch (error) {
-      checkbox.checked = this.skipLocalModelOnApi;
       this.onError(error.message);
+      return false;
     } finally {
       this.startupRevision++;
       this.startupSaving = false;
@@ -271,9 +375,11 @@ export class InferencePanel {
   }
   show(value, { startup = true } = {}) {
     const { activeId, profiles, setupRequired, secureStorage, localModel } = value;
+    this.activeId = activeId;
     if (startup && !this.startupSaving) {
+      const hasDraft = this.startupChanged();
       this.skipLocalModelOnApi = value.startup?.skipLocalModelOnApi !== false;
-      this.get('skip-local-model').checked = this.skipLocalModelOnApi;
+      if (!hasDraft) this.get('skip-local-model').checked = this.skipLocalModelOnApi;
     }
     this.secureStorage = secureStorage;
     this.syncEnabled();
@@ -288,7 +394,10 @@ export class InferencePanel {
     list.replaceChildren();
     this.rows.clear();
     const ids = new Set(profiles.map(({ id }) => id));
-    if (this.editingProfile && !ids.has(this.editingProfile.id)) this.resetForm();
+    if (this.editingProfile && !ids.has(this.editingProfile.id)) {
+      this.resetForm();
+      this.onDraftChange?.();
+    }
     for (const id of this.health.keys()) if (!ids.has(id)) this.health.delete(id);
     if (!profiles.length) {
       list.textContent = this.ui.text('No saved API connections.');
@@ -465,12 +574,13 @@ export class InferencePanel {
     for (const { card } of this.rows.values()) card.removeAttribute('data-editing');
     this.get('form-title').textContent = this.ui.text('Add an API connection');
     this.get('editing-name').textContent = '';
-    this.get('save').textContent = this.ui.text('Save connection');
     this.setFormOpen(false);
+    this.formBaseline = undefined;
     this.get('name').value = '';
     this.get('url').value = PROVIDER_URLS.get('openrouter');
     this.get('model').value = '';
     this.get('context').value = 32768;
+    this.get('output-token-limit').value = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
     this.get('tools').checked = true;
     this.get('vision').checked = false;
     this.clear();
@@ -478,7 +588,7 @@ export class InferencePanel {
     this.syncEnabled();
   }
   edit(profile) {
-    if (this.saving) return;
+    if (this.saving || this.profileChanged()) return;
     this.resetForm();
     this.editingProfile = { ...profile };
     for (const [id, { card }] of this.rows) card.toggleAttribute('data-editing', id === profile.id);
@@ -488,14 +598,16 @@ export class InferencePanel {
     this.get('model').value = profile.model;
     this.providerOrigin = origin(profile.baseUrl);
     this.syncProvider();
+    this.get('lan-trust').checked = this.lanEndpoint && profile.allowLanHttp === true;
     this.get('tools').checked = profile.tools !== false;
     this.get('vision').checked = profile.vision === true;
     this.get('context').value = profile.contextTokens;
+    this.get('output-token-limit').value =
+      profile.outputTokenLimit ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT;
     this.get('form-title').textContent = this.ui.text('Edit');
     this.get('editing-name').textContent =
       profile.name || providerDisplayName(new URL(profile.baseUrl).hostname);
-    this.get('save').textContent = this.ui.text('Save changes');
-    this.setFormOpen(true);
+    this.openForm();
     this.get('form').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     this.get('name').focus({ preventScroll: true });
   }
@@ -508,7 +620,7 @@ export class InferencePanel {
   keyProblem(key) {
     if (this.editingProfile?.authMode === 'chatgpt')
       return key ? 'Use ChatGPT sign-in instead of an API key for this connection.' : null;
-    if (!key && this.keepsKey()) return null;
+    if (!key && (this.keepsKey() || this.lanEndpoint)) return null;
     if (!key && this.editingProfile?.hasKey && !this.keepsKey())
       return 'Enter a new API key when changing the provider address.';
     return !key && this.localEndpoint ? null : apiKeyProblem(key);
@@ -518,20 +630,32 @@ export class InferencePanel {
     const preset = [...PROVIDER_URLS].find(([, url]) => url === baseUrl)?.[0];
     this.get('provider').value = preset ?? 'custom';
     const nextOrigin = origin(baseUrl);
-    if (nextOrigin !== this.providerOrigin) this.clear();
+    if (nextOrigin !== this.providerOrigin) {
+      this.clear();
+      this.get('lan-trust').checked = false;
+    }
     this.providerOrigin = nextOrigin;
-    const local = isLocalApiEndpoint(inferenceEndpoint(baseUrl, this.get('model').value.trim()));
+    const endpoint = inferenceEndpoint(baseUrl, this.get('model').value.trim());
+    const local = isLocalApiEndpoint(endpoint);
+    const lan = isLanApiEndpoint(endpoint);
+    this.get('lan-row').hidden = !lan;
+    if (!lan) this.get('lan-trust').checked = false;
+    this.get('lan-warning').textContent = this.ui.text(
+      'I trust this LAN server. HTTP sends conversations and any API key without encryption.',
+    );
     const context = this.get('context');
-    context.min = local ? '8192' : '32768';
-    if (local !== this.localEndpoint) {
-      this.get('tools').checked = !local;
+    context.min = local || lan ? '8192' : '32768';
+    if (local !== this.localEndpoint || lan !== this.lanEndpoint) {
+      this.get('tools').checked = !local && !lan;
+      if (lan) this.get('vision').checked = false;
       context.value = context.min;
     }
     this.localEndpoint = local;
+    this.lanEndpoint = lan;
     this.get('key-help').textContent = this.ui.text(
       this.editingProfile?.authMode === 'chatgpt'
         ? 'Using your authorized ChatGPT plan. No API key is needed. Manage the account in AI apps and ChatGPT plan.'
-        : this.editingProfile?.hasKey
+        : this.editingProfile?.hasKey && (!lan || this.keepsKey())
           ? this.keepsKey()
             ? 'The key is encrypted for your Windows account. Leave the field empty to keep the saved key. It is never shown again or included in diagnostic reports.'
             : 'Enter a new API key when changing the provider address.'
@@ -539,10 +663,11 @@ export class InferencePanel {
             ? 'Leave the key blank unless your local server requires one. HTTP is limited to this PC.'
             : 'Each connection has its own encrypted key. Keys are never shown again or included in diagnostic reports.',
     );
+    this.get('key-help').hidden = lan && !this.keepsKey();
     this.refreshExamples(preset);
     this.get('key').setAttribute(
       'aria-required',
-      String(!local && !this.keepsKey() && this.editingProfile?.authMode !== 'chatgpt'),
+      String(!local && !lan && !this.keepsKey() && this.editingProfile?.authMode !== 'chatgpt'),
     );
     this.syncEnabled();
   }
@@ -566,7 +691,7 @@ export class InferencePanel {
         ? 'Phi-4-mini-instruct-NPU'
         : preset === 'huggingface'
           ? 'organization/model-name'
-          : ['openrouter', 'proxyapi'].includes(preset)
+          : ['openrouter', 'proxyapi', 'atlascloud'].includes(preset)
             ? 'provider/model-name'
             : 'model-id',
     );
@@ -588,10 +713,13 @@ export class InferencePanel {
   }
   syncEnabled() {
     const enabled = !this.get('form').hidden && !this.saving;
+    this.get('lan-trust').disabled = !enabled || !this.lanEndpoint;
+    const chatgpt = this.editingProfile?.authMode === 'chatgpt';
     for (const id of ['name', 'provider', 'url', 'model', 'key', 'context'])
       this.get(id).disabled = !enabled;
-    if (this.editingProfile?.authMode === 'chatgpt')
-      for (const id of ['provider', 'url', 'key']) this.get(id).disabled = true;
+    if (chatgpt) for (const id of ['provider', 'url', 'key']) this.get(id).disabled = true;
+    this.get('output-token-setting').hidden = chatgpt;
+    this.get('output-token-limit').disabled = !enabled || chatgpt;
     const model = this.get('model').value.trim();
     const endpoint = inferenceEndpoint(this.get('url').value.trim(), model);
     const textOnly = isLemonadePhiEndpoint(endpoint, model);
@@ -600,18 +728,22 @@ export class InferencePanel {
       if (unsupported) this.get(id).checked = false;
       this.get(id).disabled = !enabled || unsupported;
     }
-    const needsStorage = !this.localEndpoint || Boolean(normalizeApiKey(this.get('key').value));
-    this.get('save').disabled = !enabled || (needsStorage && this.secureStorage === false);
-    this.get('add').disabled = Boolean(this.saving);
+    const profileChanged = this.profileChanged();
+    this.get('add').disabled = Boolean(this.saving) || profileChanged;
     this.get('cancel').disabled = Boolean(this.saving);
     for (const [id, row] of this.rows) {
-      row.edit.disabled = Boolean(this.saving);
+      row.edit.disabled = Boolean(this.saving) || profileChanged;
       row.use.disabled = Boolean(this.saving) || row.active || !row.canConnect;
       row.remove.disabled = Boolean(this.saving) || row.active;
       this.renderHealth(id);
     }
     this.syncTestAll();
     if (this.get('form').hidden) this.clear();
+  }
+  openForm() {
+    this.setFormOpen(true);
+    this.formBaseline = this.formState();
+    this.syncEnabled();
   }
   setFormOpen(open) {
     this.get('form').hidden = !open;

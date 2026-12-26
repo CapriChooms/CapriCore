@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { canClickTarget, hasVisualEvidence } from './computer-click-target.mjs';
 
-const cyberpunkAppId = '1091500';
+export const cyberpunkAppId = '1091500';
 const cyberpunkUri = 'steam://rungameid/' + cyberpunkAppId;
 const redLauncherPath = /(?:^|[\\/])CD Projekt Red[\\/]REDlauncher[\\/]REDlauncher\.exe$/iu;
 const exec = promisify(execFile);

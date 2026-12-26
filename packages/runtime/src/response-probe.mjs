@@ -9,6 +9,16 @@ import {
 import { timingId } from './response-timing-schema.mjs';
 import { diagnosticModelId } from './technical-model-id.mjs';
 
+function headerMetrics(response) {
+  const metrics = { status: response.status };
+  if (response.status === 400) {
+    const reason = response.headers?.get?.('x-capri-rejection');
+    if (['context_limit', 'request_rejected', 'bridge_validation'].includes(reason))
+      metrics.reason = reason;
+  }
+  return metrics;
+}
+
 /** Observe bounded JSON/NDJSON lines without retaining or logging their contents. */
 export class ProviderTimingTap {
   constructor(mark, { streaming = true } = {}) {
@@ -48,6 +58,10 @@ export class ProviderTimingTap {
         if (Number.isFinite(packet[from])) metrics[to] = packet[from] / 1e6;
       if (Number.isSafeInteger(packet.prompt_eval_count))
         metrics.promptTokens = packet.prompt_eval_count;
+      if (Number.isSafeInteger(packet.prompt_processed_count))
+        metrics.processedPromptTokens = packet.prompt_processed_count;
+      if (Number.isSafeInteger(packet.prompt_eval_cached_count))
+        metrics.cachedPromptTokens = packet.prompt_eval_cached_count;
       if (Number.isSafeInteger(packet.eval_count)) metrics.outputTokens = packet.eval_count;
       this.mark('provider_finished', metrics);
     }
@@ -109,11 +123,20 @@ export function providerRequestCounts(body) {
       counts.messageCount = value.messages.length;
       counts.inputCharacters = 0;
       counts.systemCharacters = 0;
-      for (const message of value.messages)
-        if (typeof message.content === 'string') {
-          counts.inputCharacters += message.content.length;
-          if (message.role === 'system') counts.systemCharacters += message.content.length;
-        }
+      counts.userCharacters = 0;
+      counts.assistantCharacters = 0;
+      counts.toolResultCharacters = 0;
+      counts.imageCount = 0;
+      for (const message of value.messages) {
+        if (!message || typeof message !== 'object') continue;
+        const characters = typeof message.content === 'string' ? message.content.length : 0;
+        counts.inputCharacters += characters;
+        if (message.role === 'system') counts.systemCharacters += characters;
+        if (message.role === 'user') counts.userCharacters += characters;
+        if (message.role === 'assistant') counts.assistantCharacters += characters;
+        if (message.role === 'tool') counts.toolResultCharacters += characters;
+        if (Array.isArray(message.images)) counts.imageCount += message.images.length;
+      }
     }
     if (Number.isFinite(value.options?.num_ctx)) counts.contextTokens = value.options.num_ctx;
     counts.streaming = Number(value.stream !== false);
@@ -148,7 +171,7 @@ export function timingFetch(original, { ollamaPort }) {
     mark('provider_request', counts);
     try {
       const response = await original(input, options);
-      mark('provider_headers', { status: response.status });
+      mark('provider_headers', headerMetrics(response));
       if (!response.body) return response;
       const tap = new ProviderTimingTap(mark, { streaming: counts.streaming !== 0 });
       return new Response(
@@ -209,7 +232,7 @@ export function providerTimingSpan(url, body, { ollamaPort }) {
       mark('provider_failed');
     },
     response(response) {
-      mark('provider_headers', { status: response.status });
+      mark('provider_headers', headerMetrics(response));
       if (!response.body) return response;
       const tap = new ProviderTimingTap(mark, { streaming: counts.streaming !== 0 });
       return new Response(

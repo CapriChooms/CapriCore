@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { saveSettings, settingsView } from './settings-view.mjs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { skillPreferences } from '../../packages/skills/src/settings-catalog.mjs';
 
@@ -13,12 +13,17 @@ const real = process.argv.includes('--real'),
   unsupported = process.argv.includes('--unsupported'),
   monitor = process.argv.includes('--monitor'),
   slowEnumeration = process.argv.includes('--slow-enumeration'),
+  shortcutOnly = process.argv.includes('--shortcut-only'),
   locale = process.argv.includes('--locale=ru') ? 'ru' : 'en',
   parent = path.join(root, '.runtime/screen-observation-verification');
 assert(!(real && unsupported), 'The unsupported fixture cannot contact a real model.');
 assert(!monitor || (!real && !unsupported), 'Monitor verification must use the loopback fixture.');
+assert(
+  !shortcutOnly || (!real && !unsupported && !monitor),
+  'The shortcut must use the window fixture.',
+);
 mkdirSync(parent, { recursive: true });
-const folder = mkdtempSync(path.join(parent, 'run-'));
+const folder = mkdtempSync(path.join(parent, shortcutOnly ? 'shortcut-' : 'run-'));
 let application,
   analyses = 0,
   rejectForegroundFrame = false;
@@ -124,13 +129,134 @@ delete env.ELECTRON_RUN_AS_NODE;
 const report = {
   passed: false,
   realVision: real,
-  folder,
+  ...(shortcutOnly ? { shortcutOnly } : { folder }),
   capturedSource: monitor ? 'Monitor, loopback only' : 'Owned generated fixture only',
   physicalAudioMuted: true,
   userHistoryUsed: false,
   ...(unsupported ? { unsupportedFixture: true, locale } : {}),
 };
-try {
+async function verifyShortcut(companion) {
+  const menuState = await application.evaluateHandle(({ Menu }) => {
+    const state = { opened: 0, closed: 0, fixtureListed: false, delay: 0, select: false };
+    const original = Menu.prototype.popup;
+    Menu.prototype.popup = function (options) {
+      const { window, callback } = options;
+      if (window?.webContents.getURL() !== 'capri://desktop/index.html' || !callback)
+        return original.call(this, options);
+      state.opened++;
+      const fixture = this.items.find(({ label }) => label.endsWith('CAPRI OBSERVATION FIXTURE'));
+      state.fixtureListed = Boolean(fixture);
+      const selected = state.select ? fixture : null;
+      // Playwright cannot select an Electron native menu item. Invoke only the owned fixture.
+      setTimeout(async () => {
+        if (selected)
+          state.activeBeforeChoice = await window.webContents.executeJavaScript(
+            'navigator.userActivation.isActive',
+          );
+        selected?.click({}, window, window.webContents);
+        callback();
+        state.closed++;
+      }, state.delay);
+    };
+    return state;
+  });
+  const cdp = await companion.context().newCDPSession(companion);
+  const read = async (expression) => {
+    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: false,
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.text);
+    return result.value;
+  };
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 15000;
+    while (!(await predicate())) {
+      assert.ok(Date.now() < deadline, 'The toolbar did not reach the expected capture state');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  const observation = () =>
+    read('window.capri.bootstrap().then((state) => state.screenObservation)');
+  const waitForAnalysis = () => waitFor(async () => Boolean((await observation()).lastAnalysedAt));
+  const button = companion.locator('#screen-indicator');
+  await button.waitFor({ state: 'visible' });
+  const assertOff = async () => {
+    await waitFor(async () => {
+      const state = await observation();
+      return !state.active && state.lastAnalysedAt === null;
+    });
+    await waitFor(() =>
+      read(
+        "document.getElementById('screen-live-preview').srcObject === null && document.getElementById('screen-indicator').getAttribute('aria-pressed') === 'false'",
+      ),
+    );
+  };
+  const expectMenuCount = async (count, field) => {
+    const deadline = Date.now() + 12000;
+    while ((await menuState.evaluate((state, key) => state[key], field)) < count) {
+      assert.ok(Date.now() < deadline, 'The toolbar did not open or close its source menu');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  await button.click();
+  await expectMenuCount(1, 'closed');
+  assert.equal(await menuState.evaluate((state) => state.fixtureListed), true);
+  await assertOff();
+  assert.equal(analyses, 0);
+  report.firstUseCancellationLeavesCaptureOff = true;
+
+  await menuState.evaluate((state) => Object.assign(state, { delay: 6000, select: true }));
+  await button.click();
+  await expectMenuCount(2, 'opened');
+  await assertOff();
+  assert.equal(analyses, 0, 'No pixels may be captured before the owner picks a source');
+  await expectMenuCount(2, 'closed');
+  assert.equal(await menuState.evaluate((state) => state.activeBeforeChoice), false);
+  await waitForAnalysis();
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  assert.equal(analyses, 1);
+  assert.equal(
+    await application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().some(
+        (window) => window.isVisible() && window.webContents.getURL().endsWith('/settings.html'),
+      ),
+    ),
+    false,
+  );
+  report.delayedFirstUseStartsWithoutSettings = true;
+
+  await button.click();
+  await assertOff();
+  await button.click();
+  await waitForAnalysis();
+  assert.equal(await menuState.evaluate((state) => state.opened), 2);
+  assert.equal(analyses, 2);
+  await button.click();
+  await assertOff();
+  report.selectedSourceRestartsWithoutPicker = true;
+
+  await application.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((window) => window.getTitle() === 'CAPRI OBSERVATION FIXTURE')
+      .destroy(),
+  );
+  await menuState.evaluate((state) => Object.assign(state, { delay: 0, select: false }));
+  await button.click();
+  await waitFor(() => read("document.getElementById('screen-source').value === ''"));
+  await assertOff();
+  await button.click();
+  await expectMenuCount(3, 'closed');
+  assert.equal(await menuState.evaluate((state) => state.fixtureListed), false);
+  await assertOff();
+  assert.equal(analyses, 2, 'A vanished window must not be replaced with another capture source');
+  report.staleSourceCanBeReselected = true;
+  assert.deepEqual(errors, []);
+  report.passed = true;
+}
+async function verify() {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
     args: [path.join(root, 'apps/desktop/main.mjs'), '--verification'],
@@ -146,10 +272,10 @@ try {
     if (message.text().startsWith('Capri screen startup failed:'))
       processLog.push(message.text() + '\n');
   });
-  const waitState = async (predicate, timeout = 30000, target = page) => {
+  const waitState = async (predicate, timeout = 30000) => {
     const until = Date.now() + timeout;
     while (Date.now() < until) {
-      const state = await target.evaluate(() => window.capri.bootstrap());
+      const state = await companion.evaluate(() => window.capri.bootstrap());
       if (predicate(state)) return state;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -160,8 +286,6 @@ try {
       ({ messages }) =>
         messages.filter(({ role, status }) => role === 'assistant' && status === 'complete')
           .length >= count,
-      30000,
-      companion,
     );
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await companion.evaluate(() => {
@@ -173,7 +297,7 @@ try {
             window.__screenObservationCues++;
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await application.evaluate(async ({ BrowserWindow }) => {
+  await application.evaluate(async ({ BrowserWindow }, shortcutOnly) => {
     const fixture = new BrowserWindow({
       width: 440,
       height: 320,
@@ -191,8 +315,9 @@ try {
     main.webContents.setAudioMuted(true);
     main.webContents.setBackgroundThrottling(false);
     main.showInactive();
-    main.webContents.send('capri:event', { type: 'open-screen' });
-  });
+    if (!shortcutOnly) main.webContents.send('capri:event', { type: 'open-screen' });
+  }, shortcutOnly);
+  if (shortcutOnly) return verifyShortcut(companion);
   page = await settingsView(application, 'screen');
   await page.waitForFunction(() =>
     [...document.querySelectorAll('#screen-source option')].some((o) =>
@@ -307,7 +432,10 @@ try {
     await companion.waitForSelector('#screen-indicator:not([hidden])');
     assert.equal(await companion.locator('#screen-indicator').getAttribute('aria-pressed'), 'true');
     assert.equal(await companion.locator('#screen-indicator').isVisible(), true);
-    await waitState((state) => Boolean(state.screenObservation.lastAnalysedAt));
+    await waitState(
+      (state) => Boolean(state.screenObservation.lastAnalysedAt),
+      real ? 55000 : 30000,
+    );
     report.firstDescriptionMs = Math.round(performance.now() - observationStarted);
     assert.equal(
       await page.evaluate(async () => {
@@ -352,9 +480,10 @@ try {
     report.foregroundObservationCue = true;
     await waitForReplies(1);
     assert.equal(requests.length, 1);
-    assert.match(requests[0].messages.at(-1).content, /Read-only screen observation/);
+    assert.equal(requests[0].messages.at(-1).content, 'What can you see in the selected window?');
+    assert.match(requests[0].capriTurnContext, /Read-only screen observation/);
     if (!real) {
-      assert.match(requests[0].messages.at(-1).content, /fresh green/i);
+      assert.match(requests[0].capriTurnContext, /fresh green/i);
       assert.equal(analyses, 2, 'Every ordinary foreground request needs a new screen analysis');
       assert.notEqual(
         screenFrames[0],
@@ -378,10 +507,11 @@ try {
           "document.body.style.background='purple'; document.body.innerHTML='<h1>FRESH SECOND QUESTION</h1>';",
         ),
     );
-    await companion.locator('#message').fill('Look at my screen again. What changed?');
+    await companion.locator('#message').fill('Okay, what about now?');
     await companion.locator('#message').press('Enter');
     await waitForReplies(2);
     assert.equal(requests.length, 2);
+    assert.match(requests[1].capriTurnContext, /Read-only screen observation/);
     if (!real) {
       assert.equal(analyses, 3, 'A second question must bypass the background interval');
       assert.notEqual(screenFrames[1], screenFrames[2], 'Every question must capture new pixels');
@@ -389,12 +519,15 @@ try {
     report.consecutiveQuestionsCaptureFreshPixels = true;
     if (!real) {
       rejectForegroundFrame = true;
-      await companion.locator('#message').fill('Can we keep chatting?');
+      await companion.locator('#message').fill('What can you see on my screen now?');
       await companion.locator('#message').press('Enter');
-      await waitForReplies(3);
-      assert.equal(requests.length, 3);
-      assert.match(requests[2].messages.at(-1).content, /Data: null/);
-      assert.doesNotMatch(requests[2].messages.at(-1).content, /fresh green/i);
+      const { messages } = await waitForReplies(3);
+      assert.equal(requests.length, 2);
+      assert.equal(analyses, 4, 'The fixture must exercise an actual failed foreground analysis');
+      assert.equal(
+        messages.findLast(({ role }) => role === 'assistant').text,
+        'Screen analysis failed',
+      );
       assert.equal(
         (await companion.evaluate(() => window.capri.bootstrap())).screenObservation.active,
         true,
@@ -491,39 +624,50 @@ try {
     assert.deepEqual(errors, []);
     report.passed = true;
   }
+}
+try {
+  await verify();
 } catch (error) {
   report.error = error.stack;
   report.processLog = processLog.join('').slice(-8000);
   const settingsPage = application?.windows().find((p) => p.url().endsWith('/settings.html'));
   report.screenForm = await settingsPage
     ?.evaluate(() => ({
-      text: document.getElementById('screen-panel')?.innerText,
+      status: document.getElementById('screen-watch-status')?.textContent,
       startDisabled: document.getElementById('screen-watch-start')?.disabled,
-      source: document.getElementById('screen-source')?.value,
     }))
     .catch(() => null);
   const page = application?.windows()[0];
   if (page && !monitor) {
     report.ui = await page
       .evaluate(async () => ({
-        snapshot: await window.capri.bootstrap(),
+        screenObservation: (await window.capri.bootstrap()).screenObservation,
         notice: document.getElementById('notice').textContent,
       }))
       .catch(() => null);
-    await page.screenshot({ path: path.join(folder, 'failure.png') }).catch(() => {});
+    if (!shortcutOnly)
+      await page.screenshot({ path: path.join(folder, 'failure.png') }).catch(() => {});
   }
   throw error;
 } finally {
   await application?.close();
   await new Promise((resolve) => server.close(resolve));
-  writeFileSync(
-    unsupported || monitor
-      ? path.join(folder, 'report.json')
-      : path.join(
-          root,
-          real ? 'logs/screen-observation-real.json' : 'logs/screen-observation-verification.json',
-        ),
-    JSON.stringify(report, null, 2),
-  );
+  if (shortcutOnly) {
+    assert.equal(path.dirname(path.resolve(folder)), path.resolve(parent));
+    rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+    console.log(JSON.stringify(report));
+  } else {
+    writeFileSync(
+      unsupported || monitor
+        ? path.join(folder, 'report.json')
+        : path.join(
+            root,
+            real
+              ? 'logs/screen-observation-real.json'
+              : 'logs/screen-observation-verification.json',
+          ),
+      JSON.stringify(report, null, 2),
+    );
+  }
 }
-console.log(JSON.stringify(report));
+if (!shortcutOnly) console.log(JSON.stringify(report));

@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { settingsView, saveSettings } from './settings-view.mjs';
 
 const root = process.cwd(),
@@ -146,6 +146,7 @@ try {
   await page.locator('#music-listening-enabled').uncheck();
   assert.equal(await application.evaluate(() => globalThis.musicSettingsFixture.starts), 0);
   await master().check();
+  await saveSettings(page);
   await page.waitForFunction(
     () => document.getElementById('music-listening-status').textContent === 'Listening',
   );
@@ -193,6 +194,7 @@ try {
     'close/save uses the existing draft barrier and all visible controls fit the real Settings card',
   );
   await master().uncheck();
+  await saveSettings(page);
   await page.waitForFunction(
     () => document.getElementById('music-listening-status').textContent === 'Off',
   );

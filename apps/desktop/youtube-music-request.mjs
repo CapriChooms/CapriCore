@@ -7,7 +7,7 @@ import {
   spotifyPlaybackCandidate,
 } from './computer-mode-request.mjs';
 
-const service = String.raw`(?:you\s*tube\s+music|yt\s*music|ютуб[ -]?(?:музыка|мьюзик)|music\.youtube\.com)`;
+const service = String.raw`(?:you\s*tube\s+music|yt\s*music|ютуб(?:е)?[ -]?(?:музык[аеуи]|мь?юзик(?:е|а)?)|music\.youtube\.com)`;
 const mentioned = new RegExp(`(?<![\\p{L}\\p{N}])${service}(?![\\p{L}\\p{N}])`, 'iu');
 const beforeService = new RegExp(
   `(?:^|\\s)(?:(?:on|in|of|for|with|using|via|в|на|через|sur|dans|en|no|na|im|bei|auf)\\s+)?(?:my\\s+)?${service}$`,
@@ -124,6 +124,44 @@ function volumeCommand(subject) {
   }
 }
 
+// A named collection is not a track query. Keep the title and library scope
+// separate all the way to the browser, including when both players are enabled.
+const collectionRequest =
+  /^(play|put on|turn on|start(?: playing)?|включи(?:ть)?|запусти(?:ть)?|поставь|поставить|воспроизведи|проиграй|joue|mets|reproduce|pon|toca|spiele|найди|поищи|find|search for)\s+(?:me |мне )?(.+)$/iu;
+const prefixCollection =
+  /^(?:(?<owner>my|мой|свой|the|this|mon|ma|mi|meu|minha|mein|meine)\s+)?(?<kind>playlist|album|плейлист|альбом|álbum)(?:\s+(?<possessive>мой|свой))?(?:\s+(?:called|named|под названием|с названием))?[\s:]+(?<name>.+)$/iu;
+const suffixCollection = /^(?:(?<owner>my|the)\s+)?(?<name>.+?)\s+(?<kind>playlist|album)$/iu;
+const librarySuffix =
+  /\s+(?:(?:from|in) my (?:music )?library|из (?:моей )?(?:медиатеки|библиотеки))$/iu;
+
+function namedCollection(subject) {
+  const match = collectionRequest.exec(subject);
+  if (!match) return null;
+  const body = match[2].trim().replace(librarySuffix, '');
+  const title = prefixCollection.exec(body) ?? suffixCollection.exec(body);
+  if (!title) return null;
+  const { owner, kind, possessive, name } = title.groups;
+  if (/^(?:a|my|the|this|some|any|another|your|мой|свой|любой|этот)$/iu.test(name)) return null;
+  const outside = name.replace(quoted, '');
+  if (
+    /["«»“”\r\n;]|\b(?:then|and|instead|before|after|if|not)\b|(?:^|\s)(?:и|затем|потом|если|не)(?=\s|$)/iu.test(
+      outside,
+    )
+  )
+    return null;
+  const query = name.replace(/^["«“]|["»”]$/gu, '').trim();
+  if (!query || query.length > 180 || /[\x00-\x1f\x7f{}<>]/u.test(query)) return null;
+  const type = /^(?:playlist|плейлист)$/iu.test(kind) ? 'playlist' : 'album';
+  const library = Boolean(
+    possessive || (owner && !/^(?:the|this)$/iu.test(owner)) || librarySuffix.test(match[2]),
+  );
+  return {
+    action: search.test(subject) ? 'search' : 'play',
+    query,
+    collection: library ? `library_${type}` : type,
+  };
+}
+
 function trackQuery(value) {
   const query = value
     ?.replace(/^(?:me |мне )?(?:(?:the )?(?:song|track) |(?:песню|трек) )?/iu, '')
@@ -204,6 +242,8 @@ export function youtubeMusicRequest(text, { youtubeMusic, spotify: spotifyState 
         .trim()
         .replace(/[, ]+$/u, '')
     : request;
+  const collection = namedCollection(subject);
+  if (collection) return { command: collection, plan: false };
   const volume = volumeCommand(subject);
   // A recognized volume instruction with an invalid level must not become a
   // free-form reply that claims the player was changed.

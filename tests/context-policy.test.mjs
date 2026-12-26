@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { localContextPolicy, applyLocalContextPolicy } from '../scripts/context-policy.mjs';
-import { r as applySettings } from '../node_modules/openclaw/dist/agent-settings-CZ8x5-4D.mjs';
+import { r as applySettings } from '../node_modules/openclaw/dist/agent-settings-Cd93QvEL.mjs';
 import { ensureManagedContext } from '../packages/runtime/src/config/context-policy.mjs';
 import { validateCoreSettings } from '../packages/runtime/src/config/settings.mjs';
 import { PROFILES } from '../packages/runtime/src/hardware/profiles.mjs';
@@ -39,9 +39,15 @@ test('local compaction leaves room for persona/tools and preserves memory provid
   );
 });
 
-test('context policy scales recent history conservatively and rejects invalid hardware budgets', () => {
-  for (const tokens of [8192, 16384, 32768, 65536])
-    assert.ok(localContextPolicy(tokens).keepRecentTokens <= tokens / 8);
+test('local policy scales recent history and keeps token safeguards across hardware budgets', () => {
+  for (const tokens of [8192, 16384, 32768, 65536, 131072, 262144]) {
+    const policy = localContextPolicy(tokens);
+    assert.ok(policy.keepRecentTokens <= tokens / 8);
+    assert.equal(policy.maxActiveTranscriptBytes, 0);
+    assert.equal(policy.enabled, true);
+    assert.equal(policy.mode, 'safeguard');
+    assert.equal(policy.midTurnPrecheck.enabled, true);
+  }
   for (const tokens of [0, 4096, Infinity, 16384.5])
     assert.throws(() => localContextPolicy(tokens));
 });
@@ -130,15 +136,14 @@ test('context migration preserves custom inference options, permissions, memory 
     [model.contextWindow, model.contextTokens, model.params.num_ctx],
     [16384, 16384, 16384],
   );
-  assert.equal(config.agents.defaults.compaction.maxActiveTranscriptBytes, 12288);
+  assert.equal(config.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
   assert.equal(ensureManagedContext(config, model.id, 16384, true), false);
   assert.equal(ensureManagedContext(config, 'another-model', 16384), false);
 });
 
 test('foreground Capri preflight skips optional memory extraction without changing session state', async () => {
-  const { t: flush } = await import(
-    '../node_modules/openclaw/dist/agent-runner-memory-Dz7Z-Pdn.mjs'
-  );
+  const { t: flush } =
+    await import('../node_modules/openclaw/dist/agent-runner-memory-DiaaXOec.mjs');
   const entry = { sessionId: 'fixture-session', compactionCount: 3 };
   const result = await flush({
     capriForegroundPreflight: true,
@@ -150,7 +155,7 @@ test('foreground Capri preflight skips optional memory extraction without changi
   assert.deepEqual(entry, { sessionId: 'fixture-session', compactionCount: 3 });
 });
 
-test('existing 32K installations receive early compaction without resetting memory or inference', () => {
+test('existing 32K installations migrate the byte cap without resetting memory or inference', () => {
   const model = {
     id: 'capri-qwen3.5:9b',
     contextTokens: 32768,
@@ -158,14 +163,15 @@ test('existing 32K installations receive early compaction without resetting memo
     params: { num_ctx: 32768 },
   };
   const config = {
-    agents: { defaults: { compaction: { memoryFlush: { enabled: true } } } },
+    agents: {
+      defaults: { compaction: { maxActiveTranscriptBytes: 24576, memoryFlush: { enabled: true } } },
+    },
     models: { providers: { ollama: { models: [model] } } },
   };
   assert.equal(ensureManagedContext(config, model.id, 32768), true);
-  assert.equal(config.agents.defaults.compaction.maxActiveTranscriptBytes, 24576);
+  assert.equal(config.agents.defaults.compaction.maxActiveTranscriptBytes, 0);
   assert.equal(config.agents.defaults.compaction.memoryFlush.enabled, true);
   assert.equal(ensureManagedContext(config, model.id, 32768), false);
-  assert.equal(localContextPolicy(65536).maxActiveTranscriptBytes, 49152);
 });
 
 test('only Capri managed utility recaps are disabled; custom utility providers and memory remain', () => {

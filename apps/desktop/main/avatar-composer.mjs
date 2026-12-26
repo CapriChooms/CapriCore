@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { fileURLToPath } from 'node:url';
+import { ignoreMouseOptions } from './mouse-forwarding.mjs';
 
 export const avatarComposerUrl = 'capri://desktop/avatar-composer.html';
 export const avatarComposerStateChannel = 'capri:avatar-composer-state';
@@ -222,7 +223,7 @@ export class AvatarComposer {
     const view = this.window;
     if (!view || view.isDestroyed() || this.mouseInteractive === visible) return;
     this.mouseInteractive = visible;
-    view.setIgnoreMouseEvents?.(!visible, { forward: true });
+    view.setIgnoreMouseEvents?.(!visible, ignoreMouseOptions());
   }
 
   update() {
@@ -254,11 +255,11 @@ export class AvatarComposer {
     const pointer = isPoint(this.pointer) ? this.pointer : this.screen?.getCursorScreenPoint?.();
     const pinned = Boolean(
       this.keepVisible ||
-        this.focused ||
-        this.state?.draft?.length ||
-        this.state?.attachments?.length ||
-        this.state?.microphone?.listening ||
-        this.state?.microphone?.loading,
+      this.focused ||
+      this.state?.draft?.length ||
+      this.state?.attachments?.length ||
+      this.state?.microphone?.listening ||
+      this.state?.microphone?.loading,
     );
     const visible = pinned || avatarComposerProximity(pointer, this.targetBounds);
     this.setPresentation(visible);

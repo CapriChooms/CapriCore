@@ -10,9 +10,13 @@ export const protectedWords = [
   'Silero',
   'Windows',
   'Live2D',
+  'example_echo',
 ];
 export const placeholders = (value) => value.match(/\{[a-zA-Z]\w*\}/g) ?? [];
+const workflowVariables = (value) => value.match(/\{\{[a-zA-Z]\w*\}\}/g) ?? [];
 const placeholderCandidates = (value) => value.match(/\{[\p{L}\p{M}\p{N}_ -]+\}/gu) ?? [];
+const translationMarker = /[⟦⟬]\s*\p{Nd}|ZXQ[RP]\s*\p{Nd}/iu;
+const inlineJson = (value) => value.match(/\{"[a-zA-Z_][\w-]*"\s*:[^{}\n]+\}/gu) ?? [];
 // Numeric settings may use native digits and decimal punctuation, but keep their values.
 const digitZeros = [
   0x30, 0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xe50, 0xed0,
@@ -39,6 +43,30 @@ export function validateTranslation(original, translated) {
     throw new Error('Invalid translation length');
   if (original.length > 120 && translated.length < original.length * 0.2)
     throw new Error('Truncated help text');
+  if (translationMarker.test(translated) && !translationMarker.test(original))
+    throw new Error('Unrestored translation marker');
+  if (
+    JSON.stringify(workflowVariables(original).sort()) !==
+    JSON.stringify(workflowVariables(translated).sort())
+  )
+    throw new Error('Changed workflow variable');
+  const examples = inlineJson(original);
+  if (examples.length) {
+    const translatedExamples = inlineJson(translated);
+    try {
+      if (
+        examples.length !== translatedExamples.length ||
+        examples.some(
+          (source, index) =>
+            JSON.stringify(Object.keys(JSON.parse(source))) !==
+            JSON.stringify(Object.keys(JSON.parse(translatedExamples[index]))),
+        )
+      )
+        throw new Error('Examples do not match');
+    } catch {
+      throw new Error('Changed JSON example');
+    }
+  }
   const slots = placeholders(original),
     sourceCandidates = placeholderCandidates(original),
     translatedSlots = placeholderCandidates(translated);

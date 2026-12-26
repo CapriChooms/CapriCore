@@ -5,6 +5,24 @@ import { mkdirSync, unlinkSync, existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from './storage.mjs';
 
+const fileFailureCodes = new Set([
+  'CAPRI_FILE_SCOPE_MISSING',
+  'CAPRI_FILE_SCOPE_CHANGED',
+  'CAPRI_FILE_READ_ONLY',
+  'CAPRI_FILE_RELATIVE_PATH_REQUIRED',
+  'CAPRI_FILE_INVALID_PATH',
+  'CAPRI_FILE_PROTECTED_PATH',
+  'CAPRI_FILE_LINKED_PATH',
+  'ENOENT',
+  'EACCES',
+  'EPERM',
+  'EBUSY',
+  'EEXIST',
+  'ENOSPC',
+  'ENOTDIR',
+  'EISDIR',
+]);
+
 /** Fixed local tools only. Endpoint credentials never enter model or renderer data. */
 export class ActionBroker {
   constructor({ root, execute }) {
@@ -94,13 +112,15 @@ export class ActionBroker {
       ...(setting ? { setting } : {}),
       ...([
         'DESKTOP_PERMISSION_REQUIRED',
+        'APPLICATION_ACCESS_PAUSED',
         'missing_app_id',
         'unknown_app_id',
         'window_changed',
         'inspection_expired',
         'missing_control_id',
         'action_failed',
-      ].includes(value?.error?.code)
+      ].includes(value?.error?.code) ||
+      (input.tool === 'filesystem_control' && fileFailureCodes.has(value?.error?.code))
         ? { errorCode: value.error.code }
         : {}),
       outcome: failed
@@ -256,7 +276,7 @@ export class ActionApprovals {
       instruction:
         'This is a pending approval, not a failed tool call. Ask the owner briefly to confirm this exact action, then end your reply and wait. Do not repeat the request, try other tools, inspect files or invent a command. The desktop executes only after owner confirmation.' +
         (voice
-          ? ' The owner can use the approval buttons or reply yes or confirm.'
+          ? ' The owner can use the approval buttons or type yes or confirm.'
           : ' The owner must use the approval buttons; chat text cannot approve this action.'),
     };
   }
@@ -266,7 +286,10 @@ export class ActionApprovals {
       if (pending?.id === id) this.cancel();
       throw new Error('That permission request has expired. Ask again.');
     }
-    if (typeof accepted !== 'boolean' || (accepted && source === 'voice' && !pending.voice))
+    if (
+      typeof accepted !== 'boolean' ||
+      (accepted && (source === 'voice' || (source === 'text' && !pending.voice)))
+    )
       throw new Error('Use the confirmation buttons for this action.');
     this.executing = true;
     this.pending = null;
@@ -283,7 +306,7 @@ export class ActionApprovals {
       }
     }
   }
-  async text(text) {
+  async text(text, { source = 'text' } = {}) {
     if (!this.pending) return null;
     if (this.pending.expiresAt <= this.now()) {
       this.cancel();
@@ -295,7 +318,7 @@ export class ActionApprovals {
       .replace(/[.!?]+$/g, '')
       .trim();
     if (['no', 'cancel', 'нет', 'отмена', 'не надо'].includes(normalized))
-      return this.respond(this.pending.id, false, 'voice');
+      return this.respond(this.pending.id, false, source);
     if (
       [
         'yes',
@@ -312,12 +335,12 @@ export class ActionApprovals {
         'включи',
       ].includes(normalized)
     ) {
-      if (!this.pending.voice)
+      if (source === 'voice' || !this.pending.voice)
         return {
           ok: false,
           confirmation: 'Use the on-screen confirmation buttons for this action.',
         };
-      return this.respond(this.pending.id, true, 'voice');
+      return this.respond(this.pending.id, true, source);
     }
     this.cancel();
     return null;

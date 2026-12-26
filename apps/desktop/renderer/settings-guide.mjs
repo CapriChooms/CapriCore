@@ -14,7 +14,7 @@ const copy = {
     skip: 'Пропустить шаг',
     next: 'Далее',
     done: 'Завершить',
-    error: 'Не удалось открыть гайд. Попробуй ещё раз.',
+    error: 'Не удалось открыть гайд. Открой его ещё раз.',
   },
 };
 
@@ -64,17 +64,23 @@ export function settingsGuideSteps(section, content) {
   const shortcutStep = [
     '#skill-show-button',
     [
-      'Put the shortcut where you need it',
-      'The switch beside the tab name turns the skill on or off. “Show button in Capri’s toolbar” controls its shortcut at the top of the main window. Hiding the shortcut leaves the skill enabled.' +
+      'Turn the skill on and choose where its button appears',
+      'Use the switch beside the tab name to turn this skill on or off. “Show button in the toolbar” shows its button at the top of the main window. You can hide the button and keep the skill on.' +
         (composer
           ? ' Show button in the message bar independently controls the shortcut beside the field where you type.'
+          : '') +
+        (section === 'web-search'
+          ? ' While the skill is on, the model can search as needed. Use Prioritize web search in chat when you want it to favor looking things up.'
           : ''),
     ],
     [
-      'Выбери, где показывать кнопку',
-      'Тумблер рядом с названием вкладки включает и выключает навык. «Показывать кнопку в верхней панели Capri» управляет кнопкой вверху главного окна. Если скрыть кнопку, навык останется включённым.' +
+      'Включи навык и выбери, где показывать его кнопку',
+      'Переключатель рядом с названием вкладки включает и выключает навык. «Показывать кнопку на панели» добавляет кнопку вверху главного окна. Навык может работать и со скрытой кнопкой.' +
         (composer
           ? ' «Показывать кнопку в строке ввода» отдельно управляет кнопкой рядом с полем сообщения.'
+          : '') +
+        (section === 'web-search'
+          ? ' Когда навык включён, модель сама решает, нужен ли поиск. Чтобы она чаще обращалась к интернету, включи приоритет веб-поиска в чате.'
           : ''),
     ],
     ...(composer ? [{ help: '#skill-show-composer' }] : []),
@@ -219,17 +225,27 @@ export class SettingsGuide {
   }
 
   guideText(english, values = {}) {
-    const message = guideLocales.get(this.locale)?.[english] ?? this.ui.text(english, values);
+    const local = guideLocales.get(this.locale)?.[english];
+    const message = local ? this.ui.formatCopy(english, local) : this.ui.text(english, values);
     return message.replace(/\{(\w+)\}/gu, (token, key) => String(values[key] ?? token));
   }
 
   stepText(step) {
-    const [, english, russian] = step;
-    if (this.locale === 'ru') return { pair: russian, language: 'ru' };
+    const [, english, russian, options] = step;
+    if (this.locale === 'ru')
+      return {
+        pair: russian.map((text, index) => this.ui.formatCopy(english[index], text)),
+        language: 'ru',
+      };
+    if (options?.interfaceCopy)
+      return { pair: english.map((text) => this.ui.text(text)), language: this.locale };
     const messages = guideLocales.get(this.locale);
     if (this.locale !== 'en' && messages?.[english[0]] && messages?.[english[1]])
-      return { pair: english.map((text) => messages[text]), language: this.locale };
-    return { pair: english, language: 'en' };
+      return {
+        pair: english.map((text) => this.ui.formatCopy(text, messages[text])),
+        language: this.locale,
+      };
+    return { pair: english.map((text) => this.ui.formatCopy(text, text, 'en')), language: 'en' };
   }
 
   refresh() {
@@ -260,13 +276,13 @@ export class SettingsGuide {
     this.opener.setAttribute('aria-label', description);
     this.opener.title = description;
     if (this.active && this.modal.dataset.uiLocale !== this.locale) this.render();
-    if (this.content) this.attachHelp();
+    if (this.content && !this.opener.disabled) this.attachHelp();
   }
 
   async prepare() {
     this.content ??= await loadCatalog();
     await loadGuideLocale(this.locale).catch(() => {});
-    this.attachHelp();
+    this.refresh();
   }
 
   attachHelp() {

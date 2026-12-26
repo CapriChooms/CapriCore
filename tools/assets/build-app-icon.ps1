@@ -109,8 +109,16 @@ namespace Capri {
                 XmlResolver = null, MaxCharactersInDocument = 65536 };
             using (var reader = XmlReader.Create(file, settings)) document.Load(reader);
             var root = document.DocumentElement;
-            if (root == null || root.LocalName != "svg" || root.GetAttribute("viewBox") != "0 0 64 64")
-                throw new InvalidDataException("Expected the canonical 64x64 brand SVG.");
+            if (root == null || root.LocalName != "svg")
+                throw new InvalidDataException("Expected a brand SVG.");
+            string[] viewBox = Regex.Split(root.GetAttribute("viewBox").Trim(), @"[ ,\s]+");
+            if (viewBox.Length != 4) throw new InvalidDataException("The brand SVG needs a viewBox.");
+            float left = Number(viewBox[0]), top = Number(viewBox[1]);
+            float width = Number(viewBox[2]), height = Number(viewBox[3]);
+            if (Single.IsNaN(left) || Single.IsInfinity(left) ||
+                Single.IsNaN(top) || Single.IsInfinity(top) ||
+                !(width > 0) || Single.IsInfinity(width) || !(height > 0) || Single.IsInfinity(height))
+                throw new InvalidDataException("Invalid brand SVG viewBox.");
             int sampling = size <= 64 ? 8 : 4;
             using (var canvas = new Bitmap(size * sampling, size * sampling, PixelFormat.Format32bppArgb))
             using (var graphics = Graphics.FromImage(canvas)) {
@@ -118,7 +126,12 @@ namespace Capri {
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 graphics.CompositingQuality = CompositingQuality.HighQuality;
-                graphics.ScaleTransform(canvas.Width / 64f, canvas.Height / 64f);
+                // Keep the margins authored into square icons. A tightly cropped mark
+                // needs breathing room and centering in the native square canvas.
+                float scale = canvas.Width * (width == height ? 1f : .88f) / Math.Max(width, height);
+                float x = (canvas.Width - width * scale) / 2f - left * scale;
+                float y = (canvas.Height - height * scale) / 2f - top * scale;
+                using (var view = new Matrix(scale, 0, 0, scale, x, y)) graphics.Transform = view;
                 int paths = 0;
                 foreach (XmlNode node in root.SelectNodes(".//*")) {
                     var element = node as XmlElement;

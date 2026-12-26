@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ExternalTts, voiceApiPcm } from '../apps/desktop/external-tts.mjs';
 import {
   EXTERNAL_TTS_DEFAULTS,
+  FISH_AUDIO_TTS,
   externalTtsSettings,
 } from '../apps/desktop/renderer/external-tts-settings.mjs';
 import { VoiceService } from '../apps/desktop/voice-service.mjs';
@@ -167,6 +168,57 @@ test('ElevenLabs uses its native API and 24 kHz output without forwarding refere
   });
   assert.equal(request.headers['xi-api-key'], secret);
   assert.equal(request.headers.authorization, undefined);
+});
+
+test('Fish Audio sends the native request and decodes speech after secure reload', async (t) => {
+  const requests = [];
+  const fetchImpl = async (url, options) => {
+    requests.push({ url, ...options });
+    return new Response(raw(), { headers: { 'content-type': 'audio/pcm' } });
+  };
+  const service = setup(t, fetchImpl);
+  const settings = {
+    ...configured,
+    provider: 'fish-audio',
+    baseUrl: FISH_AUDIO_TTS.baseUrl,
+    model: FISH_AUDIO_TTS.model,
+    voice: '0123456789abcdef0123456789abcdef',
+  };
+  await save(service, { ...settings, enabled: false });
+  assert.equal(requests.length, 0);
+  for (const invalid of [
+    { ...settings, baseUrl: 'https://other.example/v1' },
+    { ...settings, model: 's3-pro-fre' },
+  ]) {
+    await assert.rejects(save(service, invalid));
+  }
+  const restored = new ExternalTts({
+    root: path.resolve(service.file, '../../..'),
+    storage,
+    fetchImpl,
+  });
+  assert.equal(restored.status().provider, 'fish-audio');
+  const preview = await restored.test();
+  assert.equal(preview.sampleRate, 24000);
+  assert.equal(Buffer.from(preview.pcm, 'base64').readFloatLE(8), 0.5);
+  const [request] = requests;
+  assert.equal(request.url, 'https://api.fish.audio/v1/tts');
+  assert.equal(request.redirect, 'error');
+  assert.equal(request.credentials, 'omit');
+  assert.equal(request.headers.authorization, 'Bearer ' + secret);
+  assert.equal(request.headers.model, 's3-pro-free');
+  assert.deepEqual(JSON.parse(request.body), {
+    text: 'Hello! This is a voice connection test.',
+    reference_id: settings.voice,
+    format: 'pcm',
+    sample_rate: 24000,
+  });
+  await save(restored, settings, '');
+  const spoken = await restored.synthesize({ text: 'Проверка голоса.' });
+  assert.equal(spoken.headers.get('x-sample-rate'), '24000');
+  assert.equal(JSON.parse(requests[1].body).text, 'Проверка голоса.');
+  assert(!JSON.stringify(restored.diagnostics()).includes(secret));
+  assert.equal(requests.length, 2);
 });
 
 test('connection test works while disabled and uses a fixed sample, not conversation contents', async (t) => {

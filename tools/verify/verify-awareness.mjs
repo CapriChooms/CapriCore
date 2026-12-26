@@ -6,6 +6,9 @@ import path from 'node:path';
 import { root } from '../../packages/runtime/src/index.mjs';
 import { ensureAwareness } from '../../integrations/awareness/provision.mjs';
 import { WindowsObserver } from '../../apps/desktop/windows-observer.mjs';
+import { requireWindowsVerification } from './windows-verification.mjs';
+
+requireWindowsVerification('Native desktop awareness');
 ensureAwareness();
 const parent = path.join(root, '.runtime/awareness-verification');
 mkdirSync(parent, { recursive: true });

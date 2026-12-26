@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src capri://desktop/capri-wave.webp capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src capri://desktop/ui-sounds/ capri://desktop/model/ capri://desktop/capri-wave.webp capri://desktop/mannequin-wave.webp capri://desktop/avatar-face-poses.json capri://desktop/avatar-face-gestures.json capri://desktop/shared/languages.json capri://desktop/shared/interface-locales.json capri://desktop/shared/report-categories.json capri://desktop/locales/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     />
-    <title>Capri</title>
+    <title>CapriCore</title>
     <link rel="icon" type="image/svg+xml" href="/brand/capricore.svg" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="cyberpunk.css" />
@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="avatar-observation.css" />
     <link rel="stylesheet" href="update-notification.css" />
     <link rel="stylesheet" href="thinking-mode.css" />
+    <link rel="stylesheet" href="holiday-decor.css" />
+    <link rel="stylesheet" href="new-year/letter.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body
@@ -29,19 +31,15 @@
       <div id="window-shade" aria-hidden="true"></div>
       <header id="handle">
         <div class="identity" data-hit-region>
-          <span class="status-dot" aria-hidden="true"></span
-          ><strong id="capri-header-version" dir="ltr" data-untranslated></strong>
-          <button id="inference-label" type="button" data-untranslated hidden>
-            <span id="inference-info" dir="ltr">
-              <span id="inference-track" class="ticker-copy">
-                <span id="inference-mode"></span><bdi id="inference-detail"></bdi
-                ><bdi id="inference-model" hidden></bdi>
-              </span>
-            </span>
-          </button>
-          <button id="context-hud" type="button" data-memory="CTX" data-untranslated hidden>
-            <span>CTX</span><strong>—</strong>
-          </button>
+          <span class="status-dot" aria-hidden="true"></span>
+          <img
+            class="toolbar-wordmark"
+            src="/brand/capricore-wordmark.svg"
+            alt="CapriCore"
+            draggable="false"
+            data-untranslated
+          />
+          <strong id="capri-header-version" dir="ltr" data-untranslated></strong>
         </div>
         <div class="window-actions" data-hit-region>
           <div class="toolbar-group" role="group" aria-label="Community">
@@ -78,6 +76,7 @@
           <div class="toolbar-group window-controls" role="group" aria-label="Window controls">
             <button
               id="presence-toggle"
+              data-sound-toggle
               type="button"
               aria-label="Keep Capri visible"
               aria-pressed="false"
@@ -113,125 +112,161 @@
         </div>
       </header>
       <nav id="quick-actions" aria-label="Quick actions" data-hit-region>
-        <span id="compact-status">CAPRI // <span data-signal-label>CONNECTING</span></span>
-        <div id="quick-controls">
-          <div
-            class="toolbar-group conversation-actions"
-            role="group"
-            aria-label="Conversation controls"
+        <div class="toolbar-readouts">
+          <button
+            id="inference-label"
+            class="toolbar-readout"
+            type="button"
+            data-untranslated
+            hidden
           >
-            <button
-              id="microphone-toggle"
-              type="button"
-              aria-label="Enable microphone (English)"
-              aria-pressed="false"
-              title="Enable microphone (English)"
-              disabled
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <rect x="7" y="2" width="6" height="10" rx="3" />
-                <path d="M4 9v1a6 6 0 0012 0V9M10 16v3M7 19h6" />
-              </svg>
-            </button>
-            <button
-              id="voice-toggle"
-              type="button"
-              aria-label="Mute Capri"
-              aria-pressed="true"
-              aria-controls="voice-volume-menu"
-              aria-expanded="false"
-              title="Mute Capri"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true" data-skill-icon>
-                <path d="M3 8h3l4-4v12l-4-4H3z" />
-                <path class="voice-waves" d="M13 7a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
-                <path class="voice-muted" d="m13 8 4 4m0-4-4 4" />
-              </svg>
-            </button>
-            <button
-              id="music-toggle"
-              type="button"
-              aria-label="Music listening"
-              title="Music listening"
-              aria-pressed="false"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M7 14V4l10-2v10M7 7l10-2" />
-                <ellipse cx="4.5" cy="15" rx="2.5" ry="2" />
-                <ellipse cx="14.5" cy="13" rx="2.5" ry="2" />
-              </svg>
-            </button>
-            <button
-              id="history-toggle"
-              type="button"
-              aria-label="Open conversation history"
-              aria-controls="history-panel"
-              aria-expanded="false"
-              title="Conversation history"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M4 4.5h12v9H9l-4 3v-3H4zM7 7.5h6M7 10h4" />
-              </svg>
-            </button>
-            <button
-              id="subtitle-reveal"
-              type="button"
-              data-hit-region
-              aria-label="Show reply"
-              title="Show reply"
-              aria-controls="subtitle-frame"
-              aria-expanded="false"
-              hidden
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7l5 5 5-5" /></svg>
-            </button>
-          </div>
-          <div class="toolbar-group capability-actions" role="group" aria-label="Capabilities">
-            <button
-              id="screen-indicator"
-              type="button"
-              aria-pressed="false"
-              title="Screen observation (BETA)"
-              aria-label="Screen observation (BETA)"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path
-                  d="M7 3H4a1 1 0 0 0-1 1v3m10-4h3a1 1 0 0 1 1 1v3M3 13v3a1 1 0 0 0 1 1h3m6 0h3a1 1 0 0 0 1-1v-3"
-                  stroke-linecap="round"
-                />
-                <circle cx="10" cy="10" r="3" fill="currentColor" stroke="none" />
-              </svg>
-            </button>
-            <button
-              id="applications-open"
-              type="button"
-              data-quick="applications"
-              title="Application access"
-              aria-label="Application access"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />
-              </svg>
-            </button>
-            <button
-              id="time-open"
-              type="button"
-              data-quick="time"
-              title="Timers and reminders"
-              aria-label="Timers and reminders"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="10" cy="10" r="7" />
-                <path d="M10 6v4l3 2" />
-              </svg>
-            </button>
-            <button
-              id="stopwatch-hud"
-              type="button"
-              aria-label="Stopwatch controls"
-              hidden
-            ></button>
-          </div>
+            <span id="inference-name">
+              <span class="inference-name-track">
+                <span id="inference-mode"></span><bdi id="inference-detail"></bdi
+                ><bdi id="inference-model" hidden></bdi>
+              </span>
+            </span>
+          </button>
+          <button
+            id="context-hud"
+            class="toolbar-readout"
+            type="button"
+            data-memory="CTX"
+            data-untranslated
+            hidden
+          >
+            <span>CTX</span><strong>—</strong>
+          </button>
+        </div>
+        <span id="compact-status"
+          ><span data-character-name data-untranslated>CAPRI</span> //
+          <span data-signal-label>CONNECTING</span></span
+        >
+        <div
+          class="toolbar-group conversation-actions"
+          role="group"
+          aria-label="Conversation controls"
+        >
+          <button
+            id="clipping-indicator"
+            type="button"
+            aria-label="Clipping"
+            title="Clipping"
+            aria-controls="clipping-menu"
+            aria-expanded="false"
+            hidden
+          >
+            <span data-skill-icon aria-hidden="true"></span>
+          </button>
+          <button
+            id="microphone-toggle"
+            data-sound-toggle
+            type="button"
+            aria-label="Enable microphone (English)"
+            aria-pressed="false"
+            title="Enable microphone (English)"
+            disabled
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <rect x="7" y="2" width="6" height="10" rx="3" />
+              <path d="M4 9v1a6 6 0 0012 0V9M10 16v3M7 19h6" />
+            </svg>
+          </button>
+          <button
+            id="voice-toggle"
+            data-sound-toggle
+            type="button"
+            aria-label="Mute Capri"
+            aria-pressed="true"
+            aria-controls="voice-volume-menu"
+            aria-expanded="false"
+            title="Mute Capri"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" data-skill-icon>
+              <path d="M3 8h3l4-4v12l-4-4H3z" />
+              <path class="voice-waves" d="M13 7a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
+              <path class="voice-muted" d="m13 8 4 4m0-4-4 4" />
+            </svg>
+          </button>
+          <button
+            id="music-toggle"
+            data-sound-toggle
+            type="button"
+            aria-label="Music listening"
+            title="Music listening"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7 14V4l10-2v10M7 7l10-2" />
+              <ellipse cx="4.5" cy="15" rx="2.5" ry="2" />
+              <ellipse cx="14.5" cy="13" rx="2.5" ry="2" />
+            </svg>
+          </button>
+          <button
+            id="history-toggle"
+            type="button"
+            aria-label="Open conversation history"
+            aria-controls="history-panel"
+            aria-expanded="false"
+            title="Conversation history"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 4.5h12v9H9l-4 3v-3H4zM7 7.5h6M7 10h4" />
+            </svg>
+          </button>
+          <button
+            id="subtitle-reveal"
+            type="button"
+            data-hit-region
+            aria-label="Show reply"
+            title="Show reply"
+            aria-controls="subtitle-frame"
+            aria-expanded="false"
+            hidden
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7l5 5 5-5" /></svg>
+          </button>
+        </div>
+        <div class="toolbar-group capability-actions" role="group" aria-label="Capabilities">
+          <button
+            id="screen-indicator"
+            type="button"
+            aria-pressed="false"
+            title="Screen observation"
+            aria-label="Screen observation"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path
+                d="M7 3H4a1 1 0 0 0-1 1v3m10-4h3a1 1 0 0 1 1 1v3M3 13v3a1 1 0 0 0 1 1h3m6 0h3a1 1 0 0 0 1-1v-3"
+                stroke-linecap="round"
+              />
+              <circle cx="10" cy="10" r="3" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button
+            id="applications-open"
+            type="button"
+            data-quick="applications"
+            title="Application access"
+            aria-label="Application access"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />
+            </svg>
+          </button>
+          <button
+            id="time-open"
+            type="button"
+            data-quick="time"
+            title="Timers and reminders"
+            aria-label="Timers and reminders"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="7" />
+              <path d="M10 6v4l3 2" />
+            </svg>
+          </button>
+          <button id="stopwatch-hud" type="button" aria-label="Stopwatch controls" hidden></button>
         </div>
         <div class="toolbar-group settings-actions-group" role="group" aria-label="Settings">
           <button type="button" data-quick="languages" title="Languages" aria-label="Languages">
@@ -256,10 +291,43 @@
           </button>
         </div>
       </nav>
-      <section id="voice-volume-menu" aria-labelledby="voice-volume-label" data-hit-region hidden>
+      <section
+        id="voice-volume-menu"
+        class="toolbar-hover-menu"
+        aria-labelledby="voice-volume-label"
+        data-hit-region
+        hidden
+      >
         <label id="voice-volume-label" for="voice-volume">Capri’s voice volume</label>
         <output id="voice-volume-value" for="voice-volume">100%</output>
-        <input id="voice-volume" type="range" min="0" step="1" value="100" />
+        <input id="voice-volume" type="range" min="0" max="100" step="1" value="100" />
+      </section>
+      <section
+        id="clipping-menu"
+        class="toolbar-hover-menu"
+        aria-label="Clipping"
+        data-hit-region
+        hidden
+      >
+        <label id="clipping-length-label" for="clipping-length">Clip length</label>
+        <output id="clipping-length-value" for="clipping-length">60 s</output>
+        <input
+          id="clipping-length"
+          type="range"
+          min="15"
+          max="600"
+          step="15"
+          value="60"
+          list="clipping-length-steps"
+        />
+        <datalist id="clipping-length-steps"></datalist>
+        <div class="clipping-menu-actions">
+          <button id="clipping-menu-save" type="button" aria-describedby="clipping-menu-status">
+            Save clip
+          </button>
+          <button id="clipping-menu-settings" type="button">Settings</button>
+        </div>
+        <p id="clipping-menu-status" role="status" hidden></p>
       </section>
       <section
         id="stopwatch-controls"
@@ -282,6 +350,18 @@
       <div id="reply-slot">
         <section id="subtitle-stage" aria-label="Capri's subtitles">
           <button
+            id="subtitle-replay"
+            type="button"
+            data-hit-region
+            aria-label="Listen again"
+            title="Listen again"
+            hidden
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 8h3l4-4v12l-4-4H3zm10-2a6 6 0 0 1 0 8m2-10a9 9 0 0 1 0 12" />
+            </svg>
+          </button>
+          <button
             id="subtitle-collapse"
             type="button"
             data-hit-region
@@ -294,50 +374,64 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg>
           </button>
           <div id="subtitle-frame" data-panel-cut="12">
-            <div id="packet-context">
-              <span>YOU</span
-              ><span id="last-input" data-untranslated dir="auto">Connection established.</span>
-            </div>
-            <div class="packet-title"><strong>CAPRI</strong><span>INCOMING TRANSMISSION</span></div>
-            <div id="welcome"><p>Hey. I'm here.</p></div>
-            <div id="subtitle-content" dir="auto">
-              <p id="subtitle-text" aria-live="off" data-hit-region></p>
-              <nav
-                id="subtitle-controls"
-                dir="ltr"
-                aria-label="Subtitle playback"
-                data-hit-region
-                hidden
-              >
-                <button
-                  id="subtitle-previous"
-                  type="button"
-                  data-panel-cut="0"
-                  aria-label="Previous part of this reply"
-                  title="Previous part of this reply"
+            <div id="subtitle-scroll">
+              <div id="packet-context">
+                <span>YOU</span
+                ><span id="last-input" data-untranslated dir="auto">Connection established.</span>
+              </div>
+              <div class="packet-title">
+                <strong data-character-name data-untranslated>CAPRI</strong
+                ><span>INCOMING TRANSMISSION</span>
+              </div>
+              <div id="welcome"><p>Hey. I'm here.</p></div>
+              <div id="subtitle-content" dir="auto">
+                <p id="subtitle-text" aria-live="off" data-hit-region></p>
+                <nav
+                  id="subtitle-controls"
+                  dir="ltr"
+                  aria-label="Subtitle playback"
+                  data-hit-region
+                  hidden
                 >
-                  ‹
-                </button>
-                <span id="subtitle-position" aria-live="off"></span>
-                <button
-                  id="subtitle-next"
-                  type="button"
-                  data-panel-cut="0"
-                  aria-label="Next part of this reply"
-                  title="Next part of this reply"
-                >
-                  ›
-                </button>
-              </nav>
+                  <button
+                    id="subtitle-previous"
+                    type="button"
+                    data-panel-cut="0"
+                    aria-label="Previous part of this reply"
+                    title="Previous part of this reply"
+                  >
+                    ‹
+                  </button>
+                  <span id="subtitle-position" aria-live="off"></span>
+                  <button
+                    id="subtitle-next"
+                    type="button"
+                    data-panel-cut="0"
+                    aria-label="Next part of this reply"
+                    title="Next part of this reply"
+                  >
+                    ›
+                  </button>
+                </nav>
+              </div>
+              <span id="subtitle-state" hidden></span>
             </div>
-            <span id="subtitle-state" hidden></span>
           </div>
+          <div
+            id="subtitle-resize"
+            role="separator"
+            tabindex="0"
+            aria-label="Resize reply"
+            aria-orientation="horizontal"
+            data-hit-region
+          ></div>
           <span class="reply-tail" aria-hidden="true"></span>
         </section>
       </div>
       <div id="portrait-panel" data-panel-cut="0" aria-hidden="true">
         <span class="portrait-status" data-panel-cut="0"
-          >CAPRI // <span data-signal-label>CONNECTING</span></span
+          ><span data-character-name data-untranslated>CAPRI</span> //
+          <span data-signal-label>CONNECTING</span></span
         >
         <i class="frame-corner top-left"></i><i class="frame-corner top-right"></i
         ><i class="frame-corner bottom-left"></i><i class="frame-corner bottom-right"></i>
@@ -366,6 +460,12 @@
       <canvas id="frame-fx" aria-hidden="true"></canvas>
       <section id="input-dock" aria-label="Message Capri">
         <div class="dock-notifications" data-hit-region>
+          <button id="models-warm" type="button" data-hit-region hidden disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 9h12v8H4zM7 12v2m3-2v2m3-2v2M10 2v5m-3-3 3 3 3-3" />
+            </svg>
+            <span>Load models</span>
+          </button>
           <div id="connection-status">
             <span id="status" class="sr-only" dir="auto" role="status" aria-live="polite"
               >Starting local core…</span
@@ -401,8 +501,46 @@
             <span id="notice-message"></span>
             <div class="notice-actions">
               <button id="notice-report" type="button">Report a bug</button>
+              <button id="notice-repair-character" type="button" hidden>Characters</button>
               <button id="notice-dismiss" type="button">Dismiss</button>
             </div>
+          </div>
+          <div
+            id="character-graphics-warning"
+            role="status"
+            data-severity="warning"
+            data-hit-region
+            data-panel-cut="10"
+            hidden
+          >
+            <span id="character-graphics-message" data-untranslated></span>
+            <div class="notice-actions">
+              <button id="character-graphics-restart" type="button">
+                Try compatible 3D and restart
+              </button>
+              <button id="character-graphics-report" type="button">Report a bug</button>
+              <button id="character-graphics-dismiss" type="button">Dismiss</button>
+            </div>
+          </div>
+          <div
+            id="voice-setup-warning"
+            role="status"
+            data-severity="warning"
+            data-hit-region
+            data-panel-cut="10"
+            hidden
+          >
+            <span>Selected voice is not installed</span>
+            <div class="notice-actions">
+              <button id="voice-setup-speech" type="button">Spoken replies</button>
+              <button id="voice-setup-characters" type="button">Characters</button>
+              <button id="voice-setup-dismiss" type="button">Dismiss</button>
+            </div>
+          </div>
+          <div id="video-result" role="status" data-hit-region data-panel-cut="8" hidden>
+            <span data-untranslated></span>
+            <button type="button" id="video-settings">Clipping</button>
+            <button type="button" id="video-dismiss" aria-label="Dismiss">×</button>
           </div>
           <div id="clip-result" role="status" data-hit-region data-panel-cut="8" hidden>
             <span>Screenshot saved</span><button id="clip-open" type="button">Open</button
@@ -412,19 +550,19 @@
             </button>
           </div>
           <div id="resource-warnings" class="resource-warnings" aria-live="polite" hidden></div>
+          <aside id="startup-progress" data-hit-region data-untranslated hidden>
+            <button type="button" aria-expanded="false" aria-controls="startup-details">
+              <span class="startup-summary" aria-live="polite" dir="auto"></span>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            <progress max="100" aria-label="Startup"></progress>
+            <div id="startup-details" hidden>
+              <div class="startup-eta" dir="auto"></div>
+            </div>
+          </aside>
         </div>
-        <aside id="startup-progress" data-hit-region data-untranslated hidden>
-          <button type="button" aria-expanded="false" aria-controls="startup-details">
-            <span class="startup-summary" aria-live="polite" dir="auto"></span>
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </button>
-          <progress max="100" aria-label="Startup"></progress>
-          <div id="startup-details" hidden>
-            <div class="startup-eta" dir="auto"></div>
-          </div>
-        </aside>
         <div class="dock-telemetry" aria-label="Companion controls">
           <div id="microphone-preview" hidden>
             <span id="microphone-label">EN // LISTENING</span
@@ -434,22 +572,27 @@
           <div id="resource-monitor">
             <div id="process-graphs-hud" data-hit-region data-untranslated hidden></div>
             <div id="memory-hud" data-hit-region data-untranslated hidden></div>
-            <button
-              id="monitor-display"
-              type="button"
-              data-hit-region
-              data-untranslated
-              aria-controls="process-graphs-hud memory-hud"
-              aria-keyshortcuts="ArrowDown Shift+F10"
-              aria-pressed="false"
-              aria-haspopup="menu"
-              hidden
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M3.5 4v12h13M5.5 12.5l3.2-3.2 3.2 1.7 4.2-5" />
-              </svg>
-              <span data-monitor-menu aria-hidden="true">▾</span>
-            </button>
+            <div id="monitor-display" data-hit-region hidden>
+              <button
+                type="button"
+                data-monitor-open
+                data-untranslated
+                aria-keyshortcuts="ArrowDown Shift+F10"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M9 3a7 7 0 1 0 8 8H9zM11 2.5V9h6.5A7 7 0 0 0 11 2.5Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                data-monitor-menu
+                data-untranslated
+                aria-haspopup="menu"
+                aria-controls="process-graphs-hud memory-hud"
+              >
+                <span aria-hidden="true">▾</span>
+              </button>
+            </div>
           </div>
         </div>
         <div id="call-audio-dock" data-hit-region hidden>
@@ -470,7 +613,7 @@
         </div>
         <div class="composer" data-hit-region data-panel-cut="12">
           <span class="prompt-mark" aria-hidden="true">⌁</span>
-          <label class="sr-only" for="message">Message Capri</label>
+          <label class="sr-only" for="message" data-untranslated>Message Capri</label>
           <div class="composer-entry">
             <textarea
               dir="auto"
@@ -478,6 +621,7 @@
               rows="1"
               maxlength="8000"
               placeholder="Talk to Capri…"
+              data-untranslated
               spellcheck="false"
             ></textarea>
             <div id="wake-feedback" role="status" aria-live="polite" aria-atomic="true" hidden>
@@ -495,6 +639,7 @@
           </button>
           <button
             id="coding-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Coding mode"
             aria-pressed="false"
@@ -506,6 +651,7 @@
           </button>
           <button
             id="thinking-toggle"
+            data-sound-toggle
             type="button"
             aria-label="Thinking mode: Off"
             aria-pressed="false"
@@ -520,10 +666,11 @@
           </button>
           <button
             id="internet-toggle"
+            data-sound-toggle
             type="button"
-            aria-label="Internet mode: Off"
+            aria-label="Prioritize web search"
             aria-pressed="false"
-            title="Internet mode"
+            title="Prioritize web search"
             disabled
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -598,7 +745,7 @@
           >
           <input id="dimming-level" type="range" min="0" max="85" step="1" value="35" />
           <label class="dimming-label" for="dimming-softness"
-            >Soft edges <output id="dimming-softness-value">14 px</output></label
+            >Soft edges <output id="dimming-softness-value">14%</output></label
           >
           <input id="dimming-softness" type="range" min="0" max="320" step="5" value="140" />
         </div>
@@ -659,6 +806,39 @@
           <button id="speech-close" type="button" aria-label="Close microphone settings">×</button>
         </div>
         <div class="preferences-content">
+          <section
+            class="settings-card"
+            id="asr-model-controls"
+            aria-label="Speech recognition model"
+          >
+            <label class="dimming-label" for="asr-model-choice">Speech recognition model</label>
+            <select
+              id="asr-model-choice"
+              data-untranslated
+              aria-describedby="asr-model-help asr-model-status"
+              disabled
+            ></select>
+            <p id="asr-model-help" class="settings-help">
+              Automatic picks a local model for the microphone language. Other choices apply to
+              their supported languages.
+            </p>
+            <p id="asr-model-status" class="settings-help" data-untranslated></p>
+            <div class="settings-actions">
+              <button id="asr-model-apply" type="button" data-untranslated disabled>Apply</button>
+            </div>
+            <div id="asr-model-installation" class="speech-install-card" hidden>
+              <p id="asr-model-transfer" class="settings-help" role="status" data-untranslated></p>
+              <progress
+                id="asr-model-progress"
+                max="1"
+                aria-label="Speech installation progress"
+                hidden
+              ></progress>
+              <div class="settings-actions">
+                <button id="asr-model-cancel" type="button" hidden>Cancel installation</button>
+              </div>
+            </div>
+          </section>
           <section class="settings-card" aria-label="Pause after speech">
             <label class="dimming-label" for="speech-pause"
               >Pause after speech
@@ -725,6 +905,7 @@
               Choose the language of Capri’s replies. Your conversation and memory stay shared when
               languages change. The interface language is separate.
             </p>
+            <button id="language-open-voice-models" type="button" hidden>Voice models</button>
           </section>
           <section class="settings-card" id="language-speech-controls" aria-label="Spoken voice">
             <label class="dimming-label" for="language-speech">Spoken voice</label>
@@ -740,6 +921,12 @@
             <p id="language-status" class="settings-help" role="status" data-untranslated></p>
             <div class="settings-actions">
               <button id="language-install-speech" type="button" hidden>Install and enable</button>
+              <button id="language-voice-cpu-alternative" type="button" hidden>
+                Choose a CPU voice
+              </button>
+              <button id="language-open-voice-models-from-speech" type="button" hidden>
+                Voice models
+              </button>
             </div>
             <details id="language-install-details" class="settings-disclosure settings-help" hidden>
               <summary>Download details</summary>
@@ -792,17 +979,25 @@
         </div>
         <div class="preferences-content">
           <section class="settings-card" aria-label="Folder">
-            <p class="settings-help">
-              Capri can edit its installation folder by default. Additional folders start read-only.
-              You can revoke access below.
-            </p>
+            <p class="settings-help">The Capri installation is read-only.</p>
             <p id="file-access-empty" class="settings-help">No folders are shared with Capri.</p>
             <p id="file-access-warning" class="settings-help" role="status"></p>
             <div id="file-access-list"></div>
             <div class="settings-actions">
               <button id="file-access-add" type="button">Choose a folder…</button
+              ><button id="file-access-launch" type="button" hidden>
+                Choose a launch-only location…</button
               ><button id="file-access-clear" type="button">Revoke all access</button>
             </div>
+            <p
+              id="file-access-launch-help"
+              class="settings-help"
+              data-help-for="file-access-launch"
+              hidden
+            >
+              A launch-only location allows explicit requests to open a local .exe by its exact
+              path.
+            </p>
             <p class="settings-help" data-help-for="file-access-add">
               Supported: list, find, read text, create files/folders, copy, move or rename files,
               and undo supported actions. Creating files never overwrites existing names. Replacing
@@ -859,7 +1054,7 @@
             </p>
           </section>
           <section class="settings-card" aria-labelledby="catalog-heading">
-            <h3 id="catalog-heading">Custom applications <span class="beta-badge">BETA</span></h3>
+            <h3 id="catalog-heading">Custom applications</h3>
             <p class="settings-help">
               Choose a local application, then grant launch, inspection or text entry separately.
               Text entry requires a fresh inspection and on-screen confirmation. It never presses
@@ -960,10 +1155,7 @@
                 type="checkbox"
                 aria-describedby="initiative-watch-together-help"
               />
-              <span>
-                Follow videos and gameplay
-                <small class="beta-badge" data-untranslated>BETA</small>
-              </span>
+              <span>Follow videos and gameplay</span>
             </label>
             <p id="initiative-watch-together-help" class="settings-help">
               Use a local model to comment on a recent moment in the window you are sharing.
@@ -971,7 +1163,7 @@
           </section>
           <section class="settings-card" aria-labelledby="initiative-quiet-label">
             <label class="dimming-switch" id="initiative-quiet-label"
-              ><input id="initiative-quiet-enabled" type="checkbox" checked /> Enable quiet
+              ><input id="initiative-quiet-enabled" type="checkbox" role="switch" /> Enable quiet
               hours</label
             >
             <label class="dimming-label" for="initiative-quiet-start"
@@ -981,23 +1173,18 @@
             ><input id="initiative-quiet-end" type="number" min="0" max="23" />
           </section>
           <section class="settings-card" aria-labelledby="initiative-exclusions-label">
-            <label
-              class="dimming-label"
-              for="initiative-exclusions"
-              id="initiative-exclusions-label"
-              >Exclude apps (process names, comma separated)</label
-            ><input
+            <label class="dimming-switch" id="initiative-exclusions-label">
+              <input id="initiative-exclusions-enabled" type="checkbox" role="switch" />
+              Exclude apps (process names, comma separated)
+            </label>
+            <input
               id="initiative-exclusions"
               type="text"
               maxlength="1800"
               spellcheck="false"
+              aria-labelledby="initiative-exclusions-label"
               data-untranslated
             />
-            <p class="settings-help">
-              Disable quiet hours to allow comments at any time. Fullscreen windows, excluded apps,
-              typing, user speech and active replies suppress comments. Browser-based calls cannot
-              be detected reliably; exclude your browser during calls.
-            </p>
           </section>
           <section class="settings-card" aria-labelledby="initiative-status-title">
             <h3 id="initiative-status-title">Initiative status</h3>
@@ -1010,10 +1197,6 @@
               </button>
             </div>
             <p id="initiative-status" class="settings-help" role="status">App awareness is off.</p>
-            <p class="settings-help" data-help-for="initiative-status-title">
-              Preview comments use the local model and shared history. They can affect model cache
-              and the next response time. Repeated or late comments are skipped.
-            </p>
           </section>
         </div>
       </section>
@@ -1208,6 +1391,20 @@
         </div>
       </aside>
     </main>
+    <button id="timer-hud" type="button" data-hit-region data-untranslated dir="ltr" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          class="timer-clock"
+          d="M6 1h4M8 1v2m4 2 1.5-1.5M8 6v3l2 1M13.5 9a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z"
+        />
+        <path class="timer-pause" d="M5.5 4v8m5-8v8" />
+      </svg>
+      <span class="timer-value"></span><span class="timer-more" hidden></span>
+    </button>
+    <canvas id="holiday-decor" aria-hidden="true" hidden></canvas>
+    <button id="holiday-light-cycle" type="button" data-hit-region data-untranslated hidden>
+      <i aria-hidden="true"></i>
+    </button>
     <div
       id="capri-guide"
       role="dialog"
@@ -1271,6 +1468,11 @@
               <span id="guide-faq-description"></span>
             </button>
           </li>
+          <li id="guide-patch-notes-menu" hidden>
+            <button id="guide-patch-notes" type="button">
+              <strong id="guide-patch-notes-title"></strong>
+            </button>
+          </li>
         </ul>
         <div id="guide-body" hidden>
           <p class="guide-description" id="guide-description"></p>
@@ -1304,6 +1506,19 @@
           <p id="guide-faq-error" class="guide-error" role="status" hidden></p>
           <p id="guide-faq-empty" class="guide-faq-empty" role="status" hidden></p>
           <div id="guide-faq-results" class="guide-faq-results"></div>
+        </div>
+        <div class="guide-patch-notes-panel" id="guide-patch-notes-panel" hidden>
+          <div
+            id="guide-patch-notes-content"
+            class="guide-faq-results guide-patch-notes-content"
+            role="region"
+            aria-labelledby="guide-title"
+            tabindex="0"
+          ></div>
+          <footer class="guide-actions">
+            <button id="guide-patch-notes-back" type="button"></button>
+            <button id="guide-patch-notes-close" class="guide-primary" type="button"></button>
+          </footer>
         </div>
       </section>
     </div>

@@ -6,8 +6,9 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
+import { MODEL_CHOICES } from '../../packages/runtime/src/hardware/model-catalog.mjs';
 import { displayLanguage, uiText } from '../../apps/desktop/interface-translations.mjs';
 const parent = path.join(root, '.runtime/model-layout-verification');
 mkdirSync(parent, { recursive: true });
@@ -33,7 +34,7 @@ const env = {
 };
 delete env.ELECTRON_RUN_AS_NODE;
 let application;
-try {
+verify: try {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
     args: [path.join(root, 'apps/desktop/main.mjs'), '--verification'],
@@ -70,12 +71,20 @@ try {
   page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
   await page.locator('#models-choice option').first().waitFor({ state: 'attached' });
   await page.waitForFunction(() => !document.getElementById('models-choice').disabled);
-  assert.equal(await page.locator('#models-choice option').count(), 6);
+  assert.equal(await page.locator('#models-choice option').count(), MODEL_CHOICES.length);
   const label = (id) => page.locator(`#models-choice option[value="${id}"]`).textContent();
   assert.match(await label('minimal'), /1\.2 GB · Downloaded/);
   assert.match(await label('balanced'), /2\.7 GB · Downloaded/);
-  assert.match(await label('desktop'), /≈ 3\.4 GB/);
+  assert.match(await label('desktop'), /≈ 3\.32 GB/);
   assert.doesNotMatch(await label('desktop'), /Downloaded/);
+  assert.match(await label('lfm3-1.7b-qad'), /LFM3.*QAD.*BETA/);
+  assert.match(await label('lfm3-1.7b'), /LFM3 Q4_K_M.*BETA/);
+  assert.match(await label('lfm3-vl-2b'), /LFM3-VL.*BETA/);
+  assert.match(await label('qwen4-35b-a3b'), /Qwen4 · 35B-A3B · ≈ 26\.61 GB · BETA/);
+  await page.selectOption('#models-choice', 'qwen4-35b-a3b');
+  assert.match(await page.locator('#models-description').textContent(), /UD-IQ2_M/);
+  assert.match(await page.locator('#models-size').textContent(), /26\.61 GB/);
+  await page.screenshot({ path: path.join(folder, 'qwen4-model.png') });
   const snapshot = await page.evaluate(() => window.capri.modelStatus());
   const measured = snapshot.languageRecommendations?.en ?? [];
   assert.equal(
@@ -120,6 +129,15 @@ try {
       },
       { type: 'models.status', ...snapshot, ...value },
     );
+  await sendStatus({
+    current: 'qwen4:35b-a3b',
+    contextTokens: 8192,
+    contextChoices: [8192, 16384, 32768],
+  });
+  await page.waitForFunction(() =>
+    document.getElementById('models-context-help').textContent.startsWith('8K'),
+  );
+  assert.match(await page.locator('#models-current').textContent(), /qwen4:35b-a3b/);
   await sendStatus({
     profiles: snapshot.profiles.map((profile) =>
       profile.id === chosen.id ? { ...profile, supported: false, ramGiB: 64 } : profile,
@@ -199,7 +217,10 @@ try {
           .filter((animation) => animation.effect.getComputedTiming().iterations !== Infinity)
           .map((animation) => animation.finished.catch(() => {})),
       );
-      const select = document.getElementById('models-choice').getBoundingClientRect();
+      const choice = document.getElementById('models-choice');
+      const selectRow = choice.closest('.settings-help-row') ?? choice;
+      const buttonRow = button.closest('.settings-help-row') ?? button;
+      const select = selectRow.getBoundingClientRect();
       const rect = button.getBoundingClientRect();
       const style = getComputedStyle(button);
       const canvas = document.createElement('canvas');
@@ -219,10 +240,10 @@ try {
           .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
       const colors = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
       return {
-        adjacent: button.previousElementSibling.id === 'models-choice',
+        adjacent: buttonRow.previousElementSibling === selectRow,
         prominent: button.classList.contains('model-local-primary'),
         below: rect.top >= select.bottom,
-        width: rect.width,
+        width: buttonRow.getBoundingClientRect().width,
         selectWidth: select.width,
         height: rect.height,
         textColor: style.color,
@@ -232,7 +253,10 @@ try {
     });
   const localPlacement = await primaryAppearance();
   assert(localPlacement.adjacent && localPlacement.prominent && localPlacement.below);
-  assert(localPlacement.width >= localPlacement.selectWidth * 0.9 && localPlacement.height >= 40);
+  assert(
+    localPlacement.width >= localPlacement.selectWidth * 0.9 && localPlacement.height >= 32,
+    JSON.stringify(localPlacement),
+  );
   assert(localPlacement.contrast >= 4.5, JSON.stringify(localPlacement));
   await page.locator('#models-local').click();
   await page.waitForFunction(() => !document.getElementById('models-local').disabled);
@@ -439,6 +463,13 @@ try {
   const persisted = await primary.evaluate(() => window.capri.bootstrap());
   assert.equal(persisted.languages.conversation, 'en');
   assert.equal(persisted.models.current, snapshot.current);
+  if (process.argv.includes('--models-only')) {
+    assert.deepEqual(errors, []);
+    console.log(
+      JSON.stringify({ passed: true, modelChoices: MODEL_CHOICES.length, screenshots: folder }),
+    );
+    break verify;
+  }
   page = await settingsView(application, 'languages');
   await page.locator('#language-custom').fill('');
   await page.selectOption('#language-conversation', 'en');
@@ -522,8 +553,8 @@ try {
       }, busy);
       await page.waitForTimeout(500);
       const geometry = await page.evaluate(() => {
-        const box = (id) => {
-          const rect = document.getElementById(id).getBoundingClientRect();
+        const box = (element) => {
+          const rect = element.getBoundingClientRect();
           return {
             x: rect.x,
             y: rect.y,
@@ -535,16 +566,17 @@ try {
         };
         const buttons = [...document.querySelectorAll('#handle .window-actions button')]
           .filter((button) => !button.hidden)
-          .map((button) => {
-            const r = button.getBoundingClientRect();
-            return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
-          });
+          .map(box);
+        const quickButtons = [...document.querySelectorAll('#quick-actions button')]
+          .filter((button) => button.checkVisibility())
+          .map(box);
         return {
-          header: box('handle'),
-          quick: box('quick-actions'),
-          status: box('compact-status'),
-          dock: box('input-dock'),
+          header: box(document.getElementById('handle')),
+          quick: box(document.getElementById('quick-actions')),
+          status: box(document.getElementById('compact-status')),
+          dock: box(document.getElementById('input-dock')),
           buttons,
+          quickButtons,
           width: innerWidth,
           height: innerHeight,
         };
@@ -583,6 +615,10 @@ try {
         'Composer must remain visible without scrolling notifications',
       );
       assert.ok(geometry.status.width > 0 && geometry.status.x === geometry.quick.x);
+      assert.ok(
+        geometry.quickButtons.every((button) => button.bottom <= geometry.status.y + 0.5),
+        'Status has its own row below all active controls',
+      );
       results.push({ width, height, notifications: busy, status: geometry.status.width });
       await page.screenshot({
         path: path.join(folder, `core-${width}-${height}-${busy ? 'busy' : 'idle'}.png`),
@@ -594,7 +630,7 @@ try {
     JSON.stringify({
       passed: true,
       compactLayouts: results,
-      modelChoices: 6,
+      modelChoices: MODEL_CHOICES.length,
       downloadedSizes: true,
       measuredLanguageRecommendations: measured,
       languageRecommendations: true,

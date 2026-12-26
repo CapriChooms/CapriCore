@@ -1,6 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { request } from '../http.mjs';
+import { isQwen4Model } from '../config/context-policy.mjs';
 import { localRunnerOptions, residentLanguageMatches } from './runner-policy.mjs';
+import {
+  QWEN4_STARTUP_TIMEOUT_MS,
+  AUTO_GPU_TIMEOUT_MS,
+  DEFAULT_STARTUP_TIMEOUT_MS,
+} from './llama-workers.mjs';
+
+// In automatic mode one cold request may cover both GPU and CPU attempts.
+export function modelLoadBudget(model) {
+  return (
+    (isQwen4Model(model)
+      ? 2 * QWEN4_STARTUP_TIMEOUT_MS
+      : AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS) + 30000
+  );
+}
 
 export const IMPORTED_CHAT_ERROR =
   'The imported model did not reply. Try another GGUF file or a smaller context window.';
@@ -8,6 +23,8 @@ export const IMPORTED_CHAT_ERROR =
 export const modelPreparationErrors = Object.freeze({
   CAPRI_LOCAL_LANGUAGE_MODEL_MISSING:
     'Local model files are missing or incomplete. Open Language model settings and prepare the selected model again.',
+  CAPRI_LOCAL_MODEL_CORRUPT:
+    'Local model files are damaged. Run Capri Setup to repair the selected model, or repair imported weights in the Hugging Face library.',
   CAPRI_LLAMA_GPU_UNAVAILABLE:
     'The selected GPU is unavailable to the local model engine. Refresh Model devices and choose an available device.',
   CAPRI_LLAMA_GPU_LOAD_FAILED:
@@ -16,6 +33,10 @@ export const modelPreparationErrors = Object.freeze({
     'The local model could not start on CPU. Try a smaller model or context.',
   CAPRI_LLAMA_ILLEGAL_INSTRUCTION:
     'The local engine stopped on an illegal CPU instruction. Repair the installation using Capri Setup.',
+  CAPRI_LLAMA_ACCESS_VIOLATION:
+    'The local model engine crashed. Try CPU in Model devices or repair the installation using Capri Setup.',
+  CAPRI_LLAMA_WINDOWS_DLL_MISSING:
+    'A Windows library required by the local model engine is missing. Repair the Microsoft Visual C++ Redistributable (x64) and retry Capri Setup.',
 });
 
 function preparationHttpError(response) {
@@ -81,7 +102,7 @@ const allocation = (resident) =>
  * inference; never replace a resident conversation KV cache or call agent tools.
  */
 export async function ensureLanguageModelReady(
-  { url, model, contextTokens, keepAlive = -1, acceleration, cpuThreads, modelCapabilities },
+  { url, model, contextTokens, keepAlive, acceleration, cpuThreads, modelCapabilities },
   { signal, requestImpl = request } = {},
 ) {
   const endpoint = new URL(url);
@@ -101,7 +122,7 @@ export async function ensureLanguageModelReady(
       };
     const result = await requestImpl(`${url}/api/chat`, {
       method: 'POST',
-      timeout: 180000,
+      timeout: modelLoadBudget(model),
       onHttpError: preparationHttpError,
       signal,
       headers: { 'content-type': 'application/json' },
@@ -112,7 +133,7 @@ export async function ensureLanguageModelReady(
         ...(!modelCapabilities || modelCapabilities.includes('thinking') ? { think: false } : {}),
         truncate: false,
         shift: false,
-        keep_alive: keepAlive,
+        ...(keepAlive !== undefined && { keep_alive: keepAlive }),
         options: {
           num_ctx: contextTokens,
           num_predict: 1,

@@ -1,6 +1,7 @@
 """Bounded JSON-line IPC; microphone samples are never written to a file."""
 import base64
 import json
+import os
 import sys
 import threading
 
@@ -13,6 +14,15 @@ output_lock = threading.Lock()
 def emit(value):
     with output_lock:
         print(json.dumps(value, ensure_ascii=True, separators=(',', ':')), flush=True)
+
+
+def warm_model(queue, request):
+    try:
+        queue.warm()
+    except Exception:
+        emit(dict(type='error', request=request, code='ASR_START_MODEL'))
+    else:
+        emit(dict(type='ack', request=request))
 
 
 def run():
@@ -34,12 +44,19 @@ def run():
         detector = SpeechDetector(config)
         stage = 'ASR_START_MODEL'
         emit(dict(type='startup-stage', code=stage))
-        queue = RecognitionQueue(Recognizer(config), emit)
+        # Keep the detector and session alive when only the full decoder is idle.
+        def load():
+            return Recognizer(config)
+        queue = RecognitionQueue(None if os.getenv('CAPRI_ASR_DEFER_MODEL') == '1' else load(), emit,
+                                 reload_recognizer=load,
+                                 idle_seconds=int(os.getenv('CAPRI_ASR_IDLE_SECONDS', '45'))
+                                 if os.getenv('CAPRI_ASR_UNLOAD_IDLE') == '1' else 0)
     except Exception:
         # Configuration and model exceptions can contain installation paths.
         emit(dict(type='startup-error', code=stage))
         return 1
-    emit(dict(type='ready', protocol=1, language=config['language'], sampleRate=16000, provider='cpu',
+    provider = getattr(getattr(queue, 'recognizer', None), 'provider', 'cpu')
+    emit(dict(type='ready', protocol=1, language=config['language'], sampleRate=16000, provider=provider,
               engine=config['engine'], mode='utterance', draft=False))
     session = None
     session_id = None
@@ -61,8 +78,12 @@ def run():
                 session_id = command['sessionId']
                 if not isinstance(session_id, str) or len(session_id) > 80:
                     raise ValueError('Invalid session')
+                wake_character = command.get('wakeCharacter', 'capri')
+                if wake_character not in ('capri', 'johnny'):
+                    raise ValueError('Invalid wake character')
                 config['trailingSilenceSeconds'] = validate_pause(command.get('trailingSilenceSeconds', config['trailingSilenceSeconds']))
-                session = RecognitionSession(detector.session(config['trailingSilenceSeconds']), session_id, config, queue, emit)
+                session = RecognitionSession(detector.session(config['trailingSilenceSeconds']), session_id,
+                                             dict(config, wakeCharacter=wake_character), queue, emit)
                 session.set_attention(command.get('attention', not config.get('wakeWord', {}).get('enabled', False)))
             elif kind == 'stop':
                 if command.get('sessionId') and command['sessionId'] != session_id:
@@ -76,8 +97,15 @@ def run():
                 if session is None or command.get('sessionId') != session_id:
                     raise ValueError('Inactive capture session')
                 pause = validate_pause(command['trailingSilenceSeconds'])
-                session.configure_pause(detector.session(pause), pause)
+                live = command.get('realtime') is True
+                early = live and command.get('adaptiveEndpoint') is True
+                session.configure_pause(detector.session(pause, early=early), pause, realtime=live,
+                                        decode_pause=detector.live_decode_pause if early else None,
+                                        reset_turn=command.get('resetTurn') is True)
                 config['trailingSilenceSeconds'] = pause
+            elif kind == 'short-endpoint':
+                if session is not None and command.get('sessionId') == session_id:
+                    session.short_endpoint(command.get('utterance'), command.get('revision'))
             elif kind == 'attention':
                 if session is None or command.get('sessionId') != session_id:
                     raise ValueError('Inactive capture session')
@@ -89,6 +117,13 @@ def run():
                 if len(raw) % 4 or len(raw) > 12800:
                     raise ValueError('Invalid PCM packet')
                 session.accept(np.frombuffer(raw, dtype='<f4'), finish=kind == 'finish')
+            elif kind == 'idle-policy':
+                if type(command.get('enabled')) is not bool:
+                    raise ValueError('Invalid idle policy')
+                queue.set_idle_unload(command['enabled'], command.get('idleSeconds', 45))
+            elif kind == 'warm-model':
+                queue.executor.submit(warm_model, queue, request)
+                continue
             elif kind == 'quit':
                 if queue:
                     queue.stop(session)

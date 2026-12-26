@@ -4,18 +4,30 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { SETTINGS_SECTIONS } from '../../apps/desktop/renderer/settings-registry.mjs';
 import { coreGuides } from '../../apps/desktop/renderer/settings-guide-core.mjs';
 import { skillGuides } from '../../apps/desktop/renderer/settings-guide-skills.mjs';
 import { advancedGuides } from '../../apps/desktop/renderer/settings-guide-advanced.mjs';
 import { settingsGuideSteps } from '../../apps/desktop/renderer/settings-guide.mjs';
+import { activeCharacterCopy } from '../../apps/desktop/renderer/settings-copy.mjs';
+import { INTERFACE_LOCALES, interfaceLocale } from '../../apps/desktop/interface-translations.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
 const entries = [coreGuides, skillGuides, advancedGuides].flatMap(Object.entries);
 const guides = new Map(entries);
 const content = Object.fromEntries(guides);
+const displayed = (locale, source, copy = source) =>
+  activeCharacterCopy(source, copy, locale, interfaceLocale(locale).messages, 'Capri');
+for (const { id } of INTERFACE_LOCALES) {
+  const { messages } = interfaceLocale(id);
+  for (const [, english] of coreGuides.resources)
+    for (const text of english) {
+      assert.ok(messages[text]?.trim(), `${id} is missing a resource monitor guide message`);
+      if (id !== 'en') assert.notEqual(messages[text], text, `${id} uses an English guide message`);
+    }
+}
 assert.equal(entries.length, guides.size, 'Each tab has one guide');
 assert.deepEqual([...guides.keys()].sort(), SETTINGS_SECTIONS.map(([id]) => id).sort());
 for (const [id, steps] of guides) {
@@ -134,6 +146,7 @@ try {
     await setLanguage(locale);
     let stepCount = 0;
     for (const [section] of SETTINGS_SECTIONS) {
+      await settings.emulateMedia({ reducedMotion: 'reduce' });
       await open(section, locale === 'en');
       assert.equal(await modal.getAttribute('lang'), locale);
       const steps = settingsGuideSteps(section, content);
@@ -159,14 +172,14 @@ try {
             description: dialog.querySelector('.guide-description').textContent,
             correctTarget: Boolean(
               target &&
-                (target.matches(selector) ||
-                  (target.matches('#desktop-ai-details > summary') &&
-                    target.parentElement.querySelector(selector))),
+              (target.matches(selector) ||
+                (target.matches('#desktop-ai-details > summary') &&
+                  target.parentElement.querySelector(selector))),
             ),
             spotlight: Boolean(
               target &&
-                !frame.hidden &&
-                (catalog[catalogIndex]?.[3]?.spotlight || bounds.bottom < card.top),
+              !frame.hidden &&
+              (catalog[catalogIndex]?.[3]?.spotlight || bounds.bottom < card.top),
             ),
             labelsCovered: labels.every((label) => {
               const rect = label.getBoundingClientRect();
@@ -189,8 +202,12 @@ try {
         results.map(({ catalogIndex }, index) => ({
           index: index + 1,
           catalogIndex,
-          title: steps[catalogIndex][language][0],
-          description: steps[catalogIndex][language][1],
+          title: displayed(locale, steps[catalogIndex][1][0], steps[catalogIndex][language][0]),
+          description: displayed(
+            locale,
+            steps[catalogIndex][1][1],
+            steps[catalogIndex][language][1],
+          ),
           correctTarget: true,
           spotlight: true,
           labelsCovered: true,
@@ -224,7 +241,11 @@ try {
             throw new Error(`${section} step ${index} info did not open`, { cause: error });
           }
           assert.equal(await modal.getAttribute('data-catalog-step'), String(index), section);
-          assert.equal(await title.textContent(), steps[index][language][0], section);
+          assert.equal(
+            await title.textContent(),
+            displayed(locale, steps[index][1][0], steps[index][language][0]),
+            section,
+          );
           await settings.keyboard.press('Escape');
           await modal.waitFor({ state: 'hidden' });
           await settings.waitForTimeout(50);
@@ -238,6 +259,52 @@ try {
     );
   }
   report.checks.push('Every visible settings info button opens its unique guide step');
+
+  await setLanguage('en');
+  await settingsView(app, 'avatar-gallery');
+  const gallery = settings.locator('#avatar-gallery-panel');
+  const categories = gallery.locator('.avatar-gallery-categories');
+  assert.deepEqual(
+    await categories
+      .locator('button')
+      .evaluateAll((buttons) => buttons.map((button) => button.dataset.galleryCategory)),
+    ['animations', 'expressions', 'poses'],
+  );
+  await gallery
+    .locator('.settings-help-row:has(> #avatar-gallery-title) > [data-settings-info]')
+    .waitFor();
+  await gallery.locator('.avatar-gallery-caption [data-settings-info]').waitFor();
+  assert.equal(await categories.locator('[data-settings-info]').count(), 0);
+  assert.equal(
+    await gallery.locator('.avatar-gallery-playback [data-settings-info]:visible').count(),
+    0,
+  );
+  const playbackHelp = gallery.locator('.avatar-gallery-playback [data-settings-info]');
+  await categories.locator('[data-gallery-category="animations"]').click();
+  await playbackHelp.click();
+  await modal.waitFor({ state: 'visible' });
+  await gallery.locator('#avatar-gallery-loop[data-settings-guide-highlight]').waitFor();
+  await settings.keyboard.press('Escape');
+  await modal.waitFor({ state: 'hidden' });
+  await gallery.locator('.avatar-gallery-stage').hover();
+  await settings.screenshot({
+    path: path.join(folder, 'avatar-gallery-help.png'),
+    animations: 'disabled',
+  });
+  await categories.locator('[data-gallery-category="expressions"]').click();
+  await playbackHelp.waitFor({ state: 'hidden' });
+  await settingsView(app, 'resources');
+  for (const memory of ['RAM', 'VRAM']) {
+    const card = settings.locator(`[data-memory="${memory}"]`);
+    await card.locator('.resource-card-heading [data-settings-info]').click();
+    await modal.waitFor({ state: 'visible' });
+    await card.locator('.resource-ring[data-settings-guide-highlight]').waitFor();
+    await settings.keyboard.press('Escape');
+    await modal.waitFor({ state: 'hidden' });
+  }
+  report.checks.push(
+    'Gallery and resource chart help stays associated with its controls and chart',
+  );
 
   for (const [section, selectors] of [
     ['support', ['.support-donation-card', '[aria-labelledby="support-community-title"]']],
@@ -254,6 +321,7 @@ try {
     [
       'developer',
       [
+        '#developer-command-card',
         '#developer-refresh-card',
         '[aria-labelledby="developer-timing-title"]',
         '[aria-labelledby="developer-logs-title"]',
@@ -391,7 +459,7 @@ try {
   await setLanguage('de');
   await open('general');
   assert.equal(await title.getAttribute('lang'), 'en');
-  assert.equal(await title.textContent(), guides.get('general')[0][1][0]);
+  assert.equal(await title.textContent(), displayed('en', guides.get('general')[0][1][0]));
   await settings.keyboard.press('Escape');
   await modal.waitFor({ state: 'hidden' });
   report.checks.push('Missing guide translations fall back to English with the correct language');
@@ -426,6 +494,38 @@ try {
   await settings.keyboard.press('Escape');
   await modal.waitFor({ state: 'hidden' });
   report.checks.push('Arabic guide direction, navigation, English fallback and language switch');
+
+  for (const locale of ['fr', 'ar', 'ja']) {
+    await setLanguage(locale);
+    const { messages } = interfaceLocale(locale);
+    await open('resources');
+    assert.equal(
+      await settings.locator('#resource-monitor-title').textContent(),
+      messages['Resource monitoring'],
+    );
+    for (const [index, [, english]] of coreGuides.resources.entries()) {
+      assert.equal(await title.getAttribute('lang'), locale);
+      assert.equal(await title.textContent(), displayed(locale, english[0], messages[english[0]]));
+      assert.equal(
+        await modal.locator('.guide-description').textContent(),
+        displayed(locale, english[1], messages[english[1]]),
+      );
+      assert.equal(await modal.getAttribute('data-catalog-step'), String(index));
+      await next.evaluate((button) => button.click());
+    }
+    await modal.waitFor({ state: 'hidden' });
+    const step = 1;
+    await settings
+      .locator(`[data-settings-info][data-guide-step="${step}"]:visible`)
+      .evaluate((button) => button.click());
+    await modal.waitFor({ state: 'visible' });
+    assert.equal(await modal.getAttribute('data-catalog-step'), String(step));
+    const source = coreGuides.resources[step][1][0];
+    assert.equal(await title.textContent(), displayed(locale, source, messages[source]));
+    await settings.keyboard.press('Escape');
+    await modal.waitFor({ state: 'hidden' });
+  }
+  report.checks.push('Resource monitor tour and contextual help use the interface language');
 
   await setLanguage('en');
   await settingsView(app, 'appearance');

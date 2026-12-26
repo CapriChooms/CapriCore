@@ -83,12 +83,15 @@ def main(argv=None):
     parser.add_argument('--component', choices=['tts', 'whisper', 'chinese', 'all'], default='all')
     parser.add_argument('--language', choices=['all', *LANGUAGES], default='all',
                         help='Install Chinese-only segmentation when Chinese or all languages are selected.')
+    parser.add_argument('--stock-voice', action='store_true')
     args = parser.parse_args(argv)
     for part in ('tts', 'whisper'):
         if args.component in (part, 'all'):
             provision('tts-pt-br' if part == 'tts' and args.language == 'pt-BR' else part)
     if args.component == 'chinese' or (args.component in ('tts', 'all') and args.language in ('all', 'zh')):
         provision_chinese()
+    if args.stock_voice:
+        provision('tts-stock')
 
 
 if __name__ == '__main__':

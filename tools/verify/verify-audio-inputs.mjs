@@ -5,8 +5,9 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
+import { recognitionModelsInstalled } from '../../apps/desktop/language-models.mjs';
 
 const parent = path.join(root, '.runtime/audio-input-verification');
 mkdirSync(parent, { recursive: true });
@@ -54,6 +55,7 @@ const env = {
   CAPRI_DESKTOP_VERIFICATION_VOICE: '0',
 };
 delete env.ELECTRON_RUN_AS_NODE;
+delete env.CAPRI_DESKTOP_VERIFICATION_MOCK_PACKS;
 const require = createRequire(import.meta.url),
   checks = [],
   errors = [];
@@ -66,10 +68,13 @@ const report = {
   passed: false,
   timestamp: new Date().toISOString(),
   physicalMicrophone: false,
-  realCpuAsr: true,
+  realCpuAsr: false,
   checks,
   folder,
 };
+const missingRecognition = new Error(
+  'The ASR runtime or selected recognition model files are missing from this checkout.',
+);
 async function launch() {
   application = await electron.launch({
     executablePath: require('electron'),
@@ -268,12 +273,16 @@ try {
   await speechSettings.locator('#settings-window-close').click();
   record('Voice input saves the pause slider without opening the microphone');
 
-  assert.equal((await snapshot()).microphone.available, true, 'ASR runtime and model required');
+  const { microphone } = await snapshot();
+  const asrConfig = JSON.parse(readFileSync(path.join(root, 'config/companion-asr.json'), 'utf8'));
+  if (!recognitionModelsInstalled(root, microphone.language, asrConfig)) throw missingRecognition;
+  assert.equal(microphone.available, true, 'Installed ASR must be available to the companion');
   await page.locator('#microphone-toggle').click({ force: true });
   await page.waitForFunction(() => document.body.dataset.microphone === 'listening', null, {
     timeout: 30000,
   });
   const first = (await snapshot()).microphone;
+  assert.equal(first.modelLoaded, true, 'The real ASR worker must be running');
   const captured = await page.evaluate(() => ({
     attempt: window.__inputAttempts.at(-1),
     settings: window.__inputStreams.at(-1).getAudioTracks()[0].getSettings(),
@@ -287,6 +296,7 @@ try {
       inputs.devices[0].deviceLabel,
     ),
   );
+  report.realCpuAsr = true;
   record('capture opens the exact selected input through the real ASR pipeline');
   await page.evaluate(() => window.capri.setSpeechSettings({ trailingSilenceSeconds: 3.2 }));
   assert.equal((await snapshot()).microphone.sessionId, first.sessionId);
@@ -377,18 +387,33 @@ try {
   record('relaunch retains the preference while microphone capture starts off');
   report.passed = true;
 } catch (error) {
-  report.error = error.message;
-  if (page)
-    console.error(
-      await page
-        .evaluate(() => ({
-          microphone: document.body.dataset.microphone,
-          notice: document.querySelector('#notice').textContent,
-          events: window.__inputEvents?.slice(-8),
-        }))
-        .catch(() => ({})),
-    );
-  throw error;
+  if (error === missingRecognition) {
+    report.partial = true;
+    report.blocked = error.message;
+    report.unreached = [
+      'Capture with the selected input and real ASR worker',
+      'Apply a pause change to an active ASR worker',
+      'Switch the input during capture',
+      'Reject invalid input while capture stays active',
+      'Handle an unavailable input without switching devices',
+      'Restart and release capture',
+      'Verify persisted input and pause settings after relaunch',
+    ];
+    process.exitCode = 1;
+  } else {
+    report.error = error.message;
+    if (page)
+      console.error(
+        await page
+          .evaluate(() => ({
+            microphone: document.body.dataset.microphone,
+            notice: document.querySelector('#notice').textContent,
+            events: window.__inputEvents?.slice(-8),
+          }))
+          .catch(() => ({})),
+      );
+    throw error;
+  }
 } finally {
   await application?.close();
   await new Promise((resolve) => server.close(resolve));
@@ -398,4 +423,4 @@ try {
     JSON.stringify(report, null, 2),
   );
 }
-console.log(JSON.stringify({ passed: report.passed, checks }));
+console.log(JSON.stringify(report));

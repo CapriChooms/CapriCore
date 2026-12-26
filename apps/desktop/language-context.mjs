@@ -12,9 +12,9 @@ const delivery = {
   'pt-BR': 'Responda em português do Brasil, com vocabulário e expressões naturais do Brasil.',
   it: 'Rispondi soltanto in italiano.',
   ko: '반드시 한국어로만 대답하세요.',
-  ar: 'أجب باللغة العربية فقط.',
+  ar: 'الإجابة باللغة العربية فقط.',
   hi: 'केवल हिन्दी में उत्तर दें।',
-  he: 'עני רק בעברית.',
+  he: 'יש להשיב בעברית בלבד.',
 };
 
 export function conversationInstruction(
@@ -25,7 +25,7 @@ export function conversationInstruction(
   const native = LANGUAGE_PACKS.find((p) => p.id === conversation)?.label ?? name;
   if (compact)
     return `CURRENT CONVERSATION LANGUAGE: ${JSON.stringify(name)}. ${delivery[conversation] ?? `Reply only in ${name}.`} Use plain text and punctuation. Keep proper names and requested quotations in their original language.`;
-  return `CURRENT CONVERSATION LANGUAGE: ${JSON.stringify(name)} (${native}, ${conversation}). Write your user-facing reply in this language, even when the input, older conversation, screen text or tool data uses another language. Any microphone language describes input transcription only. Keep Capri's personality, shared memories, warmth and wit; adapt slang naturally. A tool's confirmation is factual data: translate it into this language in one short sentence without adding claims. Proper names, song titles, file paths, code and text explicitly requested in another language may keep their original spelling. Use plain text and punctuation only, with no emoji, asterisks or Markdown. This conversation preference overrides older language instructions. ${delivery[conversation] ?? `Respond only in ${name}.`}`;
+  return `CURRENT CONVERSATION LANGUAGE: ${JSON.stringify(name)} (${native}, ${conversation}). Write your user-facing reply in this language, even when the input, older conversation, screen text or tool data uses another language. Any microphone language describes input transcription only. Keep the active character's personality and shared memories. Use first-person grammar and slang that fit the character in this language. A tool's confirmation is factual data: translate it into this language in one short sentence without adding claims. Proper names, song titles, file paths, code and text explicitly requested in another language may keep their original spelling. Use plain text and punctuation only, with no emoji, asterisks or Markdown. This conversation preference overrides older language instructions. ${delivery[conversation] ?? `Respond only in ${name}.`}`;
 }
 
 export const VOICE_PREVIEWS = Object.freeze({

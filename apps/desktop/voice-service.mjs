@@ -10,6 +10,7 @@ import {
   speechLanguageMismatch,
 } from './renderer/speech-text.mjs';
 import { LANGUAGE_PACKS } from './renderer/language-settings.mjs';
+import { DEFAULT_REPLY_CACHE_SIZE, VoiceReplyCache } from './voice-reply-cache.mjs';
 export { SentenceBuffer, spokenText, MAX_SPEECH_SENTENCE } from './renderer/speech-text.mjs';
 
 const VOICE_LANGUAGE_MISMATCH = 'CAPRI_VOICE_LANGUAGE_MISMATCH';
@@ -17,10 +18,14 @@ const VOICE_SPEECH_LIMIT = 'CAPRI_VOICE_SPEECH_LIMIT';
 const VOICE_LANGUAGE_WARNING =
   'The English voice cannot read this response language. Text replies remain available.';
 const VOICE_START_WARNING = 'Capri’s voice could not start. Text replies are still available.';
+const VOICE_START_WAIT_MS = 30000;
 const MAX_VOICE_SEGMENTS = 100;
 const MAX_SPLIT_SPEECH_LENGTH = 480;
 const MIN_SPEECH_RETRY_LENGTH = 160;
 const maxPcmBytes = 24000 * 4 * 45;
+const MAX_BUFFERED_TEXT = 65536;
+const MAX_BUFFERED_PCM_BYTES = 16 * 1024 ** 2;
+const BUFFERED_SYNTHESIS_TIMEOUT_MS = 180000;
 const voiceFailureCodes = new Set([
   VOICE_LANGUAGE_MISMATCH,
   VOICE_SPEECH_LIMIT,
@@ -28,6 +33,22 @@ const voiceFailureCodes = new Set([
   'CAPRI_VOICE_MODEL_MISSING',
   'CAPRI_VOICE_INFERENCE_FAILED',
 ]);
+
+function localVoiceMetrics(headers) {
+  const voiceDevice = headers.get('x-voice-device');
+  if (!voiceDevice || !/^(?:cpu|cuda:\d{1,2})$/u.test(voiceDevice)) return {};
+  const metrics = { voiceDevice };
+  if (voiceDevice === 'cpu') return metrics;
+  for (const [field, header] of [
+    ['voiceGpuAllocatedMiB', 'x-voice-gpu-allocated-mib'],
+    ['voiceGpuReservedMiB', 'x-voice-gpu-reserved-mib'],
+    ['voiceGpuPeakReservedMiB', 'x-voice-gpu-peak-reserved-mib'],
+  ]) {
+    const raw = headers.get(header);
+    if (raw && /^\d{1,7}(?:\.\d)?$/u.test(raw)) metrics[field] = Number(raw);
+  }
+  return metrics;
+}
 
 function splitSpeech(text, limit, capacity) {
   const parts = [];
@@ -46,6 +67,33 @@ function splitSpeech(text, limit, capacity) {
   if (parts.length >= capacity) return null;
   parts.push(text);
   return parts;
+}
+
+function bufferedSpeech(text, language) {
+  // Keep each utterance within the native engine's generation budget. A
+  // short reply normally fits in one call, which also saves a model reload.
+  const limit = language === 'zh' ? 100 : 400;
+  const groups = [];
+  let pending = '';
+  for (const sentence of new SentenceBuffer().push(text, true)) {
+    const parts = splitSpeech(sentence, limit, MAX_VOICE_SEGMENTS);
+    if (!parts) return null;
+    for (const part of parts) {
+      if (!pending) pending = part;
+      else if (
+        pending.length + part.length + 1 <= limit &&
+        speechLanguageMismatch(pending, language) === speechLanguageMismatch(part, language)
+      )
+        pending += ' ' + part;
+      else {
+        groups.push(pending);
+        if (groups.length >= MAX_VOICE_SEGMENTS) return null;
+        pending = part;
+      }
+    }
+  }
+  if (pending) groups.push(pending);
+  return groups;
 }
 
 async function voiceHttpFailure(response) {
@@ -72,7 +120,7 @@ async function voiceHttpFailure(response) {
   return error;
 }
 
-async function readVoicePcm(response) {
+export async function readVoicePcm(response) {
   const encoding = response.headers.get('content-encoding');
   const declared =
     encoding && encoding.toLowerCase() !== 'identity'
@@ -104,7 +152,44 @@ async function readVoicePcm(response) {
   return unpacked;
 }
 
-/** Turn-scoped sentence queue. Text replies never wait for synthesis. */
+// Incrementally decode bounded little-endian frames. Each byte is copied once,
+// including when a transport fragments the four-byte header across reads.
+async function readFramedVoicePcm(response, onChunk) {
+  const header = new Uint8Array(4);
+  let frame = header,
+    offset = 0,
+    total = 0,
+    count = 0,
+    eof = false;
+  for await (const chunk of response.body) {
+    for (let pos = 0; pos < chunk.length;) {
+      if (eof) throw new Error('Invalid PCM audio');
+      const size = Math.min(chunk.length - pos, frame.length - offset);
+      frame.set(chunk.subarray(pos, pos + size), offset);
+      offset += size;
+      pos += size;
+      if (offset < frame.length) continue;
+      offset = 0;
+      if (frame === header) {
+        const length = new DataView(header.buffer).getUint32(0, true);
+        if (!length) {
+          eof = true;
+          continue;
+        }
+        total += length;
+        if (length % 4 || total > maxPcmBytes || ++count > 512)
+          throw new Error('Voice audio exceeds limit');
+        frame = new Uint8Array(length);
+      } else {
+        if (onChunk(frame) === false) return;
+        frame = header;
+      }
+    }
+  }
+  if (!eof || !total) throw new Error('Invalid PCM audio');
+}
+
+/** Turn-scoped speech generation and delivery. */
 export class VoiceService {
   constructor({
     url,
@@ -116,24 +201,45 @@ export class VoiceService {
     external,
     native,
     ensureReady,
+    deliveryMode = () => 'stream',
+    replyCacheSize = DEFAULT_REPLY_CACHE_SIZE,
+    recentReplyIds,
+    tokenStreaming = false,
   }) {
     const endpoint = new URL(url);
     if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1')
       throw new Error('Voice service must use loopback');
-    Object.assign(this, { url, headers, emit, fetchImpl, enabled, external, native, ensureReady });
+    Object.assign(this, {
+      url,
+      headers,
+      emit,
+      fetchImpl,
+      enabled,
+      external,
+      native,
+      ensureReady,
+      deliveryMode,
+    });
     this.turn = null;
     this.ready = false;
+    this.idle = false;
     this.running = false;
     this.language = language;
     this.error = null;
+    this.replyCache = new VoiceReplyCache(replyCacheSize);
+    this.recentReplyIds = recentReplyIds;
+    this.tokenStreaming = Boolean(tokenStreaming);
   }
   snapshot() {
     return {
       enabled: this.enabled,
       ready: this.ready && this.language !== 'off',
+      ...(this.ready && this.computeDevice && { computeDevice: this.computeDevice }),
+      ...(this.idle && { idle: true }),
       language: this.language,
       error: this.error,
       source: this.external?.config.enabled ? 'api' : 'local',
+      replyCacheSize: this.replyCache.limit,
     };
   }
   diagnostics() {
@@ -165,7 +271,9 @@ export class VoiceService {
       throw new Error('Unsupported voice language');
     if (language !== this.language) {
       this.cancel();
+      this.replyCache.clear();
       this.prepareController?.abort();
+      this.computeDevice = null;
     }
     this.language = language;
     this.emit({ type: 'voice.settings', ...this.snapshot() });
@@ -178,10 +286,11 @@ export class VoiceService {
     const requestId = `prepare:${language}:${Date.now()}`;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]);
     this.setReady(false);
+    let adapter;
     try {
-      const adapter = this.external?.config.enabled ? this.external : this.native?.(language);
+      adapter = this.external?.config.enabled ? this.external : this.native?.(language);
       if (adapter) {
-        await adapter.prepare();
+        await adapter.prepare({ signal });
         if (this.prepareController === controller && this.language === language && !signal.aborted)
           this.setReady(true);
         return;
@@ -207,8 +316,14 @@ export class VoiceService {
             : `Could not prepare the selected voice model: HTTP ${response.status}`,
         );
       }
-      await response.body?.cancel();
-      if (this.prepareController === controller && this.language === language) this.setReady(true);
+      const prepared = await response.json?.().catch(() => null);
+      if (this.prepareController === controller && this.language === language) {
+        const computeDevice = /^(?:cpu|cuda:\d{1,2})$/.test(prepared?.computeDevice)
+          ? prepared.computeDevice
+          : null;
+        this.tokenStreaming = prepared?.tokenStreaming === true;
+        this.setReady(true, { computeDevice });
+      }
     } catch (error) {
       if (this.prepareController === controller && !controller.signal.aborted) {
         this.recordFailure(error, 'prepare');
@@ -217,26 +332,33 @@ export class VoiceService {
         this.emit({ type: 'voice.settings', ...this.snapshot() });
         this.emit({
           type: 'voice.error',
-          message: this.external?.config.enabled
-            ? error.message
-            : error.message.includes('Multilingual voice')
+          message:
+            this.external?.config.enabled || adapter?.backend === 'espeak-ng'
               ? error.message
-              : 'The selected voice could not start. Text replies remain available. Check setup-multilingual.cmd.',
+              : error.message.includes('Multilingual voice')
+                ? error.message
+                : 'The selected voice could not start. Text replies remain available. Check setup-multilingual.cmd.',
         });
       }
     } finally {
       if (this.prepareController === controller) this.prepareController = null;
     }
   }
-  setReady(value) {
+  setReady(value, { idle = false, computeDevice = null } = {}) {
     this.ready = value;
+    this.computeDevice = value ? computeDevice : null;
+    this.idle = !value && idle;
     if (value) this.lastFailure = null;
     this.error = null;
     this.emit({ type: 'voice.settings', ...this.snapshot() });
-    if (value) this.pump().catch(() => {});
+    if (value) {
+      clearTimeout(this.turn?.startupTimer);
+      this.pump().catch(() => {});
+    }
   }
   fail(message) {
     this.ready = false;
+    this.idle = false;
     this.error = message;
     this.cancel();
     this.emit({ type: 'voice.settings', ...this.snapshot() });
@@ -245,7 +367,10 @@ export class VoiceService {
   setEnabled(value) {
     if (typeof value !== 'boolean') throw new Error('Invalid voice setting');
     this.enabled = value;
-    if (!value) this.cancel();
+    if (!value) {
+      this.idle = false;
+      this.cancel();
+    }
     this.emit({ type: 'voice.settings', ...this.snapshot() });
     return this.snapshot();
   }
@@ -253,33 +378,57 @@ export class VoiceService {
     this.prepareController?.abort();
     this.cancel();
   }
+  cancelRequest(turn) {
+    const requestId = turn.requestId;
+    turn.requestId = null;
+    if (requestId && !turn.external && !turn.native)
+      return this.fetchImpl(`${this.url}/cancel`, {
+        method: 'POST',
+        headers: { ...this.headers(), 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+      })
+        .then((response) => response.body?.cancel())
+        .catch(() => {});
+  }
   cancel() {
     const turn = this.turn;
     if (turn) {
+      clearTimeout(turn.startupTimer);
       turn.controller.abort();
       this.turn = null;
-      if (turn.requestId && !turn.external && !turn.native)
-        this.fetchImpl(`${this.url}/cancel`, {
-          method: 'POST',
-          headers: { ...this.headers(), 'content-type': 'application/json' },
-          body: JSON.stringify({ requestId: turn.requestId }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(2000),
-        })
-          .then((response) => response.body?.cancel())
-          .catch(() => {});
+      void this.cancelRequest(turn);
       this.emit({ type: 'voice.cancelled', turnId: turn.id });
     }
+  }
+  pruneReplyCache() {
+    this.replyCache.prune(this.recentReplyIds?.(this.replyCache.limit));
+  }
+  clearReplyCache() {
+    this.replyCache.clear();
+    if (this.turn) this.turn.cache = null;
+  }
+  setReplyCacheSize(count) {
+    this.replyCache.setLimit(count);
+    if (!count && this.turn) this.turn.cache = null;
+    this.pruneReplyCache();
   }
   beginTurn(turnId, preview = false) {
     this.cancel();
     if (this.error && !this.ready) return;
     if ((this.enabled || preview) && this.language !== 'off') {
+      const external = this.external?.config.enabled === true;
+      const native = external ? null : this.native?.(this.language);
+      const mode = !preview && native ? this.deliveryMode(native) : 'stream';
+      const batch = mode === 'buffered' || mode === 'synchronized';
       const turn = (this.turn = {
         id: turnId,
         language: this.language,
-        external: this.external?.config.enabled === true,
-        native: this.external?.config.enabled ? null : this.native?.(this.language),
+        external,
+        native,
+        deliveryMode: batch ? mode : 'stream',
+        ...(batch && { batch: { text: '', bytes: 0, packets: [], deadline: null } }),
         controller: new AbortController(),
         buffer: new SentenceBuffer(),
         queue: [],
@@ -289,6 +438,7 @@ export class VoiceService {
         segments: 0,
         started: performance.now(),
         timing: currentResponseTiming(),
+        cache: !preview && this.replyCache.limit ? { bytes: 0, packets: [] } : null,
       });
       if (!this.ready && this.ensureReady) {
         // Start beside text generation and give the renderer the turn before a
@@ -311,12 +461,42 @@ export class VoiceService {
       }
     }
   }
-  preview(turnId, text) {
+  preview(turnId, text, replyId) {
     if (!this.ready || this.language === 'off')
       throw new Error('No spoken voice is selected for this language.');
     this.beginTurn(turnId, true);
+    if (replyId && this.turn) {
+      this.turn.replay = true;
+      if (this.replyCache.limit) this.turn.cache = { bytes: 0, packets: [] };
+    }
     this.onChat({ type: 'turn.delta', turnId, text });
-    this.onChat({ type: 'turn.completed', turnId });
+    this.onChat({
+      type: 'turn.completed',
+      turnId,
+      ...(replyId && { replyId }),
+    });
+  }
+  hasCachedReply(id) {
+    this.pruneReplyCache();
+    return Boolean(this.replyCache.get(id));
+  }
+  replayCachedReply(turnId, id) {
+    this.pruneReplyCache();
+    const packets = this.replyCache.get(id);
+    if (!packets) return false;
+    this.cancel();
+    this.turn = {
+      id: turnId,
+      replyId: id,
+      controller: new AbortController(),
+      queue: [],
+      final: true,
+      generated: true,
+    };
+    for (const [sequence, packet] of packets.entries())
+      this.emit({ type: 'voice.audio', turnId, sequence, ...packet });
+    this.emit({ type: 'voice.generated', turnId, replay: true });
+    return true;
   }
   onChat(event) {
     if (event.type === 'turn.started') {
@@ -330,6 +510,7 @@ export class VoiceService {
     }
     if (event.type === 'turn.preface') {
       if (
+        turn.deliveryMode !== 'stream' ||
         turn.preface ||
         turn.segments >= MAX_VOICE_SEGMENTS ||
         typeof event.text !== 'string' ||
@@ -338,17 +519,41 @@ export class VoiceService {
       )
         return;
       turn.preface = true;
-      turn.queue.push({ text: event.text, canSplit: true });
+      turn.queue.push({ text: event.text, canSplit: true, preface: true });
       turn.segments++;
       this.pump().catch(() => {});
       return;
     }
     if (event.type === 'turn.delta' || event.type === 'turn.completed') {
+      if (turn.final && turn.deliveryMode !== 'stream') return;
       if (event.text && !turn.textReceived) {
         turn.textReceived = true;
         if (turn.timing) markResponseTiming('voice_text', {}, { turn: turn.timing });
       }
       turn.final = event.type === 'turn.completed';
+      if (turn.final) turn.replyId = event.replyId;
+      if (turn.batch) {
+        const text = event.text || '';
+        if (turn.batch.text.length + text.length <= MAX_BUFFERED_TEXT) {
+          turn.batch.text += text;
+          if (!turn.final) return;
+          const parts = bufferedSpeech(turn.batch.text, turn.language);
+          if (parts) {
+            turn.batch.text = '';
+            turn.segments = parts.length;
+            turn.queue.push(...parts.map((part) => ({ text: part, canSplit: true })));
+            this.pump().catch(() => {});
+            return;
+          }
+        }
+        this.cancel();
+        this.emit({
+          type: 'voice.warning',
+          turnId: turn.id,
+          message: 'This reply is too long to read aloud.',
+        });
+        return;
+      }
       const parts = turn.buffer.push(event.text || '', turn.final);
       if (turn.external && parts.some((text) => text.length > MAX_SPEECH_SENTENCE)) {
         this.cancel();
@@ -380,6 +585,20 @@ export class VoiceService {
       queued.queued = true;
       if (queued.timing)
         markResponseTiming('voice_queued', { cold: this.ready ? 0 : 1 }, { turn: queued.timing });
+      if (!this.ready) {
+        queued.startupTimer = setTimeout(() => {
+          if (this.turn !== queued || this.ready) return;
+          if (queued.timing) markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
+          // Keep warming the shared service, but never play an expired reply later.
+          this.cancel();
+          this.emit({
+            type: 'voice.warning',
+            turnId: queued.id,
+            message: 'Capri’s voice is loading…',
+          });
+        }, VOICE_START_WAIT_MS);
+        queued.startupTimer.unref();
+      }
     }
     if (this.running || !this.ready) return;
     this.running = true;
@@ -388,10 +607,31 @@ export class VoiceService {
         const turn = this.turn;
         const segment = turn.queue.shift();
         if (!segment) {
-          if (turn.final) this.emit({ type: 'voice.generated', turnId: turn.id });
+          if (turn.final && !turn.generated) {
+            turn.generated = true;
+            const batch = turn.batch;
+            turn.batch = null;
+            for (const packet of batch?.packets ?? []) {
+              if (this.turn !== turn) break;
+              this.emit(packet);
+            }
+            if (this.turn !== turn) continue;
+            if (turn.replyId && turn.cache && !turn.languageWarning && !turn.skippedSentence)
+              this.replyCache.remember(
+                turn.replyId,
+                turn.cache,
+                this.recentReplyIds?.(this.replyCache.limit),
+              );
+            turn.cache = null;
+            this.emit({
+              type: 'voice.generated',
+              turnId: turn.id,
+              ...(turn.replay && { replay: true }),
+            });
+          }
           break;
         }
-        const { text, canSplit } = segment;
+        const { text, canSplit, preface } = segment;
         if (!turn.external && speechLanguageMismatch(text, turn.language)) {
           if (!turn.languageWarning) {
             turn.languageWarning = true;
@@ -416,23 +656,36 @@ export class VoiceService {
           if (turn.external) {
             response = await this.external.synthesize({ text, signal: turn.controller.signal });
           } else if (turn.native) {
-            response = await turn.native.synthesize({ text, signal: turn.controller.signal });
+            const signal = turn.batch
+              ? AbortSignal.any([
+                  turn.controller.signal,
+                  (turn.batch.deadline ??= AbortSignal.timeout(BUFFERED_SYNTHESIS_TIMEOUT_MS)),
+                ])
+              : turn.controller.signal;
+            response = await turn.native.synthesize({ text, signal });
           } else {
             const signal = AbortSignal.any([turn.controller.signal, AbortSignal.timeout(90000)]);
+            let endpointPath = this.tokenStreaming ? '/synthesize-stream' : '/synthesize';
             do {
-              response = await this.fetchImpl(`${this.url}/synthesize`, {
+              response = await this.fetchImpl(`${this.url}${endpointPath}`, {
                 method: 'POST',
                 headers: { ...this.headers(), 'content-type': 'application/json' },
                 body: JSON.stringify({ text, language: turn.language, requestId: turn.requestId }),
                 redirect: 'error',
                 signal,
               });
+              if (response.status === 404 && endpointPath === '/synthesize-stream') {
+                await response.body?.cancel();
+                this.tokenStreaming = false;
+                endpointPath = '/synthesize';
+                continue;
+              }
               if (response.status !== 409) break;
               await response.body?.cancel();
               // Use one deadline for the sentence, including time spent waiting for the worker.
               await delay(50, undefined, { signal });
               signal.throwIfAborted();
-            } while (response.status === 409);
+            } while (true);
           }
           if (!response.ok) throw await voiceHttpFailure(response);
           if (
@@ -440,36 +693,74 @@ export class VoiceService {
             response.headers.get('x-sample-rate') !== '24000'
           )
             throw new Error('Unexpected voice audio format');
-          const pcm = await readVoicePcm(response);
-          if (this.turn !== turn || turn.controller.signal.aborted) continue;
-          turn.requestId = null;
-          if (turn.sequence === 0 && turn.timing)
-            markResponseTiming(
-              'voice_audio',
-              {
+          const framing = response.headers.get('x-stream-framing');
+          if (
+            framing &&
+            (framing !== 'length-prefixed-f32le' || turn.external || turn.native || turn.batch)
+          )
+            throw new Error('Unexpected voice audio format');
+          const streamGroup = framing ? turn.requestId : null;
+          let chunkIndex = 0;
+          const deliver = (pcm) => {
+            if (this.turn !== turn || turn.controller.signal.aborted) return false;
+            const index = chunkIndex++;
+            if (!index) {
+              if (turn.sequence === 0 && turn.timing)
+                markResponseTiming(
+                  'voice_audio',
+                  {
+                    requestMs: Date.now() - started,
+                    tokenMs: Number(response.headers.get('x-t3-ms')),
+                    decoderMs: Number(response.headers.get('x-decoder-ms')),
+                    ...(!turn.external && !turn.native && localVoiceMetrics(response.headers)),
+                  },
+                  { turn: turn.timing },
+                );
+              this.emit({
+                type: 'voice.timing',
+                turnId: turn.id,
+                sequence: turn.sequence,
+                elapsedMs: performance.now() - turn.started,
                 requestMs: Date.now() - started,
                 tokenMs: Number(response.headers.get('x-t3-ms')),
                 decoderMs: Number(response.headers.get('x-decoder-ms')),
-              },
-              { turn: turn.timing },
-            );
-          this.emit({
-            type: 'voice.timing',
-            turnId: turn.id,
-            sequence: turn.sequence,
-            elapsedMs: performance.now() - turn.started,
-            requestMs: Date.now() - started,
-            tokenMs: Number(response.headers.get('x-t3-ms')),
-            decoderMs: Number(response.headers.get('x-decoder-ms')),
-          });
-          this.emit({
-            type: 'voice.audio',
-            turnId: turn.id,
-            sequence: turn.sequence++,
-            text,
-            sampleRate: 24000,
-            pcm,
-          });
+              });
+            }
+            const packet = {
+              text,
+              sampleRate: 24000,
+              pcm,
+              ...(streamGroup && {
+                streamGroup,
+                streamIndex: index,
+                ...(index && { streamContinuation: true }),
+              }),
+            };
+            if (!preface) this.replyCache.collect(turn, packet);
+            const event = {
+              type: 'voice.audio',
+              turnId: turn.id,
+              sequence: turn.sequence++,
+              ...packet,
+            };
+            if (turn.batch) {
+              turn.batch.bytes += pcm.byteLength;
+              if (turn.batch.bytes > MAX_BUFFERED_PCM_BYTES) {
+                this.cancel();
+                this.emit({
+                  type: 'voice.warning',
+                  turnId: turn.id,
+                  message: 'This reply is too long to read aloud.',
+                });
+                return false;
+              }
+              turn.batch.packets.push(event);
+            } else this.emit(event);
+            return true;
+          };
+          if (framing) await readFramedVoicePcm(response, deliver);
+          else deliver(await readVoicePcm(response));
+          turn.requestId = null;
         } catch (error) {
           if (this.turn === turn && !turn.controller.signal.aborted) {
             if (
@@ -487,21 +778,43 @@ export class VoiceService {
               if (chunks) {
                 turn.requestId = null;
                 turn.segments += chunks.length - 1;
-                turn.queue.unshift(...chunks.map((chunk) => ({ text: chunk, canSplit: false })));
+                turn.queue.unshift(
+                  ...chunks.map((chunk) => ({ text: chunk, canSplit: false, preface })),
+                );
                 continue;
               }
             }
             const failure =
               !turn.external && error.cause?.name === 'TimeoutError' ? error.cause : error;
             this.recordFailure(failure, 'synthesize');
+            if (
+              !turn.batch &&
+              !turn.external &&
+              (failure.name === 'TimeoutError' || error.code === VOICE_SPEECH_LIMIT)
+            ) {
+              // A bad sentence must not discard audio the player has already accepted.
+              if (failure.name === 'TimeoutError') await this.cancelRequest(turn);
+              else turn.requestId = null;
+              if (this.turn !== turn) continue;
+              if (turn.skippedSentence) {
+                this.turn = null;
+                this.emit({ type: 'voice.generated', turnId: turn.id });
+              } else {
+                turn.skippedSentence = true;
+                this.emit({
+                  type: 'voice.warning',
+                  turnId: turn.id,
+                  message: 'This sentence could not be spoken. Voice is still ready.',
+                });
+              }
+              continue;
+            }
             this.cancel();
             this.emit({
               type: 'voice.error',
               message: turn.external
                 ? error.message
-                : failure.name === 'TimeoutError' || error.code === VOICE_SPEECH_LIMIT
-                  ? 'This sentence could not be spoken. Voice is still ready.'
-                  : 'Capri’s voice is unavailable. Text replies are still available.',
+                : 'Capri’s voice is unavailable. Text replies are still available.',
             });
             console.error('Voice request failed:', error.message);
           }

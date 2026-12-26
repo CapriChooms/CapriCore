@@ -15,12 +15,21 @@ import {
   chatGPTCompletion,
   chatGPTResponsesRequest,
 } from '../apps/desktop/chatgpt-plan-completions.mjs';
-import { InferenceApi, apiSettings } from '../apps/desktop/inference-api.mjs';
+import {
+  InferenceApi,
+  apiSettings,
+  scopedDialogueProvider,
+  scopedProviderDenial,
+} from '../apps/desktop/inference-api.mjs';
 import { chatGPTModelCapabilities } from '../apps/desktop/chatgpt-plan-models.mjs';
-import { computerIntentClassifier } from '../apps/desktop/computer-planner.mjs';
+import { computerIntentClassifier, computerPlanner } from '../apps/desktop/computer-planner.mjs';
+import { desktopInterpreter } from '../apps/desktop/realtime/intent.mjs';
+import { realtimeAdvisor } from '../apps/desktop/realtime/advisor.mjs';
+import { formMatcher } from '../apps/desktop/realtime/forms.mjs';
 import { ChatService, sseData } from '../apps/desktop/chat-service.mjs';
 import { TranscriptStore } from '../apps/desktop/storage.mjs';
 import { spotifyPlanner } from '../apps/desktop/spotify-planner.mjs';
+import { TelegramService, createDialogueQueue } from '../apps/desktop/telegram-service.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = {
@@ -596,6 +605,84 @@ test('Terra normal turns and small classifiers disable reasoning while the owner
   );
 });
 
+test('live desktop speech reaches the selected ChatGPT plan through the authenticated proxy', async (t) => {
+  const { root } = fixture(t);
+  const requests = [];
+  const auth = {
+    controllers: new Map(),
+    accessToken: async () => accessToken,
+    fetchImpl: async (_url, options) => {
+      requests.push(JSON.parse(options.body));
+      const text = [
+        '{"intent":"answer","reply":"Семь."}',
+        '{"intent":"task","reply":""}',
+        '{"answer":"23","source":1}',
+        '{"город":"City","проект":"Project"}',
+      ][requests.length - 1];
+      return sse([{ type: 'response.output_text.delta', delta: text }, terminal(text)]);
+    },
+  };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: '11111111-1111-4111-8111-111111111111',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-6-luna',
+      vision: true,
+    }),
+  });
+  t.after(() => api.close());
+  await api.start(0);
+  const interpret = desktopInterpreter({ url: api.url, fetchImpl: api.localFetch });
+  const options = { model: { name: api.config.model }, signal: t.signal, language: 'en' };
+  assert.deepEqual(await interpret({ ...options, goal: 'Сколько дней в неделе?' }), {
+    intent: 'answer',
+    reply: 'Семь.',
+  });
+  assert.equal(
+    (await interpret({ ...options, goal: 'Could you look up my train in the browser?' })).intent,
+    'task',
+  );
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.model, 'gpt-6-luna');
+    assert.ok(request.text.format.schema.properties.intent.enum.includes('screen'));
+    assert.doesNotMatch(JSON.stringify(request.input), /input_image/);
+  }
+  const boundary = { url: api.url, fetchImpl: api.localFetch };
+  const advise = realtimeAdvisor(boundary);
+  const view = {
+    executable: 'chrome.exe',
+    controls: [
+      { role: 'TabItem', label: 'unrelated tab', browserTab: true, actions: ['select'] },
+      { role: 'Text', label: 'Total 23', webContent: true, actions: [] },
+    ],
+  };
+  assert.deepEqual(
+    await advise({ view, selected: api.config.model, signal: t.signal, goal: 'Сколько всего?' }),
+    { text: '23', evidence: 'Total 23' },
+  );
+  assert.deepEqual(
+    await formMatcher(boundary)({
+      ...options,
+      labels: ['город', 'проект'],
+      choices: ['Project', 'City'],
+    }),
+    [1, 0],
+  );
+  assert.equal(requests.length, 4);
+  for (const request of requests.slice(2)) {
+    assert.equal(request.model, 'gpt-6-luna');
+    assert.equal(request.text.format.type, 'json_schema');
+    assert.doesNotMatch(JSON.stringify(request.input), /unrelated tab|input_image/);
+  }
+  assert.equal(auth.controllers.size, 0);
+});
+
 test('real intent classifier and image chat traverse the ChatGPT proxy with correct reasoning and modalities', async (t) => {
   const { root } = fixture(t);
   const requests = [];
@@ -788,7 +875,9 @@ test('Spotify commands traverse the real chat, JSON planner and ChatGPT Response
       { action: 'volume', delta: -10 },
       { action: 'pause' },
     ]);
-    assert.equal(requests.length, 7);
+    // An explicit pause uses the local playback path without a planner request.
+    assert.equal(requests.length, 6);
+    assert(!requests.some((request) => request.input.at(-1).content === 'Pause Spotify'));
     assert.ok(requests.every((request) => request.input.length === 2 && !request.tools));
     assert(!JSON.stringify(requests).includes('PRIVATE-PERSONALITY-CANARY'));
     assert.equal(auth.controllers.size, 0);
@@ -1135,3 +1224,502 @@ test(
     assert.equal(auth.controllers.size, 0);
   },
 );
+
+test('F3 selected ChatGPT OAuth profile completes bounded text through the existing Responses adapter without API fallback', async (t) => {
+  const { auth, root, requests, transport } = fixture(t);
+  const account = await auth.signIn();
+  const messages = [
+    { role: 'system', content: 'Synthetic text-only persona' },
+    { role: 'user', content: 'My marker is F3_SYNTHETIC' },
+    { role: 'assistant', content: 'ACK' },
+    { role: 'user', content: 'Return my marker' },
+  ];
+  auth.fetchImpl = async (url, init) => {
+    if (!url.endsWith('/responses')) return transport(url, init);
+    requests.push({ url, ...init });
+    const text = 'F3_SYNTHETIC ' + accessToken;
+    return sse([{ type: 'response.output_text.delta', delta: text }, terminal(text)]);
+  };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('Never fall back to a billed API endpoint'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+      tools: true,
+      vision: true,
+    }),
+  });
+  t.after(() => api.close());
+  assert.equal(await api.completeScopedText(messages), 'F3_SYNTHETIC [REDACTED]');
+  const responses = requests.filter((request) => request.url.endsWith('/responses'));
+  assert.equal(responses.length, 1);
+  assert.equal(responses[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(responses[0].headers.authorization, 'Bearer ' + accessToken);
+  const body = JSON.parse(responses[0].body);
+  assert.equal(body.model, 'fixture-model');
+  assert.deepEqual(body.input, messages);
+  assert.equal(body.store, false);
+  assert.equal(body.stream, true);
+  assert.equal(body.max_output_tokens, 2048);
+  for (const field of ['tools', 'tool_choice', 'previous_response_id', 'conversation'])
+    assert(!Object.hasOwn(body, field));
+  assert.equal(api.controllers.size, 0);
+  assert.equal(auth.controllers.size, 0);
+  await auth.signOut(account.selectedId);
+  await assert.rejects(api.completeScopedText(messages));
+  assert.equal(requests.filter((request) => request.url.endsWith('/responses')).length, 1);
+});
+
+test('F3 scoped provider accepts the selected ChatGPT account and rejects profile change, revoked consent and cancellation without replay', async (t) => {
+  const { auth, root, requests } = fixture(t);
+  const account = await auth.signIn();
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('No paid API fallback'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+    }),
+  });
+  t.after(() => api.close());
+  const messages = [
+    { role: 'system', content: 'Synthetic persona' },
+    { role: 'user', content: 'Hello' },
+  ];
+  let allowed = true;
+  const complete = scopedDialogueProvider({
+    api,
+    allowed: () => allowed,
+    prepareLocal: () => assert.fail('ChatGPT profile must not start a local model'),
+  });
+  assert.equal(await complete(messages), 'Ready.');
+  const responseCount = () =>
+    requests.filter((request) => request.url.endsWith('/responses')).length;
+  assert.equal(responseCount(), 1);
+  allowed = false;
+  await assert.rejects(complete(messages));
+  allowed = true;
+  const selected = api.config;
+  api.config = { ...selected, accountId: '22222222-2222-4222-8222-222222222222' };
+  await assert.rejects(complete(messages));
+  api.config = selected;
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(complete(messages, cancelled.signal));
+  assert.equal(responseCount(), 1);
+  assert.equal(api.controllers.size, 0);
+  assert.equal(auth.controllers.size, 0);
+});
+
+test('F3 ChatGPT plan is owner-only and fails closed on provider errors, mid-flight revocation and incomplete output', async (t) => {
+  const { auth, root, requests, transport } = fixture(t);
+  const account = await auth.signIn();
+  let mode = 'ok',
+    release,
+    started;
+  auth.fetchImpl = async (url, init) => {
+    if (!url.endsWith('/responses')) return transport(url, init);
+    requests.push({ url, ...init });
+    if (mode === 'limit')
+      return Response.json({ error: { message: 'PRIVATE_RATE_BODY' } }, { status: 429 });
+    if (mode === 'denied')
+      return Response.json({ error: { message: 'PRIVATE_AUTH_BODY' } }, { status: 401 });
+    if (mode === 'partial') return sse([{ type: 'response.output_text.delta', delta: 'STALE' }]);
+    if (mode === 'tool')
+      return sse([
+        {
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [{ type: 'function_call', name: 'shell', call_id: 'fc1', arguments: '{}' }],
+          },
+        },
+      ]);
+    if (mode === 'wait') {
+      started();
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+    }
+    return sse([{ type: 'response.output_text.delta', delta: 'Ready.' }, terminal()]);
+  };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('No alternate provider'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+    }),
+  });
+  t.after(() => api.close());
+  const messages = [
+    { role: 'system', content: 'Synthetic' },
+    { role: 'user', content: 'Hello' },
+  ];
+  const count = () => requests.filter((request) => request.url.endsWith('/responses')).length;
+  assert.equal(scopedProviderDenial(api, 'owner'), null);
+  assert.equal(scopedProviderDenial(api, 'guest'), 'provider-unsupported');
+  assert.throws(
+    () => scopedDialogueProvider({ api, role: 'guest', allowed: () => true }),
+    /unavailable/,
+  );
+  await assert.rejects(api.completeScopedText(messages, { role: 'guest' }), /unavailable/);
+  assert.equal(count(), 0);
+  let allowed = true;
+  const complete = scopedDialogueProvider({ api, role: 'owner', allowed: () => allowed });
+  for (const [kind, code] of [
+    ['limit', 'CAPRI_CHATGPT_LIMIT'],
+    ['denied', 'CAPRI_CHATGPT_CONSENT'],
+    ['partial', 'CAPRI_CHATGPT_RESPONSE'],
+    ['tool', 'CAPRI_CHATGPT_RESPONSE'],
+  ]) {
+    mode = kind;
+    await assert.rejects(complete(messages), (error) => {
+      assert.equal(error.code, code);
+      assert(!error.message.includes('PRIVATE_'));
+      return true;
+    });
+  }
+  assert.equal(count(), 4);
+  mode = 'wait';
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const result = complete(messages);
+  await entered;
+  allowed = false;
+  release();
+  await assert.rejects(result);
+  assert.equal(count(), 5);
+  assert.equal(api.controllers.size, 0);
+  assert.equal(auth.controllers.size, 0);
+  await auth.signOut(account.selectedId);
+  assert.equal(scopedProviderDenial(api, 'owner'), 'chatgpt-consent');
+});
+
+test('F3 expired authorization refreshes only the selected account and never infers after consent disappears', async (t) => {
+  const { auth, root, requests, transport } = fixture(t);
+  let clock = Date.now(),
+    refreshes = 0,
+    dropConsent = false;
+  auth.now = () => clock;
+  const account = await auth.signIn();
+  auth.fetchImpl = async (url, init) => {
+    if (!url.endsWith('/oauth/token')) return transport(url, init);
+    const form = new URLSearchParams(init.body);
+    assert.equal(form.get('grant_type'), 'refresh_token');
+    assert.equal(form.get('refresh_token'), refreshes ? 'rotated-refresh-fixture' : refreshToken);
+    refreshes++;
+    return Response.json({
+      access_token: 'rotated-access-fixture',
+      refresh_token: 'rotated-refresh-fixture',
+      token_type: 'Bearer',
+      expires_in: 3600,
+      ...(dropConsent ? { scope: 'openid profile email' } : {}),
+    });
+  };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('No alternate billing route'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+    }),
+  });
+  t.after(() => api.close());
+  const messages = [
+    { role: 'system', content: 'Synthetic' },
+    { role: 'user', content: 'Hello' },
+  ];
+  const complete = scopedDialogueProvider({ api, allowed: () => true });
+  clock += 3590000;
+  assert.equal(await complete(messages), 'Ready.');
+  const responses = () => requests.filter((request) => request.url.endsWith('/responses'));
+  assert.equal(refreshes, 1);
+  assert.equal(responses().length, 1);
+  assert.equal(responses()[0].headers.authorization, 'Bearer rotated-access-fixture');
+  clock += 3590000;
+  dropConsent = true;
+  await assert.rejects(complete(messages), { code: 'CAPRI_CHATGPT_CONSENT' });
+  assert.equal(refreshes, 2);
+  assert.equal(responses().length, 1);
+  assert.equal(scopedProviderDenial(api, 'owner'), 'chatgpt-consent');
+  await assert.rejects(complete(messages), /changed or unavailable/);
+  assert.equal(refreshes, 2);
+});
+
+test('F3 native Telegram owner dialogue traverses ChatService and ChatGPT Responses with only proven history; guest cannot spend plan', async (t) => {
+  const { auth, root, requests } = fixture(t);
+  const account = await auth.signIn();
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('No alternate provider'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+    }),
+  });
+  t.after(() => api.close());
+  const journal = new TranscriptStore(path.join(root, 'transcript.json'));
+  const chat = new ChatService({
+    externalInference: true,
+    gatewayUrl: 'http://127.0.0.1:1',
+    agentId: 'capri',
+    sessionKey: 'fixture',
+    token: () => '',
+    store: journal,
+    persona: () => 'Synthetic',
+    fetchImpl: async () => assert.fail('No opaque gateway history'),
+  });
+  const old = {
+    turnId: crypto.randomUUID(),
+    source: 'desktop',
+    status: 'complete',
+    createdAt: new Date().toISOString(),
+  };
+  await journal.putMany([
+    { ...old, id: crypto.randomUUID(), role: 'user', text: 'Old local question.' },
+    {
+      ...old,
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      text: 'PRIVATE_F3_UNPROVEN',
+      sharedOwnerText: true,
+    },
+  ]);
+  const cfg = {
+    token: '123:' + 'a'.repeat(30),
+    ownerId: '111',
+    guestId: '222',
+    ownerDialogueEnabled: true,
+    guestDialogueEnabled: true,
+  };
+  const sent = [],
+    signal = new AbortController().signal;
+  const allowed = (role, permitted) => permitted && !scopedProviderDenial(api, role);
+  const service = new TelegramService({
+    root,
+    enabled: () => true,
+    dialogueAllowed: allowed,
+    dialogueDenialReason: (role, permitted) =>
+      permitted ? scopedProviderDenial(api, role) : 'permission-disabled',
+    executeDialogue: (turn) => {
+      const permit = () =>
+        allowed(
+          turn.role,
+          turn.role === 'owner' ? cfg.ownerDialogueEnabled : cfg.guestDialogueEnabled,
+        );
+      return chat.sendScopedText(
+        { ...turn, source: 'telegram' },
+        {
+          allowed: permit,
+          complete: scopedDialogueProvider({ api, role: turn.role, allowed: permit }),
+        },
+      );
+    },
+  });
+  service.activeConfig = cfg;
+  service.accounts = new Map([
+    ['111', cfg],
+    ['222', cfg],
+  ]);
+  service.dialogueEpoch = 'fixture';
+  service.dialogueQueue = createDialogueQueue(() => assert.fail('Guest must never enter queue'));
+  service.send = async (_config, role, text) => {
+    sent.push({ role, text });
+    return { message_id: sent.length };
+  };
+  service.retireDialogueReceipt = async () => {};
+  try {
+    await service.handleDialogueText('Guest hello', 'guest', 'en', cfg, 'telegram:123:1', signal);
+    assert.equal(sent[0].role, 'guest');
+    assert.match(sent[0].text, /disabled or unavailable/);
+    assert.equal(requests.filter((request) => request.url.endsWith('/responses')).length, 0);
+    for (const [id, text] of [
+      [2, 'OWNER_F3_SAFE'],
+      [3, 'Recall my marker'],
+    ])
+      await service.runDialogue(
+        { role: 'owner', account: '111', id: 'telegram:123:' + id, text },
+        cfg,
+        signal,
+      );
+    assert.deepEqual(sent.slice(1), [
+      { role: 'owner', text: 'Ready.' },
+      { role: 'owner', text: 'Ready.' },
+    ]);
+    const bodies = requests
+      .filter((request) => request.url.endsWith('/responses'))
+      .map((request) => JSON.parse(request.body));
+    assert.equal(bodies.length, 2);
+    assert.match(JSON.stringify(bodies[1].input), /OWNER_F3_SAFE/);
+    assert.doesNotMatch(JSON.stringify(bodies), /PRIVATE_F3_UNPROVEN|Guest hello/);
+    assert(bodies.every((body) => !body.tools && body.store === false));
+    assert.equal(journal.snapshot().at(-1).sharedOwnerTextVersion, 1);
+  } finally {
+    service.dialogueQueue.close();
+    await service.close();
+  }
+});
+
+test('F3 cancellation and account sign-out stop an in-flight scoped response without committing or retrying', async (t) => {
+  const { auth, root, requests, transport } = fixture(t);
+  const account = await auth.signIn();
+  let entered,
+    aborted = 0;
+  auth.fetchImpl = async (url, init) => {
+    if (!url.endsWith('/responses')) return transport(url, init);
+    requests.push({ url, ...init });
+    return new Response(
+      new ReadableStream({
+        start(source) {
+          const abort = () => {
+            aborted++;
+            source.error(new DOMException('Aborted', 'AbortError'));
+          };
+          if (init.signal.aborted) abort();
+          else init.signal.addEventListener('abort', abort, { once: true });
+          entered();
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream' } },
+    );
+  };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: auth,
+    fetchImpl: async () => assert.fail('No fallback'),
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: account.selectedId,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'fixture-model',
+    }),
+  });
+  t.after(() => api.close());
+  const journal = new TranscriptStore(path.join(root, 'transcript.json'));
+  const chat = new ChatService({
+    externalInference: true,
+    gatewayUrl: 'http://127.0.0.1:1',
+    agentId: 'capri',
+    sessionKey: 'fixture',
+    token: () => '',
+    store: journal,
+    persona: () => 'Synthetic',
+  });
+  const allowed = () => !scopedProviderDenial(api, 'owner');
+  const complete = scopedDialogueProvider({ api, allowed });
+  for (const mode of ['cancel', 'signout']) {
+    const controller = new AbortController();
+    const ready = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const check = assert.rejects(
+      chat.sendScopedText(
+        {
+          role: 'owner',
+          source: 'telegram',
+          scope: 'owner',
+          requestId: crypto.randomUUID(),
+          text: 'Synthetic request',
+          signal: controller.signal,
+        },
+        { allowed, complete },
+      ),
+    );
+    await ready;
+    if (mode === 'cancel') controller.abort();
+    else await auth.signOut(account.selectedId);
+    await check;
+    assert.equal(journal.snapshot().length, 0);
+    assert.equal(chat.active, null);
+    assert.equal(api.controllers.size, 0);
+    assert.equal(auth.controllers.size, 0);
+  }
+  assert.equal(aborted, 2);
+  assert.equal(requests.filter((request) => request.url.endsWith('/responses')).length, 2);
+  assert.equal(scopedProviderDenial(api, 'owner'), 'chatgpt-consent');
+});
+
+test('slow malformed ChatGPT plan envelopes retry only the read and validate the replacement', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'capri-plan-retry-'));
+  const formats = [];
+  let now = 0;
+  let envelope = '{"result":{"action":"launch","query":"PRIVATE-OUTPUT"},"extra":true}';
+  let fallback = { action: 'observe', summary: 'Read the new window.' };
+  const api = new InferenceApi({
+    root,
+    storage,
+    chatgpt: {
+      controllers: new Map(),
+      accessToken: async () => accessToken,
+      fetchImpl: async (_url, { body }) => {
+        const format = JSON.parse(body).text.format;
+        formats.push(format.type);
+        now += 10239;
+        const answer = format.type === 'json_schema' ? envelope : JSON.stringify(fallback);
+        return sse([{ type: 'response.output_text.delta', delta: answer }, terminal(answer)]);
+      },
+    },
+    config: apiSettings({
+      enabled: true,
+      authMode: 'chatgpt',
+      accountId: '11111111-1111-4111-8111-111111111111',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-6-luna',
+    }),
+  });
+  t.after(async () => {
+    await api.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await api.start(0);
+  const plan = computerPlanner({
+    url: api.url,
+    model: 'gpt-6-luna',
+    fetchImpl: api.localFetch,
+    now: () => now,
+  });
+  const state = {
+    originalOwnerGoal: 'Find the control.',
+    currentObservation: { window: { untrustedTitle: 'QA' }, targets: [] },
+  };
+  const events = [];
+  const step = await plan(state, { trace: (key) => events.push(key) });
+  assert.equal(step.action, 'observe');
+  assert.deepEqual(formats, ['json_schema', 'json_object']);
+  assert.ok(events.includes('CAPRI_API_INVALID_ENVELOPE'));
+  assert.ok(!JSON.stringify(events).includes('PRIVATE-OUTPUT'));
+  envelope = '{"result":{"action":';
+  fallback = { action: 'click', targetId: 'invented', summary: 'Invalid' };
+  await assert.rejects(plan(state), { code: 'COMPUTER_PLAN_SCHEMA' });
+  assert.equal(formats.length, 4);
+});

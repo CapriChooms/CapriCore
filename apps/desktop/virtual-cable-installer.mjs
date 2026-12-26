@@ -127,7 +127,7 @@ function runInstaller(script, progress) {
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
-      for (let index; (index = buffer.indexOf('\n')) >= 0; ) {
+      for (let index; (index = buffer.indexOf('\n')) >= 0;) {
         const line = buffer.slice(0, index).trim();
         buffer = buffer.slice(index + 1);
         if (line === 'CAPRI_CABLE:defaults-warning') warning = true;

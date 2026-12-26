@@ -52,7 +52,7 @@ test('registered actions accept only their matching pose, name and duration', ()
       const frame = registeredCelFrame(id, time);
       if (frame && !frame.asset.endsWith('-breakdowns')) seen.add(frame.cell);
     }
-    assert.deepEqual([...seen].sort(), [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual([...seen].sort(), id === 'ledge-peek-below' ? [0, 1, 2] : [0, 1, 2, 3, 4, 5]);
     assert.equal(registeredCelAt(id, 0), -1);
     assert.equal(registeredCelAt(id, clip.durationMs - 1), -1);
   }
@@ -127,9 +127,8 @@ test('catch and scanner resume from their prop holds', () => {
 });
 
 test('all catalogued surface clips sample at their start, midpoint and end', async () => {
-  const { screenInteractionClips } = await import(
-    '../apps/desktop/renderer/screen-interaction-motion.mjs'
-  );
+  const { screenInteractionClips } =
+    await import('../apps/desktop/renderer/screen-interaction-motion.mjs');
   for (const id of Object.keys(screenInteractionClips)) {
     const interaction = getScreenInteraction(id);
     assert.ok(interaction, id);

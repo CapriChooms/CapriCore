@@ -1,4 +1,4 @@
-param([switch]$DependenciesOnly,[switch]$PlanOnly,[ValidateSet('auto','legacy','blackwell','amd')][string]$VoiceRuntime='auto')
+param([switch]$DependenciesOnly,[switch]$PlanOnly,[ValidateSet('auto','legacy','blackwell','amd')][string]$VoiceRuntime='auto',[switch]$ReusePackages)
 $ErrorActionPreference = 'Stop'
 $capriRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $capriRoot
@@ -6,10 +6,6 @@ Set-Location -LiteralPath $capriRoot
 $capriRuntime = Get-CapriPythonRuntime -ProjectRoot $capriRoot
 $capriUv = $capriRuntime.Uv
 $capriPython = $capriRuntime.Python
-# Extra user indexes must not shadow the pinned public package sources.
-foreach($capriIndexVariable in @('UV_INDEX','UV_EXTRA_INDEX_URL','UV_INDEX_URL','UV_DEFAULT_INDEX','UV_FIND_LINKS','UV_NO_INDEX','UV_INDEX_STRATEGY','UV_TORCH_BACKEND','UV_OVERRIDE','UV_CONSTRAINT','UV_BUILD_CONSTRAINT')){
-    [Environment]::SetEnvironmentVariable($capriIndexVariable,$null,'Process')
-}
 $capriSelectionJson = & $capriPython tools/setup/select-voice-runtime.py --profile $VoiceRuntime
 if($LASTEXITCODE -ne 0){throw 'Could not select a compatible voice runtime.'}
 $capriVoiceRuntime=$capriSelectionJson|ConvertFrom-Json
@@ -20,10 +16,10 @@ if($capriVoiceRuntime.profile -eq 'amd'){
     $capriPython=$capriRuntime.Python
     Write-Host 'Experimental AMD ROCm voice: supported Radeon GPUs only, inference only. Install AMD Adrenalin 26.2.2 or newer. Hardware qualification is still in progress.'
 }
-$capriVenvPython = Ensure-CapriVirtualEnvironment -ProjectRoot $capriRoot -Name 'voice-training-venv' -Runtime $capriRuntime
+$capriVenvPython = Ensure-CapriVirtualEnvironment -ProjectRoot $capriRoot -Name 'voice-training-venv' -Runtime $capriRuntime -ReadOnly:$ReusePackages
 Write-Host ('Voice runtime: '+$capriVoiceRuntime.profile+' / PyTorch '+$capriVoiceRuntime.torch+' / '+$capriVoiceRuntime.backend)
+if(-not $ReusePackages){
 $capriRequirements=$capriVoiceRuntime.requirements
-$capriOverrides=$capriVoiceRuntime.overrides
 $capriPrepared=$false
 $capriGeneratedLocks=@()
 try {
@@ -32,28 +28,17 @@ if(-not $PlanOnly -and $env:OS -eq 'Windows_NT' -and $capriVoiceRuntime.profile 
     $capriStageRequirements=Join-Path $capriRoot ('.runtime/voice-training-venv/chatterbox-requirements-'+$capriLockId+'.txt')
     $capriGeneratedLocks+= $capriStageRequirements
     $capriWheelArgs=@($capriVoiceRuntime.profile,$capriStageRequirements)
-    if($capriOverrides){
-        $capriStageOverrides=Join-Path $capriRoot ('.runtime/voice-training-venv/chatterbox-overrides-'+$capriLockId+'.txt')
-        $capriGeneratedLocks+= $capriStageOverrides
-        $capriWheelArgs+=@('--overrides',$capriStageOverrides)
-    }
     & $capriVenvPython -m integrations.voice_runtime.chatterbox_wheels @capriWheelArgs
     if($LASTEXITCODE -ne 0){throw 'The pinned CUDA voice packages could not be downloaded.'}
     $capriPrepared=Test-Path -LiteralPath $capriStageRequirements -PathType Leaf
     if($capriPrepared){
         $capriRequirements=$capriStageRequirements
-        if($capriOverrides){$capriOverrides=$capriStageOverrides}
     }
 }
-$capriVoiceSync=@('pip','sync','--python',$capriVenvPython,$capriRequirements,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
-if($capriVoiceRuntime.PSObject.Properties.Name -contains 'overrides'){
-    # pip sync consumes a complete lock without dependency overrides. Use the
-    # resolver's exact install for this reviewed upstream version-pin exception.
-    $capriVoiceSync=@('pip','install','--exact','--python',$capriVenvPython,'--requirements',$capriRequirements,'--overrides',$capriOverrides,'--torch-backend',$capriVoiceRuntime.backend,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
-}
-if($capriVoiceRuntime.profile -eq 'amd'){
-    $capriVoiceSync=@('pip','install','--exact','--python',$capriVenvPython,'--requirements',$capriVoiceRuntime.requirements,'--overrides',$capriVoiceRuntime.overrides,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
-}
+# Sync the complete reviewed graph. Resolving Chatterbox's demo dependencies
+# here would reinstall its Gradio web server and replace Capri's tested pins.
+$capriVoiceSync=@('pip','sync','--no-config','--require-build-hashes','--build-constraints','config/voice-build-requirements.lock.txt','--python',$capriVenvPython,$capriRequirements,'--default-index','https://pypi.org/simple','--index-strategy','first-index')
+if($capriVoiceRuntime.profile -ne 'amd'){$capriVoiceSync+=@('--torch-backend',$capriVoiceRuntime.backend)}
 if($PlanOnly){$capriVoiceSync+='--dry-run'}
 $capriTransportArgs=@('--uv',$capriUv,'--windows-git-trust')
 if($capriVoiceRuntime.profile -ne 'amd' -and -not $capriPrepared){$capriTransportArgs+=@('--pytorch-profile',$capriVoiceRuntime.profile)}
@@ -64,12 +49,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Voice dependencies could not be installed' }
         if(Test-Path -LiteralPath $capriLockFile -PathType Leaf){Remove-Item -LiteralPath $capriLockFile}
     }
 }
+}
 if($PlanOnly){return}
 
 function Invoke-CapriVoiceComputeProbe {
     $lines=@(& $capriVenvPython -m integrations.voice_training doctor --runtime-only)
     $code=$LASTEXITCODE
     $lines | Write-Host
+    $lastStep=$lines | Where-Object {$_ -cmatch '^Voice runtime check: [a-zA-Z ]{1,50}\.$'} | Select-Object -Last 1
+    if($code -ne 0 -and $lastStep){
+        Write-Host ('Voice probe exited '+$code+' after '+($lastStep -creplace '^Voice runtime check: ',''))
+    }
     $report=$null
     if($code -eq 0 -and $lines.Count){$report=$lines[-1] | ConvertFrom-Json}
     return @{code=$code;ready=[bool]($report.cuda -and $report.cudaCompute.kernelReady);error=$report.cudaCompute.error}
@@ -77,11 +67,12 @@ function Invoke-CapriVoiceComputeProbe {
 
 if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
     $probe=Invoke-CapriVoiceComputeProbe
+    $accessViolationCodes=@(-1073741819,3221225477)
     $adapterCount=[Math]::Min(8,[int]$capriVoiceRuntime.amdAdapterCount)
     $hipMask=[Environment]::GetEnvironmentVariable('HIP_VISIBLE_DEVICES','Process')
     $cudaMask=[Environment]::GetEnvironmentVariable('CUDA_VISIBLE_DEVICES','Process')
     if(-not $probe.ready -and $capriVoiceRuntime.profile -eq 'amd' -and $adapterCount -gt 1 -and
-       $null -eq $hipMask -and $null -eq $cudaMask -and $probe.code -in @(0,-1073741819,3221225477)){
+       $null -eq $hipMask -and $null -eq $cudaMask -and ($probe.code -eq 0 -or $probe.code -in $accessViolationCodes)){
         try {
             # ROCm ordinals need not match Windows display order. Test each candidate in
             # a clean process and only retain the one that actually executes GPU kernels.
@@ -100,6 +91,9 @@ if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
         }
     }
     if($probe.code -ne 0){
+        if($capriVoiceRuntime.profile -eq 'amd' -and $probe.code -in $accessViolationCodes){
+            throw ('AMD voice compute stopped with a Windows access violation (0xC0000005, '+$capriVoiceRuntime.backend+'). Check the probe step above. Repair or update the supported AMD Adrenalin driver and retry, or select Text replies only to finish Setup.')
+        }
         throw ('The voice runtime could not be inspected ('+$capriVoiceRuntime.backend+', exit '+$probe.code+'). Check the output above, or choose text-only replies to finish Setup.')
     }
     if(-not $probe.ready){

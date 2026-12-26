@@ -223,10 +223,7 @@ export class ChessArrowConfigurator {
     button.className = 'settings-visual-control';
     button.dataset.square = square;
     button.classList.toggle('ca-dark', (file + rank) % 2 === 1);
-    button.classList.toggle(
-      'ca-black-piece',
-      square in SAMPLES && '♟♞♚'.includes(SAMPLES[square]),
-    );
+    button.classList.toggle('ca-black-piece', square in SAMPLES && '♟♞♚'.includes(SAMPLES[square]));
     button.setAttribute('aria-label', square);
     button.setAttribute('data-untranslated', '');
     button.textContent = SAMPLES[square] ?? '';

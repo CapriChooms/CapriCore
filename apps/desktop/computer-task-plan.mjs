@@ -124,11 +124,41 @@ export class ComputerTaskPlan {
     return true;
   }
 
+  #reject(code, message) {
+    this.lastIssue = code;
+    return message;
+  }
+
+  // A paraphrased outline must not consume an action retry. Discard that
+  // revision atomically and revalidate only proofs for unchanged checkpoints.
+  applyDecision(reply, options) {
+    const problem = this.update(reply, options);
+    const conflict = this.lastIssue;
+    if (
+      !problem ||
+      !this.#revision ||
+      !['COMPUTER_PLAN_COMPLETED_CHANGED', 'COMPUTER_PLAN_OUTCOME_CHANGED'].includes(conflict)
+    )
+      return { problem };
+    const verifiedCheckpoints = reply.verifiedCheckpoints?.filter(({ id }) => {
+      const proposed = reply.plan.find((entry) => entry.id === id);
+      const pending = this.#remaining.find((entry) => entry.id === id);
+      return !pending || !proposed || same(pending, proposed);
+    });
+    const proofProblem = this.update({ verifiedCheckpoints }, options);
+    return proofProblem ? { problem: proofProblem } : { problem: null, preserved: conflict };
+  }
+
   // Both metadata fields arrive alongside the ordinary next action, without an
   // extra model request. Invalid replies leave the previous plan untouched.
   update(reply, { observation, evidenceExists } = {}) {
     this.#signal?.throwIfAborted();
-    if (!plainObject(reply)) return 'Task plan metadata must accompany an action object.';
+    this.lastIssue = null;
+    if (!plainObject(reply))
+      return this.#reject(
+        'COMPUTER_PLAN_METADATA',
+        'Task plan metadata must accompany an action object.',
+      );
     const { plan, verifiedCheckpoints = [] } = reply;
     const { maxCheckpoints, maxRevisions } = this.#limits;
     if (
@@ -139,13 +169,19 @@ export class ComputerTaskPlan {
         plan.some((entry) => !checkpoint(entry)) ||
         new Set(plan.map((entry) => entry.id)).size !== plan.length)
     )
-      return 'Use at most eight checkpoints with unique IDs, short labels and observable successCriterion text.';
+      return this.#reject(
+        'COMPUTER_PLAN_CHECKPOINTS',
+        'Use at most eight checkpoints with unique IDs, short labels and observable successCriterion text.',
+      );
     if (
       !Array.isArray(verifiedCheckpoints) ||
       verifiedCheckpoints.length > maxCheckpoints ||
       new Set(verifiedCheckpoints.map((entry) => entry?.id)).size !== verifiedCheckpoints.length
     )
-      return 'Verified checkpoints must be a short list of distinct IDs and current evidence.';
+      return this.#reject(
+        'COMPUTER_PLAN_PROOF_LIST',
+        'Verified checkpoints must be a short list of distinct IDs and current evidence.',
+      );
 
     const known = [...this.#completed, ...this.#remaining];
     const completed = [...this.#completed];
@@ -154,18 +190,30 @@ export class ComputerTaskPlan {
       if (
         !plainObject(proof) ||
         Object.keys(proof).some((key) => !['id', 'evidence'].includes(key)) ||
-        proof.id === this.#outcome?.id ||
         !known.some((entry) => entry.id === proof.id) ||
         !evidenceText(proof.evidence) ||
         !plainObject(observation) ||
-        typeof evidenceExists !== 'function' ||
-        !evidenceExists(observation, proof.evidence)
+        typeof evidenceExists !== 'function'
       )
-        return 'Verify only an existing checkpoint using exact evidence from the current observation.';
-      if (!completed.some((entry) => entry.id === proof.id)) {
-        completed.push(known.find((entry) => entry.id === proof.id));
-        if (this.#outcome) newProofs.push(evidenceKey(proof.evidence));
-      }
+        return this.#reject(
+          'COMPUTER_PLAN_PROOF_ID',
+          'Verify only an existing checkpoint using exact evidence from the current observation.',
+        );
+      if (this.#outcome && proof.id === this.#outcome.id)
+        return this.#reject(
+          'COMPUTER_PLAN_RESERVED_OUTCOME',
+          'The final outcome requires independent review. Verify only pending milestones using exact evidence from the current observation.',
+        );
+      // A model may repeat the launch proof after navigating away. Already
+      // credited IDs are immutable. Never count their echoed evidence again.
+      if (completed.some((entry) => entry.id === proof.id)) continue;
+      if (!evidenceExists(observation, proof.evidence))
+        return this.#reject(
+          'COMPUTER_PLAN_PROOF_MISSING',
+          'Use exact evidence from the current observation for pending checkpoints only. If the result is not visible, take the next missing action without claiming progress.',
+        );
+      completed.push(known.find((entry) => entry.id === proof.id));
+      if (this.#outcome) newProofs.push(evidenceKey(proof.evidence));
     }
     const remaining = this.#remaining.filter(
       (entry) => !completed.some((done) => done.id === entry.id),
@@ -183,7 +231,10 @@ export class ComputerTaskPlan {
         );
       })
     )
-      return 'Completed checkpoint IDs cannot be reused for changed labels or success criteria.';
+      return this.#reject(
+        'COMPUTER_PLAN_COMPLETED_CHANGED',
+        'Completed checkpoint IDs cannot be reused for changed labels or success criteria.',
+      );
     const next = (plan ?? remaining)
       .filter((entry) => !completed.some((done) => done.id === entry.id))
       .map(({ id, label, successCriterion, verifyOn }) => ({
@@ -195,15 +246,24 @@ export class ComputerTaskPlan {
     if (this.#outcome && remaining.some((entry) => entry.id === this.#outcome.id)) {
       const proposed = next.findIndex((entry) => entry.id === this.#outcome.id);
       if (proposed !== -1 && !same(next[proposed], this.#outcome))
-        return 'The final owner outcome cannot be replaced during replanning.';
+        return this.#reject(
+          'COMPUTER_PLAN_OUTCOME_CHANGED',
+          'The final owner outcome cannot be replaced during replanning.',
+        );
       if (proposed !== -1) next.splice(proposed, 1);
       next.push(this.#outcome);
     }
     if (completed.length + next.length > maxCheckpoints)
-      return 'Keep the completed and remaining checkpoints within the task plan limit.';
+      return this.#reject(
+        'COMPUTER_PLAN_CHECKPOINT_LIMIT',
+        'Keep the completed and remaining checkpoints within the task plan limit.',
+      );
     const revised = plan !== undefined && !same(next, remaining);
     if (revised && this.#revision >= maxRevisions)
-      return 'Task plan revision limit reached; request owner help instead of another recovery loop.';
+      return this.#reject(
+        'COMPUTER_PLAN_REVISION_LIMIT',
+        'Task plan revision limit reached; request owner help instead of another recovery loop.',
+      );
     this.#completed = completed;
     this.#remaining = next;
     for (const proof of newProofs) this.#milestoneProofs.add(proof);

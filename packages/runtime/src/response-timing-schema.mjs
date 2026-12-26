@@ -9,13 +9,22 @@ const stages = new Set([
   'routing_ready',
   'intent_start',
   'intent_ready',
+  'web_search_selection_start',
+  'web_search_selection_ready',
+  'web_search_retrieval_start',
+  'web_search_retrieval_ready',
   'computer_outcome',
+  'voice_control_session',
+  'computer_intent_start',
+  'computer_intent_ready',
+  'model_computer_selected',
   'youtube_music_planning',
   'youtube_music_start',
   'youtube_music_result',
   'context_start',
   'context_ready',
   'gateway_dispatch',
+  'gateway_compaction',
   'gateway_received',
   'gateway_first_delta',
   'gateway_finished',
@@ -27,10 +36,12 @@ const stages = new Set([
   'provider_failed',
   'gateway_headers',
   'gateway_first_token',
+  'empty_reply_retry',
   'first_delta',
   'first_paint',
   'voice_text',
   'voice_queued',
+  'voice_wait_expired',
   'voice_synthesis',
   'voice_audio',
   'completed',
@@ -46,7 +57,10 @@ const computerReasons = new Set([
   'initial_plan_invalid',
   'target_stale',
   'target_covered',
+  'input_busy',
+  'pointer_unavailable',
   'foreground_changed',
+  'focus_denied',
   'window_changed',
   'indicator_bounds_failed',
   'escape_unavailable',
@@ -55,6 +69,8 @@ const computerReasons = new Set([
   'stalled',
   'limit',
   'out_of_scope',
+  'website_entry_required',
+  'site_search_unverified',
   'invalid_arguments',
   'network',
   'loading',
@@ -68,6 +84,9 @@ const computerReasons = new Set([
   'application_ambiguous',
   'application_not_found',
   'navigation_unverified',
+  'youtube_recommendation_page_unverified',
+  'youtube_recommendation_results_unverified',
+  'youtube_recommendation_no_verified_videos',
   'steam_game_unverified',
   'started',
   'running',
@@ -102,6 +121,10 @@ const computerFailureCodes = new Set([
   'COMPUTER_PLAN_SCHEMA',
   'COMPUTER_PLAN_TIMEOUT',
   'COMPUTER_TARGET_COVERED',
+  'COMPUTER_INPUT_BUSY',
+  'COMPUTER_POINTER_CONFINED',
+  'COMPUTER_POINTER_RECENTERED',
+  'COMPUTER_POINTER_MOVED',
   'COMPUTER_TARGET_NOT_CLICKABLE',
   'COMPUTER_TARGET_STALE',
 ]);
@@ -117,6 +140,26 @@ const submissionReasons = new Set([
   'skill_disabled',
   'internal',
 ]);
+const responseFailureCodes = new Set([
+  'CONTEXT_COMPACTION_FAILED',
+  'CAPRI_CONTEXT_WINDOW_EXCEEDED',
+  'CAPRI_MODEL_NOT_READY',
+  'CAPRI_TOOL_LOOP',
+  'CAPRI_TOOL_ENCODING',
+  'CAPRI_REPLY_REPETITION',
+  'CAPRI_NPU_REQUEST_FAILED',
+  'CAPRI_NPU_CONNECTION_FAILED',
+  'CAPRI_GATEWAY_HTTP_ERROR',
+  'CAPRI_GATEWAY_STREAM_INVALID',
+  'CAPRI_GATEWAY_EVENT_INVALID',
+  'CAPRI_GATEWAY_REPORTED_ERROR',
+  'CAPRI_GATEWAY_STREAM_INCOMPLETE',
+  'CAPRI_GATEWAY_RESPONSE_EMPTY',
+  'CAPRI_SPOTIFY_PLAN_HTTP_ERROR',
+  'CAPRI_SPOTIFY_PLAN_INVALID',
+]);
+export const isResponseFailureCode = (code) => responseFailureCodes.has(code);
+const replyDeadlineKinds = new Set(['first-text', 'tool', 'phase', 'turn']);
 const youtubeMusicActions = new Set([
   'open',
   'search',
@@ -144,11 +187,15 @@ const youtubeMusicResults = new Set([
   'tab_not_found',
   'ambiguous_tab',
   'no_results',
+  'collection_unavailable',
+  'ambiguous_collection',
   'player_unavailable',
   'helper_unavailable',
   'browser_open_failed',
   'playback_unverified',
   'control_unavailable',
+  'tab_control_unavailable',
+  'search_input_unavailable',
   'control_unverified',
   'error',
 ]);
@@ -172,6 +219,10 @@ const counters = new Set([
   'durationMs',
   'inputCharacters',
   'systemCharacters',
+  'userCharacters',
+  'assistantCharacters',
+  'toolResultCharacters',
+  'imageCount',
   'contextCharacters',
   'historyMessages',
   'messageCount',
@@ -179,6 +230,12 @@ const counters = new Set([
   'outputCharacters',
   'contextTokens',
   'promptTokens',
+  'processedPromptTokens',
+  'cachedPromptTokens',
+  'activeTranscriptBytes',
+  'maxActiveTranscriptBytes',
+  'projectedPromptTokens',
+  'thresholdTokens',
   'outputTokens',
   'loadMs',
   'promptEvalMs',
@@ -229,13 +286,104 @@ export function responseTimingRecord(value) {
   for (const key of counters)
     if (Number.isFinite(value[key]) && value[key] >= 0 && value[key] <= 1e12)
       result[key] = Math.round(value[key] * 1000) / 1000;
-  if (value.stage === 'failed' && value.source === 'desktop' && submissionReasons.has(value.reason))
+  if (
+    value.stage === 'voice_audio' &&
+    value.source === 'desktop' &&
+    typeof value.voiceDevice === 'string' &&
+    /^(?:cpu|cuda:\d{1,2})$/u.test(value.voiceDevice)
+  ) {
+    result.voiceDevice = value.voiceDevice;
+    if (value.voiceDevice !== 'cpu') {
+      for (const key of ['voiceGpuAllocatedMiB', 'voiceGpuReservedMiB', 'voiceGpuPeakReservedMiB'])
+        if (Number.isFinite(value[key]) && value[key] >= 0 && value[key] < 1e7)
+          result[key] = Math.round(value[key] * 10) / 10;
+    }
+  }
+  if (
+    value.stage === 'gateway_compaction' &&
+    value.source === 'gateway' &&
+    ['tokens', 'transcript_bytes'].includes(value.compactionTrigger)
+  )
+    result.compactionTrigger = value.compactionTrigger;
+  if (
+    value.source === 'provider' &&
+    value.stage === 'provider_headers' &&
+    value.status === 400 &&
+    ['context_limit', 'request_rejected', 'bridge_validation'].includes(value.reason)
+  )
     result.reason = value.reason;
-  if (value.stage === 'youtube_music_start' && youtubeMusicActions.has(value.action))
+  if (value.stage === 'failed' && value.source === 'desktop') {
+    if (submissionReasons.has(value.reason)) result.reason = value.reason;
+    if (isResponseFailureCode(value.failureCode)) result.failureCode = value.failureCode;
+    if (Number.isInteger(value.httpStatus) && value.httpStatus >= 400 && value.httpStatus <= 599)
+      result.httpStatus = value.httpStatus;
+    if (replyDeadlineKinds.has(value.replyDeadlineKind)) {
+      result.replyDeadlineKind = value.replyDeadlineKind;
+      if (
+        Number.isInteger(value.replyDeadlineMs) &&
+        value.replyDeadlineMs > 0 &&
+        value.replyDeadlineMs <= 600000
+      )
+        result.replyDeadlineMs = value.replyDeadlineMs;
+    }
+  }
+  if (value.stage === 'youtube_music_start' && youtubeMusicActions.has(value.action)) {
     result.action = value.action;
-  if (value.stage === 'youtube_music_result' && youtubeMusicResults.has(value.reason))
-    result.reason = value.reason;
+    if (['album', 'playlist', 'library_album', 'library_playlist'].includes(value.collection))
+      result.collection = value.collection;
+  }
+  if (value.stage === 'youtube_music_result') {
+    if (youtubeMusicResults.has(value.reason)) result.reason = value.reason;
+    if (['tab_control_unavailable', 'search_input_unavailable'].includes(value.fallbackReason))
+      result.fallbackReason = value.fallbackReason;
+  }
+  if (value.stage === 'voice_control_session') {
+    for (const key of [
+      'command',
+      'completed',
+      'empty',
+      'ignored',
+      'echo',
+      'asr_recovered',
+      'asr_retry_empty',
+      'intent_invalid',
+      'intent_timeout',
+      'visionFailed',
+      'visionEmpty',
+      'planInvalidSchema',
+      'planInvalidJson',
+      'voice_interrupt',
+    ]) {
+      if (Number.isSafeInteger(value[key]) && value[key] > 0)
+        result[key] = Math.min(value[key], 9999);
+    }
+    if (typeof value.ready === 'boolean') result.ready = value.ready;
+  }
   if (value.stage === 'computer_outcome') {
+    if (
+      [
+        'COMPUTER_PLAN_CONFLICT',
+        'COMPUTER_PLAN_METADATA',
+        'COMPUTER_PLAN_CHECKPOINTS',
+        'COMPUTER_PLAN_PROOF_LIST',
+        'COMPUTER_PLAN_PROOF_ID',
+        'COMPUTER_PLAN_RESERVED_OUTCOME',
+        'COMPUTER_PLAN_PROOF_MISSING',
+        'COMPUTER_PLAN_COMPLETED_CHANGED',
+        'COMPUTER_PLAN_OUTCOME_CHANGED',
+        'COMPUTER_PLAN_CHECKPOINT_LIMIT',
+        'COMPUTER_PLAN_REVISION_LIMIT',
+      ].includes(value.planIssue)
+    )
+      result.planIssue = value.planIssue;
+    for (const key of ['nativeReads', 'visionCalls'])
+      if (Number.isSafeInteger(value[key]) && value[key] > 0)
+        result[key] = Math.min(value[key], 100);
+    if (value.visualFallback === true) result.visualFallback = true;
+    if (['target', 'proof', 'missing', 'argument', 'action', 'extra'].includes(value.schemaIssue))
+      result.schemaIssue = value.schemaIssue;
+    if (['black_retry', 'black_unavailable', 'repainted'].includes(value.frameIssue))
+      result.frameIssue = value.frameIssue;
     if (computerReasons.has(value.reason)) result.reason = value.reason;
     if (computerPhases.has(value.phase)) result.phase = value.phase;
     if (computerFailureCodes.has(value.failureCode)) result.failureCode = value.failureCode;

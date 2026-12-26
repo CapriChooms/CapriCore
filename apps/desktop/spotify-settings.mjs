@@ -1,17 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from 'node:path';
 import { runCommand } from '../../packages/installer/src/commands.mjs';
+import { stopManaged } from '../../packages/runtime/src/providers/services.mjs';
 import {
   readSpotifyConfig,
   spotifyAccess,
   spotifyBridgeReady,
   saveSpotifyAccess,
 } from '../../integrations/spotify/configuration.mjs';
+
+export const SPOTIFY_APPLY_ERROR = 'Spotify access could not be applied. Reconnect to try again.';
+const GATEWAY_STOP_FAILED = 'CAPRI_SPOTIFY_GATEWAY_STOP_FAILED';
+
 export class SpotifySettings {
-  constructor({ root, rt, agentId, node, readStatus, emit = () => {}, execute = runCommand }) {
-    Object.assign(this, { root, rt, agentId, node, readStatus, emit, execute });
+  constructor({
+    root,
+    rt,
+    agentId,
+    node,
+    readStatus,
+    emit = () => {},
+    execute = runCommand,
+    stopService = stopManaged,
+  }) {
+    Object.assign(this, { root, rt, agentId, node, readStatus, emit, execute, stopService });
     this.phase = 'idle';
     this.error = null;
+    this.errorCode = null;
     this.controller = null;
     this.connection = null;
   }
@@ -27,6 +42,7 @@ export class SpotifySettings {
       prepared: spotifyBridgeReady(this.root),
       phase: this.phase,
       error: this.error,
+      errorCode: this.errorCode,
       connection: this.connection,
     };
   }
@@ -45,6 +61,7 @@ export class SpotifySettings {
     const signal = this.controller.signal;
     this.phase = enabled ? 'preparing' : 'applying';
     this.error = null;
+    this.errorCode = null;
     this.connection = null;
     this.publish();
     let change;
@@ -75,6 +92,15 @@ export class SpotifySettings {
       this.publish();
       await beforeCommit();
       signal.throwIfAborted();
+      try {
+        // Spotify changes OpenClaw's plugin policy. Voice and inference can stay resident.
+        await this.stopService(this.rt.logPrefix);
+      } catch (cause) {
+        throw Object.assign(new Error(SPOTIFY_APPLY_ERROR, { cause }), {
+          code: GATEWAY_STOP_FAILED,
+        });
+      }
+      signal.throwIfAborted();
       change = saveSpotifyAccess({ root: this.root, rt: this.rt, agentId: this.agentId, enabled });
       await restart();
       this.phase = 'idle';
@@ -83,6 +109,7 @@ export class SpotifySettings {
       change?.restore();
       this.phase = 'error';
       this.error = error.message;
+      this.errorCode = error.code === GATEWAY_STOP_FAILED ? error.code : null;
       this.publish();
       throw error;
     } finally {
@@ -98,6 +125,7 @@ export class SpotifySettings {
     let abortCheck;
     this.phase = 'checking';
     this.error = null;
+    this.errorCode = null;
     this.connection = null;
     this.publish();
     try {

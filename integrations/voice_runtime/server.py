@@ -6,6 +6,8 @@ Only one inference may run, on the same persistent CUDA worker used for warmup.
 """
 import json
 import os
+import queue
+import struct
 import secrets
 import threading
 import time
@@ -13,26 +15,46 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import torch
+_STARTED_AT = time.perf_counter()
 
 from integrations.voice_training.dataset import ROOT
-from .model import settings
-from .multilingual import VoicePool
-from integrations.multilingual import LANGUAGES, MissingSpeechModel
-from .inference import VoiceCancelled, check_cancelled
-from .failure import inference_failure
-from .catalog import selected_voice
+from .startup_failure import VoiceStartupStatus
+
+_startup = VoiceStartupStatus(ROOT) if __name__ == '__main__' else None
+if _startup:
+    _startup.record('voice-imports')
+try:
+    import torch
+    from .model import settings
+    from .multilingual import VoicePool
+    from integrations.multilingual import LANGUAGES, MissingSpeechModel
+    from .inference import VoiceCancelled, check_cancelled
+    from .failure import inference_failure
+    from .catalog import selected_voice
+except Exception as error:
+    if _startup:
+        _startup.record(error=error)
+    raise
 
 
-def load_and_warm(config, language, cancelled=None):
+def load_and_warm(config, language, cancelled=None, startup=None):
+    started = time.perf_counter()
     check_cancelled(cancelled)
-    selected = selected_voice(language)
-    if config.get('computeDevice') != 'cpu' and (
-        config.get('validateTurbo') or selected['backend'] != 'qwen3-tts'
-    ):
+    if startup:
+        startup.record('voice-device')
+    selected = selected_voice(language, character_id=config.get('characterId', 'capri'),
+                              validate_turbo=config.get('validateTurbo', False),
+                              stock_voice=config.get('stockVoice', False))
+    if config.get('computeDevice') != 'cpu' and selected['backend'] != 'qwen3-tts':
         from .compatibility import require_cuda
         require_cuda(torch)
+    if startup:
+        startup.record('voice-model-load')
     voice = VoicePool(config)
+    voice.prepare(language, cancelled)
+    prepared = time.perf_counter()
+    if startup:
+        startup.record('voice-warmup')
     greetings = {'ru': 'Привет.', 'zh': '你好。', 'ja': 'こんにちは。', 'ko': '안녕하세요.',
                  'de': 'Hallo.', 'fr': 'Bonjour.', 'pt': 'Olá.', 'pt-BR': 'Oi.', 'es': 'Hola.', 'it': 'Ciao.'}
     if cancelled is None:
@@ -41,28 +63,33 @@ def load_and_warm(config, language, cancelled=None):
         voice.generate(greetings.get(language, 'Hello.'), cancelled=cancelled, language=language)
     check_cancelled(cancelled)
     torch.cuda.empty_cache()
+    voice.startup_timings = dict(
+        startupImportsMs=round((started - _STARTED_AT) * 1000),
+        startupLoadMs=round((prepared - started) * 1000),
+        startupWarmupMs=round((time.perf_counter() - prepared) * 1000),
+    )
     return voice
 
 
-def serve(language='en', validate_turbo=False):
+def serve(language='en', validate_turbo=False, startup=None):
     stop_file = ROOT / "data/run/companion-voice.stop"
     # Imports can outlive an owner-requested restart. This request belongs to
     # this process: stale requests were cleared by the launcher before spawn.
     if stop_file.exists():
         return
+    if startup:
+        startup.record('voice-configuration')
     if not LANGUAGES.get(language, {}).get('speech'):
         raise ValueError('Unsupported spoken language')
     config = settings()
-    if not validate_turbo:
-        selected = selected_voice(language)
-        if selected['backend'] == 'qwen3-tts':
-            config['qwenGpuAutomatic'] = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto') == 'auto'
-            if not (getattr(torch.version, 'hip', None) or torch.version.cuda):
-                config['computeDevice'] = 'cpu'
     if validate_turbo:
-        if language != 'en':
-            raise ValueError('Turbo validation requires English')
         config['validateTurbo'] = True
+    selected = selected_voice(language, character_id=config.get('characterId', 'capri'),
+                              validate_turbo=validate_turbo, stock_voice=config.get('stockVoice', False))
+    if selected['backend'] == 'qwen3-tts':
+        config['qwenGpuAutomatic'] = os.environ.get('CAPRI_VOICE_COMPUTE_DEVICE', 'auto') == 'auto'
+        if not (getattr(torch.version, 'hip', None) or torch.version.cuda):
+            config['computeDevice'] = 'cpu'
     token_file = ROOT / "data/speech/companion-voice-token"
     token_file.parent.mkdir(parents=True, exist_ok=True)
     if not token_file.exists():
@@ -79,7 +106,7 @@ def serve(language='en', validate_turbo=False):
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capri-tts")
     # Load the selected backend directly, without first loading English Turbo.
     try:
-        voice = worker.submit(load_and_warm, config, language, stopping).result()
+        voice = worker.submit(load_and_warm, config, language, stopping, startup).result()
         if stop_file.exists():
             stopping.set()
         check_cancelled(stopping)
@@ -87,14 +114,8 @@ def serve(language='en', validate_turbo=False):
         closing.set()
         worker.shutdown(wait=True, cancel_futures=True)
         return
-    except Exception as error:
+    except Exception:
         closing.set()
-        from .startup_failure import startup_failure
-        from integrations.voice_training.dataset import write_json
-        try:
-            write_json(ROOT / 'data/run/voice-startup-error.json', startup_failure(error))
-        except Exception:
-            pass  # Preserve the original traceback even if diagnostic storage fails.
         worker.shutdown(wait=True, cancel_futures=True)
         raise
     busy = threading.Lock()
@@ -102,6 +123,11 @@ def serve(language='en', validate_turbo=False):
     active = {}
     cancelled_ids = {}
     last_failure = {}
+    # Qwen packs are identified by their verified voice binding and do not
+    # necessarily contain the separate Turbo adapter.
+    profile = {'profile': voice.profile['id']}
+    if 'adapterSha256' in voice.profile:
+        profile['adapterSha256'] = voice.profile['adapterSha256']
 
     def record_failure(error):
         failure = inference_failure(error)
@@ -127,6 +153,12 @@ def serve(language='en', validate_turbo=False):
                 if metrics:
                     for name, key in [('X-T3-Ms','tokenMs'),('X-Decoder-Ms','decoderMs'),('X-Synthesis-Ms','totalMs')]:
                         self.send_header(name, str(metrics[key]))
+                    for name, key in [('X-Voice-Device', 'voiceDevice'),
+                                      ('X-Voice-Gpu-Allocated-Mib', 'voiceGpuAllocatedMiB'),
+                                      ('X-Voice-Gpu-Reserved-Mib', 'voiceGpuReservedMiB'),
+                                      ('X-Voice-Gpu-Peak-Reserved-Mib', 'voiceGpuPeakReservedMiB')]:
+                        if key in metrics:
+                            self.send_header(name, str(metrics[key]))
                 self.end_headers()
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -150,12 +182,13 @@ def serve(language='en', validate_turbo=False):
             with state_lock:
                 failure = dict(last_failure) or None
             self.reply(200, json.dumps(dict(
-                ready=True, protocolVersion=2, multilingual=True, engine=config["engine"], profile=voice.profile["id"],
-                tokenStreaming=False,
-                sampleRate=24000, adapterSha256=voice.profile["adapterSha256"],
+                ready=True, protocolVersion=2, multilingual=True, engine=config["engine"], **profile,
+                tokenStreaming=bool(getattr(voice, 'supports_streaming', lambda: False)()),
+                sampleRate=24000,
+                voiceBinding=os.environ.get('CAPRI_CHARACTER_VOICE_BINDING', ''),
                 gpuAllocatedMiB=round(torch.cuda.memory_allocated() / 1024**2, 1),
                 gpuReservedMiB=round(torch.cuda.memory_reserved() / 1024**2, 1),
-                warm=True, cancellation=True,
+                warm=True, cancellation=True, **voice.startup_timings,
                 **voice.health(),
                 lastInferenceFailure=failure,
                 languages=[key for key, value in LANGUAGES.items() if value['speech']],
@@ -164,7 +197,7 @@ def serve(language='en', validate_turbo=False):
         def do_POST(self):
             if not self.allowed():
                 return
-            if self.path not in {"/synthesize", "/cancel", "/prepare"}:
+            if self.path not in {"/synthesize", "/synthesize-stream", "/cancel", "/prepare"}:
                 self.reply(404)
                 return
             try:
@@ -210,7 +243,10 @@ def serve(language='en', validate_turbo=False):
                     active[request_id] = cancelled
                 if self.path == '/prepare':
                     worker.submit(voice.prepare, language, cancelled).result()
-                    self.reply(200, json.dumps(dict(ready=True, **voice.health())).encode())
+                    streaming = bool(getattr(voice, 'supports_streaming', lambda: False)())
+                    self.reply(200, json.dumps(dict(ready=True, tokenStreaming=streaming, **voice.health())).encode())
+                elif self.path == '/synthesize-stream':
+                    self._handle_stream(text.strip(), cancelled, language)
                 else:
                     audio, rate = worker.submit(voice.generate, text.strip(), cancelled, language).result()
                     self.reply(200, audio, "application/octet-stream", rate, voice.last_metrics)
@@ -232,8 +268,105 @@ def serve(language='en', validate_turbo=False):
                     active.pop(request_id, None)
                 busy.release()
 
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
+        def _handle_stream(self, text, cancelled, language):
+            chunk_q = queue.Queue(maxsize=8)
+
+            def _put(item):
+                while True:
+                    try:
+                        chunk_q.put(item, timeout=0.05)
+                        return
+                    except queue.Full:
+                        if cancelled.is_set():
+                            return
+
+            def _run_stream():
+                try:
+                    gen_fn = getattr(voice, 'generate_stream', None)
+                    if callable(gen_fn):
+                        for pcm_bytes, rate, meta in gen_fn(text, cancelled, language):
+                            if cancelled.is_set():
+                                raise VoiceCancelled()
+                            _put(('chunk', pcm_bytes, rate, meta))
+                    else:
+                        audio, rate = voice.generate(text, cancelled, language)
+                        _put(('chunk', audio, rate, dict(voice.last_metrics)))
+                    _put(('done', None, None, None))
+                except BaseException as exc:
+                    _put(('error', exc, None, None))
+
+            future = worker.submit(_run_stream)
+            headers_sent = False
+            try:
+                kind, payload, rate, meta = chunk_q.get()
+                if kind == 'error':
+                    raise payload
+                if kind != 'chunk':
+                    raise RuntimeError('Empty synthesized audio')
+
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.send_header("X-Sample-Rate", str(rate))
+                self.send_header("X-Stream-Framing", "length-prefixed-f32le")
+                if meta:
+                    for name, key in [('X-T3-Ms', 'tokenMs'), ('X-Decoder-Ms', 'decoderMs'), ('X-Synthesis-Ms', 'totalMs')]:
+                        if key in meta:
+                            self.send_header(name, str(meta[key]))
+                self.end_headers()
+                headers_sent = True
+
+                self.wfile.write(struct.pack('<I', len(payload)))
+                self.wfile.write(payload)
+                self.wfile.flush()
+
+                while True:
+                    kind, payload, _rate, _meta = chunk_q.get()
+                    if kind == 'chunk':
+                        self.wfile.write(struct.pack('<I', len(payload)))
+                        self.wfile.write(payload)
+                        self.wfile.flush()
+                    elif kind == 'done':
+                        self.wfile.write(struct.pack('<I', 0))
+                        self.wfile.flush()
+                        break
+                    elif kind == 'error':
+                        if not isinstance(payload, VoiceCancelled):
+                            failure = record_failure(payload)
+                            print(f"Voice stream failed mid-utterance: {failure['code']} ({failure['errorType']})", flush=True)
+                        break
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                cancelled.set()
+            except Exception:
+                cancelled.set()
+                if not headers_sent:
+                    raise
+            finally:
+                if not future.done():
+                    cancelled.set()
+                    while not future.done():
+                        try:
+                            chunk_q.get(timeout=0.05)
+                        except queue.Empty:
+                            pass
+                try:
+                    future.result()
+                except BaseException:
+                    pass
+
+    if startup:
+        startup.record('voice-listen')
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
+    except OSError:
+        closing.set()
+        worker.shutdown(wait=True, cancel_futures=True)
+        raise
     server.daemon_threads = True
+    if startup:
+        startup.record('voice-ready')
 
     def watch():
         while not stopping.wait(.25):
@@ -262,4 +395,9 @@ if __name__ == "__main__":
     parser.add_argument('--validate-turbo', action='store_true')
     args = parser.parse_args()
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
-    serve(args.language, args.validate_turbo)
+    try:
+        serve(args.language, args.validate_turbo, startup=_startup)
+    except Exception as error:
+        if _startup.stage != 'voice-ready':
+            _startup.record(error=error)
+        raise

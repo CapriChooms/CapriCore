@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -161,8 +161,27 @@ try {
   await settingsView(application, 'appearance');
   assert.equal(await settings.locator('#companion-glitch-strength').inputValue(), '83');
   record('Native minimize/restore cannot resurrect settings; explicit reopening retains the draft');
+  await settings.emulateMedia({ reducedMotion: 'no-preference' });
+  const draftLayout = () =>
+    settings
+      .locator('#settings-draft-actions')
+      .evaluate((actions) =>
+        [...actions.querySelectorAll('button')].map((button) => [
+          button.id,
+          button.offsetWidth,
+          button.offsetHeight,
+        ]),
+      );
+  const layoutBeforeClose = await draftLayout();
   await settings.locator('#settings-window-close').click();
-  await settings.locator('#settings-draft-actions:not([hidden])').waitFor();
+  await settings.waitForFunction(() =>
+    document
+      .getElementById('settings-draft-actions')
+      .getAnimations()
+      .some((animation) => animation.id === 'capri-settings-draft-shake'),
+  );
+  assert.deepEqual(await draftLayout(), layoutBeforeClose);
+  assert.equal(await settings.locator('#settings-stay').count(), 0);
   assert.equal(await settings.locator('#confirmation-dialog[open]').count(), 0);
   await settings.locator('#settings-discard').click();
   await page.waitForTimeout(100);
@@ -170,7 +189,7 @@ try {
   await settingsView(application, 'general');
   await settings.locator('#general-panel:not([hidden])').waitFor();
   await settings.screenshot({ path: path.join(folder, 'settings.png') });
-  record('Closing with a draft reveals the header controls, and reopening renders Settings');
+  record('Closing with a draft shakes the existing header controls without changing their layout');
 
   await settings.locator('[data-section="appearance"]').click();
   const strength = settings.locator('#companion-glitch-strength');
@@ -190,6 +209,39 @@ try {
   await settingsView(application, 'appearance');
   assert.equal(await strength.inputValue(), '79');
   record('Save leaves Settings open and the next Close hides it without another prompt');
+
+  await settingsView(application, 'languages');
+  const accelerationStatus = (phase) =>
+    application.evaluate(({ BrowserWindow }, phase) => {
+      BrowserWindow.getAllWindows()
+        .find((view) => view.webContents.getURL() === 'capri://desktop/settings.html')
+        .webContents.send('capri:event', {
+          type: 'voice-catalog.status',
+          phase,
+          cuda: true,
+          stage: 'cuda-download',
+          models: [],
+          defaults: {},
+          selections: {},
+          characterId: 'capri',
+          platform: 'win32',
+        });
+    }, phase);
+  // Use the installer's progress event without downloading gigabytes in CI.
+  await accelerationStatus('installing');
+  await settings.locator('#language-conversation').selectOption({ value: 'ru' });
+  await close.click();
+  await settings.locator('#settings-apply').click();
+  await actions.waitFor({ state: 'hidden' });
+  assert.equal((await page.evaluate(() => window.capri.bootstrap())).languages.conversation, 'ru');
+  await close.click();
+  await page.waitForTimeout(100);
+  assert.equal(native(settingsHandle).visible, false);
+  await settingsView(application, 'languages');
+  assert.equal(await settings.locator('#language-conversation').inputValue(), 'ru');
+  await accelerationStatus('cancelled');
+  await settingsView(application, 'appearance');
+  record('Language changes can be saved and Settings can close during NVIDIA installation');
 
   await page.evaluate(() => {
     window.settingsRendererLossCount = 0;

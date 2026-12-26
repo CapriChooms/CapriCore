@@ -3,7 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { ensureElectronRuntime } from '../packages/installer/src/electron-runtime.mjs';
+import {
+  ensureElectronRuntime,
+  writeElectronBundleReceipt,
+} from '../packages/installer/src/electron-runtime.mjs';
 import {
   ELECTRON_RUNTIME_FILES,
   electronBundleReady,
@@ -16,7 +19,8 @@ function put(root, file, value) {
   writeFileSync(target, value);
 }
 function bundle(root, version = '45.0.0') {
-  for (const file of ELECTRON_RUNTIME_FILES) put(root, 'dist/' + file, 'verified fixture');
+  for (const file of ELECTRON_RUNTIME_FILES)
+    put(root, 'dist/' + file, file === 'electron.exe' ? 'MZ verified fixture' : 'verified fixture');
   put(root, 'dist/version', version);
 }
 function fixture(version = '45.0.0') {
@@ -54,9 +58,18 @@ function fixture(version = '45.0.0') {
 test('an intact desktop is retained without a download and receives a valid executable entry', async () => {
   const f = fixture();
   bundle(f.directory);
+  await writeElectronBundleReceipt(f.directory, { version: '45.0.0', sha256: 'a'.repeat(64) });
   assert.equal(await ensureElectronRuntime(f.root, f.options), false);
   assert.deepEqual(f.calls, []);
   assert.equal(readFileSync(path.join(f.directory, 'path.txt'), 'utf8'), 'electron.exe');
+});
+test('a same-version truncated desktop file is detected and repaired', async () => {
+  const f = fixture();
+  await ensureElectronRuntime(f.root, f.options);
+  put(f.directory, 'dist/resources.pak', 'x');
+  assert.equal(electronBundleReady(f.directory, '45.0.0'), false);
+  assert.equal(await ensureElectronRuntime(f.root, f.options), true);
+  assert.equal(electronBundleReady(f.directory, '45.0.0'), true);
 });
 test('a package-only npm install is repaired with the pinned archive before restart', async () => {
   const f = fixture();

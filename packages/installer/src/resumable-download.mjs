@@ -102,6 +102,7 @@ export async function resumableArtifact(
     fetchImpl,
     onSource = () => {},
     headersTimeoutMs = 30000,
+    bodyIdleTimeoutMs = 60000,
   },
   { artifactUrl, fileHash, sources = [artifactUrl(spec.url)] },
 ) {
@@ -109,6 +110,8 @@ export async function resumableArtifact(
     throw new Error('Invalid pinned download manifest');
   if (!Number.isInteger(headersTimeoutMs) || headersTimeoutMs < 1 || headersTimeoutMs > 30000)
     throw new Error('Invalid dependency header timeout');
+  if (!Number.isInteger(bodyIdleTimeoutMs) || bodyIdleTimeoutMs < 1 || bodyIdleTimeoutMs > 300000)
+    throw new Error('Invalid dependency stream idle timeout');
   noLinks(folder);
   mkdirSync(folder, { recursive: true });
   const final = path.join(folder, spec.sha256 + '.zip');
@@ -143,6 +146,19 @@ export async function resumableArtifact(
     // Recheck before every write, including after a pause or source rotation.
     noLinks(partial);
     let response;
+    let idleTimer;
+    const streamIdle = new AbortController();
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(
+        () =>
+          streamIdle.abort(
+            new DOMException('Dependency body stopped delivering bytes', 'TimeoutError'),
+          ),
+        bodyIdleTimeoutMs,
+      );
+      idleTimer.unref?.();
+    };
     try {
       onSource({ index: sourceIndex, host: source.hostname });
       let offset = existsSync(partial) ? statSync(partial).size : 0,
@@ -188,6 +204,7 @@ export async function resumableArtifact(
       const meter = new Transform({
         transform(chunk, encoding, done) {
           if (pauseFile && existsSync(pauseFile)) return done(new Paused());
+          resetIdle();
           received += chunk.length;
           if (received > spec.bytes) return done(new Error('Dependency exceeds pinned size'));
           hash.update(chunk);
@@ -204,11 +221,12 @@ export async function resumableArtifact(
           done(null, chunk);
         },
       });
+      resetIdle();
       await pipeline(
         Readable.fromWeb(response.body),
         meter,
         createWriteStream(partial, { flags: offset ? 'a' : 'w' }),
-        { signal },
+        { signal: AbortSignal.any([...(signal ? [signal] : []), streamIdle.signal]) },
       );
       if (received !== spec.bytes)
         throw Object.assign(new Error('Dependency download was incomplete'), { retryable: true });
@@ -221,6 +239,7 @@ export async function resumableArtifact(
     } catch (error) {
       if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {});
       signal?.throwIfAborted();
+      if (streamIdle.signal.aborted) error = streamIdle.signal.reason;
       if (error instanceof Paused) continue;
       attempts++;
       if (attempts >= 6 || !canRetry(error)) throw error;
@@ -228,6 +247,8 @@ export async function resumableArtifact(
       // Try the next independent source immediately; only back off after a full round.
       if (sourceIndex === 0)
         await delay(Math.min(1000 * 2 ** attempts, 15000), undefined, { signal });
+    } finally {
+      clearTimeout(idleTimer);
     }
   }
 }

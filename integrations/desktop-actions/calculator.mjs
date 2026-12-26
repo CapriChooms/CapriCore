@@ -2,6 +2,128 @@
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { normalizeCardinals } from './spoken-numbers.mjs';
+
+const calculatorNumber = String.raw`[-−]?\d{1,9}(?:\.\d{1,6})?`;
+const calculatorOperator = String.raw`(?:[+−*/×÷-]|times|plus|minus|divided by|multiplied by|плюс|минус|умножить на|разделить на|делить на)`;
+const calculatorExpression = `(${calculatorNumber})\\s*(${calculatorOperator})\\s*(${calculatorNumber})`;
+const calculatorApp = String.raw`(?:the\s+)?(?:Windows\s+)?Calculator`;
+const calculatorRequest = String.raw`(?:please\s+|(?:can|could|would) you\s+)?(?:(?:use (?:my|the) (?:PC|computer)(?: to)?[,:]?\s+))?`;
+const calculatorSuffix = String.raw`(?:[.,;]?\s*(?:and\s+)?(?:leave|show|keep)\s+(?:the\s+)?(?:final\s+)?(?:result|answer)\s+(?:visible|(?:on|in)\s+(?:the\s+)?(?:display|window|app)))?[.!?]?`;
+const russianCalculatorRequest = String.raw`(?:(?:капри|джон+и(?:\s+сильверхенд)?)[,.!\s:]+)?(?:пожалуйста[,\s]+)?(?:(?:используй|воспользуйся) (?:моим|мой) (?:ПК|компьютером|компьютер)[,.]?\s+)?`;
+const russianCalculatorAction = String.raw`(?:вычисли|посчитай|рассчитай)`;
+const russianCalculatorSuffix = String.raw`(?:[.,;]?\s*(?:и\s+)?(?:оставь|покажи)\s+(?:результат|ответ)\s+на\s+экране)?[.!?]?`;
+const calculatorRequests = [
+  new RegExp(
+    `^${calculatorRequest}(?:(?:open|launch)\\s+${calculatorApp}\\s+and\\s+|use\\s+${calculatorApp}\\s+to\\s+)(?:calculate|compute|work out)\\s+${calculatorExpression}${calculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    `^${calculatorRequest}(?:calculate|compute|work out)\\s+${calculatorExpression}\\s+(?:in|with|using)\\s+${calculatorApp}${calculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    String.raw`^${russianCalculatorRequest}(?:открой|запусти) калькулятор(?: Windows)? и ${russianCalculatorAction}\s+${calculatorExpression}${russianCalculatorSuffix}$`,
+    'iu',
+  ),
+  new RegExp(
+    String.raw`^${russianCalculatorRequest}${russianCalculatorAction}\s+${calculatorExpression}\s+(?:в|на)\s+калькуляторе(?:\s+Windows)?${russianCalculatorSuffix}$`,
+    'iu',
+  ),
+];
+const calculatorOperatorAliases = {
+  '\u2212': '-',
+  '×': '*',
+  '÷': '/',
+  times: '*',
+  plus: '+',
+  minus: '-',
+  'divided by': '/',
+  'divisé par': '/',
+  'dividido por': '/',
+  'geteilt durch': '/',
+  'multiplied by': '*',
+  плюс: '+',
+  минус: '-',
+  'умножить на': '*',
+  'разделить на': '/',
+  'делить на': '/',
+};
+
+// Transform only the arithmetic clause. The enclosing request must still
+// explicitly name Calculator and match in full, including its ending.
+const arithmeticVerbs = [
+  ['multiply', 'by', '*'],
+  ['divide', 'by', '/'],
+  ['add', 'to', '+'],
+  ['subtract', 'from', '-', true],
+  ['умножь', 'на', '*'],
+  ['раздели', 'на', '/'],
+  ['подели', 'на', '/'],
+  ['сложи', 'и', '+'],
+  ['вычти', 'из', '-', true],
+].map(([verb, separator, operator, reverse]) => ({
+  pattern: new RegExp(
+    '(^|\\s)' +
+      verb +
+      '\\s+(' +
+      calculatorNumber +
+      ')\\s+' +
+      separator +
+      '\\s+(' +
+      calculatorNumber +
+      ')',
+    'iu',
+  ),
+  prefix: /[а-я]/u.test(verb) ? 'посчитай ' : 'calculate ',
+  operator,
+  reverse,
+}));
+function arithmeticClause(goal) {
+  for (const { pattern, prefix, operator, reverse } of arithmeticVerbs) {
+    const match = pattern.exec(goal);
+    if (!match) continue;
+    const [, space, a, b] = match;
+    return goal.replace(pattern, space + prefix + (reverse ? b : a) + operator + (reverse ? a : b));
+  }
+  return goal;
+}
+
+// Normalize only the owner's math question. The scientific-expression
+// validator still has to accept the entire result before evaluation.
+export function spokenArithmetic(goal) {
+  if (typeof goal !== 'string' || goal.length > 280) return '';
+  return arithmeticClause(normalizeCardinals(goal.trim().toLowerCase()))
+    .replace(
+      /^(?:what(?:'s| is) (?:the )?|how much is |сколько (?:будет|получится) |чему (?:равно|равняется) |¿?cuánto es |combien (?:font|fait) |wie viel ist |quanto é )/iu,
+      '',
+    )
+    .replace(/^(?:difference between|разность чисел) (\d+) (?:and|и) (\d+)(?:[.!?])?$/iu, '$1-$2')
+    .replace(
+      /(?<=\d)\s+(times|plus|minus|divided by|multiplied by|плюс|минус|умножить на|разделить на|делить на|por|fois|mal|divisé par|dividido por|geteilt durch|x|х)\s+(?=[-−]?\d)/giu,
+      (_match, word) => calculatorOperatorAliases[word] ?? '*',
+    );
+}
+
+/** Match an explicit, standalone owner request for elementary arithmetic in Calculator. */
+export function ownerCalculatorCalculation(goal) {
+  if (typeof goal !== 'string' || goal.length > 500 || /[\r\n]/u.test(goal)) return null;
+  const text = arithmeticClause(normalizeCardinals(goal.trim()));
+  const parsed = calculatorRequests.map((pattern) => pattern.exec(text)).find(Boolean);
+  if (!parsed) return null;
+  const [, left, operator, right] = parsed;
+  return {
+    action: 'calculate',
+    app: 'calculator',
+    mode: 'scientific',
+    showWindow: true,
+    expression:
+      left.replace('−', '-') +
+      (calculatorOperatorAliases[operator.toLowerCase()] ?? operator) +
+      right.replace('−', '-'),
+  };
+}
+
 export const CALCULATOR_PROPERTIES = {
   mode: { type: 'string', enum: ['scientific', 'programmer', 'convert', 'date'] },
   angleUnit: {

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-param([ValidatePattern('^(all|pt-BR|[a-z]{2,3})$')][string]$Language='all')
+param([ValidatePattern('^(all|pt-BR|[a-z]{2,3})$')][string]$Language='all',[switch]$StockVoice)
 $ErrorActionPreference='Stop'
 $capriMultilingualRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $capriMultilingualRoot
@@ -15,5 +15,7 @@ if(Test-Path -LiteralPath $capriVoiceReceipt){
         }
     }
 }
-& '.runtime/voice-training-venv/Scripts/python.exe' 'tools/setup/provision-multilingual.py' --component tts --language $Language
+$capriVoiceArgs=@('--component','tts','--language',$Language)
+if($StockVoice){$capriVoiceArgs+='--stock-voice'}
+& '.runtime/voice-training-venv/Scripts/python.exe' 'tools/setup/provision-multilingual.py' @capriVoiceArgs
 if($LASTEXITCODE -ne 0){throw 'Could not install multilingual speech.'}

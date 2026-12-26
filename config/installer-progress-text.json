@@ -1,5 +1,7 @@
 {
   "en": {
+    "launchWaiting": "Opening CapriCore… {0}",
+    "launchTimeout": "CapriCore is installed. Its window hasn’t confirmed startup yet. Check the system tray before trying again, or save a diagnostic report.",
     "updatingTo": "Updating to {0}",
     "progressOverall": "Overall progress {0}%",
     "progressEta": "About {0} remaining",
@@ -31,6 +33,8 @@
     }
   },
   "ru": {
+    "launchWaiting": "Запускаем CapriCore… {0}",
+    "launchTimeout": "CapriCore установлен. Мастер пока не получил подтверждение запуска. Проверьте значок рядом с часами. Если приложение не открылось, повторите запуск или сохраните отчёт.",
     "updatingTo": "Обновление до {0}",
     "progressOverall": "Общий прогресс {0}%",
     "progressEta": "Примерно осталось {0}",
@@ -62,6 +66,8 @@
     }
   },
   "de": {
+    "launchWaiting": "CapriCore wird gestartet… {0}",
+    "launchTimeout": "CapriCore ist installiert. Der Start wurde noch nicht bestätigt. Prüfe den Infobereich, bevor du es erneut versuchst, oder speichere einen Diagnosebericht.",
     "updatingTo": "Aktualisiere auf {0}",
     "progressOverall": "Gesamtfortschritt {0}%",
     "progressEta": "Noch ungefähr {0}",
@@ -93,6 +99,8 @@
     }
   },
   "fr": {
+    "launchWaiting": "Démarrage de CapriCore… {0}",
+    "launchTimeout": "CapriCore est installé. Le démarrage n’a pas encore été confirmé. Vérifiez la zone de notification avant de réessayer ou enregistrez un rapport de diagnostic.",
     "updatingTo": "Mise à jour vers {0}",
     "progressOverall": "Progression globale {0}%",
     "progressEta": "Il reste environ {0}",
@@ -124,6 +132,8 @@
     }
   },
   "es": {
+    "launchWaiting": "Abriendo CapriCore… {0}",
+    "launchTimeout": "CapriCore está instalado. Aún no se ha confirmado el inicio. Revisa el área de notificación antes de volver a intentarlo o guarda un informe de diagnóstico.",
     "updatingTo": "Actualizando a {0}",
     "progressOverall": "Progreso general {0}%",
     "progressEta": "Quedan aproximadamente {0}",
@@ -155,6 +165,8 @@
     }
   },
   "it": {
+    "launchWaiting": "Avvio di CapriCore… {0}",
+    "launchTimeout": "CapriCore è installato. L’avvio non è ancora stato confermato. Controlla l’area di notifica prima di riprovare o salva un rapporto di diagnostica.",
     "updatingTo": "Aggiornamento a {0}",
     "progressOverall": "Progresso generale {0}%",
     "progressEta": "Tempo rimanente: circa {0}",
@@ -186,6 +198,8 @@
     }
   },
   "pt": {
+    "launchWaiting": "A iniciar o CapriCore… {0}",
+    "launchTimeout": "O CapriCore está instalado. O arranque ainda não foi confirmado. Verifique a área de notificação antes de tentar novamente ou guarde um relatório de diagnóstico.",
     "updatingTo": "Atualizando para {0}",
     "progressOverall": "Progresso geral {0}%",
     "progressEta": "Restam aproximadamente {0}",
@@ -217,6 +231,8 @@
     }
   },
   "pt-BR": {
+    "launchWaiting": "Abrindo o CapriCore… {0}",
+    "launchTimeout": "O CapriCore está instalado. A inicialização ainda não foi confirmada. Confira a área de notificação antes de tentar de novo ou salve um relatório de diagnóstico.",
     "updatingTo": "Atualizando para {0}",
     "progressOverall": "Progresso geral {0}%",
     "progressEta": "Restam aproximadamente {0}",
@@ -248,6 +264,8 @@
     }
   },
   "nl": {
+    "launchWaiting": "CapriCore wordt gestart… {0}",
+    "launchTimeout": "CapriCore is geïnstalleerd. Het opstarten is nog niet bevestigd. Controleer het systeemvak voordat je het opnieuw probeert of sla een diagnostisch rapport op.",
     "updatingTo": "Update naar {0}",
     "progressOverall": "Algemene voortgang {0}%",
     "progressEta": "Nog ongeveer {0}",
@@ -279,6 +297,8 @@
     }
   },
   "pl": {
+    "launchWaiting": "Uruchamianie CapriCore… {0}",
+    "launchTimeout": "Zainstalowano CapriCore. Brak potwierdzenia uruchomienia. Przed kolejną próbą sprawdź obszar powiadomień lub zapisz raport diagnostyczny.",
     "updatingTo": "Aktualizacja do {0}",
     "progressOverall": "Ogólny postęp {0}%",
     "progressEta": "Pozostało około {0}",
@@ -310,6 +330,8 @@
     }
   },
   "uk": {
+    "launchWaiting": "Запускаємо CapriCore… {0}",
+    "launchTimeout": "CapriCore встановлено. Підтвердження запуску ще не надійшло. Перевірте піктограму біля годинника, перш ніж повторити спробу, або збережіть діагностичний звіт.",
     "updatingTo": "Оновлення до {0}",
     "progressOverall": "Загальний прогрес {0}%",
     "progressEta": "Залишилося приблизно {0}",
@@ -341,6 +363,8 @@
     }
   },
   "cs": {
+    "launchWaiting": "Spouštění CapriCore… {0}",
+    "launchTimeout": "CapriCore je nainstalovaný. Spuštění zatím nebylo potvrzeno. Před dalším pokusem zkontrolujte oznamovací oblast nebo uložte diagnostickou zprávu.",
     "updatingTo": "Aktualizace na {0}",
     "progressOverall": "Celkový pokrok {0}%",
     "progressEta": "Zbývá přibližně {0}",
@@ -372,6 +396,8 @@
     }
   },
   "sk": {
+    "launchWaiting": "Spúšťa sa CapriCore… {0}",
+    "launchTimeout": "CapriCore je nainštalovaný. Spustenie zatiaľ nebolo potvrdené. Pred ďalším pokusom skontrolujte oblasť oznámení alebo uložte diagnostickú správu.",
     "updatingTo": "Aktualizácia na {0}",
     "progressOverall": "Celkový pokrok {0}%",
     "progressEta": "Zostáva približne {0}",
@@ -403,6 +429,8 @@
     }
   },
   "bg": {
+    "launchWaiting": "Стартиране на CapriCore… {0}",
+    "launchTimeout": "CapriCore е инсталиран. Стартирането още не е потвърдено. Проверете областта за уведомяване, преди да опитате отново, или запазете диагностичен отчет.",
     "updatingTo": "Актуализиране до {0}",
     "progressOverall": "Общ напредък {0}%",
     "progressEta": "Остават около {0}",
@@ -434,6 +462,8 @@
     }
   },
   "hr": {
+    "launchWaiting": "Pokretanje aplikacije CapriCore… {0}",
+    "launchTimeout": "CapriCore je instaliran. Pokretanje još nije potvrđeno. Prije ponovnog pokušaja provjerite područje obavijesti ili spremite dijagnostičko izvješće.",
     "updatingTo": "Ažuriranje na {0}",
     "progressOverall": "Ukupni napred {0}%",
     "progressEta": "Preostalo je oko {0}",
@@ -465,6 +495,8 @@
     }
   },
   "sr": {
+    "launchWaiting": "Покретање апликације CapriCore… {0}",
+    "launchTimeout": "CapriCore је инсталиран. Покретање још није потврђено. Пре новог покушаја проверите област за обавештења или сачувајте дијагностички извештај.",
     "updatingTo": "Ažuriranje na {0}",
     "progressOverall": "Ukupni napred {0}%",
     "progressEta": "Preostalo je oko {0}",
@@ -496,6 +528,8 @@
     }
   },
   "sl": {
+    "launchWaiting": "Zagon programa CapriCore… {0}",
+    "launchTimeout": "CapriCore je nameščen. Zagon še ni potrjen. Pred ponovnim poskusom preverite območje za obvestila ali shranite diagnostično poročilo.",
     "updatingTo": "Posodabljanje na {0}",
     "progressOverall": "Skupni napredek {0}%",
     "progressEta": "Preostane približno {0}",
@@ -527,6 +561,8 @@
     }
   },
   "ro": {
+    "launchWaiting": "Se deschide CapriCore… {0}",
+    "launchTimeout": "CapriCore este instalat. Pornirea nu a fost încă confirmată. Verifică zona de notificare înainte de a încerca din nou sau salvează un raport de diagnosticare.",
     "updatingTo": "Actualizare la {0}",
     "progressOverall": "Progres general {0}%",
     "progressEta": "Au mai rămas aproximativ {0}",
@@ -558,6 +594,8 @@
     }
   },
   "hu": {
+    "launchWaiting": "A CapriCore indítása… {0}",
+    "launchTimeout": "A CapriCore telepítve van. Az indításról még nem érkezett visszajelzés. Újabb próbálkozás előtt ellenőrizd az értesítési területet, vagy ments egy diagnosztikai jelentést.",
     "updatingTo": "Frissítés erre a verzióra: {0}",
     "progressOverall": "Teljes folyamat: {0}%",
     "progressEta": "Körülbelül {0} van hátra",
@@ -589,6 +627,8 @@
     }
   },
   "el": {
+    "launchWaiting": "Εκκίνηση του CapriCore… {0}",
+    "launchTimeout": "Το CapriCore εγκαταστάθηκε. Η εκκίνηση δεν έχει επιβεβαιωθεί ακόμη. Ελέγξτε την περιοχή ειδοποιήσεων πριν προσπαθήσετε ξανά ή αποθηκεύστε μια διαγνωστική αναφορά.",
     "updatingTo": "Ενημέρωση σε {0}",
     "progressOverall": "Συνολική πρόοδος {0}%",
     "progressEta": "Απομένουν περίπου {0}",
@@ -620,6 +660,8 @@
     }
   },
   "da": {
+    "launchWaiting": "Starter CapriCore… {0}",
+    "launchTimeout": "CapriCore er installeret. Starten er endnu ikke bekræftet. Tjek meddelelsesområdet, før du prøver igen, eller gem en diagnosticeringsrapport.",
     "updatingTo": "Opdaterer til {0}",
     "progressOverall": "Samlet fremgang {0}%",
     "progressEta": "Cirka {0} tilbage",
@@ -651,6 +693,8 @@
     }
   },
   "no": {
+    "launchWaiting": "Starter CapriCore… {0}",
+    "launchTimeout": "CapriCore er installert. Oppstarten er ennå ikke bekreftet. Sjekk systemstatusfeltet før du prøver på nytt, eller lagre en diagnoserapport.",
     "updatingTo": "Oppdaterer til {0}",
     "progressOverall": "Samlet fremdrift {0}%",
     "progressEta": "Omtrent {0} igjen",
@@ -682,6 +726,8 @@
     }
   },
   "sv": {
+    "launchWaiting": "Startar CapriCore… {0}",
+    "launchTimeout": "CapriCore är installerat. Starten har ännu inte bekräftats. Kontrollera meddelandefältet innan du försöker igen eller spara en diagnostikrapport.",
     "updatingTo": "Uppdaterar till {0}",
     "progressOverall": "Övergripande framsteg {0}%",
     "progressEta": "Cirka {0} kvar",
@@ -713,6 +759,8 @@
     }
   },
   "fi": {
+    "launchWaiting": "Käynnistetään CapriCore… {0}",
+    "launchTimeout": "CapriCore on asennettu. Käynnistymistä ei ole vielä vahvistettu. Tarkista ilmoitusalue ennen uutta yritystä tai tallenna diagnostiikkaraportti.",
     "updatingTo": "Päivitetään {0}",
     "progressOverall": "Kokonaisprosentti {0}%",
     "progressEta": "Jäljellä noin {0}",
@@ -744,6 +792,8 @@
     }
   },
   "et": {
+    "launchWaiting": "CapriCore käivitub… {0}",
+    "launchTimeout": "CapriCore on installitud. Käivitumist pole veel kinnitatud. Enne uuesti proovimist kontrolli olekuala või salvesta diagnostikaaruanne.",
     "updatingTo": "Värskendamine versioonile {0}",
     "progressOverall": "Üldine edenemine {0}%",
     "progressEta": "Jäänud on umbes {0}",
@@ -775,6 +825,8 @@
     }
   },
   "lv": {
+    "launchWaiting": "Tiek palaista programma CapriCore… {0}",
+    "launchTimeout": "CapriCore ir instalēta. Palaišana vēl nav apstiprināta. Pirms mēģināt vēlreiz, pārbaudiet paziņojumu apgabalu vai saglabājiet diagnostikas pārskatu.",
     "updatingTo": "Atjaunināšana uz versiju {0}",
     "progressOverall": "Kopējā norise {0}%",
     "progressEta": "Atlicis aptuveni {0}",
@@ -806,6 +858,8 @@
     }
   },
   "lt": {
+    "launchWaiting": "Paleidžiama „CapriCore“… {0}",
+    "launchTimeout": "„CapriCore“ įdiegta. Paleidimas dar nepatvirtintas. Prieš bandydami dar kartą patikrinkite pranešimų sritį arba išsaugokite diagnostikos ataskaitą.",
     "updatingTo": "Naujinama į versiją {0}",
     "progressOverall": "Bendra eiga: {0}%",
     "progressEta": "Liko maždaug {0}",
@@ -837,6 +891,8 @@
     }
   },
   "is": {
+    "launchWaiting": "Opna CapriCore… {0}",
+    "launchTimeout": "CapriCore er uppsett. Ræsing hefur ekki enn verið staðfest. Athugaðu tilkynningasvæðið áður en þú reynir aftur eða vistaðu greiningarskýrslu.",
     "updatingTo": "Uppfæri í {0}",
     "progressOverall": "Heildarframvinda {0}%",
     "progressEta": "Um {0} eftir",
@@ -868,6 +924,8 @@
     }
   },
   "ca": {
+    "launchWaiting": "S’està obrint el CapriCore… {0}",
+    "launchTimeout": "El CapriCore està instal·lat. Encara no s’ha confirmat l’inici. Comprova l’àrea de notificació abans de tornar-ho a provar o desa un informe de diagnòstic.",
     "updatingTo": "Actualitzant a {0}",
     "progressOverall": "Progress general {0}%",
     "progressEta": "Queden uns {0}",
@@ -899,6 +957,8 @@
     }
   },
   "ar": {
+    "launchWaiting": "جارٍ تشغيل CapriCore… {0}",
+    "launchTimeout": "تم تثبيت CapriCore. لم يتم تأكيد بدء التشغيل بعد. تحقق من منطقة الإعلام قبل إعادة المحاولة أو احفظ تقرير التشخيص.",
     "updatingTo": "جاري التحديث إلى {0}",
     "progressOverall": "التقدم الإجمالي {0}%",
     "progressEta": "الوقت المتبقي: نحو {0}",
@@ -930,6 +990,8 @@
     }
   },
   "he": {
+    "launchWaiting": "מפעיל את CapriCore… {0}",
+    "launchTimeout": "ההתקנה של CapriCore הושלמה. עדיין לא התקבל אישור להפעלה. כדאי לבדוק את אזור ההודעות לפני ניסיון נוסף או לשמור דוח אבחון.",
     "updatingTo": "עדכון ל-{0}",
     "progressOverall": "התקדמות כוללת {0}%",
     "progressEta": "נותרו כ־{0}",
@@ -961,6 +1023,8 @@
     }
   },
   "fa": {
+    "launchWaiting": "در حال اجرای CapriCore… {0}",
+    "launchTimeout": "نصب CapriCore انجام شد. شروع برنامه هنوز تأیید نشده است. پیش از تلاش دوباره، بخش اعلان‌ها را بررسی کنید یا گزارش عیب‌یابی را ذخیره کنید.",
     "updatingTo": "در حال به‌روزرسانی به {0}",
     "progressOverall": "پیشرفت کلی {0}%",
     "progressEta": "حدود {0} باقی مانده است",
@@ -992,6 +1056,8 @@
     }
   },
   "ur": {
+    "launchWaiting": "CapriCore کھل رہا ہے… {0}",
+    "launchTimeout": "CapriCore انسٹال ہو گیا ہے۔ ابھی تک ایپ کے چلنے کی تصدیق نہیں ہوئی۔ دوبارہ کوشش کرنے سے پہلے گھڑی کے پاس آئیکن دیکھیں یا تشخیصی رپورٹ محفوظ کریں۔",
     "updatingTo": "{0} پر اپ ڈیٹ ہو رہا ہے",
     "progressOverall": "کل پیشرفت {0}%",
     "progressEta": "تقریباً {0} باقی ہے",
@@ -1023,6 +1089,8 @@
     }
   },
   "hi": {
+    "launchWaiting": "CapriCore खुल रहा है… {0}",
+    "launchTimeout": "CapriCore इंस्टॉल हो गया है। इसके शुरू होने की पुष्टि अभी नहीं हुई है। दोबारा कोशिश करने से पहले घड़ी के पास इसका आइकन देखें या जाँच रिपोर्ट सहेजें।",
     "updatingTo": "{0} में अपडेट हो रहा है",
     "progressOverall": "कुल प्रगति {0}%",
     "progressEta": "लगभग {0} बाकी है",
@@ -1054,6 +1122,8 @@
     }
   },
   "bn": {
+    "launchWaiting": "CapriCore খুলছে… {0}",
+    "launchTimeout": "CapriCore ইনস্টল হয়েছে। অ্যাপটি চালু হয়েছে কি না তা এখনও নিশ্চিত করা যায়নি। আবার চেষ্টা করার আগে ঘড়ির পাশে আইকনটি দেখুন অথবা ডায়াগনস্টিক রিপোর্ট সংরক্ষণ করুন।",
     "updatingTo": "{0} এ আপডেট করা হচ্ছে",
     "progressOverall": "সামগ্রিক অগ্রগতি {0}%",
     "progressEta": "প্রায় {0} বাকি",
@@ -1085,6 +1155,8 @@
     }
   },
   "ta": {
+    "launchWaiting": "CapriCore திறக்கிறது… {0}",
+    "launchTimeout": "CapriCore நிறுவப்பட்டது. செயலி தொடங்கியதை இன்னும் உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயலும் முன் கடிகாரத்திற்கு அருகில் அதன் சின்னம் உள்ளதா எனப் பார்க்கவும் அல்லது கண்டறிதல் அறிக்கையைச் சேமிக்கவும்.",
     "updatingTo": "{0} க்கு புதுப்பித்தல்",
     "progressOverall": "மொத்த முன்னேற்றம் {0}%",
     "progressEta": "சுமார் {0} மீதமுள்ளது",
@@ -1116,6 +1188,8 @@
     }
   },
   "te": {
+    "launchWaiting": "CapriCore తెరుచుకుంటోంది… {0}",
+    "launchTimeout": "CapriCore ఇన్‌స్టాల్ అయింది. యాప్ ప్రారంభమైనట్లు ఇంకా నిర్ధారణ కాలేదు. మళ్లీ ప్రయత్నించే ముందు గడియారం పక్కన దాని చిహ్నం ఉందో చూడండి లేదా విశ్లేషణ నివేదికను సేవ్ చేయండి.",
     "updatingTo": "{0}కి అప్‌డేట్ చేస్తోంది",
     "progressOverall": "మొత్తం పురోగతి {0}%",
     "progressEta": "సుమారు {0} మిగిలి ఉంది",
@@ -1147,6 +1221,8 @@
     }
   },
   "mr": {
+    "launchWaiting": "CapriCore उघडत आहे… {0}",
+    "launchTimeout": "CapriCore स्थापित झाले आहे. अ‍ॅप सुरू झाल्याची पुष्टी अजून मिळालेली नाही. पुन्हा प्रयत्न करण्यापूर्वी घड्याळाजवळील चिन्ह तपासा किंवा निदान अहवाल जतन करा.",
     "updatingTo": "{0} मध्ये अद्यतनित करत आहे",
     "progressOverall": "एकूण प्रगती {0}%",
     "progressEta": "सुमारे {0} शिल्लक",
@@ -1178,6 +1254,8 @@
     }
   },
   "gu": {
+    "launchWaiting": "CapriCore ખૂલી રહ્યું છે… {0}",
+    "launchTimeout": "CapriCore ઇન્સ્ટૉલ થઈ ગયું છે. ઍપ શરૂ થયાની પુષ્ટિ હજી મળી નથી. ફરી પ્રયાસ કરતા પહેલાં ઘડિયાળ પાસે તેનું ચિહ્ન તપાસો અથવા નિદાન રિપોર્ટ સાચવો.",
     "updatingTo": "{0} માં અપડેટ કરી રહ્યું છે",
     "progressOverall": "કુલ પ્રગતિ {0}%",
     "progressEta": "લગભગ {0} બાકી છે",
@@ -1209,6 +1287,8 @@
     }
   },
   "pa": {
+    "launchWaiting": "CapriCore ਖੁੱਲ੍ਹ ਰਿਹਾ ਹੈ… {0}",
+    "launchTimeout": "CapriCore ਇੰਸਟਾਲ ਹੋ ਗਿਆ ਹੈ। ਐਪ ਸ਼ੁਰੂ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਹਾਲੇ ਨਹੀਂ ਮਿਲੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਘੜੀ ਕੋਲ ਇਸ ਦਾ ਆਈਕਨ ਦੇਖੋ ਜਾਂ ਜਾਂਚ ਰਿਪੋਰਟ ਸੇਵ ਕਰੋ।",
     "updatingTo": "{0} ਵਿੱਚ ਅਪਡੇਟ ਕਰ ਰਹੇ ਹਾਂ",
     "progressOverall": "ਕੁੱਲ ਪ੍ਰਗਤੀ {0}%",
     "progressEta": "ਲਗਭਗ {0} ਬਾਕੀ ਹੈ",
@@ -1240,6 +1320,8 @@
     }
   },
   "zh": {
+    "launchWaiting": "正在启动 CapriCore… {0}",
+    "launchTimeout": "CapriCore 已安装，尚未收到启动确认。请先查看系统托盘中的图标，再尝试重新启动应用，或保存诊断报告。",
     "updatingTo": "正在更新至 {0}",
     "progressOverall": "整体进度 {0}%",
     "progressEta": "预计剩余 {0}",
@@ -1271,6 +1353,8 @@
     }
   },
   "ja": {
+    "launchWaiting": "CapriCore を起動しています… {0}",
+    "launchTimeout": "CapriCore のインストールは完了しましたが、まだ起動を確認できません。再試行する前に通知領域のアイコンを確認するか、診断レポートを保存してください。",
     "updatingTo": "{0}に更新中",
     "progressOverall": "全体の進捗 {0}%",
     "progressEta": "残り約 {0}",
@@ -1302,6 +1386,8 @@
     }
   },
   "ko": {
+    "launchWaiting": "CapriCore 실행 중… {0}",
+    "launchTimeout": "CapriCore 설치가 완료되었지만 실행 여부는 아직 확인되지 않았습니다. 다시 시도하기 전에 알림 영역의 아이콘을 확인하거나 진단 보고서를 저장하세요.",
     "updatingTo": "{0}으로 업데이트 중",
     "progressOverall": "전체 진행률 {0}%",
     "progressEta": "약 {0} 남음",
@@ -1333,6 +1419,8 @@
     }
   },
   "vi": {
+    "launchWaiting": "Đang mở CapriCore… {0}",
+    "launchTimeout": "CapriCore đã được cài đặt. Chưa có xác nhận ứng dụng đã khởi động. Hãy kiểm tra khay hệ thống trước khi thử lại hoặc lưu báo cáo chẩn đoán.",
     "updatingTo": "Đang cập nhật {0}",
     "progressOverall": "Tiến độ tổng thể {0}%",
     "progressEta": "Còn khoảng {0}",
@@ -1364,6 +1452,8 @@
     }
   },
   "th": {
+    "launchWaiting": "กำลังเปิด CapriCore… {0}",
+    "launchTimeout": "ติดตั้ง CapriCore แล้ว แต่ยังไม่ได้รับการยืนยันว่าแอปเริ่มทำงาน โปรดตรวจสอบไอคอนข้างนาฬิกาก่อนลองอีกครั้ง หรือบันทึกรายงานการวินิจฉัย",
     "updatingTo": "กำลังอัปเดตเป็น {0}",
     "progressOverall": "ความคืบหน้าโดยรวม {0}%",
     "progressEta": "เหลือประมาณ {0}",
@@ -1395,6 +1485,8 @@
     }
   },
   "id": {
+    "launchWaiting": "Membuka CapriCore… {0}",
+    "launchTimeout": "CapriCore sudah terpasang. Aplikasi belum mengonfirmasi bahwa proses mulai selesai. Periksa area notifikasi sebelum mencoba lagi atau simpan laporan diagnostik.",
     "updatingTo": "Memperbarui ke {0}",
     "progressOverall": "Progres keseluruhan {0}%",
     "progressEta": "Tersisa sekitar {0}",
@@ -1426,6 +1518,8 @@
     }
   },
   "ms": {
+    "launchWaiting": "Membuka CapriCore… {0}",
+    "launchTimeout": "CapriCore telah dipasang. Permulaan aplikasi belum disahkan. Semak kawasan pemberitahuan sebelum mencuba lagi atau simpan laporan diagnostik.",
     "updatingTo": "Mengemas kini ke {0}",
     "progressOverall": "Kemajuan keseluruhan {0}%",
     "progressEta": "Berbaki kira-kira {0}",
@@ -1457,6 +1551,8 @@
     }
   },
   "tl": {
+    "launchWaiting": "Binubuksan ang CapriCore… {0}",
+    "launchTimeout": "Naka-install na ang CapriCore. Wala pang kumpirmasyon na nabuksan ang app. Tingnan ang icon sa tabi ng orasan bago subukang muli o mag-save ng ulat sa pagsusuri.",
     "updatingTo": "Nag-a-update sa {0}",
     "progressOverall": "Pangkalahatang progreso {0}%",
     "progressEta": "Mga {0} pa ang natitira",
@@ -1488,6 +1584,8 @@
     }
   },
   "tr": {
+    "launchWaiting": "CapriCore açılıyor… {0}",
+    "launchTimeout": "CapriCore yüklendi. Başlatıldığı henüz doğrulanmadı. Yeniden denemeden önce bildirim alanını kontrol edin veya bir tanılama raporu kaydedin.",
     "updatingTo": "{0} ile güncelleniyor",
     "progressOverall": "Genel ilerleme {0}%",
     "progressEta": "Yaklaşık {0} kaldı",
@@ -1519,6 +1617,8 @@
     }
   },
   "sw": {
+    "launchWaiting": "Inafungua CapriCore… {0}",
+    "launchTimeout": "CapriCore imesakinishwa. Bado haijathibitishwa kuwa imefunguka. Angalia eneo la arifa kabla ya kujaribu tena au uhifadhi ripoti ya uchunguzi.",
     "updatingTo": "Inasasisha hadi {0}",
     "progressOverall": "Maendeleo ya jumla: {0}%",
     "progressEta": "Takriban {0} zimebaki",
@@ -1550,6 +1650,8 @@
     }
   },
   "af": {
+    "launchWaiting": "CapriCore begin tans… {0}",
+    "launchTimeout": "CapriCore is geïnstalleer. Die program het nog nie bevestig dat dit begin het nie. Gaan die kennisgewingarea na voor jy weer probeer of stoor ’n diagnostiese verslag.",
     "updatingTo": "Werk by na {0}",
     "progressOverall": "Algehele vordering: {0}%",
     "progressEta": "Ongeveer {0} oor",

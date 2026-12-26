@@ -1,0 +1,513 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+.ny-dock,
+.ny-dialog {
+  position: fixed;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  user-select: none;
+  color: #fff5da;
+  font:
+    500 14px/1.35 'Exo 2',
+    system-ui,
+    sans-serif;
+}
+.ny-dock {
+  z-index: 8;
+}
+.ny-dialog:not([open]),
+.ny-dock[hidden] {
+  display: none !important;
+}
+.ny-dock button,
+.ny-dialog button {
+  all: unset;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  cursor: pointer;
+  pointer-events: auto;
+  position: absolute;
+  touch-action: none;
+  color: inherit;
+}
+.ny-dock button:focus-visible,
+.ny-dialog button:focus-visible,
+.ny-dialog article:focus-visible {
+  outline: 2px solid #f7d58f;
+  outline-offset: 2px;
+}
+.ny-dock .ny-mini {
+  inset: 0;
+  background: center/contain no-repeat url(closed.webp);
+  transition: transform 0.23s;
+  filter: drop-shadow(0 3px 4px #010613da) drop-shadow(0 0 5px #ffe2a942);
+  animation: ny-arrive 0.35s ease-out;
+}
+.ny-dock[data-opened='true'] .ny-mini {
+  background-image: url(opened.webp);
+}
+.ny-dock .ny-mini:hover {
+  filter: drop-shadow(0 0 6px #ffcd73ab);
+}
+.ny-dock[data-opened='false'] .ny-mini::after {
+  content: '✦';
+  position: absolute;
+  top: 10%;
+  left: 21%;
+  color: white;
+  text-shadow:
+    0 0 5px #ffcc72,
+    0 0 10px #ffc44b;
+  animation: ny-glint 3.8s ease-in-out infinite;
+}
+.ny-dialog .ny-fold,
+.ny-dock .ny-dismiss {
+  z-index: 10;
+  right: 6px;
+  top: 6px;
+  width: 27px;
+  height: 27px;
+  border: 1px solid #ffe6b475;
+  background: #0b1c2aeb;
+  color: #fff8e6;
+  border-radius: 50%;
+  font: 19px/1 system-ui;
+}
+.ny-dock .ny-dismiss {
+  right: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  font-size: 14px;
+}
+.ny-dialog .ny-fold:hover,
+.ny-dock .ny-dismiss:hover {
+  background: #773445;
+  border-color: #ffc9a9;
+}
+.ny-dialog {
+  inset: auto;
+  max-height: none;
+  max-width: none;
+  overflow: hidden;
+  border-radius: 7px;
+  background:
+    radial-gradient(ellipse at 38% 25%, #0a394480, transparent 65%),
+    radial-gradient(ellipse at 72% 95%, #2c2133, transparent 54%), #040d17;
+  box-shadow: inset 0 0 0 1px #82d9e45c;
+  container-type: size;
+  isolation: isolate;
+}
+.ny-dialog::backdrop {
+  background: transparent;
+}
+.ny-dialog::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.63;
+  background-image:
+    radial-gradient(circle at 8% 67%, #ffe197 1px, transparent 1.4px),
+    radial-gradient(circle at 61% 23%, #9be8f5 0.7px, transparent 1.2px),
+    radial-gradient(circle at 79% 83%, #fff5ce 0.8px, transparent 1.4px),
+    radial-gradient(circle at 26% 12%, #ffe197 0.8px, transparent 1.4px),
+    radial-gradient(circle at 43% 42%, #9be8f5 0.75px, transparent 1.1px);
+  background-size:
+    201px 189px,
+    167px 201px,
+    213px 257px,
+    277px 209px,
+    119px 155px;
+  animation: ny-snow 14s linear infinite;
+}
+.ny-scene {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: clamp(7px, 5cqh, 32px);
+}
+.ny-post {
+  position: relative;
+  width: min(87cqw, 109cqh, 590px);
+  aspect-ratio: 1000/640;
+  perspective: 1200px;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px #d5ab64,
+    0 15px 26px #000b;
+  background: url(back.webp) center/100% 100%;
+  --pull: 0;
+}
+.ny-post > div,
+.ny-lid > div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ny-post .ny-front {
+  background: url(front.webp) center/100% 100%;
+}
+.ny-post .ny-lid {
+  bottom: auto;
+  height: 59.375%;
+  transform-origin: top;
+  transform-style: preserve-3d;
+  z-index: 2;
+}
+.ny-lid > div {
+  backface-visibility: hidden;
+}
+.ny-outside {
+  background: url(lid.webp) center/100% 100%;
+}
+.ny-lining {
+  transform: rotateX(180deg) scaleY(-1);
+  background: url(lining.webp) center/100% 100%;
+}
+.ny-post .ny-insert {
+  inset: 9% 8% 11%;
+  background: #fffaee url(paper.webp) center/cover;
+  border-radius: 4px;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 6px #fbefd4,
+    inset 0 0 0 7px #c79f5f,
+    0 2px 6px #0616254d;
+}
+.ny-insert::before {
+  content: '✧  2027  ✧';
+  display: block;
+  margin: 10% auto;
+  text-align: center;
+  letter-spacing: 0.18em;
+  font:
+    italic clamp(18px, 7cqw, 38px) Georgia,
+    serif;
+  color: #875b25;
+}
+.ny-post .ny-track {
+  z-index: 2;
+  inset: 52% 12% auto 60%;
+  border-top: 2px dashed #ffe3a2c9;
+  filter: drop-shadow(0 1px 3px #312c24);
+}
+.ny-track::after {
+  content: '»';
+  position: absolute;
+  right: -0.5em;
+  top: -0.59em;
+  color: #ffe7b0;
+  font: bold clamp(18px, 7cqw, 32px)/1 serif;
+  animation: ny-nudge 1.7s ease infinite;
+}
+.ny-dialog .ny-wax {
+  left: 39%;
+  top: 35.47%;
+  width: 22%;
+  aspect-ratio: 1;
+  background: url(wax.webp) center/contain no-repeat;
+  border-radius: 50%;
+  z-index: 3;
+  cursor: grab;
+  filter: drop-shadow(0 4px 4px #26091688);
+  transform: translateX(calc(var(--pull) * 163.64%)) rotate(calc(var(--pull) * 20deg));
+  transition: transform 0.28s;
+}
+.ny-dialog .ny-wax[data-held],
+.ny-dock .ny-mini[data-held] {
+  cursor: grabbing;
+  transition: none;
+  animation: none;
+}
+.ny-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 92cqw;
+  text-align: center;
+  gap: 10px;
+  font-size: clamp(12px, 3.55cqw, 16px);
+  color: #fff3d4;
+}
+.ny-prompt {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ny-mouse {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 21px;
+  border: 1.5px solid;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.ny-mouse::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 43%;
+  height: 43%;
+  border-radius: 8px 0 0;
+  background: #f8bf56;
+}
+.ny-arrow {
+  font: 23px/1 serif;
+  color: #ffda8b;
+}
+.ny-spark {
+  position: absolute;
+  top: 49%;
+  left: 50%;
+  font: 16px/1 serif;
+  z-index: 4;
+  color: #fff4af;
+  text-shadow: 0 0 7px #ffce56;
+  pointer-events: none;
+}
+.ny-spark:nth-child(3n) {
+  color: #7dfade;
+}
+.ny-dialog[data-phase='opening'] .ny-wax {
+  animation: ny-remove 0.36s ease-out both;
+}
+.ny-dialog[data-phase='opening'] .ny-lid {
+  animation: ny-lift 0.55s 0.06s ease-in-out forwards;
+}
+.ny-dialog[data-phase='opening'] .ny-insert {
+  animation: ny-draw 0.96s 0.32s ease-in-out both;
+}
+.ny-dialog[data-phase='opening'] .ny-post {
+  animation: ny-away 1s 0.43s ease-in both;
+}
+.ny-dialog[data-phase='opening'] :is(.ny-hint, .ny-track),
+.ny-dialog[data-phase='read'] .ny-scene {
+  visibility: hidden;
+}
+.ny-dialog .ny-sheet {
+  display: none;
+  position: absolute;
+  inset: clamp(32px, 7cqh, 48px) 5% 5%;
+  max-width: 620px;
+  margin: auto;
+  color: #142738;
+  background: #fff9eb url(paper.webp) center/cover;
+  border-radius: 4px;
+  box-shadow: 0 7px 32px #000a;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #b78a43 #f3ead4;
+  scrollbar-width: thin;
+  user-select: text;
+  pointer-events: auto;
+  font:
+    clamp(15px, 4.1cqw, 19px)/1.52 Georgia,
+    'Times New Roman',
+    serif;
+}
+.ny-sheet::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 7px;
+  min-height: calc(100% - 16px);
+  border: 1px solid #bf985c85;
+  border-bottom: 0;
+  mask-image: linear-gradient(black 80%, transparent);
+}
+.ny-text {
+  padding: clamp(17px, 5.5cqw, 36px) clamp(20px, 7cqw, 44px) 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ny-title {
+  font:
+    italic 500 clamp(26px, 8cqw, 41px)/1.13 Georgia,
+    serif;
+  text-align: center;
+  color: #142738;
+  margin: 0.32em 0;
+  letter-spacing: normal;
+  text-transform: none;
+  text-wrap: balance;
+}
+.ny-year,
+.ny-role,
+.ny-byline {
+  font:
+    500 0.84em/1.45 'Exo 2',
+    system-ui,
+    sans-serif;
+  color: #704815;
+}
+.ny-year,
+.ny-ornament {
+  text-align: center;
+  color: #94601c;
+  letter-spacing: 0.19em;
+}
+.ny-ornament {
+  margin: 0 auto 0.8em;
+  line-height: 1;
+}
+.ny-ornament::before,
+.ny-ornament::after {
+  content: '';
+  display: inline-block;
+  width: 20%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #bc914d);
+  vertical-align: middle;
+  margin: 0 0.55em;
+}
+.ny-ornament::after {
+  scale: -1 1;
+}
+.ny-byline {
+  display: flex;
+  gap: 0.45em;
+  flex-wrap: wrap;
+}
+.ny-text .ny-paragraph {
+  font: inherit;
+  margin: 0.94em 0;
+  color: inherit;
+}
+.ny-signature {
+  font:
+    italic 1.55em/1.3 Georgia,
+    serif;
+}
+.ny-landscape {
+  height: clamp(92px, 44cqw, 263px);
+  background: url(sky.webp) center 84% / cover;
+  mask-image: linear-gradient(to bottom, transparent, #000 38%);
+}
+.ny-dialog:is([data-phase='opening'], [data-phase='read']) .ny-sheet {
+  display: block;
+}
+.ny-dialog[data-phase='opening'] .ny-sheet {
+  pointer-events: none;
+  animation: ny-unfold 0.56s 0.92s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+@container (height < 310px) {
+  .ny-post {
+    width: min(78cqw, 96cqh);
+  }
+  .ny-scene {
+    gap: 7px;
+  }
+  .ny-hint {
+    font-size: 12px;
+  }
+  .ny-dialog .ny-sheet {
+    inset: 7px 37px 7px 12px;
+  }
+  .ny-text {
+    padding: 16px 26px;
+  }
+}
+@keyframes ny-arrive {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ny-nudge {
+  50% {
+    translate: 18%;
+  }
+}
+@keyframes ny-snow {
+  to {
+    background-position:
+      0 189px,
+      0 201px,
+      0 257px,
+      0 209px,
+      0 155px;
+  }
+}
+@keyframes ny-glint {
+  0%,
+  100% {
+    opacity: 0.36;
+    scale: 0.63;
+  }
+  43% {
+    opacity: 1;
+    scale: 1.24;
+    rotate: 90deg;
+  }
+}
+@keyframes ny-remove {
+  from {
+    transform: translateX(130%);
+  }
+  to {
+    opacity: 0;
+    transform: translate(218%, -55%) rotate(53deg) scale(0.38);
+  }
+}
+@keyframes ny-lift {
+  to {
+    transform: rotateX(175deg);
+    z-index: 0;
+  }
+}
+@keyframes ny-draw {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-88%) rotate(-3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-125%) rotate(-3deg);
+  }
+}
+@keyframes ny-away {
+  0% {
+    transform: none;
+  }
+  55% {
+    transform: translateY(19cqh);
+  }
+  to {
+    transform: translateY(95cqh);
+  }
+}
+@keyframes ny-unfold {
+  0% {
+    opacity: 0;
+    transform: translateY(24%) scale(0.75) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny-dialog *,
+  .ny-dialog::before,
+  .ny-dialog *::after,
+  .ny-dock *,
+  .ny-dock *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

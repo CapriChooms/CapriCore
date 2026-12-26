@@ -37,12 +37,30 @@ const russianSounds = {
   ю: 'u',
   я: 'a',
 };
-const normalizeTitle = (title) =>
-  title.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+const spokenNumbers = new Map(
+  [
+    ['один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'],
+    ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'],
+  ].flatMap((words) => words.map((word, i) => [word, String(i + 1)])),
+);
+const editionNumber = (title) =>
+  title.replace(/(?<=\s)\p{L}+$/u, (word) => spokenNumbers.get(word) ?? word);
+// Speech often changes word breaks and punctuation. Preserve significant
+// symbols and number boundaries, and never rank partial matches.
+const spokenKey = (title) =>
+  title.replace(/(?<=\d)([\s\p{Pd}'’:.]+)(?=\d)|[\s\p{Pd}'’:.]+/gu, '$1');
+export const normalizeSteamTitle = (title) =>
+  String(title ?? '')
+    .replace(/[™®©]/gu, '')
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, ' ');
 export const romanizeSteamTitle = (title) =>
   title.toLowerCase().replace(/[а-яё]/gu, (letter) => russianSounds[letter]);
 
 function titleSounds(title) {
+  title = title.replace(/(?<=\s)\p{Script=Cyrillic}+$/u, (word) => spokenNumbers.get(word) ?? word);
   const words = title.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.map(
     (word) =>
@@ -51,29 +69,46 @@ function titleSounds(title) {
         .replace(/ph/gu, 'f')
         .replace(/c(?=[eiy])/gu, 's')
         .replace(/c/gu, 'k')
+        .replace(/([a-z])\1+/gu, '$1')
         .replace(/[aeiouy]/gu, '') || '?',
   );
 }
 
-export function matchSteamTitle(title, games) {
-  const requested = normalizeTitle(title);
+export function matchSteamTitle(title, games, { spoken = false } = {}) {
+  const requested = normalizeSteamTitle(title);
   const unique = ([first, ...others]) =>
     first && others.every(({ appId }) => appId === first.appId) ? first : null;
-  const exact = games.filter((game) => normalizeTitle(game.name) === requested);
+  const exact = games.filter((game) => normalizeSteamTitle(game.name) === requested);
   if (exact.length) return unique(exact);
+  // A spoken title may omit a standalone edition number. Never drop a
+  // number supplied by the speaker or pick between distinct editions.
+  const phrase = spoken ? editionNumber(requested) : requested;
+  const shortTitle = spoken && requested.length >= 6 && !/\d/u.test(phrase);
+  const base = (name) => (shortTitle ? name.replace(/\s+\d{1,4}$/u, '') : name);
+  if (spoken && requested.length >= 6) {
+    const key = spokenKey(phrase);
+    const matches = games.filter((game) => {
+      const name = normalizeSteamTitle(game.name);
+      return spokenKey(shortTitle ? base(name) : editionNumber(name)) === key;
+    });
+    if (matches.length) return unique(matches);
+  }
   // Speech recognition can write a foreign title in Cyrillic. Only accept a
   // unique match with the same word order, consonants and numbers.
   if (!/[а-яё]/u.test(requested)) return null;
-  const sounds = titleSounds(requested);
+  const sounds = titleSounds(phrase);
   const consonants = sounds.join('').replace(/[^a-z]/gu, '').length;
-  if (consonants < 4 || (consonants < 6 && !/\d/u.test(requested))) return null;
+  if (consonants < 4 || (consonants < 6 && !/\d/u.test(phrase))) return null;
   return unique(
     games.filter((game) => {
-      const candidate = normalizeTitle(game.name);
+      const candidate = base(normalizeSteamTitle(game.name));
       return (
         /[a-z]/u.test(candidate) &&
         !/[а-яё]/u.test(candidate) &&
-        titleSounds(candidate).join(' ') === sounds.join(' ')
+        (titleSounds(candidate).join(' ') === sounds.join(' ') ||
+          // Transliteration applies equally to typed and spoken titles.
+          (/^cy/u.test(candidate) &&
+            titleSounds('k' + candidate.slice(1)).join(' ') === sounds.join(' ')))
       );
     }),
   );
@@ -96,9 +131,9 @@ async function readVdf(file, maxBytes) {
 export function isSteamExecutable(file) {
   return Boolean(
     file &&
-      path.isAbsolute(file) &&
-      !/^[\\/]{2}/u.test(file) &&
-      path.basename(file).toLowerCase() === 'steam.exe',
+    path.isAbsolute(file) &&
+    !/^[\\/]{2}/u.test(file) &&
+    path.basename(file).toLowerCase() === 'steam.exe',
   );
 }
 
@@ -146,7 +181,13 @@ export async function readSteamManifest(library, appId) {
   };
 }
 
-export async function resolveSteamLibraryGame(steamExecutable, title, signal, libraries = null) {
+export async function resolveSteamLibraryGame(
+  steamExecutable,
+  title,
+  signal,
+  libraries = null,
+  options,
+) {
   const games = [];
   for (const library of libraries ?? (await readSteamLibraries(steamExecutable))) {
     signal?.throwIfAborted();
@@ -167,7 +208,7 @@ export async function resolveSteamLibraryGame(steamExecutable, title, signal, li
     }
   }
   signal?.throwIfAborted();
-  const match = matchSteamTitle(title, games);
+  const match = matchSteamTitle(title, games, options);
   if (!match) return null;
   const copies = games.filter(({ appId }) => appId === match.appId);
   return copies.find((game) => game.installed) ?? copies.find((game) => game.downloading) ?? match;

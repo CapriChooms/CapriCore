@@ -3,10 +3,31 @@ import assert from 'node:assert/strict';
 import {
   placeInWorkArea,
   placeVisibleInWorkArea,
+  restoredWindowPosition,
   spriteHit,
   validateRegions,
   visibleWindowBounds,
 } from '../apps/desktop/geometry.mjs';
+import {
+  compactReplyHeight,
+  clampReplySpace,
+  REPLY_SPACE_MAX,
+} from '../apps/desktop/renderer/reply-geometry.mjs';
+
+test('old fixed layouts migrate once the selected desktop size is known, without drift', () => {
+  const size = { width: 520, height: 620 };
+  for (const [schemaVersion, width, height] of [
+    [1, 380, 680],
+    [2, 460, 580],
+  ]) {
+    const saved = Object.freeze({ schemaVersion, x: -1240, y: 121 });
+    const expected = { x: saved.x + width - size.width, y: saved.y + height - size.height };
+    assert.deepEqual(restoredWindowPosition(saved, size), expected);
+    assert.deepEqual(restoredWindowPosition(saved, size), expected);
+  }
+  for (const saved of [{}, { schemaVersion: 1 }, { schemaVersion: 3, x: 0, y: 0 }])
+    assert.equal(restoredWindowPosition(saved, size), saved);
+});
 
 test('corner placement respects the taskbar, negative monitor coordinates and missing monitors', () => {
   const area = { x: -1920, y: 0, width: 1920, height: 1040 },
@@ -59,13 +80,9 @@ test('IPC hit regions cannot expand interaction outside the companion window', (
   }
   const footprint = { x: 90, y: 500, width: 290, height: 181 };
   const bounds = { width: 380, height: 680 };
-  assert.equal(
-    validateRegions({ controls: [], sprite, replyCollapsed: true, replyMotion: true }, bounds)
-      .replyCollapsed,
-    true,
-  );
-  assert.throws(() => validateRegions({ controls: [], sprite, replyCollapsed: 'true' }, bounds));
-  assert.throws(() => validateRegions({ controls: [], sprite, replyMotion: 'true' }, bounds));
+  assert.equal(validateRegions({ controls: [], sprite, replyInset: 52 }, bounds).replyInset, 52);
+  for (const replyInset of [-1, 1.5, '52', REPLY_SPACE_MAX + 1])
+    assert.throws(() => validateRegions({ controls: [], sprite, replyInset }, bounds));
   assert.deepEqual(validateRegions({ controls: [], sprite, footprint }, bounds).footprint, {
     ...footprint,
     height: 180,
@@ -73,6 +90,46 @@ test('IPC hit regions cannot expand interaction outside the companion window', (
   assert.throws(() =>
     validateRegions({ controls: [], sprite, footprint: { ...footprint, y: -5 } }, bounds),
   );
+});
+
+test('zoomed CSS controls and portrait hit regions translate to native window coordinates', () => {
+  const control = { x: 14.5, y: 38, width: 85, height: 24 };
+  const sprite = {
+    x: 18,
+    y: 66,
+    width: 82,
+    height: 50,
+    source: { x: 0.1, y: 0, width: 0.8, height: 1 },
+  };
+  const footprint = { x: 3, y: 37, width: 100, height: 82 };
+  const value = { controls: [control], sprite, footprint, replyInset: 33 };
+  const bounds = { width: 160, height: 180 };
+  const {
+    controls,
+    sprite: hit,
+    footprint: visible,
+    replyInset,
+  } = validateRegions(value, bounds, 1.5);
+  assert.deepEqual(controls[0], { x: 21.75, y: 57, width: 127.5, height: 36 });
+  assert.deepEqual(hit, { ...sprite, x: 27, y: 99, width: 123, height: 75 });
+  assert.deepEqual(visible, { x: 4, y: 55, width: 151, height: 124 });
+  assert.equal(replyInset, 50);
+  assert.throws(() => validateRegions(value, bounds, 2));
+  assert.throws(() => validateRegions(value, bounds, NaN));
+});
+
+test('reply reserve leaves enough room for the rest of the companion on short displays', () => {
+  assert.equal(compactReplyHeight(660), 512);
+  assert.equal(compactReplyHeight(330), 300);
+  assert.equal(compactReplyHeight(260), 260);
+});
+
+test('a user-sized reply keeps a bounded reserve independently of message length', () => {
+  assert.equal(clampReplySpace(15), 88);
+  assert.equal(clampReplySpace(175.2), 175);
+  assert.equal(clampReplySpace(360), 300);
+  assert.equal(compactReplyHeight(660, 175), 485);
+  assert.equal(compactReplyHeight(420, 300), 300);
 });
 
 test('CRT hit testing samples the curved image and rejects out-of-range texture pixels', () => {

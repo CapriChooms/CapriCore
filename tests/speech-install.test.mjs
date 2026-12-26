@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  mkdirSync,
-  mkdtempSync,
-  writeFileSync,
-  readFileSync,
-  existsSync,
-  copyFileSync,
-} from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -20,17 +13,92 @@ import {
   speechComponentSelection,
   speechPackAsset,
   SPEECH_GPU_UNSUPPORTED,
+  SPEECH_INSTALL_PLATFORM_UNSUPPORTED,
 } from '../packages/installer/src/speech-components.mjs';
 import { SpeechInstallService } from '../apps/desktop/speech-install-service.mjs';
+import { LanguagePanel } from '../apps/desktop/renderer/language-panel.mjs';
+import { LANGUAGE_DEFAULTS } from '../apps/desktop/renderer/language-settings.mjs';
+import {
+  SPEECH_ROCM_GPU_UNSUPPORTED,
+  SPEECH_ROCM_WINDOWS_UNSUPPORTED,
+  windowsVoiceBackend,
+  windowsVoiceGpuError,
+} from '../packages/runtime/src/hardware/voice-gpu.mjs';
 import { cacheBundledVoicePack } from '../packages/installer/src/voice-pack.mjs';
+import {
+  cohereAsrArtifactUrl,
+  cohereAsrStorage,
+  installCohereAsr,
+} from '../packages/installer/src/asr-models.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { listReleases } from '../packages/updater/src/github.mjs';
 import { downloadUpdate } from '../packages/updater/src/download.mjs';
 import { REPOSITORY } from '../packages/updater/src/releases.mjs';
+import { temporaryFolders } from './temporary-folders.mjs';
+
+const scratch = temporaryFolders('capri-speech-install-unit-', path.join(root, '.runtime'));
+
+test(
+  'repairing Cohere adds the alignment package without downloading PyTorch again',
+  { skip: process.platform !== 'win32' || process.arch !== 'x64' },
+  async () => {
+    const root = scratch();
+    const python = runtimePython(root, 'cohere-asr-venv');
+    const receipt = path.join(root, '.runtime/cohere-asr-venv/.capri-ready.json');
+    for (const file of [
+      python,
+      runtimePython(root, 'asr-venv'),
+      path.join(root, '.runtime/uv/uv.exe'),
+    ]) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, '');
+    }
+    writeFileSync(
+      receipt,
+      JSON.stringify({
+        schemaVersion: 1,
+        transformers: '5.27.0',
+        torch: '2.7.1',
+        backend: 'windows-cuda',
+      }),
+    );
+    const id = 'cohere-transcribe-2.0-nano';
+    const before = cohereAsrStorage(root, id);
+    const stop = new Error('Weights would download next');
+    let verified = false;
+    await assert.rejects(
+      installCohereAsr(id, {
+        root,
+        hardware: () => assert.fail('Repair must use the installed PyTorch backend'),
+        execute: async (_program, argv, options) => {
+          if (argv[0] === '-I') {
+            if (argv.at(-1).includes('sys.version_info')) return options.output('3.11');
+            assert.match(argv.at(-1), /from torchaudio\.functional import forced_align/);
+            verified = true;
+          } else {
+            assert.equal(argv[0], 'pip');
+            assert.match(argv.at(-1), /^torchaudio @ .*cu128.*#sha256=/);
+          }
+        },
+        download: async (artifact, cache) => {
+          if (artifact.url.startsWith('https://huggingface.co/')) throw stop;
+          assert.match(artifact.url, /\/cu128\/torchaudio-2\.7\.1/);
+          mkdirSync(cache, { recursive: true });
+          const file = path.join(cache, 'verified');
+          writeFileSync(file, 'fixture');
+          return file;
+        },
+      }),
+      stop,
+    );
+    assert.ok(verified);
+    assert.equal(JSON.parse(readFileSync(receipt, 'utf8')).torchaudio, '2.7.1');
+    assert.equal(before.downloadBytes - cohereAsrStorage(root, id).downloadBytes, 4660477);
+  },
+);
 
 function fixture() {
-  const parent = path.join(root, '.runtime/speech-install-unit');
-  mkdirSync(parent, { recursive: true });
-  const folder = mkdtempSync(path.join(parent, 'fixture-'));
+  const folder = scratch();
   mkdirSync(path.join(folder, 'config'), { recursive: true });
   for (const file of [
     'companion-asr.json',
@@ -42,12 +110,221 @@ function fixture() {
     copyFileSync(path.join(root, 'config', file), path.join(folder, 'config', file));
   return folder;
 }
+
+test('the macOS preview does not download Windows speech dependencies', async () => {
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'darwin',
+        recognitionReady: () => false,
+        download: () => assert.fail('Windows artifacts must not be downloaded on macOS.'),
+        execute: () => assert.fail('Windows setup scripts must not run on macOS.'),
+      }),
+  });
+  service.start({ speech: 'off', recognition: 'en' });
+  await service.task;
+  assert.equal(service.snapshot().errorCode, 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED');
+  assert.equal(service.snapshot().error, SPEECH_INSTALL_PLATFORM_UNSUPPORTED);
+  assert.equal(service.snapshot().failedStage, 'checking');
+});
+
+test('Linux voice installation points to platform voice options without a Windows GPU check', async () => {
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'linux',
+        voiceReady: () => false,
+        hardware: () => assert.fail('Windows GPU requirements do not apply on Linux.'),
+        execute: () => assert.fail('Windows setup scripts must not run on Linux.'),
+      }),
+  });
+  service.start({ speech: 'es', recognition: 'off' });
+  await service.task;
+  assert.equal(service.snapshot().errorCode, 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED');
+  assert.match(service.snapshot().error, /See Spoken replies for voice options/);
+});
+
+test('a bundled personal voice installs without a Capri voice download when the shared engine is ready', async () => {
+  const folder = fixture();
+  let installed = false;
+  const service = new SpeechInstallService({
+    root: folder,
+    node: process.execPath,
+    install: (selection, options) =>
+      installSpeechComponents(selection, {
+        ...options,
+        platform: 'win32',
+        voiceReady: (location, language, character) => {
+          assert.deepEqual([location, language, character], [folder, 'en', 'johnny']);
+          return installed;
+        },
+        hardware: () => assert.fail('An installed runtime does not need to be provisioned.'),
+        releases: () => assert.fail('The Capri voice must never replace a personal voice.'),
+        execute: () => assert.fail('No setup command is needed for a local voice pack.'),
+      }),
+  });
+  service.start(
+    { speech: 'en', recognition: 'off' },
+    {
+      voiceCharacter: 'johnny',
+      prepareCharacterVoice: async (signal) => {
+        signal.throwIfAborted();
+        installed = true;
+      },
+    },
+  );
+  await service.task;
+  assert.equal(service.snapshot().phase, 'ready');
+  assert.equal(installed, true);
+});
+
+test('Apply languages in Spoken replies starts installation for a missing Johnny voice', async () => {
+  const selection = { ...LANGUAGE_DEFAULTS, interface: 'en', conversation: 'en', speech: 'follow' };
+  const panel = {
+    value: selection,
+    characterId: 'johnny',
+    platform: 'win32',
+    installScope: 'voice',
+    draft: () => selection,
+    characterVoice: (id) => (id === 'en' ? { id: 'johnny-en-v1' } : undefined),
+    canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
+    api: {
+      speechAvailability: async () => ({ en: false }),
+      setLanguages: () => assert.fail('Save the language only after the voice install finishes.'),
+    },
+    async installSelected(draft) {
+      assert.equal(draft.speech, 'follow');
+    },
+  };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), false);
+});
+
+test('changing Johnny conversation language saves the choice without starting a voice download', async () => {
+  const selection = { ...LANGUAGE_DEFAULTS, conversation: 'ru', speech: 'follow' };
+  let saved;
+  const panel = {
+    value: LANGUAGE_DEFAULTS,
+    characterId: 'johnny',
+    platform: 'win32',
+    installScope: null,
+    draft: () => selection,
+    characterVoice: (id) => (id === 'ru' ? { id: 'johnny-ru-v1' } : undefined),
+    canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
+    api: {
+      speechAvailability: async () => ({ ru: false }),
+      setLanguages: async (draft) => draft,
+    },
+    show: (draft) => {
+      saved = draft;
+    },
+    installSelected: () =>
+      assert.fail('Language settings may offer the voice models without downloading files'),
+  };
+  assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
+  assert.equal(saved.conversation, 'ru');
+  assert.equal(saved.speech, 'follow');
+});
+
+test('Russian Johnny repair prepares the character pack and provisions shared Qwen on CPU', async () => {
+  const folder = fixture();
+  let packReady = false;
+  let runtimeReady = false;
+  await installSpeechComponents(
+    { speech: 'ru', recognition: 'off' },
+    {
+      root: folder,
+      node: process.execPath,
+      platform: 'win32',
+      voiceCharacter: 'johnny',
+      prepareCharacterVoice: async () => {
+        packReady = true;
+      },
+      voiceReady: (location, language, character) => {
+        assert.deepEqual([location, language, character], [folder, 'ru', 'johnny']);
+        return packReady && runtimeReady;
+      },
+      hardware: () => assert.fail('CPU Qwen does not require a supported GPU'),
+      releases: () => assert.fail('Johnny must keep his own voice pack'),
+      free: () => 64 * 2 ** 30,
+      ownerStamp: () => '1',
+      download: async () => 'verified-fixture.zip',
+      execute: async (_program, data) => {
+        const command = unpackCommand(data);
+        if (command[0].endsWith('archive.ps1')) {
+          mkdirSync(path.join(folder, '.runtime/uv'), { recursive: true });
+          writeFileSync(path.join(folder, '.runtime/uv/uv.exe'), 'fixture');
+          return;
+        }
+        assert.ok(command[0].endsWith('setup-qwen-tts.ps1'));
+        assert.deepEqual(command.slice(1), ['-Russian', '-SharedModelOnly']);
+        assert.equal(packReady, true);
+        runtimeReady = true;
+      },
+    },
+  );
+  assert.equal(runtimeReady, true);
+});
+
+test('Johnny’s standard multilingual voice installs without replacing either character voice pack', async () => {
+  const folder = fixture();
+  const modelId = 'chatterbox-multilingual-v3';
+  const steps = [];
+  let ready = false;
+  await installSpeechComponents(
+    { speech: 'en', recognition: 'off', modelId },
+    {
+      root: folder,
+      node: process.execPath,
+      platform: 'win32',
+      voiceCharacter: 'johnny',
+      voiceReady: (_root, language, character, platform, model) => {
+        assert.deepEqual(
+          [language, character, platform, model],
+          ['en', 'johnny', 'win32', modelId],
+        );
+        return ready;
+      },
+      hardware: () => ({ gpus: [{ name: 'NVIDIA GeForce RTX 4070' }] }),
+      releases: () => assert.fail('The standard voice does not need a character voice pack.'),
+      free: () => 64 * 2 ** 30,
+      ownerStamp: () => '1',
+      download: async () => 'verified-fixture.zip',
+      execute: async (_program, data) => {
+        const command = unpackCommand(data);
+        if (command[0] === 'archive.ps1') {
+          const destination = command[command.indexOf('-Destination') + 1];
+          const executable = path.join(
+            destination,
+            path.basename(destination) === 'uv' ? 'uv.exe' : 'cmd/git.exe',
+          );
+          mkdirSync(path.dirname(executable), { recursive: true });
+          writeFileSync(executable, 'fixture');
+          return;
+        }
+        steps.push(command);
+        if (command[0] === 'setup-multilingual-voice.ps1') ready = true;
+      },
+    },
+  );
+  assert.deepEqual(steps, [
+    ['setup-voice-training.ps1', '-DependenciesOnly'],
+    ['setup-multilingual-voice.ps1', '-Language', 'all', '-StockVoice'],
+  ]);
+});
+
 function unpackCommand(args) {
   const component = args[args.indexOf('-Component') + 1];
   const names = {
     archive: 'archive.ps1',
     voice: 'setup-voice-training.ps1',
     multilingual: 'setup-multilingual-voice.ps1',
+    qwen: 'setup-qwen-tts.ps1',
     'recognition-en': 'setup-streaming-asr.ps1',
     'recognition-multi': 'setup-multilingual-asr.ps1',
     'recognition-fast-multi': 'setup-fast-multilingual-asr.ps1',
@@ -102,6 +379,7 @@ function publicVoiceRepair({ credential = async () => null, releases, signal } =
   const options = {
     root: folder,
     node: process.execPath,
+    platform: 'win32',
     free: () => 20 * 2 ** 30,
     ownerStamp: () => '1',
     voiceReady: () => ready,
@@ -268,6 +546,7 @@ test('component repair releases its lock on invalid configuration and never inst
   const options = {
     root: folder,
     node: process.execPath,
+    platform: 'win32',
     hardware: async () => ({ gpus: [] }),
     voiceReady: () => false,
     recognitionReady: () => true,
@@ -283,6 +562,35 @@ test('component repair releases its lock on invalid configuration and never inst
   await assert.rejects(installSpeechComponents({ speech: 'ru', recognition: 'off' }, options));
   assert.equal(existsSync(path.join(folder, '.runtime/installer/install.lock.json')), false);
 });
+test('optional recognition repair uses the existing base and installs only the selected Cohere model', async () => {
+  const root = fixture();
+  const id = 'cohere-transcribe-2.0-nano';
+  let ready = false;
+  const events = [];
+  await installSpeechComponents(
+    { speech: 'off', recognition: 'en', recognitionModel: id },
+    {
+      root,
+      platform: 'linux',
+      recognitionReady: (_root, language) => language === 'en',
+      cohereReady: (_root, model) => ready && model === id,
+      installCohere: async (model, options) => {
+        assert.equal(model, id);
+        assert.equal(options.root, root);
+        options.emit({ progress: { received: 10, total: 10 } });
+        ready = true;
+      },
+      execute: () =>
+        assert.fail('Must not replace the base recognizer or install voice dependencies'),
+      emit: (event) => events.push(event),
+    },
+  );
+  assert.deepEqual(events.at(-1), {
+    stage: 'recognition-model',
+    progress: { received: 10, total: 10 },
+  });
+});
+
 test('recognition-only installation downloads the necessary recognizer without voice dependencies', async (t) => {
   for (const [language, setup] of [
     ['en', 'setup-streaming-asr.ps1'],
@@ -297,6 +605,7 @@ test('recognition-only installation downloads the necessary recognizer without v
         {
           root: folder,
           node: process.execPath,
+          platform: 'win32',
           free: () => 4 * 2 ** 30,
           ownerStamp: () => '1',
           hardware: () => {
@@ -331,6 +640,7 @@ test('speech preflight reports required and available space before downloading',
       {
         root: fixture(),
         node: process.execPath,
+        platform: 'win32',
         hardware: async () => ({ gpus: [{ vendor: 'NVIDIA' }] }),
         voiceReady: () => false,
         free: () => 2 * 2 ** 30,
@@ -340,7 +650,7 @@ test('speech preflight reports required and available space before downloading',
     { code: 'CAPRI_DISK_SPACE', message: /Required: .* GiB\. Available: 2\.00 GiB/ },
   );
 });
-test('non-English installation prepares the voice environment and the selected multilingual model without downloading English weights', async () => {
+test('RX 9070 GRE installs a multilingual voice without downloading English weights', async () => {
   const folder = fixture(),
     calls = [];
   const model = JSON.parse(
@@ -382,10 +692,15 @@ test('non-English installation prepares the voice environment and the selected m
     {
       root: folder,
       node: process.execPath,
-      free: () => 14 * 2 ** 30,
+      platform: 'win32',
+      free: () => 40 * 2 ** 30,
       voiceReady: () => ready,
       ownerStamp: () => '1',
-      hardware: async () => ({ gpus: [{ vendor: 'NVIDIA' }] }),
+      hardware: async () => ({
+        platform: 'win32',
+        osRelease: '10.0.26100',
+        gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 9070 GRE' }],
+      }),
       download: async () => 'verified-fixture.zip',
       releases: () => {
         throw new Error('An installed profile must not require GitHub');
@@ -595,6 +910,66 @@ test('voice download status shows the safe current filename and its aggregate pe
   assert.doesNotMatch(JSON.stringify(events), /example\.invalid|test-only|synthetic_private_value/);
 });
 
+test('Cohere updates from PyTorch byte progress to weight progress without carrying a stale total', async () => {
+  const events = [];
+  const service = new SpeechInstallService({
+    root: fixture(),
+    node: process.execPath,
+    emit: (event) => events.push(event),
+    install: async (_selection, { emit }) => {
+      const report = (event) => emit({ stage: 'recognition-model', ...event });
+      report({ recognitionStage: 'dependencies', message: '50% of unrelated uv output' });
+      report({
+        recognitionStage: 'runtime-download',
+        currentFile: 'PyTorch',
+        progress: {
+          received: 125 * 1024 ** 2,
+          total: 500 * 1024 ** 2,
+          unit: 'bytes',
+        },
+      });
+      report({ message: 'Below the same download' });
+      report({ recognitionStage: 'runtime-install' });
+      report({
+        recognitionStage: 'weights-download',
+        currentFile: 'model.safetensors',
+        progress: {
+          received: 7,
+          total: 9,
+          unit: 'bytes',
+        },
+      });
+      report({ recognitionStage: 'verify', currentFile: 'Z:/some/private/cache' });
+    },
+  });
+  service.start({
+    speech: 'off',
+    recognition: 'en',
+    recognitionModel: 'cohere-transcribe-2.0-nano',
+  });
+  await service.task;
+  const at = (stage) => events.find(({ recognitionStage }) => recognitionStage === stage);
+  assert.equal(at('dependencies').progress, null);
+  assert.equal(at('runtime-download').currentFile, 'PyTorch');
+  assert.equal(at('runtime-download').progress.unit, 'bytes');
+  assert.equal(at('runtime-install').progress, null);
+  assert.equal(at('weights-download').progress.total, 9);
+  assert.equal(at('verify').progress, null);
+  assert.equal(at('verify').currentFile, null);
+  assert.equal(service.snapshot().phase, 'ready');
+});
+
+test('Cohere allows the official Xet weight redirect while rejecting unrelated destinations', () => {
+  const signedWeight = 'https://us.aws.cdn.hf.co/xet-bridge-us/model/weights?token=fixture';
+  assert.equal(cohereAsrArtifactUrl(signedWeight).href, signedWeight);
+  for (const url of [
+    'https://us.aws.cdn.hf.co/unrelated/weights',
+    'https://us.aws.cdn.hf.co.example.invalid/xet-bridge-us/model/weights',
+    'https://user@us.aws.cdn.hf.co/xet-bridge-us/model/weights',
+  ])
+    assert.throws(() => cohereAsrArtifactUrl(url), /Unapproved/);
+});
+
 test('an unsupported GPU is shown as a specific voice installation error', async () => {
   const service = new SpeechInstallService({
     root: fixture(),
@@ -602,6 +977,7 @@ test('an unsupported GPU is shown as a specific voice installation error', async
     install: (selection, options) =>
       installSpeechComponents(selection, {
         ...options,
+        platform: 'win32',
         voiceReady: () => false,
         hardware: async () => ({ gpus: [] }),
       }),
@@ -614,17 +990,22 @@ test('an unsupported GPU is shown as a specific voice installation error', async
 });
 
 test('French voice on an unsupported Radeon stops before disk or network work with an actionable error', async () => {
+  const folder = fixture();
   const service = new SpeechInstallService({
-    root: fixture(),
+    root: folder,
     node: process.execPath,
     install: (selection, options) =>
       installSpeechComponents(selection, {
         ...options,
+        platform: 'win32',
         voiceReady: () => false,
         hardware: async () => ({
           platform: 'win32',
-          osRelease: '10.0.26100',
-          gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 6700 XT' }],
+          osRelease: '10.0.26300',
+          gpus: [
+            { vendor: 'amd', name: 'AMD Radeon RX 7600 XT', memoryKind: 'dedicated' },
+            { vendor: 'amd', name: 'AMD Radeon(TM) Graphics', memoryKind: 'shared' },
+          ],
         }),
         free: () => assert.fail('Unsupported GPU is checked before storage.'),
         download: () => assert.fail('Unsupported GPU must not download CUDA or model files.'),
@@ -636,7 +1017,42 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
   assert.equal(service.snapshot().phase, 'error');
   assert.equal(service.snapshot().failedStage, 'checking');
   assert.equal(service.snapshot().selection.speech, 'fr');
-  assert.equal(service.snapshot().errorCode, 'CAPRI_VOICE_GPU_UNSUPPORTED');
-  assert.equal(service.snapshot().error, SPEECH_GPU_UNSUPPORTED);
+  assert.equal(service.snapshot().errorCode, 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED');
+  assert.equal(service.snapshot().error, SPEECH_ROCM_GPU_UNSUPPORTED);
   assert.equal(service.snapshot().progress, null);
+  const { event, code, stage, ...metadata } = JSON.parse(
+    readFileSync(path.join(folder, 'logs/speech-install.log'), 'utf8').trim(),
+  );
+  assert.deepEqual(
+    { event, code, stage },
+    {
+      event: 'failure',
+      code: 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+      stage: 'checking',
+    },
+  );
+  assert.equal(metadata.component, 'voice');
+  assert.equal(metadata.step, 'install');
+  assert.deepEqual(Object.keys(metadata).sort(), [
+    'component',
+    'schemaVersion',
+    'service',
+    'step',
+    'time',
+  ]);
+});
+
+test('ROCm distinguishes a Windows version requirement from an unsupported card and defers to CUDA', () => {
+  const hardware = {
+    platform: 'win32',
+    osRelease: '10.0.19045',
+    gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 9070 GRE' }],
+  };
+  assert.equal(windowsVoiceGpuError(hardware).message, SPEECH_ROCM_WINDOWS_UNSUPPORTED);
+  assert.equal(windowsVoiceGpuError(hardware).code, 'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED');
+  assert.equal(windowsVoiceBackend({ ...hardware, osRelease: '10.0.26100' }), 'rocm');
+  assert.equal(
+    windowsVoiceBackend({ ...hardware, gpus: [...hardware.gpus, { vendor: 'nvidia' }] }),
+    'cuda',
+  );
 });

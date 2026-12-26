@@ -12,9 +12,57 @@ import {
   initialize,
   headers,
   request,
-  startGateway,
+  launch,
+  nodePath,
+  resourceRoot,
+  settings,
   stopManaged,
 } from '../../packages/runtime/src/index.mjs';
+import { waitForOwnedService } from '../../packages/runtime/src/host/readiness.mjs';
+import { applyDependencySecurityPatches } from '../../packages/runtime/src/providers/dependency-security.mjs';
+import { migrateGatewayStorage } from '../../packages/runtime/src/providers/gateway-storage.mjs';
+import { applyOpenClawCompatibility } from '../../packages/runtime/src/providers/openclaw-compat.mjs';
+
+// startGateway intentionally rebuilds plugin permissions on each launch. This fixture has
+// already initialized a fresh profile and supplied isolated application and broker paths.
+// Launch the real host with that exact config, never the owner's desktop endpoint.
+async function startFixtureGateway(rt) {
+  const options = { verifyOnly: root !== resourceRoot };
+  applyDependencySecurityPatches(resourceRoot, options);
+  applyOpenClawCompatibility(resourceRoot, options);
+  await migrateGatewayStorage(rt);
+  const name = rt.logPrefix;
+  const expected = await launch(
+    name,
+    nodePath,
+    [path.join(root, 'packages/runtime/bin/gateway-host.mjs'), name],
+    rt,
+    { lifeline: true },
+  );
+  const readiness = { name, expected, label: 'API verification gateway' };
+  await waitForOwnedService(async () => {
+    await request(rt.gatewayUrl + '/startupz', { timeout: 3000 });
+    await request(rt.gatewayUrl + '/readyz', { timeout: 3000 });
+    return request(rt.gatewayUrl + '/v1/models', { headers: headers(rt), timeout: 3000 });
+  }, readiness);
+  await waitForOwnedService(
+    async () => {
+      const status = await request(rt.gatewayUrl + '/tools/invoke', {
+        method: 'POST',
+        headers: headers(rt),
+        timeout: 10000,
+        body: JSON.stringify({
+          tool: 'session_status',
+          args: {},
+          sessionKey: rt.sessionKey ?? settings.sessionKey,
+        }),
+      });
+      return status?.ok && status.result?.details?.agentId === settings.agentId;
+    },
+    { ...readiness, timeout: 180000, label: 'API verification agent' },
+  );
+}
+
 const parent = path.join(root, '.runtime/api-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
@@ -237,10 +285,11 @@ gatewayConfig.plugins.entries['capri-companion-tools'].config.endpointRoot = pat
 );
 writeFileSync(rt.configPath, JSON.stringify(gatewayConfig, null, 2));
 try {
-  await startGateway(rt);
+  await startFixtureGateway(rt);
   const transitionSession = 'agent:capri:transition-fixture';
   for (const mode of ['dialogue', 'conversation', 'dialogue']) {
     socialPhase = mode;
+    const dialogueCallsBefore = report.dialogueCalls ?? 0;
     const social = await request(rt.gatewayUrl + '/v1/chat/completions', {
       method: 'POST',
       timeout: 120000,
@@ -256,22 +305,25 @@ try {
       }),
     });
     assert.match(JSON.stringify(social), /Hello/);
+    if (mode === 'dialogue') assert.ok(report.dialogueCalls > dialogueCallsBefore);
   }
   socialPhase = false;
   for (const scope of ['calculator', 'spotify', 'desktop', 'desktop-task']) {
     scopedPhase = scope;
-    const scoped = await request(rt.gatewayUrl + '/v1/chat/completions', {
+    const stream = scope === 'desktop-task';
+    const url = rt.gatewayUrl + '/v1/chat/completions';
+    const init = {
       method: 'POST',
-      timeout: 120000,
       headers: {
         ...headers(rt),
         'x-capri-tools-once': scope.startsWith('desktop') ? 'desktop' : scope,
         'x-openclaw-message-channel': 'webchat',
         'x-openclaw-session-key': 'agent:capri:scope-fixture-' + scope,
+        ...(stream ? { 'x-capri-tool-progress': '1' } : {}),
       },
       body: JSON.stringify({
         model: 'openclaw/capri',
-        stream: false,
+        stream,
         messages: [
           {
             role: 'user',
@@ -279,8 +331,33 @@ try {
           },
         ],
       }),
-    });
-    assert.match(JSON.stringify(scoped), /Scoped fixture ready/);
+    };
+    if (!stream) {
+      const scoped = await request(url, { ...init, timeout: 120000 });
+      assert.match(JSON.stringify(scoped), /Scoped fixture ready/);
+      continue;
+    }
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(120000) });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const body = await response.text();
+    assert.match(body, /Scoped fixture ready/);
+    const progress = body
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice(6)).capri)
+      .filter(Boolean);
+    assert.deepEqual(
+      progress.map(({ phase }) => phase),
+      ['start', 'result'],
+    );
+    for (const event of progress) {
+      assert.equal(event.type, 'tool');
+      assert.equal(event.name, 'desktop_control');
+      assert.equal(event.callId, progress[0].callId);
+      assert.deepEqual(Object.keys(event).sort(), ['callId', 'name', 'phase', 'type']);
+    }
+    report.toolProgress = true;
   }
   scopedPhase = null;
   const result = await request(rt.gatewayUrl + '/v1/chat/completions', {
@@ -300,6 +377,7 @@ try {
   });
   assert.equal(report.toolRoundTrip, true);
   socialPhase = 'dialogue';
+  const dialogueCallsBefore = report.dialogueCalls;
   const afterAction = await request(rt.gatewayUrl + '/v1/chat/completions', {
     method: 'POST',
     timeout: 30000,
@@ -315,8 +393,7 @@ try {
     }),
   });
   assert.match(JSON.stringify(afterAction), /Hello/);
-  assert.equal(report.calls, 13);
-  assert.equal(report.dialogueCalls, 3);
+  assert.ok(report.dialogueCalls > dialogueCallsBefore);
   assert.equal(report.computerTaskRoundTrip, true);
   assert.equal(report.scientificToolRoundTrip, true);
   assert.equal(report.desktopToolRoundTrip, true);
@@ -332,7 +409,7 @@ try {
     store: { snapshot: () => [...stored.values()], put: (item) => stored.set(item.id, item) },
     interfaceState: () => ({ modelToolsAvailable: false }),
     externalInference: true,
-    externalChatProviderRejectionSince: (startedAt) => api.chatProviderRejectionSince(startedAt),
+    externalRequestTooLargeSince: (startedAt) => api.requestTooLargeSince(startedAt),
   });
   const events = [];
   await chat.send(

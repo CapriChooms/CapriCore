@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Authored surface interactions for the installed painted-pose rig.
 // Nothing here reads the screen, enters text, clicks, or moves a window.
+import { drawSantaHat, santaHat } from './new-year/santa.mjs';
 import { validateAvatarMotion, isStandingMotionFrame } from '../avatar-motion-protocol.mjs';
-import { CHANNELS, sampleCustomGesture, createRenderer } from './idle-gesture-rig.mjs';
-import { drawSurfaceGaze } from './surface-gaze.mjs';
+import { CHANNELS, sampleCustomGesture, createRenderer, deformPoint } from './idle-gesture-rig.mjs';
+import { createSurfaceFacePainter } from './surface-gaze.mjs';
 import { createCelPainter, registeredCelClip } from './hanging-cels.mjs';
 
 const freeze = (value) => {
@@ -722,7 +723,11 @@ function flexHangingFingers(context, image, side, strength) {
   context.drawImage(image, x, y, width, height, x, -height, width, height);
   context.restore();
 }
-export function createScreenInteractionRenderer(canvas, { getAtlas } = {}) {
+export function createScreenInteractionRenderer(
+  canvas,
+  { getAtlas, faceRig, drawGestureFace } = {},
+) {
+  const drawFace = createSurfaceFacePainter(faceRig);
   canvas.width = canvas.height = 1254;
   const context = canvas.getContext('2d');
   if (!context) throw Error('Screen interaction requires a 2D output canvas');
@@ -779,6 +784,10 @@ export function createScreenInteractionRenderer(canvas, { getAtlas } = {}) {
       if (cel && cel.frameId === sourceFrame) {
         useCels = true;
         if (!cels.draw(image, action, elapsed)) return false;
+        if (canvas.dataset.clipFrame === 'master') drawFace(context, image, sourceFrame, cue.gaze);
+        else drawGestureFace?.(context, canvas.dataset.clipFrame, canvas.width);
+        const celId = canvas.dataset.clipFrame;
+        drawSantaHat(context, celId === 'master' ? sourceFrame : celId, canvas.width);
         drawnChannels = null;
         canvas.avatarMotionExtent = null;
         canvas.avatarTextureRevision = ++revision;
@@ -792,7 +801,11 @@ export function createScreenInteractionRenderer(canvas, { getAtlas } = {}) {
       const hanging = sourceFrame === 'pose-ceiling';
       if (!hanging && !rigUnavailable) {
         try {
-          renderer ??= createRenderer(mesh, {}, { grid: 112 });
+          renderer ??= createRenderer(
+            mesh,
+            {},
+            { grid: navigator.hardwareConcurrency <= 4 ? 64 : 112 },
+          );
           renderer.draw(image, channels, { bounds });
         } catch {
           renderer?.dispose();
@@ -804,6 +817,7 @@ export function createScreenInteractionRenderer(canvas, { getAtlas } = {}) {
       drawnChannels = hanging ? hangingRest : (renderer?.channels ?? CHANNELS);
       const next = [
         image.currentSrc || image.src,
+        Boolean(santaHat()),
         JSON.stringify(fallback ? channels : drawnChannels),
         JSON.stringify(cue),
         action,
@@ -845,7 +859,13 @@ export function createScreenInteractionRenderer(canvas, { getAtlas } = {}) {
         context.translate(-x, -y);
       }
       context.drawImage(hanging || fallback ? image : mesh, 0, 0);
-      drawSurfaceGaze(context, image, sourceFrame, cue.gaze, drawnChannels);
+      drawFace(context, image, sourceFrame, cue.gaze, fallback ? null : drawnChannels);
+      drawSantaHat(
+        context,
+        sourceFrame,
+        canvas.width,
+        hanging || fallback ? null : (x, y) => deformPoint(x, y, drawnChannels),
+      );
       if (sourceFrame === 'pose-ceiling' && (cue.leftTap || cue.rightTap)) {
         for (const side of ['left', 'right']) {
           const strength = cue[side + 'Tap'];

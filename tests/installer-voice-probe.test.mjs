@@ -59,9 +59,9 @@ public class ProbeFixture {
     File.AppendAllText(Environment.GetEnvironmentVariable("CAPRI_PROBE_FIXTURE_LOG"), command+"|"+mask+Environment.NewLine);
     if (command == "doctor") {
       if (args.Length < 4 || args[3] != "--runtime-only") return 94;
+      Console.WriteLine(mask == "all" ? "Voice runtime check: reading GPU properties." : "Voice runtime check: verifying GPU matrix multiplication.");
       if ((scenario != "healthy" && mask == "all") || scenario == "failed") return unchecked((int)0xc0000005);
       string ready = scenario == "healthy" || mask == "1" ? "true" : "false";
-      Console.WriteLine("Voice runtime check: verifying GPU compute.");
       Console.WriteLine("{\"cuda\":"+ready+",\"cudaCompute\":{\"kernelReady\":"+ready+"}}");
     }
     // A verified download publishes the model receipt itself in production.
@@ -124,7 +124,14 @@ public class ProbeFixture {
       const currentReceipt = readFileSync(receipt, 'utf8');
       if (succeeds) assert.equal(JSON.parse(currentReceipt).hipVisibleDevice, device, name);
       else assert.equal(currentReceipt, previousReceipt, name);
-      if (name === 'failed') assert.match(result.stderr, /rocm7\.2\.1, exit -1073741819/);
+      if (name === 'failed') {
+        assert.match(result.stdout, /Voice probe exited -1073741819 after reading GPU properties/);
+        assert.match(
+          result.stdout,
+          /Voice probe exited -1073741819 after verifying GPU matrix multiplication/,
+        );
+        assert.match(result.stderr, /Windows access violation \(0xC0000005, rocm7\.2\.1\)/);
+      }
     }
   },
 );

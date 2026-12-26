@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Opt-in public-homepage verification in a disposable Chrome profile.
+// Opt-in native browser navigation verification in a disposable Chrome profile.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
@@ -12,6 +12,14 @@ import { ComputerAgent } from '../../apps/desktop/computer-agent.mjs';
 import { callApplicationBridge } from '../../integrations/desktop-actions/service.mjs';
 
 assert.equal(process.platform, 'win32', 'This optional verification requires Windows.');
+const args = process.argv.slice(2);
+assert(
+  args.length === 0 || (args.length === 1 && args[0] === '--music'),
+  'Use --music for YouTube Music.',
+);
+const music = args[0] === '--music';
+const goal = music ? 'open yt music' : 'Open YouTube.';
+const home = music ? 'https://music.youtube.com/' : 'https://www.youtube.com/';
 const browser = [
   process.env.ProgramFiles,
   process.env['ProgramFiles(x86)'],
@@ -34,13 +42,15 @@ const report = {
   passed: false,
   status: 'running',
   folder,
+  goal,
+  offlineFixture: music,
   realBrowserUsed: true,
   modelUsed: false,
   ownerTabsTouched: false,
   videoOrAccountAction: false,
   actions: [],
 };
-let windowId, processId, startedAtTicks, child, control, catalog;
+let windowId, processId, startedAtTicks, child, control, catalog, fixtureBrowser;
 const deadline = new AbortController();
 const timeout = setTimeout(
   () => deadline.abort(Error('YouTube verification deadline reached.')),
@@ -58,12 +68,29 @@ class WindowProbe {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr window);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint first,uint second,bool attach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   static void Main(string[] args) {
-    if(args.Length==4 && args[0]=="--close") {
-      var window=new IntPtr(Int64.Parse(args[1])); uint pid; GetWindowThreadProcessId(window,out pid);
+    if(args.Length==4 && (args[0]=="--close" || args[0]=="--focus")) {
+      var window=new IntPtr(Int64.Parse(args[1])); uint pid;uint targetThread=GetWindowThreadProcessId(window,out pid);
       if(pid!=UInt32.Parse(args[2]))return;
       try { using(var process=Process.GetProcessById((int)pid)) {
-        if(process.StartTime.ToUniversalTime().Ticks.ToString()==args[3])PostMessage(window,0x0010,IntPtr.Zero,IntPtr.Zero);
+        if(process.StartTime.ToUniversalTime().Ticks.ToString()!=args[3])return;
+        if(args[0]=="--close")PostMessage(window,0x0010,IntPtr.Zero,IntPtr.Zero);
+        else {
+          uint foregroundPid;uint foregroundThread=GetWindowThreadProcessId(GetForegroundWindow(),out foregroundPid);
+          uint current=GetCurrentThreadId();
+          bool attachForeground=foregroundThread!=0 && foregroundThread!=current && AttachThreadInput(current,foregroundThread,true);
+          bool attachTarget=targetThread!=0 && targetThread!=current && targetThread!=foregroundThread && AttachThreadInput(current,targetThread,true);
+          try { BringWindowToTop(window);SetForegroundWindow(window);SetFocus(window); }
+          finally {
+            if(attachTarget)AttachThreadInput(current,targetThread,false);
+            if(attachForeground)AttachThreadInput(current,foregroundThread,false);
+          }
+        }
       }} catch(ArgumentException){} catch(InvalidOperationException){}
       return;
     }
@@ -128,6 +155,14 @@ try {
       '--no-default-browser-check',
       '--disable-background-networking',
       '--disable-background-mode',
+      ...(music
+        ? [
+            '--remote-debugging-port=0',
+            '--disable-extensions',
+            '--no-proxy-server',
+            '--host-resolver-rules=MAP * ~NOTFOUND',
+          ]
+        : []),
       '--force-renderer-accessibility',
       '--autoplay-policy=user-gesture-required',
       '--mute-audio',
@@ -186,29 +221,77 @@ try {
       { signal },
     );
   }
+  if (!focused.focused && music) {
+    execFileSync(probe, ['--focus', windowId, String(processId), startedAtTicks], {
+      windowsHide: true,
+      env: environment,
+      timeout: 5000,
+    });
+    const live = foreground();
+    focused.focused = live.windowId === windowId && Number(live.processId) === Number(processId);
+  }
   if (!focused.focused) {
     report.status = 'foreground_unavailable';
     throw Error('Windows did not allow the owned disposable Chrome window to take focus.');
   }
   requireOwnedForeground();
 
+  let openDefaultBrowser;
+  if (music) {
+    const devtools = path.join(profile, 'DevToolsActivePort');
+    for (let attempt = 0; attempt < 30 && !existsSync(devtools); attempt++)
+      await delay(100, undefined, { signal });
+    const port = Number(readFileSync(devtools, 'utf8').split(/\r?\n/u)[0]);
+    assert(Number.isInteger(port) && port > 0, 'Expected a private Chrome debugging port.');
+    const { chromium } = await import('playwright-core');
+    const connectedBrowser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
+      noDefaults: true,
+      timeout: 5000,
+    });
+    const [context] = connectedBrowser.contexts();
+    assert.equal(context.pages().length, 1, 'Expected just the disposable tab.');
+    const [page] = context.pages();
+    assert.equal(await page.title(), title, 'The private endpoint must own the fixture tab.');
+    fixtureBrowser = connectedBrowser;
+    await context.route('**/*', (route) => {
+      if (route.request().url() !== home || route.request().resourceType() !== 'document')
+        return route.abort();
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><title>YouTube Music</title><h1>YouTube Music</h1>',
+      });
+    });
+    // Keep DesktopCatalog's default-browser path, with an explicit destination in the owned tab.
+    openDefaultBrowser = async (url) => {
+      requireOwnedForeground();
+      assert.equal(url, home);
+      assert(!report.navigationDispatched, 'Never replay an already delivered navigation.');
+      report.navigationDispatched = true;
+      report.actions.push('open_default_browser');
+      await page.goto(url, { waitUntil: 'commit', timeout: 6000 });
+      requireOwnedForeground();
+    };
+  }
+
   catalog = new DesktopCatalog({
     root,
     state: path.join(folder, 'catalog'),
     fullAccess: () => true,
     currentTurn: () => 'youtube-fixture',
+    openDefaultBrowser,
     bridge: async (_root, command, options) => {
       requireOwnedForeground();
       // This private catalog exposes Chrome only. YouTube is a website, not a
       // native application that the fixture is allowed to launch separately.
       if (command.action === 'catalog_discover') return { ok: true, matches: [] };
+      assert(!music, 'YouTube Music must use the scoped default-browser operation.');
       assert.equal(command.executable, browser);
       assert.equal(
         command.action,
         'browser_open',
         'This fixture allows only the requested webpage dispatch.',
       );
-      assert.equal(command.url, 'https://www.youtube.com/');
+      assert.equal(command.url, home);
       assert(!report.navigationDispatched, 'Never replay an already delivered navigation.');
       // Preserve the production DesktopCatalog/ComputerAgent dispatch while
       // routing Chrome's shell launch to this explicit disposable profile.
@@ -270,16 +353,18 @@ try {
     applications: catalog,
     plan: forbidPlanning,
   });
-  report.result = await agent.run('Open YouTube.', { signal });
+  report.result = await agent.run(goal, { signal });
   report.diagnostics = agent.diagnostics();
   const observed = await observeNative();
   const address = report.lastAddress ?? '';
   const loaded = new URL(/^[a-z]+:\/\//iu.test(address) ? address : 'https://' + address);
   report.homepageVerified =
     loaded.protocol === 'https:' &&
-    /^(?:www\.)?youtube\.com$/iu.test(loaded.hostname) &&
+    (music
+      ? loaded.origin === new URL(home).origin
+      : /^(?:www\.)?youtube\.com$/iu.test(loaded.hostname)) &&
     loaded.pathname === '/' &&
-    /YouTube/iu.test(observed.untrustedTitle) &&
+    (music ? /YouTube Music/iu : /YouTube/iu).test(observed.untrustedTitle) &&
     !report.networkErrorObserved;
   report.passed =
     report.result.ok === true &&
@@ -287,8 +372,13 @@ try {
     report.modelUsed === false &&
     report.actions.length === 1 &&
     report.homepageVerified === true;
-  if (report.status === 'running') report.status = report.passed ? 'completed' : 'network_blocked';
-  assert.equal(report.passed, true, 'The real public homepage was not verified.');
+  if (report.status === 'running')
+    report.status = report.passed
+      ? 'completed'
+      : music
+        ? 'navigation_unverified'
+        : 'network_blocked';
+  assert.equal(report.passed, true, 'The browser homepage was not verified.');
 } catch (error) {
   report.failure = String(error.message).slice(0, 1000);
   if (report.status === 'running')
@@ -310,6 +400,7 @@ try {
     await Promise.race([new Promise((resolve) => child.once('exit', resolve)), delay(2000)]);
     if (child.exitCode === null) child.kill();
   }
+  await fixtureBrowser?.close().catch(() => {});
   const resolvedProfile = path.resolve(profile);
   assert.equal(path.dirname(resolvedProfile), path.resolve(folder));
   assert(path.resolve(folder).startsWith(path.resolve(parent) + path.sep));

@@ -8,23 +8,39 @@ import {
 } from './context-policy.mjs';
 import { deviceSettingsFile, readModelDevices } from '../model-device-settings.mjs';
 import { cpuExecutionProfile } from '../hardware/cpu-execution.mjs';
+import overridesContract from '../../../../config/core.local.schema.json' with { type: 'json' };
+
+const fields = overridesContract.properties;
+const patterns = Object.fromEntries(
+  Object.entries(fields)
+    .filter(([, rule]) => rule.pattern)
+    .map(([field, rule]) => [field, new RegExp(rule.pattern, 'u')]),
+);
+const bounded = (value, { minimum, maximum, type }) =>
+  (type === 'integer' ? Number.isInteger(value) : Number.isFinite(value)) &&
+  value >= minimum &&
+  value <= maximum;
+const validString = (value, name) => {
+  const { minLength = 0, maxLength = Infinity } = fields[name];
+  return (
+    typeof value === 'string' &&
+    value.length >= minLength &&
+    value.length <= maxLength &&
+    (!patterns[name] || patterns[name].test(value))
+  );
+};
 
 export function generationParams(value = { temperature: 0.85, repeat_last_n: 512 }) {
   if (
     !value ||
-    !Number.isFinite(value.temperature) ||
-    value.temperature < 0 ||
-    value.temperature > 1.5 ||
-    !Number.isInteger(value.repeat_last_n) ||
-    value.repeat_last_n < 0 ||
-    value.repeat_last_n > 2048
+    !bounded(value.temperature, fields.generation.properties.temperature) ||
+    !bounded(value.repeat_last_n, fields.generation.properties.repeat_last_n)
   )
     throw new Error('Invalid local generation settings');
   return { temperature: value.temperature, repeat_last_n: value.repeat_last_n };
 }
 export function reasoningBudget(value = 64) {
-  if (!Number.isInteger(value) || value < 0 || value > 4096)
-    throw new Error('Invalid local reasoning budget');
+  if (!bounded(value, fields.reasoningBudget)) throw new Error('Invalid local reasoning budget');
   return value;
 }
 export function validateCoreSettings(value) {
@@ -34,31 +50,17 @@ export function validateCoreSettings(value) {
   if (result.modelSetupRequired !== undefined && typeof result.modelSetupRequired !== 'boolean')
     throw new Error('Invalid model setup state');
   if (
-    typeof result.name !== 'string' ||
+    !validString(result.name, 'name') ||
     !result.name.trim() ||
-    result.name.length > 100 ||
-    typeof result.sessionKey !== 'string' ||
-    result.sessionKey.length > 160 ||
-    !/^[a-z0-9:_-]+$/i.test(result.sessionKey)
+    !validString(result.sessionKey, 'sessionKey')
   )
     throw new Error('Invalid assistant identity');
   for (const key of ['gatewayPort', 'ollamaPort'])
-    if (!Number.isInteger(result[key]) || result[key] < 1024 || result[key] > 65535)
-      throw new Error('Invalid ' + key);
+    if (!bounded(result[key], fields[key])) throw new Error('Invalid ' + key);
   if (result.gatewayPort === result.ollamaPort) throw new Error('Service ports must be different');
   for (const key of ['model', 'embeddingModel', 'agentId'])
-    if (
-      typeof result[key] !== 'string' ||
-      !result[key] ||
-      result[key].length > 128 ||
-      /[\s\x00-\x1f]/.test(result[key])
-    )
-      throw new Error('Invalid ' + key);
-  if (
-    !Number.isInteger(result.contextTokens) ||
-    result.contextTokens < 8192 ||
-    result.contextTokens > 262144
-  )
+    if (!validString(result[key], key)) throw new Error('Invalid ' + key);
+  if (!bounded(result.contextTokens, fields.contextTokens))
     throw new Error('Unsupported local context size');
   if (result.experimentalContext !== undefined && typeof result.experimentalContext !== 'boolean')
     throw new Error('Invalid experimental context setting');
@@ -66,24 +68,15 @@ export function validateCoreSettings(value) {
     result.experimentalContext = false;
   if (isManagedCapriModel(result.model) && !result.experimentalContext)
     result.contextTokens = Math.max(MIN_COMPANION_CONTEXT, result.contextTokens);
-  if (
-    typeof result.preloadModels !== 'boolean' ||
-    !Number.isInteger(result.keepAlive) ||
-    result.keepAlive < -1 ||
-    result.keepAlive > 86400
-  )
+  if (typeof result.preloadModels !== 'boolean' || !bounded(result.keepAlive, fields.keepAlive))
     throw new Error('Invalid model residency settings');
   for (const key of ['nodeVersion', 'openclawVersion'])
-    if (typeof result[key] !== 'string' || !/^\d+\.\d+\.\d+$/.test(result[key]))
-      throw new Error('Invalid ' + key);
-  if (result.llamaVersion !== undefined && !/^b[1-9]\d{2,6}$/.test(result.llamaVersion))
+    if (!validString(result[key], key)) throw new Error('Invalid ' + key);
+  if (result.llamaVersion !== undefined && !validString(result.llamaVersion, 'llamaVersion'))
     throw new Error('Invalid llama.cpp version');
-  if (
-    result.cpuThreads !== undefined &&
-    (!Number.isInteger(result.cpuThreads) || result.cpuThreads < 1 || result.cpuThreads > 16)
-  )
+  if (result.cpuThreads !== undefined && !bounded(result.cpuThreads, fields.cpuThreads))
     throw new Error('Invalid CPU thread budget');
-  if (result.acceleration !== undefined && !['auto', 'cpu'].includes(result.acceleration))
+  if (result.acceleration !== undefined && !fields.acceleration.enum.includes(result.acceleration))
     throw new Error('Invalid acceleration preference');
   result.generation = generationParams(result.generation);
   result.reasoningBudget = reasoningBudget(result.reasoningBudget);
@@ -91,15 +84,13 @@ export function validateCoreSettings(value) {
     result.modelCapabilities !== undefined &&
     (!Array.isArray(result.modelCapabilities) ||
       result.modelCapabilities.some(
-        (capability) => !['tools', 'vision', 'thinking'].includes(capability),
+        (capability) => !fields.modelCapabilities.items.enum.includes(capability),
       ))
   )
     throw new Error('Invalid model capabilities');
   if (
     result.modelContextLimit !== undefined &&
-    (!Number.isInteger(result.modelContextLimit) ||
-      result.modelContextLimit < 8192 ||
-      result.modelContextLimit > 262144 ||
+    (!bounded(result.modelContextLimit, fields.modelContextLimit) ||
       result.contextTokens > result.modelContextLimit)
   )
     throw new Error('Invalid model context limit');

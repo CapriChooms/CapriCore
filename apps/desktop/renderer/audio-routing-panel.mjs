@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { VOICE_VOLUME_MAX } from './voice-volume.mjs';
+import { readInterfaceSoundVolume, saveInterfaceSoundVolume } from './interface-sounds.mjs';
 
 const routeNames = ['microphone', 'speaker', 'music', 'system', 'call'];
 
@@ -11,8 +11,11 @@ function audioOption(value, label) {
 }
 
 export class AudioRoutingPanel {
-  constructor({ api, ui, onError, onOpenSettings }) {
-    Object.assign(this, { api, ui, onError, onOpenSettings });
+  constructor({ api, ui, onError, onOpenSettings, interfaceSounds }) {
+    Object.assign(this, { api, ui, onError, onOpenSettings, interfaceSounds });
+    this.routeDrafts = new Map();
+    this.voiceVolumeDraft = undefined;
+    this.interfaceVolumeSaved = readInterfaceSoundVolume();
     this.panel = document.createElement('section');
     this.panel.id = 'audio-routing-panel';
     this.panel.className = 'preferences-panel';
@@ -26,6 +29,13 @@ export class AudioRoutingPanel {
           <p id="audio-routing-status" role="status" data-untranslated></p>
         </div>
         <section class="settings-card">
+          <div class="call-voice-volume">
+            <label for="interface-sound-volume">Interface sound volume</label>
+            <output for="interface-sound-volume" id="interface-sound-volume-value" data-untranslated></output>
+            <input type="range" id="interface-sound-volume" min="0" max="100" step="1">
+          </div>
+        </section>
+        <section class="settings-card">
           <h3>Microphone</h3>
           <label for="audio-route-microphone">Microphone input</label>
           <select id="audio-route-microphone"></select>
@@ -38,7 +48,7 @@ export class AudioRoutingPanel {
           <div class="call-voice-volume" id="audio-route-volume-control" hidden>
             <label for="audio-route-volume">Capri’s voice volume</label>
             <output for="audio-route-volume" id="audio-route-volume-value"></output>
-            <input type="range" id="audio-route-volume" min="0" max="${VOICE_VOLUME_MAX}" step="1">
+            <input type="range" id="audio-route-volume" min="0" max="100" step="1">
           </div>
           <div class="settings-actions"><button type="button" data-audio-settings="voice">Voice effects</button></div>
         </section>
@@ -67,11 +77,30 @@ export class AudioRoutingPanel {
     this.volumeControl = this.panel.querySelector('#audio-route-volume-control');
     this.volume = this.panel.querySelector('#audio-route-volume');
     this.volumeValue = this.panel.querySelector('#audio-route-volume-value');
-    this.volume.oninput = () => this.renderVolumeValue();
-    this.volume.onchange = () => void this.saveVolume(this.volume.valueAsNumber);
+    this.volume.oninput = () => {
+      const value = this.volume.valueAsNumber;
+      this.voiceVolumeDraft = value === this.value?.voiceVolume ? undefined : value;
+      this.renderVolumeValue();
+    };
+    this.interfaceVolume = this.panel.querySelector('#interface-sound-volume');
+    this.interfaceVolumeValue = this.panel.querySelector('#interface-sound-volume-value');
+    this.interfaceVolume.value = this.interfaceVolumeSaved;
+    this.interfaceVolume.oninput = () => {
+      interfaceSounds.setVolume(this.interfaceVolume.valueAsNumber);
+      this.renderVolumeValue();
+    };
+    this.interfaceVolume.onchange = () => {
+      const value = this.interfaceVolume.valueAsNumber;
+      interfaceSounds.setVolume(value);
+      void interfaceSounds.play('button-press');
+    };
     this.refresh.onclick = () => void this.open();
     for (const [route, select] of Object.entries(this.selects))
-      select.onchange = () => void this.save(route, select.value);
+      select.onchange = () => {
+        const saved = this.savedRoute(route);
+        if (select.value === saved) this.routeDrafts.delete(route);
+        else this.routeDrafts.set(route, select.value);
+      };
     for (const button of this.panel.querySelectorAll('[data-audio-settings]'))
       button.onclick = () => void this.onOpenSettings(button.dataset.audioSettings);
     this.render();
@@ -96,7 +125,8 @@ export class AudioRoutingPanel {
     for (const [route, select] of Object.entries(this.selects)) {
       const microphoneRoute = route === 'microphone';
       const isSource = route === 'music' || route === 'system';
-      const selection = microphoneRoute ? microphone.deviceId : routes[route];
+      const selection =
+        this.routeDrafts.get(route) ?? (microphoneRoute ? microphone.deviceId : routes[route]);
       const label = microphoneRoute ? microphone.deviceLabel : routeLabels[route];
       select.replaceChildren(
         audioOption('', this.ui.text(route === 'call' ? 'Automatic' : 'System default')),
@@ -137,18 +167,15 @@ export class AudioRoutingPanel {
       ? [this.ui.text(readiness), callOutput.ready && callDevice].filter(Boolean).join(' · ')
       : '';
     this.volumeControl.hidden = !Number.isFinite(voiceVolume) || !this.api.setVoiceVolume;
-    if (!this.volumeControl.hidden) {
-      this.volume.value = voiceVolume;
-      this.renderVolumeValue();
-    }
+    if (!this.volumeControl.hidden) this.volume.value = this.voiceVolumeDraft ?? voiceVolume;
+    this.renderVolumeValue();
     this.renderPending();
   }
 
   renderVolumeValue() {
-    this.volumeValue.value = new Intl.NumberFormat(this.ui.language, { style: 'percent' }).format(
-      this.volume.valueAsNumber / 100,
-    );
-    this.volume.setAttribute('aria-valuetext', this.volumeValue.value);
+    const percent = new Intl.NumberFormat(this.ui.language, { style: 'percent' });
+    this.volumeValue.value = percent.format(this.volume.valueAsNumber / 100);
+    this.interfaceVolumeValue.value = percent.format(this.interfaceVolume.valueAsNumber / 100);
   }
 
   renderPending() {
@@ -171,19 +198,48 @@ export class AudioRoutingPanel {
     return this.request('refresh', () => this.api.audioRouting());
   }
 
-  save(route, deviceId) {
-    return this.request(route, () =>
-      route === 'microphone'
-        ? this.api.setAudioMicrophone(deviceId)
-        : this.api.setAudioRoute({ route, deviceId }),
+  savedRoute(route) {
+    return (
+      (route === 'microphone' ? this.value?.microphone?.deviceId : this.value?.routes?.[route]) ??
+      ''
     );
   }
 
-  saveVolume(volume) {
-    return this.request('volume', async () => {
-      const value = await this.api.setVoiceVolume(volume);
-      return { ...this.value, voiceVolume: value?.volume ?? volume };
-    });
+  draft() {
+    const interfaceVolume = this.interfaceVolume.valueAsNumber;
+    return {
+      routes: Object.fromEntries(this.routeDrafts),
+      voiceVolume: this.voiceVolumeDraft,
+      interfaceVolume: interfaceVolume === this.interfaceVolumeSaved ? undefined : interfaceVolume,
+    };
+  }
+
+  async applyDraft() {
+    for (const [route, deviceId] of this.routeDrafts) {
+      const value = await (route === 'microphone'
+        ? this.api.setAudioMicrophone(deviceId)
+        : this.api.setAudioRoute({ route, deviceId }));
+      this.routeDrafts.delete(route);
+      this.show(value?.routes ? value : await this.api.audioRouting());
+    }
+    if (this.voiceVolumeDraft !== undefined) {
+      const result = await this.api.setVoiceVolume(this.voiceVolumeDraft);
+      this.show({ voiceVolume: result?.volume ?? this.voiceVolumeDraft });
+      this.voiceVolumeDraft = undefined;
+    }
+    if (this.interfaceVolume.valueAsNumber !== this.interfaceVolumeSaved) {
+      this.interfaceVolumeSaved = this.interfaceVolume.valueAsNumber;
+      saveInterfaceSoundVolume(this.interfaceVolumeSaved);
+    }
+    this.render();
+  }
+
+  discardDraft() {
+    this.routeDrafts.clear();
+    this.voiceVolumeDraft = undefined;
+    this.interfaceVolume.value = this.interfaceVolumeSaved;
+    this.interfaceSounds.setVolume(this.interfaceVolumeSaved);
+    this.render();
   }
 
   async request(kind, update) {

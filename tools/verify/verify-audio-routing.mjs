@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempDisposableSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -57,6 +57,8 @@ try {
     await audio.waitForFunction((selector) => !document.querySelector(selector).disabled, selector);
     assert.equal(await audio.locator(selector).inputValue(), device.id);
   }
+  await audio.locator('#settings-apply').click();
+  await audio.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
   const saved = JSON.parse(
     readFileSync(path.join(fixture.path, 'desktop/audio-routing.json'), 'utf8'),
   ).settings;

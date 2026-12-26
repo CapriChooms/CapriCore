@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ComputerControl } from '../apps/desktop/computer-control.mjs';
+import { computerFrames } from '../apps/desktop/computer-frames.mjs';
+import { desktopTask } from '../apps/desktop/realtime/task.mjs';
+
+async function observe(
+  t,
+  { live = true, native = false, voice = false, invalidImage = false, channel = false } = {},
+) {
+  const bounds = { x: -768, y: -40, width: 768, height: 384 };
+  const frame = { width: 384, height: 192, bounds };
+  const pixels = Buffer.alloc(frame.width * frame.height * 4, live ? 0 : 24);
+  const next = { ...frame, bgra: Buffer.from(pixels) };
+  const state = { next, captures: [], actions: [], requests: 0, decodes: 0, allowed: true };
+  state.paint = (left, top, w, h) => {
+    for (let i = top; i < top + h; i++) {
+      const start = (i * frame.width + left) * 4;
+      next.bgra.fill(255, start, start + 4 * w);
+    }
+  };
+  const control = new ComputerControl({
+    allowed: () => state.allowed,
+    canStart: () => true,
+    liveObservation: live,
+    visionAvailable: () => !state.noVision,
+    registerEscape: () => true,
+    unregisterEscape: () => {},
+    showBorder: async () => {},
+    hideBorder: () => {},
+    pinObservation: async () => async () => {
+      if (state.switched)
+        throw Object.assign(Error('Changed'), { code: 'COMPUTER_FOREGROUND_CHANGED' });
+    },
+    bridge: async (command) => {
+      if (command.action === 'computer_state')
+        return {
+          ok: true,
+          windowId: '123',
+          processId: '456',
+          startedAtTicks: '789',
+          ...bounds,
+          displayBounds: bounds,
+          untrustedTitle: channel
+            ? (state.actions.some((a) => a.action === 'computer_click')
+                ? '#development'
+                : '#general') + ' | Server - Discord'
+            : 'Fixture',
+          ...(channel && { applicationKind: 'discord' }),
+          untrustedControls: channel
+            ? [
+                {
+                  id: 'channel',
+                  untrustedName: 'development (text channel)',
+                  type: 'ControlType.Hyperlink',
+                  untrustedAncestors: ['Channels'],
+                  clickKind: 'control',
+                  x: -607,
+                  y: 121,
+                },
+              ]
+            : native
+              ? [
+                  {
+                    id: 'button',
+                    untrustedName: 'Apply',
+                    type: 'ControlType.Button',
+                    clickKind: 'control',
+                    x: -607,
+                    y: 121,
+                  },
+                ]
+              : [],
+        };
+      state.actions.push(command);
+      return { ok: true };
+    },
+    ...computerFrames(
+      {
+        frame: async (options) => {
+          state.captures.push(options);
+          if (options.format === 'png') return { ...frame, png: Buffer.from('fixture') };
+          await state.onCapture?.();
+          return next;
+        },
+      },
+      {
+        createFromBuffer: () => {
+          state.decodes++;
+          if (invalidImage) throw Error('invalid image');
+          return { toBitmap: () => pixels };
+        },
+      },
+      () => null,
+    ),
+    describe: async () => {
+      state.requests++;
+      return {
+        summary: 'Dialog',
+        targets: native
+          ? []
+          : [
+              { label: 'Apply', role: 'button', x: 80, y: 80 },
+              { label: 'Cancel', role: 'button', x: 280, y: 80 },
+            ],
+      };
+    },
+  });
+  t.after(() => control.stop());
+  if (voice) {
+    const cap = { desktop: true, mode: 'live', valid: () => true, waitForSpeech: async () => {} };
+    const signal = new AbortController().signal;
+    await control.beginRealtime(cap, signal);
+    state.run = () =>
+      desktopTask(
+        control,
+        cap,
+        'Click Apply',
+        signal,
+        {
+          applications: { operation: (_id, _args, run) => run() },
+        },
+        null,
+        {
+          visible: {
+            binding: { windowId: '123', processId: '456', startedAtTicks: '789' },
+            label: channel ? 'Go to the development channel' : 'Apply',
+            channel,
+            spoken: true,
+          },
+        },
+      );
+    return state;
+  }
+  await control.begin('Click Apply');
+  const view = await control.execute({ action: 'observe', vision: true });
+  const [first, second] = view.targets;
+  assert.ok(first);
+  state.run = (action = 'click') =>
+    control.execute({
+      action,
+      observationId: view.observationId,
+      targetId: first.targetId,
+      ...(action === 'drag' && { toTargetId: second.targetId }),
+    });
+  return state;
+}
+
+const stale = { code: 'COMPUTER_TARGET_STALE', inputPerformed: false };
+test('a spoken visible-button request discards a stale target and the next request still works', async (t) => {
+  const state = await observe(t, { voice: true });
+  state.paint(73, 73, 14, 14);
+  const blocked = await state.run();
+  assert.equal(blocked.reason, 'changed', JSON.stringify(blocked));
+  assert.deepEqual(state.actions, []);
+  state.next.bgra.fill(0);
+  const retry = await state.run();
+  assert.equal(retry.ok, true, JSON.stringify(retry));
+  assert.equal(state.actions.filter((item) => item.action === 'computer_click').length, 1);
+  assert.equal(state.requests, 2);
+});
+
+test('a failed source decode cannot bypass the check', async (t) => {
+  const state = await observe(t, { invalidImage: true });
+  await assert.rejects(state.run('move_pointer'), stale);
+  assert.deepEqual(state.actions, []);
+});
+
+test('revoking live access during the last capture prevents input', async (t) => {
+  const state = await observe(t);
+  state.onCapture = () => {
+    state.allowed = false;
+  };
+  await assert.rejects(state.run(), /stopped/);
+  assert.deepEqual(state.actions, []);
+});
+
+test('live input catches a replaced button in the same window on a scaled left-hand monitor', async (t) => {
+  const state = await observe(t);
+  state.paint(73, 73, 14, 14);
+  await assert.rejects(state.run(), stale);
+  assert.deepEqual(state.actions, []);
+  assert.equal(state.requests, 1);
+});
+
+test('unrelated animation and minor noise allow a click without another inference call', async (t) => {
+  const state = await observe(t);
+  state.paint(255, 60, 55, 40);
+  state.paint(80, 80, 2, 2);
+  const result = await state.run();
+  assert.equal(result.ok, true);
+  assert.equal(state.actions[0].action, 'computer_click');
+  assert.equal(state.actions[0].x, -607);
+  assert.equal(state.actions[0].y, 121);
+  assert.equal(state.captures.length, 2);
+  assert.equal(state.captures[1].displayWindow, '123');
+  assert.equal(state.captures[1].format, 'bgra');
+  assert.deepEqual(state.captures[1].limit, state.captures[0].limit);
+  assert.equal(state.requests, 1);
+});
+
+test('both endpoints of a drag must still match in a single fresh frame', async (t) => {
+  const state = await observe(t);
+  state.paint(272, 72, 16, 16);
+  await assert.rejects(state.run('drag'), stale);
+  assert.deepEqual(state.actions, []);
+  assert.equal(state.captures.length, 2);
+});
+
+test('failure to verify a live visual target never sends input', async (t) => {
+  for (const [name, mutate] of Object.entries({
+    shifted: (s) => {
+      s.next.bounds = { ...s.next.bounds, x: 0 };
+    },
+    truncated: (s) => {
+      s.next.bgra = Buffer.alloc(10);
+    },
+    unavailable: (s) => {
+      s.onCapture = () => {
+        throw Error('capture failed');
+      };
+    },
+  }))
+    await t.test(name, async (t) => {
+      const state = await observe(t);
+      mutate(state);
+      await assert.rejects(state.run(), stale);
+      assert.deepEqual(state.actions, []);
+    });
+});
+
+test('a foreground switch during recheck cancels the click even with identical pixels', async (t) => {
+  const state = await observe(t);
+  state.onCapture = () => {
+    state.switched = true;
+  };
+  await assert.rejects(state.run(), { code: 'COMPUTER_FOREGROUND_CHANGED' });
+  assert.deepEqual(state.actions, []);
+});
+
+test('native targets and legacy control do not need a visual recheck', async (t) => {
+  for (const options of [{ native: true }, { live: false }]) {
+    const state = await observe(t, options);
+    await state.run();
+    assert.equal(state.captures.length, 1);
+    // Classic control samples the initial client once to detect black frames.
+    assert.equal(state.decodes, options.live === false ? 1 : 0);
+    assert.equal(state.actions[0].action, 'computer_click');
+  }
+});
+
+test('voice channel navigation uses the native desktop task with no frame or model call', async (t) => {
+  const state = await observe(t, { voice: true, channel: true });
+  const result = await state.run();
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(state.actions.filter((item) => item.action === 'computer_click').length, 1);
+  assert.equal(state.requests, 0);
+  assert.equal(state.captures.length, 0);
+});
+
+test('a spoken exact native button still works with a text-only model', async (t) => {
+  const state = await observe(t, { voice: true, native: true });
+  state.noVision = true;
+  const result = await state.run();
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(state.actions.filter((item) => item.action === 'computer_click').length, 1);
+  assert.equal(state.captures.length, 0);
+});

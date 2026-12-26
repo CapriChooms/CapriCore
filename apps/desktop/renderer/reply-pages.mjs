@@ -208,6 +208,7 @@ export class ReplyPages {
       : this.liveIndex;
     return {
       text: this.selection || !this.cueFits ? this.pages[index].text : this.cue,
+      replyId: this.pages[index].id,
       index,
       total: this.pages.length,
       previous: index > 0,

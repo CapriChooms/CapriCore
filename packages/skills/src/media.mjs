@@ -21,9 +21,11 @@ const screenPreferences = (value) =>
   isRecord(value) && Number.isInteger(value.intervalMs) && Number.isInteger(value.durationMs);
 const captureStart = (value) =>
   isRecord(value) &&
-  sessionId(value.sessionId) &&
-  Number.isSafeInteger(value.sampleRate) &&
-  value.sampleRate > 0;
+  ((isRecord(value.failure) &&
+    !value.sessionId &&
+    /^ASR_START_[A-Z_]{1,40}$/u.test(value.failure.code) &&
+    string(value.failure.message)) ||
+    (sessionId(value.sessionId) && Number.isSafeInteger(value.sampleRate) && value.sampleRate > 0));
 const microphoneStop = (value) =>
   isRecord(value) &&
   Object.keys(value).every((key) => ['id', 'keepModelWarm'].includes(key)) &&

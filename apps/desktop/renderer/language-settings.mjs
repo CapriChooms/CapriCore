@@ -7,6 +7,73 @@ export {
 } from './interface-translations.mjs';
 import catalog from '../../shared/languages.json' with { type: 'json' };
 
+export const LINUX_VOICE_SETUP =
+  'For local spoken replies on Linux, install eSpeak NG with your package manager, then select System voice · eSpeak NG in Voice models. You can also use Voice API.';
+export const NON_WINDOWS_SPEECH_SETUP =
+  'The automatic installer for Capri voices and microphone models is available on Windows. For spoken replies on this platform, use Voice API.';
+export const NATIVE_RECOGNITION_SETUP =
+  'Automatic installation of microphone models is available on Windows.';
+export const canRecoverVoiceOnCpu = (code) =>
+  [
+    'CAPRI_VOICE_GPU_UNSUPPORTED',
+    'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED',
+    'CAPRI_VOICE_ROCM_WINDOWS_UNSUPPORTED',
+  ].includes(code);
+
+const recognitionInstallStages = {
+  checking: 'Checking speech components…',
+  python: 'Preparing speech installer…',
+  recognition: 'Installing recognition and its models…',
+  runtime: 'Preparing speech recognition…',
+  dependencies: 'Installing recognition and its models…',
+  'runtime-download': 'Downloading…',
+  'runtime-install': 'Installing…',
+  'weights-download': 'Downloading model…',
+  verify: 'Checking model files…',
+};
+
+const recognitionModelNames = {
+  'cohere-transcribe-2.0': 'Cohere Transcribe 2 (2B)',
+  'cohere-transcribe-2.0-nano': 'Cohere Transcribe 2 Nano',
+  'parakeet-tdt-0.6b-v2': 'Parakeet TDT 0.6B v2',
+};
+
+export function recognitionInstallStatus(
+  { selection, recognitionStage, stage, currentFile },
+  ui,
+  modelName,
+) {
+  const step = recognitionStage ?? stage;
+  const runtime = step === 'runtime-download' || step === 'runtime-install';
+  const name = modelName ?? recognitionModelNames[selection?.recognitionModel];
+  return [
+    ui.text(recognitionInstallStages[step] ?? 'Installing the speech recognition model…'),
+    runtime ? 'PyTorch' : name && ui.text(name),
+    currentFile && currentFile !== 'PyTorch' ? currentFile : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function speechInstallProgress(progress, locale) {
+  const { received, total, unit } = progress ?? {};
+  if (!Number.isFinite(received) || received < 0 || !Number.isFinite(total) || total <= 0)
+    return null;
+  const transferred = Math.min(received, total);
+  const value = transferred / total;
+  const percent = new Intl.NumberFormat(locale, { style: 'percent' });
+  let text = percent.format(Math.floor((transferred * 100) / total) / 100);
+  if (unit === 'bytes') {
+    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    const size = (bytes) =>
+      bytes >= 1024 ** 3
+        ? `${format.format(bytes / 1024 ** 3)} GiB`
+        : `${format.format(bytes / 1024 ** 2)} MiB`;
+    text += ` · ${size(transferred)} / ${size(total)}`;
+  }
+  return { value, text };
+}
+
 export const LANGUAGE_DEFAULTS = Object.freeze({
   interface: 'en',
   conversation: 'en',

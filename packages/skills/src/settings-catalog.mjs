@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { webSearchSettings } from './web-search/settings.mjs';
+
+export const WEB_SEARCH_DESCRIPTION =
+  'With Web search enabled, the model can look up information as needed and show its sources.';
+
 // UI metadata for the desktop's registered, user-facing skills. Port adapters
 // such as speech-settings and file-access share their parent skill's page.
 export const SKILL_SETTINGS = Object.freeze(
@@ -34,7 +38,7 @@ export const SKILL_SETTINGS = Object.freeze(
       'capri.web-search',
       'web-search',
       'Web search',
-      'Search the web for current information and show sources.',
+      WEB_SEARCH_DESCRIPTION,
       'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM3 10h14M10 3c4 4 4 10 0 14m0-14c-4 4-4 10 0 14',
       'internet-toggle',
     ],
@@ -59,6 +63,15 @@ export const SKILL_SETTINGS = Object.freeze(
       'Set timers, reminders and stopwatches.',
       'M10 5a6 6 0 1 1 0 12 6 6 0 0 1 0-12Zm-2-3h4m-2 3V2m0 6v3l2 1m3-7 2-2',
       'time-open',
+    ],
+    [
+      'capri.clipping',
+      'clipping',
+      'Clipping',
+      'Keep the last few minutes of a selected screen and save a local video on command.',
+      'M2 5h11v10H2zM13 9l5-3v8l-5-3zM5 10h5m-2-2 2 2-2 2',
+      'clipping-indicator',
+      true,
     ],
     [
       'capri.screen',
@@ -169,6 +182,20 @@ export const SKILL_SETTINGS = Object.freeze(
       'M5 9h10v8H5zm2 0V6a3 3 0 0 1 6 0v3m-3 3v2',
     ],
     [
+      'capri.mobile',
+      'mobile',
+      'Mobile connection',
+      'Choose permissions, scan the QR code on your phone and confirm only if all six digits match.',
+      'M6 2h8a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM9 4h2M9 15h2',
+    ],
+    [
+      'capri.telegram',
+      'telegram',
+      'Telegram',
+      'Connect a dedicated Telegram bot for authorized private commands.',
+      'M2 9l16-6-4 14-4-5-3 3V10l7-4-9 5z',
+    ],
+    [
       'capri.discord-presence',
       'discord',
       'Discord presence',
@@ -213,9 +240,16 @@ export const COMPOSER_SKILLS = Object.freeze({
   'capri.web-search': 'internet-toggle',
   'capri.attachment-viewer': 'attachment-open',
 });
+export const TURN_MODE_SKILLS = Object.freeze(['capri.reasoning', 'capri.web-search']);
 export const REASONING_BUDGETS = Object.freeze({ low: 4096, medium: 8192, high: 16384 });
 export function reasoningEffort(value) {
   return typeof value === 'string' && Object.hasOwn(REASONING_BUDGETS, value) ? value : 'medium';
+}
+
+export function showToolbarSkill(skill, entry) {
+  return (
+    entry?.enabled === true && entry.supported !== false && (entry.showButton ?? skill.showButton)
+  );
 }
 
 export function showComposerSkill(settings, id) {
@@ -226,6 +260,10 @@ export function showComposerSkill(settings, id) {
 }
 
 const russianSkills = {
+  'capri.clipping': [
+    'Видеоклипы',
+    'Запоминает последние минуты с выбранного экрана и по команде сохраняет видео на компьютере.',
+  ],
   'capri.microphone': ['Голосовой ввод', 'Распознаёт фразу активации и переводит речь в текст.'],
   'capri.voice-output': [
     'Озвучка ответов',
@@ -287,6 +325,14 @@ const russianSkills = {
     'Личная память',
     'Хранит конфиденциальные заметки в защищённом паролем хранилище.',
   ],
+  'capri.mobile': [
+    'Подключение телефона',
+    'Выберите разрешения и отсканируйте QR-код телефоном. Подтвердите подключение, только если все шесть цифр совпадают.',
+  ],
+  'capri.telegram': [
+    'Telegram',
+    'Подключает отдельного Telegram-бота для разрешённых личных команд.',
+  ],
   'capri.discord-presence': [
     'Активность в Discord',
     'Показывает Capri как активность в профиле Discord.',
@@ -309,6 +355,113 @@ export const SKILL_TEXT_RU = Object.freeze({
     ]),
   ),
   Skills: 'Навыки',
+  'Use a dedicated Telegram bot. Only explicitly allowed private accounts can connect.':
+    'Используй отдельного Telegram-бота. Подключаться могут только явно разрешённые личные аккаунты.',
+  'Bot token': 'Токен бота',
+  'Owner Telegram user ID': 'Telegram ID владельца',
+  'Guest Telegram user ID (optional)': 'Telegram ID гостя (необязательно)',
+  'Guest Telegram user IDs (optional)': 'Telegram ID гостей (необязательно)',
+  'Saved guest accounts:': 'Сохранено гостевых аккаунтов:',
+  'Allow guest text conversations (preview)':
+    'Разрешить текстовые диалоги гостей (предварительная версия)',
+  'Guests use the selected language model, including an external API if selected. Their chats are separate and have no access to owner memory or tools. Save the connection to apply this permission.':
+    'Гости используют выбранную языковую модель, в том числе внешний API, если он выбран. Их диалоги изолированы от памяти и инструментов владельца. Сохраните подключение, чтобы применить разрешение.',
+  'Allow owner text conversations (preview)':
+    'Разрешить текстовые диалоги владельца (предварительная версия)',
+  'Owner text conversations can share eligible recent Desktop dialogue with the paired Telegram account and the selected model, including an external API if selected. Text dialogue does not grant computer or file tools. Save to apply. Keep this permission off if you do not want Desktop text shared. Fresh context mode must be off.':
+    'Текстовые диалоги владельца могут передавать подходящую недавнюю переписку Desktop связанному аккаунту Telegram и выбранной модели, в том числе внешнему API, если он выбран. Текстовый диалог не предоставляет инструменты управления компьютером или файлами. Сохраните подключение, чтобы применить разрешение. Оставьте разрешение выключенным, если не хотите передавать переписку Desktop. Режим свежего контекста должен быть выключен.',
+  'Guest accounts cannot access owner conversation, memory, files or computer controls.':
+    'Гостям недоступны диалог владельца, память, файлы и управление компьютером.',
+  'Connection written, but saved account details could not be verified. Keep your draft and retry.':
+    'Подключение записано, но проверить сохранённые аккаунты не удалось. Не удаляйте введённый список и повторите попытку.',
+  'Credentials are stored using secure system storage. To change the connection, enter the token and both account IDs again.':
+    'Данные подключения хранятся в защищённом системном хранилище. Для изменения подключения введи токен и идентификаторы заново.',
+  'Save bot connection': 'Сохранить подключение',
+  'Remove bot connection': 'Удалить подключение',
+  'Send test notification': 'Отправить тестовое уведомление',
+  'Telegram commands': 'Команды Telegram',
+  'Preview: connection and commands only. Guest accounts cannot access owner conversation, memory, files or computer controls.':
+    'Предварительная версия: подключение и команды. Гостю недоступны диалог владельца, память, файлы и управление компьютером.',
+  'Stop other polling applications using this bot before enabling Telegram.':
+    'Перед включением Telegram останови другие приложения, опрашивающие этого бота.',
+  'Telegram is off.': 'Telegram выключен.',
+  'Telegram is off. Bot connection saved.': 'Telegram выключен. Подключение сохранено.',
+  'Save a bot connection to start Telegram.': 'Сохрани подключение бота, чтобы запустить Telegram.',
+  'Connecting to Telegram...': 'Подключение к Telegram…',
+  'Telegram is connected.': 'Telegram подключён.',
+  'Waiting for Telegram network access.': 'Ожидание доступа к сети Telegram.',
+  'Another application is polling this bot. Stop it and enable Telegram again.':
+    'Бота опрашивает другое приложение. Останови его и включи Telegram заново.',
+  'Telegram connection failed. Check bot credentials and network.':
+    'Не удалось подключиться к Telegram. Проверь токен и сеть.',
+  'Telegram is stopped. Enable the skill again to reconnect.':
+    'Telegram остановлен. Включи навык заново для подключения.',
+  'Test notification sent.': 'Тестовое уведомление отправлено.',
+  'Owner Telegram user ID (required)': 'Telegram ID владельца (обязательно)',
+  'Create a dedicated bot with @BotFather using /newbot, then copy its bot token here. Keep the token secret.':
+    'Создайте отдельного бота через @BotFather командой /newbot, затем скопируйте его токен сюда. Не передавайте токен другим.',
+  'Enter your personal numeric Telegram user ID, not your username or bot ID. For example, open @userinfobot in Telegram, send /start and copy the number shown as your ID. This is a third-party bot; never send it your bot token.':
+    'Введите свой числовой Telegram ID, а не имя пользователя или ID бота. Например, откройте @userinfobot, отправьте /start и скопируйте число, указанное как ваш ID. Это сторонний бот; никогда не передавайте ему токен.',
+  'Leave empty if only you will use the bot. Otherwise, ask the guest to obtain their own numeric user ID in the same way.':
+    'Оставьте поле пустым, если бот нужен только вам. Иначе попросите гостя получить свой числовой ID таким же способом.',
+  'Enter up to 16 numeric guest IDs separated by commas or new lines. Leave empty for owner-only access. Each guest has a separate chat.':
+    'Введите до 16 числовых ID гостей через запятую или с новой строки. Пустое поле оставляет доступ только владельцу. У каждого гостя отдельный чат.',
+  'Proxy mode': 'Режим прокси',
+  'System proxy': 'Системный прокси',
+  'Direct connection': 'Прямое подключение',
+  'Manual proxy': 'Ручная настройка прокси',
+  'Proxy URL (HTTP, HTTPS or SOCKS5)': 'Адрес прокси (HTTP, HTTPS или SOCKS5)',
+  'Use a trusted proxy without credentials. Proxy settings apply only to Telegram.':
+    'Используйте доверенный прокси без учётных данных. Настройки действуют только для Telegram.',
+  'Refresh status': 'Обновить статус',
+  'Custom commands can reply with text or invoke a supported built-in command. They cannot run programs or tools.':
+    'Пользовательские команды могут отвечать текстом или вызывать поддерживаемую встроенную команду. Запуск программ и инструментов недоступен.',
+  'Add command': 'Добавить команду',
+  'Save commands': 'Сохранить команды',
+  'Custom commands': 'Пользовательские команды',
+  'New command': 'Новая команда',
+  'Command name': 'Имя команды',
+  'Command action': 'Действие команды',
+  'Command access': 'Доступ к команде',
+  'Text reply': 'Текстовый ответ',
+  'Connection check': 'Проверка связи',
+  'Connection status': 'Статус подключения',
+  'Owner only': 'Только владелец',
+  'Owner and guest': 'Владелец и гость',
+  'Reply text': 'Текст ответа',
+  'Remove command': 'Удалить команду',
+  'Enter a command name using lowercase letters, digits or underscores.':
+    'Введите имя команды из строчных латинских букв, цифр или знаков подчёркивания.',
+  'This command name is reserved.': 'Это имя команды зарезервировано.',
+  'Choose a valid command action and access.': 'Выберите допустимое действие и уровень доступа.',
+  'Enter reply text (1–1000 characters).': 'Введите текст ответа (1–1000 символов).',
+  'Clear reply text for this action.': 'Очистите текст ответа для этого действия.',
+  'This command name is already in use.': 'Это имя команды уже занято.',
+  'Enter a valid owner Telegram user ID.': 'Введите корректный Telegram ID владельца.',
+  'Enter a valid guest ID different from the owner.':
+    'Введите корректный ID гостя, отличный от ID владельца.',
+  'Enter up to 16 unique guest IDs, different from the owner.':
+    'Введите до 16 уникальных ID гостей, отличных от ID владельца.',
+  'Enter a valid bot token from BotFather.': 'Введите корректный токен бота от BotFather.',
+  'Enter a proxy URL with an explicit port and no credentials.':
+    'Введите адрес прокси с портом, без учётных данных.',
+  'Valid commands saved. Invalid drafts were not applied; previously saved versions remain active.':
+    'Корректные команды сохранены. Ошибочные черновики не применены; предыдущие сохранённые версии остаются активными.',
+  'Commands saved.': 'Команды сохранены.',
+  'Connection could not be saved. Check bot credentials, proxy and secure storage. The new token has not been saved.':
+    'Не удалось сохранить подключение. Проверьте токен, прокси и защищённое хранилище. Новый токен не сохранён.',
+  'Bot token saved in secure storage. Enter a new token to replace the connection.':
+    'Токен сохранён в защищённом хранилище. Для замены подключения введите новый токен.',
+  'No bot token saved.': 'Токен бота не сохранён.',
+  'OFFLINE TEST MODE — Telegram network is disabled. Use synthetic values only. To connect a real bot, launch the live Desktop test.':
+    'ОФЛАЙН-ТЕСТ — сетевой доступ Telegram отключён. Используйте только вымышленные значения. Для реального подключения запустите сетевой тест Desktop.',
+  'Offline verification: form is valid, but no connection was saved. Use the live Desktop test to connect.':
+    'Офлайн-проверка: форма заполнена корректно, но подключение не сохранено. Для подключения используйте сетевой тест Desktop.',
+  'Validate form (offline)': 'Проверить форму (офлайн)',
+  'Telegram command menu synchronization pending.': 'Ожидание синхронизации меню команд Telegram.',
+  'Telegram command menus synchronized.': 'Меню команд Telegram синхронизированы.',
+  'Some command menus could not be updated. Start the bot in Telegram; synchronization will retry.':
+    'Не удалось обновить некоторые меню команд. Запустите бота в Telegram; синхронизация будет повторена.',
   'Capri works directly with one approved project. Full computer control is not required. Files stay local unless your selected model is an external provider.':
     'Капри работает с выбранным проектом. Файлы обрабатываются локально. При выборе облачной модели содержимое, необходимое для задачи, отправляется её провайдеру.',
   'Project folder': 'Папка проекта',
@@ -426,6 +579,14 @@ export const SKILL_TEXT_RU = Object.freeze({
   'Higher effort gives supported models more time and tokens for difficult requests.':
     'На высоком уровне совместимые модели получают больше времени и токенов для сложных задач.',
   'Search engine': 'Поисковая система',
+  'Keenable uses its keyless public service by default. To use your own API key, set KEENABLE_API_KEY before launch. The default Keenable data policy logs searches in both modes.':
+    'По умолчанию Keenable использует открытый сервис без ключа. Чтобы использовать свой ключ API, задай KEENABLE_API_KEY до запуска. Согласно стандартной политике Keenable, запросы сохраняются в обоих режимах.',
+  'Keenable reached its search limit. Try again later or choose another search engine.':
+    'Достигнут лимит запросов Keenable. Попробуй позже или выбери другой поисковик.',
+  'Keenable did not accept the API key. Check KEENABLE_API_KEY or remove it to use keyless search.':
+    'Keenable отклонил ключ API. Проверь KEENABLE_API_KEY или удали его для поиска без ключа.',
+  'The Keenable account has no search credits left. Add credits or choose another search engine.':
+    'В аккаунте Keenable закончились кредиты на поиск. Пополни баланс или выбери другой поисковик.',
   'Result order': 'Порядок результатов',
   Relevance: 'По релевантности',
   'Title (A–Z)': 'По названию',
@@ -491,6 +652,17 @@ export function skillPreferences(value) {
           typeof value?.[id]?.showButton === 'boolean' ? value[id].showButton : showButton,
         ...(Object.hasOwn(COMPOSER_SKILLS, id)
           ? { showComposer: value?.[id]?.showComposer !== false }
+          : {}),
+        // Older profiles started with the mode on whenever its skill was enabled.
+        // Turning on Web search for the first time must not also make every
+        // turn prefer the web.
+        ...(TURN_MODE_SKILLS.includes(id)
+          ? {
+              turnMode:
+                id === 'capri.web-search' && typeof value?.[id]?.turnMode !== 'boolean'
+                  ? value?.[id]?.enabled === true
+                  : value?.[id]?.turnMode !== false,
+            }
           : {}),
         ...(id === 'capri.reasoning' ? { effort: reasoningEffort(value?.[id]?.effort) } : {}),
         ...(id === 'capri.web-search' ? { search } : {}),

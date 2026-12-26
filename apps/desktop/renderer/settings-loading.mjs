@@ -9,9 +9,18 @@ document.getElementById('settings-window-close').onclick = () => {
 };
 void window.capri.settingsLoading().catch(console.error);
 
-export function panelLoading(value) {
-  document.getElementById('companion').toggleAttribute('data-panel-loading', value);
-  document.getElementById('companion').setAttribute('aria-busy', String(value));
+let pendingPanels = [];
+export function panelLoading(panels = []) {
+  for (const panel of pendingPanels) {
+    panel.removeAttribute('data-settings-pending');
+    panel.inert = false;
+  }
+  pendingPanels = panels;
+  for (const panel of pendingPanels) {
+    panel.setAttribute('data-settings-pending', '');
+    panel.inert = true;
+  }
+  document.getElementById('companion').setAttribute('aria-busy', String(panels.length > 0));
 }
 
 export function finishSettingsLoading() {

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -35,7 +35,20 @@ const visible = new WeakSet();
 BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive = function () { visible.add(this); };
 BrowserWindow.prototype.isVisible = function () { return visible.has(this); };
 Object.defineProperty(VoiceService.prototype, 'ready', { get: () => true, set: () => {} });
-const fixture = globalThis.callAudioFixture = { previews: [], callPrompts: [] };
+const fixture = globalThis.callAudioFixture = {
+  previews: [], callPrompts: [],
+  hideCompanion() {
+    const window = BrowserWindow.getAllWindows().find(
+      (view) => view.webContents.getURL() === 'capri://desktop/index.html',
+    );
+    const isVisible = window.isVisible, showInactive = window.showInactive;
+    this.restoreWindowMethods = () => Object.assign(window, { isVisible, showInactive });
+    let shown = false;
+    window.isVisible = () => shown;
+    window.showInactive = () => { shown = true; };
+    return window.isVisible();
+  },
+};
 ASRWorker.prototype.send = async function () { this.child = {}; };
 ASRWorker.prototype.close = function () { this.child = null; };
 const fetchNative = globalThis.fetch;
@@ -69,9 +82,16 @@ VoiceService.prototype.preview = function (turnId, text) {
   fixture.previews.push(text);
   syntheticAudio(this, turnId, text);
 };
+const speechText = new Map();
 VoiceService.prototype.onChat = function (event) {
-  if (event.type === 'turn.completed' && this.enabled)
-    syntheticAudio(this, event.turnId, event.assistant.text);
+  const { type, turnId } = event;
+  if (type === 'turn.delta') {
+    speechText.set(turnId, (speechText.get(turnId) ?? '') + event.text);
+  } else if (type === 'turn.completed' || type === 'turn.failed' || type === 'turn.cancelled') {
+    const text = speechText.get(turnId);
+    speechText.delete(turnId);
+    if (type === 'turn.completed' && text && this.enabled) syntheticAudio(this, turnId, text);
+  }
 };
 await import(${JSON.stringify(pathToFileURL(path.join(root, 'apps/desktop/main.mjs')).href)});
 `,
@@ -109,6 +129,7 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 
 let application;
+let stage = 'setup';
 try {
   application = await electron.launch({
     executablePath: createRequire(import.meta.url)('electron'),
@@ -334,6 +355,7 @@ try {
   assert.deepEqual(await companion.evaluate(() => window.capri.callAudioDevices()), []);
 
   const settings = await settingsView(application, 'calls');
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-output', enabled: true }));
   const waitCable = async (condition, stage) =>
     companion.waitForFunction(condition).catch(async (error) => {
       const details = await companion.evaluate(() => ({
@@ -360,6 +382,12 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
+  assert.equal(
+    (await settings.evaluate(() => window.capri.callAudioCommand({ action: 'state' })))
+      .callVoiceVolume,
+    50,
+  );
+  await settings.locator('#settings-apply').click();
   await settings.waitForFunction(
     async () => (await window.capri.callAudioCommand({ action: 'state' })).callVoiceVolume === 17,
   );
@@ -376,6 +404,7 @@ try {
     }
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
+  await settings.locator('#settings-apply').click();
   await settings.waitForFunction(
     async () => (await window.capri.callAudioCommand({ action: 'state' })).callVoiceVolume === 25,
   );
@@ -387,12 +416,30 @@ try {
     companion.evaluate(() => window.capri.callAudioSetup('install')),
     /Settings/,
   );
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-calls', enabled: false }));
+  await settings.locator('#call-setup-connect:disabled').waitFor();
+  assert.equal(await settings.locator('#call-setup-status').innerText(), 'Voice calls · Off');
+  assert.equal(
+    (await settings.evaluate(() => window.capri.callAudioSetup('connect'))).error,
+    'Call output is off.',
+  );
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.voice-calls', enabled: true }));
+  await settings.locator('#call-setup-connect:enabled').waitFor();
+  assert.equal(
+    await application.evaluate(() => globalThis.callAudioFixture.hideCompanion()),
+    false,
+  );
   if (!windowsCable) {
     await companion.evaluate(() => {
       window.callAudioFixture.connected = false;
     });
     await settings.locator('#call-setup-connect').click();
-    await settings.locator('#call-setup-install-options').waitFor({ state: 'visible' });
+    await settings
+      .locator('#call-setup-install-options')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(async (error) => {
+        throw new Error(await settings.locator('#call-setup-status').innerText(), { cause: error });
+      });
     assert.equal(await output.locator('option[value="steam-playback"]').count(), 0);
     assert.equal(await settings.locator('#call-setup-recording').isVisible(), false);
     assert.equal(await settings.locator('#call-setup-install').isDisabled(), true);
@@ -417,6 +464,14 @@ try {
       );
     });
   assert.match(await settings.locator('#call-setup-recording-name').innerText(), /CABLE Output/);
+  assert.equal(
+    await application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((view) => view.webContents.getURL() === 'capri://desktop/index.html')
+        .isVisible(),
+    ),
+    true,
+  );
   assert.notEqual(
     (await companion.evaluate(() => window.capri.bootstrap())).microphone.status,
     'listening',
@@ -427,11 +482,17 @@ try {
     await companion.evaluate(() => window.callAudioFixture.physical.getAudioTracks()[0].readyState),
     'ended',
   );
+  await application.evaluate(() => {
+    globalThis.callAudioFixture.restoreWindowMethods();
+  });
+  console.log(
+    'PASS automatic setup reports disabled calls, restores the companion and connects a paired cable',
+  );
   await companion.evaluate(() => {
     window.callAudioFixture.micDestinations = [];
   });
   await settings.locator('#call-output-advanced > summary').click();
-  await companion.locator('#microphone-toggle').evaluate((button) => button.click());
+  await settings.evaluate(() => window.capri.setSkill({ id: 'capri.microphone', enabled: true }));
   await settings.waitForFunction(() => !document.getElementById('call-system-enable').disabled);
   await settings.locator('#call-output-refresh').click();
   const cable = output.locator('option').filter({ hasText: cableLabel });
@@ -452,6 +513,7 @@ try {
     () => !document.getElementById('call-output-share-replies').disabled,
   );
   if (windowsCable) {
+    stage = 'microphone-only';
     await companion.evaluate(() => window.callAudioFixture.startCableProbe());
     await companion
       .waitForFunction(
@@ -486,6 +548,7 @@ try {
   await settings.locator('#call-output-allow-model').check();
   await settings.locator('#settings-window-close').click();
 
+  stage = 'approved-call-speech';
   const callButton = companion.locator('#call-speak');
   const composer = companion.locator('#message');
   const spokenText = 'Testing an approved call sentence.';
@@ -510,11 +573,18 @@ try {
     spokenText,
   ]);
 
+  stage = 'ordinary-reply';
   await composer.fill('Give me the test reply.');
+  await companion.locator('#send:enabled').waitFor();
   await composer.press('Enter');
-  await companion.waitForSelector('.message[data-role="assistant"][data-status="complete"]', {
-    state: 'attached',
-  });
+  await companion.waitForFunction(
+    async (reply) =>
+      (await window.capri.bootstrap()).messages.some(
+        (message) =>
+          message.role === 'assistant' && message.status === 'complete' && message.text === reply,
+      ),
+    assistantReply,
+  );
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 3);
   if (windowsCable) {
     await companion.waitForTimeout((samples / 24000) * 1000 + 250);
@@ -533,13 +603,17 @@ try {
     outputId,
     '',
   ]);
+  stage = 'previous-reply';
   await companion.locator('#call-speak-last').click();
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 5);
   assert.deepEqual(await application.evaluate(() => globalThis.callAudioFixture.previews), [
     spokenText,
     assistantReply,
   ]);
-  await companion.evaluate(() => window.capri.previewVoice());
+  stage = 'local-preview';
+  // Destination tracking records when the buffer starts, not when it has finished playing.
+  await companion.locator('#call-speak-last:enabled').waitFor();
+  assert.equal(await companion.evaluate(() => window.capri.previewVoice()), true);
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 6);
   assert.deepEqual(await companion.evaluate(() => window.callAudioFixture.destinations), [
     '',
@@ -550,6 +624,7 @@ try {
     '',
   ]);
 
+  stage = 'model-routing';
   await composer.fill('Reply to me in private.');
   await companion.locator('#call-ask').click();
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 7);
@@ -566,6 +641,7 @@ try {
     'Say hello to everyone in the call.',
   ]);
 
+  stage = 'ordinary-reply-sharing';
   await settingsView(application, 'calls');
   await settings.locator('#call-output-share-replies').check();
   await settings.waitForFunction(
@@ -592,6 +668,7 @@ try {
   await companion.waitForFunction(() => window.callAudioFixture.destinations.length === 12);
   assert.equal(await companion.evaluate(() => window.callAudioFixture.destinations.at(-1)), '');
 
+  stage = 'device-loss';
   await companion.evaluate(() => {
     window.callAudioFixture.connected = false;
     navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
@@ -629,12 +706,21 @@ try {
             destinations: window.callAudioFixture?.destinations?.length ?? 0,
             sendDisabled: document.getElementById('send').disabled,
             phase: document.body.dataset.phase,
+            voiceBusy: document.body.dataset.voiceBusy === 'true',
           };
         }),
       ),
     );
   if (windowsCable) {
-    console.error(JSON.stringify({ passed: false, nativeCable: true, failureCode: 1 }));
+    const failure = error.message.includes('Wait for the current reply or preview to finish.')
+      ? 'voice-busy'
+      : error.name === 'TimeoutError' || error.cause?.name === 'TimeoutError'
+        ? 'timeout'
+        : error.code === 'ERR_ASSERTION'
+          ? 'assertion'
+          : 'unexpected';
+    const line = error.stack?.match(/verify-call-audio\.mjs:(\d+):\d+/u)?.[1];
+    console.error(JSON.stringify({ passed: false, nativeCable: true, stage, failure, line }));
     process.exitCode = 1;
   } else throw error;
 } finally {

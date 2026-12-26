@@ -30,10 +30,10 @@ const livePhysicalTrack = (track) => track?.readyState === 'live' && physicalLab
 const matchesPhysicalInput = (track, device, settings = track?.getSettings?.()) => {
   return Boolean(
     device &&
-      livePhysicalTrack(track) &&
-      specificDevice(settings?.deviceId) &&
-      settings.deviceId === device.deviceId &&
-      (!settings.groupId || !device.groupId || settings.groupId === device.groupId),
+    livePhysicalTrack(track) &&
+    specificDevice(settings?.deviceId) &&
+    settings.deviceId === device.deviceId &&
+    (!settings.groupId || !device.groupId || settings.groupId === device.groupId),
   );
 };
 const stopTracks = (stream) => {

@@ -92,6 +92,8 @@ test('YouTube Music planning separates generic start from resume and validates a
   });
   for (plan of [
     { action: 'search', query: 'C418' },
+    { action: 'play', query: 'Study', collection: 'library_playlist' },
+    { action: 'play', query: 'Blue', collection: 'album' },
     { action: 'status' },
     { action: 'start' },
     { action: 'resume' },
@@ -103,6 +105,7 @@ test('YouTube Music planning separates generic start from resume and validates a
   for (plan of [
     { action: 'search', query: 'C418', url: 'https://example.test' },
     { action: 'start', query: 'Invented track' },
+    { action: 'play', query: 'Study', collection: 'https://example.com' },
     { action: 'volume', value: 50, delta: 10 },
   ]) {
     await assert.rejects(planner('YouTube Music request'), {
@@ -137,4 +140,24 @@ test('Spotify planning keeps safe error codes and HTTP status without echoing pr
   await assert.rejects(aborted('A fixture request', { signal: controller.signal }), {
     name: 'AbortError',
   });
+});
+
+test('an otherwise valid Spotify plan in a single JSON code fence is accepted, but surrounding prose and extra keys are rejected', async () => {
+  let content;
+  const planner = spotifyPlanner({
+    url: 'http://127.0.0.1:11434',
+    fetchImpl: async () => Response.json({ done: true, message: { content } }),
+  });
+  const fenced = ['```json', '{"action":"next"}', '```'].join('\n');
+  content = fenced;
+  assert.deepEqual(await planner('Skip to the next track on Spotify'), { action: 'next' });
+  for (content of [
+    'Here is the command:\n' + fenced,
+    fenced + '\n' + fenced,
+    fenced.replace('"next"', '"next","extra":true'),
+  ]) {
+    await assert.rejects(planner('Skip to the next track on Spotify'), {
+      code: 'CAPRI_SPOTIFY_PLAN_INVALID',
+    });
+  }
 });

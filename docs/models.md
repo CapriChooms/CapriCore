@@ -5,6 +5,8 @@ The menu is available after installation, including when the current core is off
 
 Choose Qwen3.5 0.8B, 2B, 4B or 9B, or **Ministral 3 3B (BETA)** and **Gemma 4 E2B (BETA)**. Their upstream capabilities are described in the [Ministral catalog](https://ollama.com/library/ministral-3:3b) and [Gemma catalog](https://ollama.com/library/gemma4:e2b).
 
+CapriCore 1.4.0E2 also offers **LFM3‑1.7B QAD Q4_0** and **LFM3‑1.7B Q4_K_M** for text chat, and **LFM3‑VL‑2B Q4_K_M** for chat with screenshots or images. These BETA profiles use a 32K context limit. QAD is the smaller text download at approximately 1.05 GB. The VL download is approximately 1.30 GB including its vision projector. Test tool reliability before relying on these profiles for actions. The optional weights are fetched directly from Liquid AI at pinned revisions and verified with SHA-256. [Text GGUFs](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF) · [Vision GGUFs](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF)
+
 The installer and Settings show up to two recommended models for the selected
 **conversation language** and the detected RAM and dedicated VRAM. Changing the
 language preserves your model selection. The regular hardware guidance stays

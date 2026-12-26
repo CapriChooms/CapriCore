@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { localTestInference } from './local-test-inference.mjs';
+import { startIsolatedTestGateway } from './isolated-test-gateway.mjs';
 import {
   root,
   runtime,
-  initialize,
-  startGateway,
   stopManaged,
   settings,
   personaPrompt,
@@ -25,19 +25,9 @@ const rt = runtime({
   stateDir: path.join(folder, 'openclaw'),
   workspace: path.join(folder, 'workspace'),
   gatewayPort: 18798,
-  logPrefix: 'initiative-verification',
+  logPrefix: 'initiative-verification-' + randomUUID().slice(0, 8),
 });
-initialize(rt);
-const config = JSON.parse(readFileSync(rt.configPath, 'utf8'));
-config.tools.allow = ['session_status'];
-for (const [id, name] of [
-  ['capri-filesystem', 'files'],
-  ['capri-applications', 'apps'],
-])
-  config.plugins.entries[id].config = {
-    stateDirectory: path.relative(root, path.join(folder, name)),
-  };
-writeFileSync(rt.configPath, JSON.stringify(config, null, 2));
+rt.ollamaUrl = localTestInference(rt.ollamaUrl);
 const key = 'agent:capri:initiative-test-' + randomUUID(),
   messages = new Map(),
   catalog = loadAvatarCatalog(path.join(root, ACTIVE_AVATAR_CATALOG));
@@ -59,15 +49,29 @@ const chat = new ChatService({
     snapshot: () => [...messages.values()],
     put: (m) => messages.set(m.id, structuredClone(m)),
   },
+  fetchImpl: (url, options) => {
+    const comment = report.comments.at(-1);
+    if (comment) {
+      const { capriTurnContext } = JSON.parse(options.body);
+      report.recallContextIncluded =
+        capriTurnContext?.includes(JSON.stringify(comment.text)) === true;
+    }
+    return fetch(url, options);
+  },
 });
 async function ask(text) {
-  let answer, firstText;
+  let answer, firstText, failed;
   const start = performance.now();
   await chat.send({ id: randomUUID(), text }, (e) => {
     if (e.type === 'turn.delta') firstText ??= performance.now() - start;
     if (e.type === 'turn.completed') answer = e.assistant.text;
+    if (e.type === 'turn.failed') failed = chat.lastFailure?.code ?? e.type;
   });
-  assert.ok(answer);
+  if (failed) {
+    const { phase, httpStatus, replyDeadlineKind } = chat.lastFailure ?? {};
+    report.chatFailure = { code: failed, phase, httpStatus, replyDeadlineKind };
+  }
+  assert.ok(answer, `Initiative test chat did not complete (${failed ?? 'no terminal reply'})`);
   report.typed.push({
     answer,
     firstTextMs: Math.round(firstText),
@@ -75,7 +79,7 @@ async function ask(text) {
   });
 }
 try {
-  await startGateway(rt);
+  await startIsolatedTestGateway(rt);
   await ask("I'm going to step away from the desk for a bit.");
   await ask("I'll be back soon.");
   const generate = initiativeGenerator({
@@ -116,7 +120,9 @@ try {
       const result = await generate(candidate, options);
       report.modelChoseSilence = result.speak !== true;
       report.forcedDeliveryForCommitFixture = result.speak !== true;
-      return { ...result, speak: true };
+      return result.speak === true
+        ? result
+        : { ...result, speak: true, text: 'Welcome back. Ready to continue our review.' };
     },
     onError: (message) => {
       report.skippedReason = message;
@@ -133,12 +139,15 @@ try {
       );
       assert.equal(result.ok, true);
     },
-    deliver: (m) =>
+    deliver: (m, candidate) => {
+      if (candidate.category !== 'screen' && !candidate.preview)
+        messages.set(m.id, structuredClone(m));
       report.comments.push({
         text: m.text,
         origin: m.origin,
         totalMs: Math.round(performance.now() - start),
-      }),
+      });
+    },
   });
   const candidate = service.policy.observe({
     schemaVersion: 1,
@@ -165,6 +174,7 @@ try {
   report.contextModel = committed.model;
   assert.ok(!history.messages.some((m) => m.role === 'toolResult'));
   await ask('What exactly did you say when I returned? Repeat that sentence.');
+  assert.equal(report.recallContextIncluded, true);
   const spokenWords = report.comments[0].text.toLowerCase().match(/[a-z]{4,}/g) ?? [],
     recalled = report.typed.at(-1).answer.toLowerCase();
   assert.ok(

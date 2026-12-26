@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 import { MAX_API_KEY_LENGTH } from '../../apps/desktop/renderer/api-key.mjs';
 
@@ -63,6 +63,7 @@ try {
         .webContents.send('capri:event', { type: 'speech-install.status', phase });
     }, phase);
   const composer = page.locator('#message');
+  if (await page.locator('#guide-close').isVisible()) await page.locator('#guide-close').click();
   await composer.fill('Keep this draft');
   await page.waitForFunction(() => !document.getElementById('send').disabled);
   await speechInstallPhase('installing');
@@ -92,6 +93,16 @@ try {
   assert.equal(await page.locator('#api-model').inputValue(), '');
   assert.equal(await page.locator('#api-key').inputValue(), '');
   await page.locator('#api-key').fill('proxyapi-test');
+  await page.locator('#api-model').fill('old-provider/model');
+  await page.locator('#api-provider').selectOption('atlascloud');
+  assert.equal(await page.locator('#api-url').inputValue(), 'https://api.atlascloud.ai/v1');
+  assert.equal(await page.locator('#api-model').inputValue(), '');
+  assert.equal(await page.locator('#api-key').inputValue(), '');
+  assert.match(
+    await page.locator('#api-model').getAttribute('placeholder'),
+    /provider\/model-name/,
+  );
+  await page.locator('#api-key').fill('atlascloud-test');
   await page.locator('#api-url').fill('https://custom.example/v1');
   assert.equal(await page.locator('#api-provider').inputValue(), 'custom');
   assert.equal(await page.locator('#api-key').inputValue(), '');
@@ -114,7 +125,7 @@ try {
           new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
         );
       }, pastedKey);
-    await page.locator('#api-save').click();
+    await page.locator('#settings-apply').click();
     await page.locator('.api-connection').filter({ hasText: name }).waitFor();
     assert.equal(await page.locator('#api-key').inputValue(), '');
     const keyState = page
@@ -211,16 +222,16 @@ try {
     )
       throw Error('Oversized key paste must be rejected instead of silently truncated.');
     panel.get('key').value = 'synthetic internal space';
-    await panel.get('save').onclick();
+    await panel.applyDraft();
     if (saved.length || panel.get('key').value !== 'synthetic internal space')
       throw Error('Invalid manual key must stay editable without IPC.');
     panel.get('key').value = 'x'.repeat(MAX_API_KEY_LENGTH + 1);
-    await panel.get('save').onclick();
+    await panel.applyDraft();
     if (saved.length || panel.get('key').value.length !== MAX_API_KEY_LENGTH + 1)
       throw Error('Oversized manual key must not invoke IPC.');
     panel.get('key').value = '';
     paste('AQ.' + 'synthetic-'.repeat(200));
-    await panel.get('save').onclick();
+    await panel.applyDraft();
     if (
       saved.length !== 1 ||
       saved[0].key !== 'AQ.' + 'synthetic-'.repeat(200) ||
@@ -256,7 +267,7 @@ try {
   assert.equal(await page.locator('#api-context').inputValue(), '8192');
   assert.equal(await page.locator('#api-tools').isChecked(), false);
   assert.equal(await page.locator('#api-key').inputValue(), '');
-  await page.locator('#api-save').click();
+  await page.locator('#settings-apply').click();
   const lemonade = page.locator('.api-connection').filter({ hasText: 'Phi-4-mini-instruct-NPU' });
   await lemonade.waitFor();
   assert.equal(await lemonade.getByRole('button', { name: 'Test connection' }).isEnabled(), true);
@@ -385,7 +396,19 @@ try {
   });
   assert.ok(heartOffset <= 1, 'The support heart must remain centered in its orbit');
   await page.screenshot({ path: path.join(folder, 'support.png') });
+  await page.locator('#support-heart').click();
+  const meme = page.locator('#support-meme').getByRole('img');
+  await meme.waitFor();
+  await meme.waitFor({ state: 'detached', timeout: 1500 });
   page = await settingsView(application, 'personality');
+  const prankButton = page.locator('#wild-pranks-preview');
+  const prankStatus = page.locator('#wild-pranks-preview-status');
+  assert.equal(await page.locator('#wild-pranks-stage').count(), 0);
+  await prankButton.evaluate((button) => button.click());
+  assert.equal(await prankStatus.textContent(), '');
+  await prankButton.click();
+  await prankStatus.filter({ hasText: 'Prank preview is unavailable right now.' }).waitFor();
+  assert.equal(await prankButton.isEnabled(), true);
   await page.locator('#personality-text').fill('A warm fictional cyberpunk companion.');
   await saveSettings(page);
   await page.waitForFunction(
@@ -440,7 +463,7 @@ try {
   await page.selectOption('#language-interface', 'ru');
   await page.locator('[data-section="support"]').click();
   await page.locator('[data-companion-tab="support"]').waitFor();
-  assert.equal(await page.locator('#settings-draft-actions').isHidden(), true);
+  await page.locator('#settings-draft-actions').waitFor();
   await page.locator('#settings-window-close').click();
   await page.locator('#settings-draft-actions').waitFor();
   assert.equal(await page.locator('#confirmation-dialog[open]').count(), 0);
@@ -467,6 +490,22 @@ try {
     () =>
       document.documentElement.lang === 'ru' && document.getElementById('language-panel').hidden,
   );
+  const assertAvatarColorOrder = async (labels) => {
+    const rows = await page
+      .locator('[data-companion-group="Capri colors"] label[for^="avatar-color-"]')
+      .evaluateAll((rows) =>
+        rows.map((row) => [row.htmlFor, row.querySelector('span').textContent]),
+      );
+    assert.deepEqual(
+      rows,
+      ['avatar-color-hair', 'avatar-color-green', 'avatar-color-red'].map((id, index) => [
+        id,
+        labels[index],
+      ]),
+    );
+  };
+  page = await settingsView(application, 'appearance');
+  await assertAvatarColorOrder(['Волосы', 'Тело 1', 'Тело 2']);
   const savedState = await page.evaluate(() => window.capri.bootstrap());
   await page.evaluate(
     (state) =>
@@ -478,6 +517,7 @@ try {
   );
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   page = await settingsView(application, 'appearance');
+  await assertAvatarColorOrder(['Hair', 'Body 1', 'Body 2']);
   const palette = page.locator('#theme-preset');
   const originalTheme = await palette.inputValue();
   const swatchColors = () =>
@@ -541,8 +581,21 @@ try {
   page = await settingsView(application, 'bug');
   await page.locator('#bug-description').fill('Synthetic voice diagnostic UI check.');
   await page.locator('#bug-steps').fill('Enable voice and send a synthetic message.');
-  assert.equal(await page.locator('#bug-category').inputValue(), 'voice');
-  assert.equal(await page.locator('#bug-logs').isChecked(), true);
+  const section = page.locator('#bug-category');
+  const item = page.locator('#bug-item');
+  assert.equal(await section.inputValue(), '');
+  assert.equal(await item.isVisible(), false);
+  await section.selectOption('skills');
+  assert.equal(await item.isVisible(), true);
+  assert.equal(await item.inputValue(), '');
+  await item.selectOption('computer');
+  await section.selectOption('models');
+  assert.equal(await item.inputValue(), '');
+  assert.equal(await item.locator('option[value="computer"]').count(), 0);
+  await item.selectOption('api-connections');
+  await section.selectOption('media');
+  await item.selectOption('voice-output');
+  assert.equal(await page.locator('#bug-logs').isChecked(), false);
   await assertAboveStartup('#companion-settings');
   await page.screenshot({ path: path.join(folder, 'bug-report.png') });
   assert.deepEqual(errors, []);
@@ -550,11 +603,12 @@ try {
     JSON.stringify({
       passed: true,
       checks: [
-        'support panel',
+        'support panel and temporary heart easter egg',
         'settings navigation',
         'last Settings section, per-section content scroll and sidebar scroll survive reopening and renderer recreation',
         'explicit context shortcut still focuses its control',
         'private personality save',
+        'prank preview uses a trusted Settings click, with no inline stage',
         'one Personality file for menu edits, external edits and reset',
         'wake settings',
         'external URL allowlist',
@@ -562,6 +616,7 @@ try {
         'unsaved changes stay/discard/apply',
         'button feedback has no configurable preference',
         'the palette previews the active frame, background and card colors',
+        'Atlas Cloud preset and key isolation across provider changes',
         'Google Gemini preset and copied quoted/long auth keys through isolated encrypted IPC',
         'oversized and multiline key paste rejected before browser mutation or IPC',
         'key validation retains invalid drafts and distinguishes model HTTP 404',

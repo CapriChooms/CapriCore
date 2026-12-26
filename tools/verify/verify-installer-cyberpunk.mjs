@@ -14,23 +14,13 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { root } from '../../packages/runtime/src/host/paths.mjs';
-import { transformPreviewSource } from '../preview/build-installer-cyberpunk.mjs';
+import { setupControls, transformPreviewSource } from '../preview/build-installer-cyberpunk.mjs';
 
 const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const read = (file) => readFileSync(file, 'utf8').replace(/^\uFEFF/u, '');
-const pages = [
-  'interface',
-  'license',
-  'location',
-  'device',
-  'conversation',
-  'model',
-  'voice',
-  'components',
-  'review',
-  'progress',
-  'finish',
-];
+// The first four pages now contain the language, location, device, model,
+// voice and consent controls. Both finish states have their own captures.
+const pages = ['character', 'model', 'components', 'review', 'progress', 'recovery', 'finish'];
 export function installerPreviewMatrix(quick = false) {
   return quick
     ? [{ dpi: 96, languages: ['en', 'ru'] }]
@@ -65,8 +55,8 @@ export function auditInstallerPreview(source) {
   source = assertPreviewLocation(source);
   const windows = 'packages/installer/windows/';
   const records = [];
-  const production = read(path.join(source, windows, 'wizard-ui.ps1')).includes(
-    'New-Object Capri.Setup.Cyberpunk.',
+  const production = !read(path.join(source, windows, 'wizard-ui.ps1')).includes(
+    ". (Join-Path $PSScriptRoot 'cyberpunk-preview.ps1')",
   );
   for (const [name, options] of [
     ['wizard-ui.ps1', { wizard: true }],
@@ -91,6 +81,15 @@ export function auditInstallerPreview(source) {
     'install-progress.ps1',
     'install-progress-ui.ps1',
     'memory-budget.ps1',
+    'model-comparison-ui.ps1',
+    'afterglow-shell.ps1',
+    'afterglow-character.ps1',
+    'afterglow-model.ps1',
+    'afterglow-components.ps1',
+    'afterglow-review.ps1',
+    'afterglow-scene.ps1',
+    'verify-afterglow.ps1',
+    'verify-afterglow-model.ps1',
     'common.ps1',
     'sessions.ps1',
   ]) {
@@ -101,13 +100,13 @@ export function auditInstallerPreview(source) {
     );
     records.push({ file: name, unchanged: true });
   }
-  for (const name of [
-    'cyberpunk-theme.cs',
-    'cyberpunk-theme.ps1',
-    'cyberpunk-preview.cs',
-    'cyberpunk-preview.ps1',
-  ]) {
+  for (const name of [...setupControls, 'cyberpunk-theme.ps1', 'cyberpunk-preview.ps1']) {
     assert(existsSync(path.join(source, windows, name)), 'Missing preview skin: ' + name);
+    assert.equal(
+      read(path.join(source, windows, name)),
+      read(path.join(root, windows, name)),
+      'Preview skin changed: ' + name,
+    );
     records.push({ file: name, sha256: digest(path.join(source, windows, name)) });
   }
   return records;
@@ -115,6 +114,7 @@ export function auditInstallerPreview(source) {
 
 const driverSource = String.raw`param([string]$Source,[string]$Output,[string]$Languages,[int]$Dpi,[string]$VoicePack)
 $ErrorActionPreference='Stop'
+$env:LIB=$null
 # Only synthetic leaf readers are replaced. Product selection, budgeting,
 # persistence, rendering and built-in verification functions are unchanged.
 function Get-CimInstance {
@@ -130,6 +130,12 @@ function New-Object {
     [CmdletBinding()]param([Parameter(Position=0)][string]$TypeName,[Parameter(Position=1)][object[]]$ArgumentList,[hashtable]$Property)
     if($TypeName -eq 'Microsoft.VisualBasic.Devices.ComputerInfo'){
       return [pscustomobject]@{AvailablePhysicalMemory=24GB;TotalPhysicalMemory=32GB}
+    }
+    if($TypeName -eq 'Capri.Setup.WizardForm'){
+      $window=Microsoft.PowerShell.Utility\New-Object @PSBoundParameters
+      # Start only after production diagnostics set the thread exception mode.
+      $window.add_Shown({$qaTimer.Start()})
+      return $window
     }
     return Microsoft.PowerShell.Utility\New-Object @PSBoundParameters
 }
@@ -181,21 +187,25 @@ public static class CapriQaCapture {
 $observer=[EventHandler]{
  if($script:qaCapturing){return}
  $fields=Get-Variable fields -Scope Script -ValueOnly -ErrorAction SilentlyContinue
- if(-not $fields -or -not $fields.ContainsKey('heading')){return}
+ if(-not $fields -or -not $fields.Count -or $script:syncingPage -or -not $form.Visible){return}
  $page=Get-Variable page -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+ if($page -eq 'finish' -and -not $script:result){$page='recovery'}
  $lang=Get-Variable installerLanguage -Scope Script -ValueOnly -ErrorAction SilentlyContinue
  $key=[string]$lang+'-'+[string]$page
+ if($script:qaObserved.ContainsKey($key)){return}
  try{
   $counts=@{};$native=New-Object 'Collections.Generic.List[string]'
   $queue=New-Object Collections.Stack;$queue.Push($form)
-  while($queue.Count){$control=$queue.Pop();$type=$control.GetType();$name=$type.FullName
+  while($queue.Count){$control=$queue.Pop();if(-not $control.Visible){continue};$type=$control.GetType();$name=$type.FullName
    if(-not $counts.ContainsKey($name)){$counts[$name]=0};$counts[$name]++
-   if($type.Namespace -eq 'System.Windows.Forms' -and $type.Name -in @('Button','CheckBox','RadioButton','ComboBox','ProgressBar','Panel','Label','TextBox')){$native.Add($type.Name)}
+   # The two transparent checks are intentionally painted over the finish scene.
+   $sceneCheck=$page -eq 'finish' -and $type.Name -eq 'CheckBox' -and $control -in @($fields['launch'],$fields['preloadOnFirstLaunch'])
+   if(-not $sceneCheck -and $type.Namespace -eq 'System.Windows.Forms' -and $type.Name -in @('Button','CheckBox','RadioButton','ComboBox','ProgressBar','Panel','Label','TextBox')){$native.Add($type.Name)}
    foreach($child in $control.Controls){$queue.Push($child)}
   }
   $previewBadge=[Capri.Setup.Cyberpunk.Theme].GetProperty('DesignPreview',[Reflection.BindingFlags]'NonPublic,Static').GetValue($null,$null)
   $script:qaObserved[$key]=@{language=$lang;page=$page;classes=$counts;unthemedNative=@($native.ToArray());formArgb=$form.BackColor.ToArgb();fontUnit=[string]$form.Font.Unit;previewBadge=[bool]$previewBadge}
-  $field=switch($page){'interface'{'installerLanguage'};'model'{'profile'};'voice'{'voiceMode'}}
+  $field=switch($page){'character'{'interfaceLanguage'};'model'{'modelPicker'};'components'{'voiceMode'}}
   if($Dpi -eq 96 -and $lang -eq 'en' -and $field -and $fields.ContainsKey($field) -and -not $script:qaNativeCapture.ContainsKey($key)){
    $script:qaCapturing=$true
    try{
@@ -211,11 +221,16 @@ $observer=[EventHandler]{
   }
  }catch{$script:qaObserverErrors.Add($_.Exception.Message)}
 }
-[Windows.Forms.Application]::add_Idle($observer)
+# The wizard pumps messages via DoEvents during scripted checks, without
+# entering Application.Run. A timer therefore observes each rendered page.
+$qaTimer=New-Object Windows.Forms.Timer
+$qaTimer.Interval=10
+$qaTimer.add_Tick($observer)
 try {
  . (Join-Path $Source 'packages/installer/windows/wizard.ps1') -VerificationDirectory $Output -VerificationLanguages $Languages -VerificationDpi $Dpi -BundledVoicePack $VoicePack
 }finally{
- [Windows.Forms.Application]::remove_Idle($observer)
+ $qaTimer.Stop()
+ $qaTimer.Dispose()
  @{pages=@($script:qaObserved.Values);capture=$script:qaNativeCapture;errors=@($script:qaObserverErrors.ToArray());syntheticHardware=$true;installerStarted=$false}|ConvertTo-Json -Depth 15|Set-Content -LiteralPath (Join-Path $Output 'skin-controls.json') -Encoding UTF8
 }
 `;
@@ -287,18 +302,17 @@ export function verifyInstallerCyberpunk({ source, voicePack = '', quick = false
           const state = controls.pages.find(
             (value) => value.language === language && value.page === page,
           );
-          if (state) {
-            assert.equal(
-              state.previewBadge,
-              !production,
-              'Production setup must not show the design-preview badge.',
-            );
-            assert.deepEqual(
-              state.unthemedNative,
-              [],
-              `Unthemed controls on ${language}/${entry.dpi}/${page}`,
-            );
-          }
+          assert(state, `Missing control audit for ${language}/${entry.dpi}/${page}`);
+          assert.equal(
+            state.previewBadge,
+            !production,
+            'The design-preview badge must match the selected skin.',
+          );
+          assert.deepEqual(
+            state.unthemedNative,
+            [],
+            `Unthemed controls on ${language}/${entry.dpi}/${page}`,
+          );
         }
         const layout = JSON.parse(read(path.join(output, language + '-layout.json')));
         assert.equal(layout.dpi, entry.dpi);

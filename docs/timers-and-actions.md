@@ -8,7 +8,7 @@ Ask Capri to remind you in a duration, start a countdown, start a stopwatch or r
 
 The service belongs to the desktop main process, independently of OpenClaw, Qwen and TTS. Unloading models does not stop timers. Keep Capri running for notifications; closing it prevents live delivery. Active objects are checkpointed and restored; missed reminders appear at the next launch. Windows notification settings may suppress the system toast, but the reminder remains in the local list. Speech is attempted only when its model is already ready and no conversation is active. No model is loaded for a timer.
 
-State lives in private `data/desktop/time.sqlite` with WAL/FULL durability and a delivery outbox. Relative running clocks use monotonic time; restart recovery uses a wall-clock checkpoint. Commands have durable operation IDs so a retransmitted tool call cannot create a second timer. Delivery is at least once across an unexpected process/power failure: a crash between notification and its receipt can repeat that notification. No honest implementation can promise exactly-once OS notifications across that boundary. Limits: 1 second–366 days, 1,000 active clocks, 10,000 journaled mutations, 2,000 returned entries.
+State lives in private `data/desktop/time.sqlite` with WAL/FULL durability and a delivery outbox. Relative running clocks use monotonic time. Restart recovery uses a wall-clock checkpoint. Commands with the same operation ID replay their confirmed result for 30 days. Existing timer receipts enter this window when first opened by the new runtime. Receipt cleanup preserves timers and reminders. Each failed delivery retries independently with a delay of one second to one minute. A crash between notification and its receipt can repeat that notification. Durations range from one second to 366 days. The service supports up to 1,000 active clocks and returns up to 2,000 entries at a time.
 
 ## Conversation settings and temporary approvals
 
@@ -24,7 +24,7 @@ Text entry requires a fresh inspection (45-second lease), a matching process ID/
 
 For Chrome and Edge, `desktop_control open_url` opens a reviewed HTTP/HTTPS address with separate launch and text-entry grants and explicit on-screen confirmation. The native helper verifies the executable product and uses a fixed process-launch path. It reports that navigation was requested, not that a page loaded successfully. Other browser interaction remains limited to supported accessible fields. A unique configured name or uniquely matching live field inspection can recover an omitted model identifier; ambiguous or expired capabilities require discovery again and never select a personal window by guessing.
 
-Native launch uses `CreateProcessW` with an explicit executable and no inherited handles. The launched app cannot hold or write the helper's trusted JSON channel. Bounded helper calls are cancelled on revoked permissions or disconnected callers; an already-dispatched Windows action may complete. The private journal distinguishes completed and uncertain actions and never automatically repeats an uncertain mutation.
+Native launch uses `CreateProcessW` with an explicit executable and no inherited handles. The launched app cannot hold or write the helper's trusted JSON channel. The app cancels bounded helper calls when the user revokes permission or the caller disconnects. An already-dispatched Windows action may complete. The private journal keeps confirmed action receipts for 30 days and retains unfinished and uncertain operations for inspection. Retrying an uncertain operation requires checking its actual state.
 
 ## Recycle Bin and recovery (BETA)
 
@@ -40,6 +40,8 @@ Primary API references: [Windows UI Automation ValuePattern](https://learn.micro
 
 Reminder notification and spoken delivery have separate persisted states. A due reminder can prepare only the selected voice and reveal Capri while the conversation model stays unloaded. It does not wake Windows or turn on the microphone. Muted/text-only voices remain silent. Busy or locked sessions defer speech; generation/playback failures remain visible and can be retried rather than being counted as spoken. Disable voice preparation in Settings → Timers and reminders when desired.
 
-Elapsed queries always read current service time. The top-right digital HUD uses a local monotonic clock between service corrections, stops while paused and supports selecting one of several stopwatches. A short “And now?” is treated as an elapsed query only while the recent conversation focus is still a clock.
+The countdown in the top-right corner of the avatar window shows the running timer that will finish first. A **+N** badge counts other timers. If all timers are paused, the pause icon appears beside the shortest remaining time. Click the countdown to open **Settings → Timers and reminders**.
+
+Elapsed queries always read current service time. The stopwatch in the toolbar uses a local monotonic clock between service corrections, stops while paused and supports selecting one of several stopwatches. A short “And now?” is treated as an elapsed query only while the recent conversation focus is still a clock.
 
 Click the stopwatch digits to pause/resume, reset, stop, or open the complete timer list. Reset requires confirmation, keeps the same stopwatch and preserves whether it was paused or running.

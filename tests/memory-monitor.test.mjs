@@ -5,6 +5,7 @@ import {
   MemorySampler,
   memoryUsage,
   parseGpuMemory,
+  parseMacMemory,
 } from '../packages/runtime/src/hardware/memory.mjs';
 import { gpuBudget } from '../packages/runtime/src/hardware/gpu-budget.mjs';
 import {
@@ -33,6 +34,23 @@ import {
   validateCompanionSettings,
 } from '../apps/desktop/companion-settings.mjs';
 import { startModelServices } from '../apps/desktop/model-startup.mjs';
+
+test('macOS RAM excludes reclaimable cache and counts physical compressor pages', () => {
+  for (const pageSize of [4096, 16384]) {
+    const stats = `Mach Virtual Memory Statistics: (page size of ${pageSize} bytes)
+Pages free:                              143.
+Pages purgeable:                         300.
+File-backed pages:                     17000.
+Anonymous pages:                       11500.
+Pages wired down:                       4000.
+Pages stored in compressor:             6000.
+Pages occupied by compressor:           2000.
+`;
+    const total = 32768 * pageSize;
+    assert.equal(parseMacMemory(stats, total).usedBytes, 17200 * pageSize);
+    assert.equal(parseMacMemory(stats.replace('Anonymous pages:', 'Unknown pages:'), total), null);
+  }
+});
 
 test('memory readings reject unavailable values and choose pressure per GPU, never pool incompatible cards', () => {
   const gpus = parseGpuMemory(
@@ -287,6 +305,22 @@ test('process samples share one probe, ignore reused PIDs and expose unavailable
   assert.deepEqual(await sampler.sample(), { cpuPercent: null, ramBytes: null, vramBytes: null });
   await sampler.sample();
   assert.equal(calls, 4);
+});
+
+test('stopping a queued process sample prevents the helper from starting', async () => {
+  let calls = 0;
+  const sampler = new ProcessLoadSampler({
+    read: () => {
+      calls++;
+      return { processes: [{ pid: 1, started: '100', cpuMs: 100 }], ramBytes: 1024 };
+    },
+  });
+  const stopped = sampler.sample();
+  sampler.stop();
+  assert.deepEqual(await stopped, { cpuPercent: null, ramBytes: null, vramBytes: null });
+  assert.equal(calls, 0);
+  assert.equal((await sampler.sample()).ramBytes, 1024);
+  assert.equal(calls, 1);
 });
 
 test('graph gaps keep unknown measurements distinct from zero', () => {

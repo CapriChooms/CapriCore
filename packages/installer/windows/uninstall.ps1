@@ -1,8 +1,9 @@
-param([Parameter(Mandatory=$true)][string]$InstallRoot,[switch]$Quiet,[switch]$DeleteData,[switch]$DeleteModels,[switch]$DeleteSettings,[bool]$RemoveApplication=$true,[switch]$PlanOnly,[switch]$MeasureOnly,[int]$LauncherPid)
+param([Parameter(Mandatory=$true)][string]$InstallRoot,[switch]$Quiet,[switch]$DeleteData,[switch]$DeleteModels,[switch]$DeleteSettings,[switch]$DeleteCharacters,[bool]$RemoveApplication=$true,[switch]$PlanOnly,[switch]$MeasureOnly,[int]$LauncherPid)
 # SPDX-License-Identifier: GPL-3.0-only
 . (Join-Path $PSScriptRoot 'common.ps1')
 $mutex=$null
 $ownsMutex=$false
+$activateUninstall=$null
 $messages=$null
 $rightToLeft=$false
 $progressWindow=$null
@@ -18,6 +19,32 @@ function Import-CapriUninstallWindow {
 function Wait-CapriUninstall {
     if($progressWindow -and -not $progressWindow.WaitForWork()){
         throw [OperationCanceledException]::new('Capri uninstall was cancelled.')
+    }
+}
+function Stop-CapriUninstallPreflight([string]$Code,[string]$Message) {
+    $failure=[InvalidOperationException]::new($Message)
+    $failure.Data['CapriUninstallCode']=$Code
+    throw $failure
+}
+function Test-CapriRemovalLock([Exception]$Error) {
+    for($cause=$Error;$cause;$cause=$cause.InnerException){
+        if($cause.HResult -in @(-2147024864,-2147024863)){return $true}
+    }
+    return $false
+}
+function Remove-CapriPlainItem([string]$Path) {
+    for($attempt=0;;$attempt++){
+        try {
+            Remove-Item -LiteralPath $Path -Force
+            return
+        } catch {
+            if($attempt -ge 8 -or -not(Test-CapriRemovalLock $_.Exception)){throw}
+            Wait-CapriUninstall
+            Start-Sleep -Milliseconds 400
+            Wait-CapriUninstall
+            Assert-CapriNoLinks $Path
+            if(-not(Test-Path -LiteralPath $Path)){return}
+        }
     }
 }
 function Get-CapriCameraCleanupHost([string]$Root) {
@@ -84,7 +111,10 @@ try {
     $root=[IO.Path]::GetFullPath($InstallRoot).TrimEnd('\');
     Set-Location -LiteralPath $env:SystemRoot
     [Environment]::CurrentDirectory=$env:SystemRoot
-    Assert-CapriNoLinks $root
+    try { Assert-CapriNoLinks $root } catch {
+        if ($_.Exception.Message -notmatch 'filesystem links') { throw }
+        Stop-CapriUninstallPreflight 'UNINSTALL_LINKED_ROOT' $_.Exception.Message
+    }
     $identityPath=Join-Path $root '.capri-install.json'
     Assert-CapriNoLinks $identityPath
     $identity=Read-CapriJson $identityPath
@@ -96,26 +126,79 @@ try {
     if(-not ($MeasureOnly -or $PlanOnly)){
         $mutex=New-Object Threading.Mutex($false,('Local\Capri.Uninstall.'+$identity.installId))
         try{$ownsMutex=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$ownsMutex=$true}
-        if(-not $ownsMutex){throw 'An uninstall window is already open for this installation.'}
+        $activationName='Local\Capri.Uninstall.Activate.'+$identity.installId
+        if(-not $ownsMutex){
+            if(-not $Quiet){
+                try {
+                    $activateUninstall=[Threading.EventWaitHandle]::OpenExisting($activationName)
+                    if($activateUninstall.Set()){exit 0}
+                } catch [Threading.WaitHandleCannotBeOpenedException] {
+                    # A silent or older uninstaller has no window to restore.
+                }
+            }
+            Stop-CapriUninstallPreflight 'UNINSTALL_WINDOW_OPEN' 'An uninstall window is already open for this installation.'
+        }
+        if(-not $Quiet){
+            $activateUninstall=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,$activationName)
+        }
     }
     if(-not ($Quiet -or $MeasureOnly -or $PlanOnly)){
         Import-CapriUninstallWindow
+        [Capri.Setup.UninstallActivation]::Signal=$activateUninstall
         $progressWindow=New-Object 'Capri.Setup.UninstallProgress' -ArgumentList $messages,$rightToLeft,$uninstallIcon
         $progressWindow.Report('progressPreparing')
     }
-    if($DeleteData){$DeleteModels=$true;$DeleteSettings=$true}
-    $activeLock=Join-Path $root '.runtime/installer/install.lock.json'
+    if($DeleteData){$DeleteModels=$true;$DeleteSettings=$true;$DeleteCharacters=$true}
+    $activeLocks=@(
+        (Join-Path $root '.runtime/installer/install.lock.json'),
+        (Join-Path $root '.runtime/characters/install.lock.json')
+    )
     function Assert-CapriInstallerIdle {
-        Assert-CapriNoLinks $activeLock
-        $file=Get-Item -LiteralPath $activeLock -ErrorAction SilentlyContinue
-        if(-not $file){return}
-        $lock=Read-CapriJson $activeLock
-        if($lock.pid -isnot [int] -or $lock.pid -le 0){throw 'Finish or cancel the installation before uninstalling.'}
-        $owner=Get-Process -Id $lock.pid -ErrorAction SilentlyContinue
-        if(-not $owner){return}
-        # A process started after the lock was written cannot be its original owner.
-        try{$reused=$owner.StartTime.ToUniversalTime() -gt $file.LastWriteTimeUtc}catch{$reused=$false}
-        if(-not $reused){throw 'Finish or cancel the installation before uninstalling.'}
+        $leaseDirectory=Join-Path $root '.runtime/installer/install.lock.json'
+        Assert-CapriNoLinks $leaseDirectory
+        if([IO.Directory]::Exists($leaseDirectory)){
+            $owners=@([IO.Directory]::EnumerateFileSystemEntries($leaseDirectory))
+            if($owners.Count -gt 1){
+                Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' 'Finish or cancel the installation before uninstalling.'
+            }
+            if($owners.Count -eq 1){
+                try {
+                    Assert-CapriNoLinks $owners[0]
+                    $leaseOwner=Read-CapriJson $owners[0]
+                    if($leaseOwner.schemaVersion -ne 1 -or $leaseOwner.id -cnotmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
+                        [IO.Path]::GetFileName($owners[0]) -cne ('owner-'+$leaseOwner.id+'.json') -or
+                        $leaseOwner.pid -isnot [int] -or $leaseOwner.pid -le 0 -or $leaseOwner.startedAt -cnotmatch '^\d{1,32}$'){
+                        throw 'Invalid installer lease owner.'
+                    }
+                    $process=Get-Process -Id $leaseOwner.pid -ErrorAction SilentlyContinue
+                    $leaseIsLive=$process -and [string]$process.StartTime.ToUniversalTime().Ticks -ceq $leaseOwner.startedAt
+                } catch {
+                    Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' $_.Exception.Message
+                }
+                if($leaseIsLive){
+                    Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_ACTIVE' 'Finish or cancel the installation before uninstalling.'
+                }
+            }
+        }
+        foreach($activeLock in $activeLocks){
+            Assert-CapriNoLinks $activeLock
+            $file=Get-Item -LiteralPath $activeLock -ErrorAction SilentlyContinue
+            if(-not $file){continue}
+            if($file.PSIsContainer -and $activeLock -eq $leaseDirectory){continue}
+            try{$lock=Read-CapriJson $activeLock}catch{
+                Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' $_.Exception.Message
+            }
+            if(-not $lock -or -not $lock.PSObject.Properties['pid'] -or $lock.pid -isnot [int] -or $lock.pid -le 0){
+                Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_LOCK_INVALID' 'Finish or cancel the installation before uninstalling.'
+            }
+            $owner=Get-Process -Id $lock.pid -ErrorAction SilentlyContinue
+            if(-not $owner){continue}
+            # A process started after the lock was written cannot be its original owner.
+            try{$reused=$owner.StartTime.ToUniversalTime() -gt $file.LastWriteTimeUtc}catch{$reused=$false}
+            if(-not $reused){
+                Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_ACTIVE' 'Finish or cancel the installation before uninstalling.'
+            }
+        }
     }
     Assert-CapriInstallerIdle
     $configPath=Join-Path $root 'config/installer.json'
@@ -177,7 +260,7 @@ try {
     $sourceManifest=Read-CapriJson $sourceFile
     $sourceTargets=@()
     foreach($entry in $sourceManifest.files) {
-        if($entry.path -match '^(data|logs|node_modules|archive|release|\.runtime)([/\\]|$)|\.local\.json$|^\.capri-install\.json$' -or $entry.path -match '(^|[/\\])\.\.([/\\]|$)' -or [IO.Path]::IsPathRooted($entry.path)){throw 'Invalid installed file manifest.'}
+        if($entry.path -match '^(data|logs|node_modules|archive|release|characters|\.runtime)([/\\]|$)|\.local\.json$|^\.capri-install\.json$' -or $entry.path -match '(^|[/\\])\.\.([/\\]|$)' -or [IO.Path]::IsPathRooted($entry.path)){throw 'Invalid installed file manifest.'}
         $file=[IO.Path]::GetFullPath((Join-Path $root $entry.path))
         if(-not $file.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or $entry.sha256 -notmatch '^[a-f0-9]{64}$'){throw 'Invalid installed file target.'}
         $sourceTargets+=@{file=$file;
@@ -188,7 +271,60 @@ try {
     $appTrees=@('node_modules','.runtime')
     $modelTrees=@('data/models','data/huggingface')
     $modelFiles=@()
-    $settingsTrees=@('data/desktop','data/desktop-profile','data/openclaw','data/workspace','data/applications','data/filesystem','data/perception','data/maintenance','data/config-backups','data/persona-backups','data/secrets','data/run','data/sounds','data/uninstall-backup','data/brain','data/tools','data/workflows','data/user-tool-definitions.json','logs')
+    $settingsTrees=@('data/desktop','data/desktop-profile','data/openclaw','data/workspace','data/applications','data/filesystem','data/perception','data/maintenance','data/config-backups','data/persona-backups','data/secrets','data/run','data/sounds','data/uninstall-backup','data/brain','data/tools','data/workflows','data/user-tool-definitions.json','data/characters','logs')
+    $characterRegistry=Join-Path $root 'data/characters.json'
+    $characterPacks=@()
+    $characterError=$null
+    try{
+        Assert-CapriNoLinks $characterRegistry
+        if(Test-Path -LiteralPath $characterRegistry -PathType Leaf){
+            $registry=Read-CapriJson $characterRegistry
+            if($registry.schemaVersion -ne 1 -or $registry.installed -isnot [array] -or $registry.installed.Count -gt 1024){
+                throw 'Invalid installed character registry.'
+            }
+            if($registry.PSObject.Properties['pending']){
+                throw 'Open CapriCore to recover the interrupted character operation before removing characters.'
+            }
+            foreach($entry in $registry.installed){
+                if($entry.characterId -cnotmatch '^[a-z][a-z0-9-]{0,39}$' -or
+                    $entry.directory -cnotmatch '^[A-Z][A-Za-z0-9-]{0,39}$' -or
+                    $entry.directory -match '^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$' -or
+                    $entry.characterId -cne $entry.directory.ToLowerInvariant() -or
+                    $entry.revision -cnotmatch '^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$' -or
+                    $entry.inventorySha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid installed character receipt.'}
+                $relative='Characters/'+$entry.directory+'/revisions/'+$entry.revision
+                if($entry.PSObject.Properties['voiceId']){
+                    if($entry.voiceId -cnotmatch '^[a-z][a-z0-9-]{0,39}$' -or
+                        $entry.voiceId -match '^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$'){throw 'Invalid installed voice receipt.'}
+                    $relative='Characters/'+$entry.directory+'/Voices/'+$entry.voiceId+'/'+$entry.revision
+                }
+                $inventory=Join-Path $root ($relative+'/files.manifest.json')
+                Assert-CapriNoLinks $inventory
+                if(-not(Test-Path -LiteralPath $inventory -PathType Leaf)){continue}
+                if((Get-CapriHash $inventory) -cne $entry.inventorySha256){throw 'Invalid installed character inventory.'}
+                $manifest=Read-CapriJson $inventory
+                if($manifest.schemaVersion -ne 1 -or $manifest.files -isnot [array] -or $manifest.files.Count -gt 8192){throw 'Invalid installed character inventory.'}
+                $owned=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+                foreach($file in $manifest.files){
+                    if($file.path -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\.(?i:png|jpg|jpeg|webp|svg|json|md|txt|wav|flac|ogg|safetensors|onnx|meshbin)$' -or
+                        $file.path -match '(?:^|/)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|/|$)|\.(?:/|$)' -or
+                        $file.path -ieq 'files.manifest.json' -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$'){
+                        throw 'Invalid installed character inventory path.'
+                    }
+                    $target=Join-Path $root ($relative+'/'+$file.path)
+                    Assert-CapriNoLinks $target
+                    if(-not $owned.Add($target)){throw 'Duplicate installed character inventory path.'}
+                }
+                if($entry.PSObject.Properties['artifactSha256']){
+                    if($entry.artifactSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid character archive receipt.'}
+                    $archive=Join-Path $root ('.runtime/characters/downloads/'+$entry.artifactSha256+'.zip')
+                    Assert-CapriNoLinks $archive
+                    $null=$owned.Add($archive)
+                }
+                $characterPacks+=@{inventory=$inventory;files=@($owned)}
+            }
+        }
+    }catch{$characterError=$_.Exception}
     $settingsFiles=@()
     # Speech weights share a parent with private training previews and settings.
     # Partition immediate children so removing models cannot erase personal recordings.
@@ -316,17 +452,18 @@ try {
     }
     if($MeasureOnly -or (-not $Quiet -and -not $PlanOnly)){
         Import-CapriUninstallWindow
-        $groups=New-Object 'string[][]' 4
+        $groups=New-Object 'string[][]' 5
         $groups[0]=[string[]](@($sourceTargets | ForEach-Object {$_.file}) + @($appTrees | ForEach-Object {Join-Path $root $_}) + $links + @($applicationLauncher))
         $groups[1]=[string[]](@($modelTrees | ForEach-Object {Join-Path $root $_}) + $modelFiles)
         $groups[2]=[string[]](@($settingsTrees | ForEach-Object {Join-Path $root $_}) + $settingsFiles)
-        $groups[3]=[string[]](@((Join-Path $root 'data'),(Join-Path $root '.capri-install.json'),$uninstallLauncher) + $recoveryTargets + $sharedTargets)
+        $groups[3]=[string[]]@(foreach($pack in $characterPacks){$pack.inventory;$pack.files})
+        $groups[4]=[string[]](@((Join-Path $root 'data'),(Join-Path $root '.capri-install.json'),$uninstallLauncher) + $recoveryTargets + $sharedTargets)
         # Estimates omit linked paths. Strict validation happens after selection.
         for($index=0;$index -lt $groups.Length;$index++){
             $groups[$index]=[string[]]@($groups[$index] | Where-Object {Test-CapriPlainPath $_})
         }
         if($MeasureOnly){@{bytes=[Capri.Setup.UninstallWindow]::Measure($groups)}|ConvertTo-Json -Compress;return}
-        $defaults=([int]$RemoveApplication)+2*([int][bool]$DeleteModels)+4*([int][bool]$DeleteSettings)
+        $defaults=([int]$RemoveApplication)+2*([int][bool]$DeleteModels)+4*([int][bool]$DeleteSettings)+8*([int][bool]$DeleteCharacters)
         $portraitPath=Join-Path $root 'assets/default/capri-uninstall-portrait.png'
         try {Assert-CapriNoLinks $portraitPath} catch {$portraitPath=$null}
         if($progressWindow){$progressWindow.Hide()}
@@ -336,9 +473,12 @@ try {
         $RemoveApplication=[bool]($selection -band 1)
         $DeleteModels=[bool]($selection -band 2)
         $DeleteSettings=[bool]($selection -band 4)
+        $DeleteCharacters=[bool]($selection -band 8)
         $DeleteData=$false
     }
-    $complete=$RemoveApplication -and $DeleteModels -and $DeleteSettings
+    if($DeleteCharacters -and $characterError){throw $characterError}
+    $complete=$RemoveApplication -and $DeleteModels -and $DeleteSettings -and
+        ($DeleteCharacters -or (-not $characterPacks.Count -and -not $characterError))
     $keepUninstaller=$registration -and -not $complete -and (
         ((Test-CapriPlainPath $uninstallLauncher) -and (Test-Path -LiteralPath $uninstallLauncher -PathType Leaf)) -or
         ($recoveryLauncher -and (Test-CapriPlainPath $recoveryLauncher) -and (Test-Path -LiteralPath $recoveryLauncher -PathType Leaf)))
@@ -378,7 +518,7 @@ try {
         if(-not $item){return}
         if(Test-CapriLeafLink $item){Remove-CapriLeafLink $item $Boundary;return}
         if(-not $item.PSIsContainer){
-            Remove-Item -LiteralPath $full -Force
+            Remove-CapriPlainItem $full
             if($progressWindow){$progressWindow.Advance()}
             return
         }
@@ -388,18 +528,18 @@ try {
                     continue};
                 throw 'Uninstall will not traverse filesystem links.'}
             if($child.PSIsContainer){Remove-CapriTree $child.FullName $Boundary}else{
-                Remove-Item -LiteralPath $child.FullName -Force
+                Remove-CapriPlainItem $child.FullName
                 if($progressWindow){$progressWindow.Advance()}
             }
         }
         Wait-CapriUninstall
-        Remove-Item -LiteralPath $full -Force
+        Remove-CapriPlainItem $full
         if($progressWindow){$progressWindow.Advance()}
     }
-    if($PlanOnly){@{removeApplication=$RemoveApplication;deleteModels=[bool]$DeleteModels;deleteSettings=[bool]$DeleteSettings;trees=$trees;localSettings=$localTargets;sourceFiles=@($sourceTargets|ForEach-Object {$_.entry.path})}|ConvertTo-Json -Depth 5;return}
+    if($PlanOnly){@{removeApplication=$RemoveApplication;deleteModels=[bool]$DeleteModels;deleteSettings=[bool]$DeleteSettings;deleteCharacters=[bool]$DeleteCharacters;trees=$trees;localSettings=$localTargets;sourceFiles=@($sourceTargets|ForEach-Object {$_.entry.path})}|ConvertTo-Json -Depth 5;return}
     Assert-CapriInstallerIdle
     if($complete -and $sharedTargets.Count -and (Test-Path -LiteralPath (Join-Path $localCapri 'Installer/active.json'))){
-        throw 'Finish or cancel the installation before removing Capri setup files.'
+        Stop-CapriUninstallPreflight 'UNINSTALL_SETUP_ACTIVE' 'Finish or cancel the installation before removing Capri setup files.'
     }
     foreach($path in @($sharedTargets | Where-Object {$complete})+@($recoveryTargets | Where-Object {$RemoveApplication -and -not $keepUninstaller})){
         Assert-CapriNoLinks $path
@@ -421,6 +561,23 @@ try {
     }
     if($progressWindow){$progressWindow.Report('progressRemoving')}
     $emptyParents=New-Object 'Collections.Generic.HashSet[string]'
+    if($DeleteCharacters){
+        foreach($pack in $characterPacks){
+            foreach($file in @($pack.files)+@($pack.inventory)){
+                Wait-CapriUninstall
+                Assert-CapriNoLinks $file
+                if(Test-Path -LiteralPath $file -PathType Leaf){
+                    Remove-CapriPlainItem $file
+                    if($progressWindow){$progressWindow.Advance()}
+                }
+                $parent=Split-Path -Parent $file
+                while($parent -and $parent -ne $root){$null=$emptyParents.Add($parent);$parent=Split-Path -Parent $parent}
+            }
+        }
+        if(Test-Path -LiteralPath $characterRegistry -PathType Leaf){
+            Write-CapriJson $characterRegistry @{schemaVersion=1;initialized=$false;active=$null;installed=@()}
+        }
+    }
     foreach($item in $sourceTargets) {
         Wait-CapriUninstall
         $file=$item.file
@@ -431,7 +588,7 @@ try {
                 [IO.Directory]::CreateDirectory((Split-Path -Parent $backup))|Out-Null
                 Copy-Item -LiteralPath $file -Destination $backup -Force
             }
-            Remove-Item -LiteralPath $file -Force
+            Remove-CapriPlainItem $file
             if($progressWindow){$progressWindow.Advance()}
         }
         $parent=Split-Path -Parent $file
@@ -447,7 +604,7 @@ try {
             if(Test-Path -LiteralPath $path -PathType Container){Remove-CapriTree $path (Split-Path -Parent $path)}
             elseif(Test-Path -LiteralPath $path -PathType Leaf){
                 Assert-CapriNoLinks $path
-                Remove-Item -LiteralPath $path -Force
+                Remove-CapriPlainItem $path
                 if($progressWindow){$progressWindow.Advance()}
             }
         }
@@ -462,10 +619,22 @@ try {
         if($progressWindow){$progressWindow.Advance()}
     }}
     if($RemoveApplication -and (Test-Path -LiteralPath $applicationLauncher -PathType Leaf)){
-        Remove-Item -LiteralPath $applicationLauncher -Force
+        Remove-CapriPlainItem $applicationLauncher
         if($progressWindow){$progressWindow.Advance()}
     }
     if($RemoveApplication){
+        $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        $startupApproved='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        if(Test-Path -LiteralPath $runKey){
+            $key=Get-Item -LiteralPath $runKey
+            foreach($name in $key.GetValueNames()){
+                if($name -cmatch '^Overyx\.Capri\.[a-f0-9]{16}$' -and
+                    $key.GetValue($name) -in @($applicationLauncher,('"'+$applicationLauncher+'"'))){
+                    Remove-ItemProperty -LiteralPath $startupApproved -Name $name -ErrorAction SilentlyContinue
+                    Remove-ItemProperty -LiteralPath $runKey -Name $name
+                }
+            }
+        }
         $teleportKey='HKCU:\Software\Classes\DesktopBackground\shell\Capri.Teleport'
         $teleportCommand=$teleportKey+'\command'
         if(Test-Path -LiteralPath $teleportKey){
@@ -490,11 +659,13 @@ try {
                 if($progressWindow){$progressWindow.Advance()}
             }
         }
-        $menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'Capri'
-        if($registration.registry -eq $expectedRegistry -and (Test-CapriPlainPath $menu) -and (Test-Path -LiteralPath $menu -PathType Container)){
-            if(-not @(Get-ChildItem -LiteralPath $menu -Force).Count){
-                [IO.Directory]::Delete($menu)
-                if($progressWindow){$progressWindow.Advance()}
+        foreach($name in @('Capri','CapriCore')){
+            $menu=Join-Path ([Environment]::GetFolderPath('Programs')) $name
+            if($registration.registry -eq $expectedRegistry -and (Test-CapriPlainPath $menu) -and (Test-Path -LiteralPath $menu -PathType Container)){
+                if(-not @(Get-ChildItem -LiteralPath $menu -Force).Count){
+                    [IO.Directory]::Delete($menu)
+                    if($progressWindow){$progressWindow.Advance()}
+                }
             }
         }
     }
@@ -532,20 +703,20 @@ try {
     exit 1223
 } catch {
     $failureMessage=$_.Exception.Message
-    $failureCode=switch -Regex ($failureMessage) {
+    $preflightCode=$_.Exception.Data['CapriUninstallCode']
+    $failureCode=if($preflightCode){$preflightCode}elseif(Test-CapriRemovalLock $_.Exception){'UNINSTALL_FILES_IN_USE'}else{switch -Regex ($failureMessage) {
         'filesystem links' {'UNINSTALL_LINKED_PATH';break}
-        'already open|Finish or cancel' {'UNINSTALL_BUSY';break}
         'Could not stop Capri' {'UNINSTALL_STOP_FAILED';break}
         'Invalid managed installation|Invalid installed file' {'UNINSTALL_INVALID_INSTALLATION';break}
         default {'UNINSTALL_FAILED'}
-    }
+    }}
     if(-not ($Quiet -or $MeasureOnly -or $PlanOnly)){
         Add-Type -AssemblyName System.Windows.Forms
         $title=if($messages){$messages['title']}else{'Uninstall Capri'}
         $heading=if($messages){$messages['failed']}else{'Could not finish uninstalling Capri.'}
         $details=if($messages){$messages['technicalDetails']}else{'Technical details'}
         $direction=if($rightToLeft){[Windows.Forms.MessageBoxOptions]::RightAlign -bor [Windows.Forms.MessageBoxOptions]::RtlReading}else{0}
-        $visibleDetails=if($messages -and $failureCode -eq 'UNINSTALL_LINKED_PATH'){$messages['linkedPathHelp']+"`r`n"+$failureCode}else{$failureMessage}
+        $visibleDetails=if($messages -and $failureCode -in @('UNINSTALL_LINKED_ROOT','UNINSTALL_LINKED_PATH')){$messages['linkedPathHelp']+"`r`n"+$failureCode}else{$failureMessage}
         if(-not $progressWindow -and $messages){
             try {
                 Import-CapriUninstallWindow
@@ -555,10 +726,11 @@ try {
         if($progressWindow){$progressWindow.Fail($visibleDetails,$failureCode,$installedVersion)}
         else{[Windows.Forms.MessageBox]::Show($heading+"`r`n`r`n"+$details+":`r`n"+$visibleDetails,$title,'OK','Error','Button1',$direction)|Out-Null}
     }
-    [Console]::Error.WriteLine($failureMessage);
+    [Console]::Error.WriteLine($failureCode+': '+$failureMessage)
     exit 1
 } finally {
     if($progressWindow){$progressWindow.Dispose()}
+    if($activateUninstall){$activateUninstall.Dispose()}
     if($ownsMutex){$mutex.ReleaseMutex()}
     if($mutex){$mutex.Dispose()}
 }

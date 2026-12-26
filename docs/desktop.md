@@ -4,7 +4,7 @@ Capri 1.0.1 is a Windows x64 desktop companion with shared conversation and
 memory, optional local speech, floating character animations and explicitly
 enabled tools. Language-model inference can use bundled local models, compatible
 Hugging Face GGUF imports or an OpenAI-compatible API. See the
-[system requirements](../README.md#system-requirements) before enabling speech or
+[system requirements](readme/reference.md#system-requirements) before enabling speech or
 a larger local model.
 
 ## Start and talk
@@ -126,11 +126,11 @@ Use `npm run desktop` for a configured source checkout; `npm start` runs the
 backend rather than the desktop. The renderer has no Node.js access: host
 capabilities use the reviewed preload/IPC boundary. Platform/model work belongs
 behind adapters. See [architecture](architecture.md),
-[contributing](../CONTRIBUTING.md) and the [documentation index](README.md).
+[contributing](CONTRIBUTING.md) and the [documentation index](README.md).
 
 Computer control, voice calls and some inference/speech adapters remain beta.
 Camera capture is not implemented. Optional speech needs the matching installed
 pack and backend; a successful model download is not proof of GPU support or
 voice quality. API use sends request context to the selected provider. Ordinary
 conversation and memory are local but not fully encrypted; see
-[security](../SECURITY.md) and [licensing and asset terms](licensing.md).
+[security](SECURITY.md) and [licensing and asset terms](licensing.md).

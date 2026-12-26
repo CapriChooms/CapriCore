@@ -12,7 +12,31 @@ body {
   inset: 0;
   pointer-events: none;
 }
-body[data-theme='blackwall'] {
+#control-teleport {
+  position: fixed;
+  pointer-events: none;
+}
+#control-cursor-landing {
+  position: fixed;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #101426,
+    inset 0 0 0 1px #101426;
+  pointer-events: none;
+}
+body[data-idle-cursor] {
+  border: 0;
+  box-shadow: none;
+}
+body[data-idle-cursor] #control-effects {
+  display: none;
+}
+body[data-theme='blackwall']:not([data-idle-cursor]) {
   border-color: #ff2858;
   box-shadow: inset 0 0 12px #ff285842;
 }
@@ -21,27 +45,162 @@ body {
   border: 3px solid #ff3c8d;
   box-shadow: inset 0 0 15px #ff3c8d70;
 }
+body[data-capture-suspended] {
+  opacity: 0;
+}
+body {
+  --status: #66e4ed;
+}
+body[data-status='busy'] {
+  --status: #c19aff;
+}
+body[data-status='acting'] {
+  --status: #50baff;
+}
+body[data-status='done'] {
+  --status: #4af2a5;
+}
+body[data-status='waiting'] {
+  --status: #ffe060;
+}
+body[data-status='error'] {
+  --status: #ff6688;
+}
+.control-label::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-inline-end: 8px;
+  background: var(--status);
+  box-shadow: 0 0 8px var(--status);
+}
 .control-label {
+  max-width: calc(100vw - 56px);
+  text-align: center;
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px 18px;
+  padding: 5px 12px;
   color: #ffe948;
   background: #101426f5;
-  border: 2px solid #ff3c8d;
+  border: 1px solid var(--status);
   border-top: 0;
   font:
     bold 12px Consolas,
     monospace;
   letter-spacing: 1px;
+  white-space: normal;
+}
+#control-guide,
+#guide-highlight,
+#guide-arrow,
+.guide-extra {
+  pointer-events: none;
+  position: fixed;
+  box-sizing: border-box;
+  z-index: 4;
+  --guide-color: #6afff8;
+}
+#control-guide {
+  top: calc(var(--caption-height, 26px) + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  color: #eefbfc;
+  background: #07151efa;
+  border-bottom: 2px solid var(--status);
+  box-shadow: 0 3px 12px #0006;
+  font:
+    500 13px/1.35 'Segoe UI',
+    sans-serif;
+}
+.guide-content {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 6px 12px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+#control-guide strong {
+  flex: 0 0 auto;
+  max-width: min(160px, 35vw);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--status);
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+#control-guide p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #control-guide {
+    transition:
+      width 180ms ease,
+      height 180ms ease,
+      border-color 150ms ease;
+  }
+  .control-label {
+    transition: border-color 150ms ease;
+  }
+}
+#guide-highlight,
+.guide-extra {
+  border: 3px solid var(--guide-color);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #06252b,
+    inset 0 0 0 1px #06252b,
+    0 0 12px #00ffeaaa;
+}
+#guide-highlight[data-number]::after,
+.guide-extra::after {
+  content: attr(data-number);
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  background: var(--guide-color);
+  color: #031f2a;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font:
+    bold 13px/1.2 'Segoe UI',
+    sans-serif;
+}
+#guide-arrow {
+  width: 30px;
+  height: 26px;
+  background: var(--guide-color);
+  clip-path: polygon(0 35%, 54% 35%, 54% 0, 100% 50%, 54% 100%, 54% 65%, 0 65%);
+  translate: -50% -50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #guide-highlight,
+  #guide-arrow {
+    transition:
+      left 120ms ease-out,
+      top 120ms ease-out;
+  }
 }
 /* Task progress lives above the effect canvas. Desktop input always passes through. */
 #control-task-chain {
   position: fixed;
   z-index: 3;
-  top: 42px;
+  top: calc(var(--caption-height, 26px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   width: min(calc(var(--task-count, 1) * 174px), 94vw);

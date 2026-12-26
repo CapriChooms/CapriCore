@@ -59,8 +59,9 @@ function fixture({ delayed = false } = {}) {
     history: {
       metadata: (requested) =>
         requested === id ? { id, preview: true, name: 'test" ); unsafe(); //.png' } : null,
-      read: (requested) =>
-        retained && requested === id ? Buffer.from('owned synthetic image') : null,
+      previewFile: (requested, variant) =>
+        retained && requested === id && variant === 'preview' ? { bytes: 21 } : null,
+      read: () => assert.fail('Only the attachment protocol should read the preview bytes.'),
     },
     getOwner: () => ({
       isDestroyed: () => false,

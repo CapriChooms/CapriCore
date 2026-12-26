@@ -320,3 +320,19 @@ test('cancellation stops mutations and the next goal owns an independent plan an
   assert.deepEqual(nextGoal.context().completedCheckpoints, []);
   assert.deepEqual(cancelled.context().remainingCheckpoints, [browser]);
 });
+
+test('recovering an echoed plan never credits altered steps, stale evidence or the final goal', () => {
+  const task = new ComputerTaskPlan();
+  task.startOutline({ milestones: [browser, search], outcome: video });
+  const proof = current(['Chrome', 'Search']);
+  task.update({ verifiedCheckpoints: [{ id: 'browser', evidence: 'Chrome' }] }, proof);
+  const original = task.context();
+  const plan = [entry('browser', 'Changed'), entry('search', 'Different task')];
+  const apply = (id, evidence) =>
+    task.applyDecision({ plan, verifiedCheckpoints: [{ id, evidence }] }, proof);
+  assert.equal(apply('search', 'Search').preserved, 'COMPUTER_PLAN_COMPLETED_CHANGED');
+  assert.ok(apply('search', 'Absent').problem);
+  assert.ok(apply(original.outcomeId, 'Chrome').problem);
+  assert.deepEqual(task.context(), original);
+  assert.equal(task.readyForReview(), false);
+});

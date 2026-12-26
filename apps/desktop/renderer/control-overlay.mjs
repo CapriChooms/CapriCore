@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ControlTaskChain } from './control-task-chain.mjs';
+import { clearTeleportBolt, playTeleportBolt, teleportBoltMotion } from './teleport-lightning.mjs';
 const taskChain = new ControlTaskChain(document.getElementById('control-task-chain'));
+const teleportCanvas = document.getElementById('control-teleport');
+const cursorLanding = document.getElementById('control-cursor-landing');
 // Thin edge-only procedural effects. The central content is never tinted.
 const canvas = document.getElementById('control-effects');
 const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
 let settings = { enabled: true, intensity: 50, theme: 'capri', cursor: true };
 let pointer = null,
-  pointerSuspended = false,
+  captureSuspended = false,
   previousPointer = null,
   phase = 'observing',
   pulseAt = -10000;
@@ -19,6 +22,7 @@ const trail = [],
 const resize = () => {
   width = innerWidth;
   height = innerHeight;
+  if (document.body.hasAttribute('data-idle-cursor')) return;
   const scale = Math.min(devicePixelRatio || 1, 2);
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
@@ -43,6 +47,7 @@ function line(points, color, alpha = 1, weight = 1) {
 }
 function render(now) {
   frame = requestAnimationFrame(render);
+  if (captureSuspended) return;
   if (now - lastFrame < (reduce.matches ? 250 : 33)) return;
   lastFrame = now;
   // Clear only the strips and pointer area we use, rather than every 4K pixel.
@@ -169,7 +174,7 @@ function render(now) {
   }
   ctx.shadowBlur = 0;
   while (trail.length && now - trail[0].at > 350) trail.shift();
-  if (settings.cursor && pointer && !pointerSuspended) {
+  if (settings.cursor && pointer) {
     const color = colors[2],
       pulse = Math.max(0, 1 - (now - pulseAt) / 450);
     for (const item of trail) {
@@ -234,8 +239,124 @@ function render(now) {
   } else previousPointer = null;
   ctx.globalAlpha = 1;
 }
+const guide = document.getElementById('control-guide');
+const highlight = document.getElementById('guide-highlight');
+const arrow = document.getElementById('guide-arrow');
+const content = guide.querySelector('.guide-content');
+const caption = document.querySelector('.control-label');
+function sizeGuide() {
+  document.body.style.setProperty('--caption-height', caption.offsetHeight + 'px');
+  if (guide.hidden) return;
+  guide.style.width = content.offsetWidth + 'px';
+  guide.style.height = content.offsetHeight + 2 + 'px';
+}
+const sizeObserver = new ResizeObserver(sizeGuide);
+sizeObserver.observe(content);
+sizeObserver.observe(caption);
+function status(value) {
+  const tones = {
+    busy: ['planning', 'thinking', 'observing', 'verifying', 'switching', 'starting'],
+    acting: ['acting', 'running', 'scrolling'],
+    done: ['completed', 'answered', 'success'],
+    waiting: ['confirm', 'paused', 'guiding', 'review', 'queued'],
+    ready: ['ready', 'listening', 'idle', 'spoken', 'halted'],
+  };
+  document.body.dataset.status =
+    Object.keys(tones).find((key) => tones[key].includes(value)) ?? 'error';
+}
+const limit = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
+function position(node, x, y) {
+  node.style.left = Math.round(x) + 'px';
+  node.style.top = Math.round(y) + 'px';
+}
+function showGuide(value) {
+  highlight.hidden = arrow.hidden = true;
+  document.querySelectorAll('.guide-extra').forEach((node) => node.remove());
+  delete highlight.dataset.number;
+  if (!value) {
+    guide.hidden = true;
+    return;
+  }
+  status(value.phase);
+  if (!value.text) return;
+  guide.querySelector('strong').textContent = value.name;
+  guide.querySelector('p').textContent = value.text;
+  guide.dataset.action = value.phase;
+  guide.hidden = false;
+  sizeGuide();
+  const box = value.target;
+  if (!box) return;
+  const x = limit(box.x - 4, 4, innerWidth - 8);
+  const y = limit(box.y - 4, 4, innerHeight - 8);
+  const endX = limit(box.x + box.width + 4, x + 4, innerWidth - 4);
+  const endY = limit(box.y + box.height + 4, y + 4, innerHeight - 4);
+  position(highlight, x, y);
+  highlight.style.width = endX - x + 'px';
+  highlight.style.height = endY - y + 'px';
+  highlight.hidden = false;
+  if (value.others?.length) {
+    highlight.dataset.number = '1';
+    value.others.forEach((rect, index) => {
+      if (!rect) return;
+      const extra = document.createElement('div');
+      extra.setAttribute('aria-hidden', 'true');
+      extra.className = 'guide-extra';
+      extra.dataset.number = String(index + 2);
+      const left = limit(rect.x - 4, 4, innerWidth - 8);
+      const top = limit(rect.y - 4, 4, innerHeight - 8);
+      position(extra, left, top);
+      extra.style.width = limit(rect.x + rect.width + 4 - left, 4, innerWidth - left - 4) + 'px';
+      extra.style.height = limit(rect.y + rect.height + 4 - top, 4, innerHeight - top - 4) + 'px';
+      highlight.after(extra);
+    });
+  }
+  const cx = (x + endX) / 2,
+    cy = (y + endY) / 2;
+  const [ax, ay, angle] =
+    endX + 40 < innerWidth ? [endX + 22, cy, 180] : x > 40 ? [x - 22, cy, 0] : [cx, endY + 22, -90];
+  position(arrow, limit(ax, 17, innerWidth - 17), limit(ay, 17, innerHeight - 17));
+  arrow.style.rotate = angle + 'deg';
+  arrow.hidden = false;
+}
 globalThis.capriControl = Object.freeze({
+  guide: showGuide,
+  idleMode() {
+    document.body.dataset.idleCursor = '';
+    cancelAnimationFrame(frame);
+    canvas.width = canvas.height = 1;
+  },
+  async idleLightning({ from, to, effects }) {
+    if (!document.body.hasAttribute('data-idle-cursor')) return false;
+    const motion = teleportBoltMotion(
+      from,
+      to,
+      { width, height },
+      {
+        scale: 38,
+        reducedFlash: reduce.matches,
+        effects,
+      },
+    );
+    if (!motion) return false;
+    cursorLanding.style.left = to.x + 'px';
+    cursorLanding.style.top = to.y + 'px';
+    cursorLanding.hidden = false;
+    const frames = [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }];
+    const landing = cursorLanding.animate(frames, 750);
+    try {
+      const [played] = await Promise.all([
+        new Promise((onFinish) => {
+          if (!playTeleportBolt(teleportCanvas, motion, { onFinish })) onFinish(false);
+        }),
+        landing.finished,
+      ]);
+      return played;
+    } finally {
+      cursorLanding.hidden = true;
+    }
+  },
   plan(value) {
+    if (value?.phase) status(value.phase);
     taskChain.update(value);
   },
   configure(value) {
@@ -243,26 +364,29 @@ globalThis.capriControl = Object.freeze({
     document.body.dataset.theme = settings.theme;
   },
   pointer(value) {
-    if (pointer && !pointerSuspended) trail.push({ ...pointer, at: performance.now() });
+    if (pointer && !captureSuspended) trail.push({ ...pointer, at: performance.now() });
     if (trail.length > 12) trail.shift();
     pointer = value;
   },
-  suspendPointer() {
-    pointerSuspended = true;
+  suspendCapture() {
+    captureSuspended = true;
+    document.body.dataset.captureSuspended = '';
     if (previousPointer) ctx.clearRect(previousPointer.x - 100, previousPointer.y - 100, 200, 200);
     for (const item of trail) ctx.clearRect(item.x - 30, item.y - 30, 60, 60);
     previousPointer = null;
     trail.length = 0;
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   },
-  resumePointer() {
-    pointerSuspended = false;
+  resumeCapture() {
+    delete document.body.dataset.captureSuspended;
+    captureSuspended = false;
   },
   pulse(action) {
     phase = action;
     pulseAt = performance.now();
   },
   phase(value) {
+    status(value);
     phase = value;
   },
 });
@@ -270,7 +394,9 @@ frame = requestAnimationFrame(render);
 addEventListener(
   'pagehide',
   () => {
+    sizeObserver.disconnect();
     cancelAnimationFrame(frame);
+    clearTeleportBolt(teleportCanvas);
     taskChain.clear();
   },
   { once: true },

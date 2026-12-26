@@ -3,9 +3,15 @@ import { saveSettings, settingsView } from './settings-view.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  mkdtempDisposableSync,
+  writeFileSync,
+  readFileSync,
+} from 'node:fs';
 import path from 'node:path';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 
 const parent = path.join(root, '.runtime/file-access-verification');
@@ -54,29 +60,55 @@ try {
   page = await settingsView(application, 'files');
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('#file-access-panel:not([hidden])');
-  assert.equal((await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes.length, 0);
+  const installation = (await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes;
+  assert.equal(installation.length, 1);
+  assert.equal(installation[0].kind, 'installation');
+  assert.equal(installation[0].write, false);
+  assert.equal(await page.locator('.file-scope input').isDisabled(), true);
   await page.locator('#file-access-add').click({ force: true });
-  await page.waitForSelector('.file-scope');
+  await page.waitForSelector('.file-scope input:not(:disabled)');
   assert.equal(
-    (await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes[0].write,
+    (await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes[1].write,
     false,
   );
-  await page.locator('.file-scope input').check({ force: true });
+  await page.locator('.file-scope input:not(:disabled)').check({ force: true });
   await page.waitForFunction(
-    async () => (await window.capri.bootstrap()).fileAccess.scopes[0].write,
+    async () => (await window.capri.bootstrap()).fileAccess.scopes[1].write,
   );
   const saved = JSON.parse(
     readFileSync(path.join(folder, 'desktop/file-permissions.json'), 'utf8'),
   );
-  assert.equal(saved.scopes[0].root, selected);
-  await page.locator('.file-scope button').click({ force: true });
+  assert.equal(saved.scopes[1].root, selected);
+  await page
+    .locator('.file-scope')
+    .filter({ has: page.locator('input:not(:disabled)') })
+    .getByRole('button', { name: 'Revoke folder access', exact: true })
+    .click();
   await page.waitForFunction(
-    async () => (await window.capri.bootstrap()).fileAccess.scopes.length === 0,
+    async () => (await window.capri.bootstrap()).fileAccess.scopes.length === 1,
   );
   assert.equal(
     readFileSync(path.join(folder, 'desktop/file-permissions.json'), 'utf8').includes(selected),
     false,
   );
+  if (process.platform === 'win32') {
+    using launchLocation = mkdtempDisposableSync(
+      path.join(path.dirname(root), 'capri-test-launch-'),
+    );
+    await application.evaluate(({ dialog }, selected) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
+    }, launchLocation.path);
+    await page.locator('#file-access-launch').click({ force: true });
+    const launchScope = page
+      .locator('.file-scope')
+      .filter({ hasText: 'Application launches only' });
+    await launchScope.waitFor();
+    assert.equal(await launchScope.locator('input').count(), 0);
+    const scopes = (await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes;
+    assert.equal(scopes.find((scope) => scope.kind === 'launch')?.root, launchLocation.path);
+    await launchScope.getByRole('button', { name: 'Revoke folder access', exact: true }).click();
+    await launchScope.waitFor({ state: 'detached' });
+  }
   assert.deepEqual((await page.evaluate(() => window.capri.bootstrap())).applications, {
     notepad: false,
     calculator: false,
@@ -88,14 +120,14 @@ try {
   );
   await page.waitForSelector('#applications-panel:not([hidden])');
   assert.equal(await page.locator('#file-access-panel').isHidden(), true);
-  await page.locator('#application-calculator').check({ force: true });
-  await page.waitForFunction(async () => (await window.capri.bootstrap()).applications.calculator);
+  await page.locator('#application-notepad').check();
+  await page.waitForFunction(async () => (await window.capri.bootstrap()).applications.notepad);
   assert.deepEqual(
     JSON.parse(readFileSync(path.join(folder, 'desktop/applications.json'), 'utf8')).settings,
-    { notepad: false, calculator: true },
+    { notepad: true, calculator: false },
   );
-  await page.locator('#application-calculator').uncheck({ force: true });
-  await page.waitForFunction(async () => !(await window.capri.bootstrap()).applications.calculator);
+  await page.locator('#application-notepad').uncheck();
+  await page.waitForFunction(async () => !(await window.capri.bootstrap()).applications.notepad);
   await assert.rejects(
     page.evaluate(() =>
       window.capri.setApplications({ notepad: true, calculator: true, other: true }),
@@ -152,6 +184,18 @@ try {
     () => document.getElementById('last-input').textContent === 'A thought of her own.',
   );
   assert.equal(await page.locator('#subtitle-text').textContent(), 'There you are.');
+  if (process.platform === 'win32') {
+    await application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL() === 'capri://desktop/index.html')
+        .webContents.send('capri:event', { type: 'backend', phase: 'offline' }),
+    );
+    await page.locator('#message').fill('Hello there');
+    assert.equal(await page.locator('#send').isDisabled(), true);
+    await page.locator('#message').fill(`Launch ${path.join(selected, 'Game.exe')}`);
+    assert.equal(await page.locator('#send').isEnabled(), true);
+    await page.locator('#message').fill('');
+  }
   assert.deepEqual(errors, []);
   await page.screenshot({ path: path.join(folder, 'file-access.png') });
   writeFileSync(

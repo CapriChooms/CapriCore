@@ -7,12 +7,17 @@ export const timerSkill = {
     id: 'capri.timers',
     version: '1.0.0',
     apiVersion: 1,
-    requires: ['createTimeService', 'formatElapsed'],
+    requires: ['createTimeService', 'formatElapsed', 'formatClock'],
     commands: {
       start: { input: noInput, output: noInput, sources: ['host'] },
       suspend: { input: noInput, output: noInput, sources: ['host'] },
+      tick: { input: noInput, output: noInput, sources: ['host'] },
       snapshot: { input: noInput, output: Array.isArray, sources: ['host', 'settings'] },
-      execute: { input: isRecord, output: isRecord, sources: ['host', 'settings', 'tool'] },
+      execute: {
+        input: isRecord,
+        output: isRecord,
+        sources: ['host', 'settings', 'tool', 'telegram', 'mobile'],
+      },
       read: {
         input: (value) => typeof value === 'string',
         output: (value) => value === null || typeof value === 'string',
@@ -30,14 +35,38 @@ export const timerSkill = {
     const conversation = new TimeConversation({
       service: () => service,
       formatElapsed: ports.formatElapsed,
+      formatClock: ports.formatClock,
     });
     return {
-      invoke(command, input, { requestId }) {
+      invoke(command, input, { requestId, source }) {
+        if (source === 'mobile' && command === 'execute') {
+          const allowed =
+            input.action === 'timer' ? ['action', 'seconds'] : ['action', 'seconds', 'title'];
+          if (
+            !['timer', 'remind'].includes(input.action) ||
+            !requestId.startsWith('mobile-') ||
+            !Number.isInteger(input.seconds) ||
+            input.seconds < 1 ||
+            input.seconds > 86400 ||
+            Object.keys(input).some((key) => !allowed.includes(key)) ||
+            (input.action === 'remind' &&
+              (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 180))
+          )
+            throw new Error('Unsupported phone clock action.');
+        }
+        if (
+          source === 'telegram' &&
+          command === 'execute' &&
+          !['timer', 'remind', 'status', 'cancel'].includes(input.action)
+        )
+          throw new Error('Unsupported Telegram clock action.');
         switch (command) {
           case 'start':
             return service.start();
           case 'suspend':
             return service.suspend();
+          case 'tick':
+            return service.tick();
           case 'snapshot':
             return service.snapshot();
           case 'execute':
@@ -64,6 +93,7 @@ export function timerClient(core) {
   return {
     start: () => host('start'),
     suspend: () => host('suspend'),
+    tick: async () => host('tick'),
     snapshot: () => host('snapshot'),
     conversation: {
       read: (text) => host('read', text),

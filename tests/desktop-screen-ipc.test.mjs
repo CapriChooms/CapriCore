@@ -2,10 +2,164 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { registerScreenIpc } from '../apps/desktop/main/screen-ipc.mjs';
+import { ScreenCapturePolicy } from '../apps/desktop/screen-capture-policy.mjs';
+import { ScreenWatch } from '../apps/desktop/renderer/screen-watch.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 import { createIpcHandler } from '../apps/desktop/main/ipc.mjs';
-import { mkdtempSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { mkdtempDisposableSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { root } from '../packages/runtime/src/host/paths.mjs';
+
+test('one unreadable display may retry only the same active selection and deadline', async (t) => {
+  const handlers = new Map();
+  const frame = { url: 'capri://desktop/index.html' };
+  let now = 100;
+  const capturePolicy = new ScreenCapturePolicy({
+    now: () => now,
+    ownerFrame: () => frame,
+    sources: async () => [{ id: 'screen:7:0', display_id: '7', name: 'private monitor' }],
+  });
+  registerScreenIpc((name, fn) => handlers.set(name, fn), {
+    capturePolicy,
+    screenPreviews: new Map(),
+  });
+  const [source] = await capturePolicy.discover();
+  const prepare = handlers.get('capri:screen-watch-prepare');
+  const options = { sourceId: source.id, durationMs: 30000 };
+  const calls = [];
+  const request = {
+    frame,
+    securityOrigin: 'capri://desktop',
+    userGesture: true,
+    videoRequested: true,
+    audioRequested: false,
+  };
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({}) };
+  t.after(() => {
+    globalThis.document = previous;
+    delete navigator.mediaDevices;
+    capturePolicy.stop();
+  });
+  let failure = 'NotReadableError';
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      async getDisplayMedia(constraints) {
+        calls.push(constraints);
+        let selected;
+        await capturePolicy.consume(request, (result) => {
+          selected = result.video?.id;
+        });
+        assert.equal(selected, 'screen:7:0');
+        if (failure) {
+          now += 80;
+          const name = failure;
+          failure = null;
+          throw new DOMException('private device information', name);
+        }
+        return { getAudioTracks: () => [], getVideoTracks: () => [{}], getTracks: () => [] };
+      },
+    },
+  });
+  const watch = new ScreenWatch({
+    api: {
+      prepareScreenWatch: prepare,
+      stopScreenWatch: async (id, failure) =>
+        handlers.get('capri:screen-watch-stop')({ id, failure }),
+    },
+    video: { pause() {}, play() {}, videoWidth: 100, videoHeight: 100 },
+    onChange() {},
+    onError() {},
+  });
+  watch.tick = () => {};
+  assert.equal(await watch.start(options), true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { audio: false, video: true });
+  assert.equal(capturePolicy.capture.expiresAt, 30100);
+  assert.equal(
+    capturePolicy.diagnostics().lastWatchFailure.code,
+    'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE',
+  );
+  const retry = { ...options, retryId: watch.run.id };
+  assert.throws(() => prepare(retry));
+  watch.stop();
+  assert.throws(() => prepare(retry));
+  failure = 'NotAllowedError';
+  assert.equal(await watch.start(options), false);
+  assert.equal(calls.length, 3);
+  assert.equal(capturePolicy.capture, null);
+});
+
+test('screen diagnostics retain the most recent failure even after a new observation starts', async () => {
+  let now = 500;
+  const handlers = new Map();
+  const capturePolicy = new ScreenCapturePolicy({
+    now: () => now,
+    sources: async () => [{ id: 'window:7:0', name: 'private window title' }],
+  });
+  registerScreenIpc((name, fn) => handlers.set(name, fn), {
+    capturePolicy,
+    screenPreviews: new Map(),
+  });
+  const start = handlers.get('capri:screen-watch-prepare');
+  assert.throws(() => start({ sourceId: 'private stale token' }), /available screen source/);
+  assert.deepEqual(diagnosticState(capturePolicy.diagnostics()).lastWatchStart, {
+    code: 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE',
+    timestampMs: 500,
+  });
+  const [source] = await capturePolicy.discover();
+  now = 600;
+  const { id } = start({ sourceId: source.id });
+  const diagnostics = diagnosticState(capturePolicy.diagnostics());
+  assert.deepEqual(diagnostics.lastWatchStart, {
+    code: 'CAPRI_SCREEN_WATCH_ARMED',
+    timestampMs: 600,
+  });
+  assert.deepEqual(diagnostics.lastWatchFailure, {
+    code: 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE',
+    captureStep: 'prepare',
+    captureType: 'unknown',
+    timestampMs: 500,
+  });
+  assert.doesNotMatch(JSON.stringify(diagnostics), /private|window:7:0/u);
+
+  const stop = handlers.get('capri:screen-watch-stop');
+  const failure = { stage: 'capture', name: 'NotReadableError', detail: 'private device detail' };
+  stop({ id: randomUUID(), failure });
+  assert.equal(capturePolicy.diagnostics().lastWatchStart.code, 'CAPRI_SCREEN_WATCH_ARMED');
+  assert.equal(capturePolicy.capture.id, id);
+  now = 601;
+  stop({ id, failure });
+  const failed = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(capturePolicy.capture, null);
+  assert.equal(failed.lastStop.reason, 'failed');
+  assert.deepEqual(failed.lastWatchStart, {
+    code: 'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE',
+    timestampMs: 601,
+  });
+  assert.deepEqual(failed.lastWatchFailure, {
+    ...failed.lastWatchStart,
+    captureStep: 'capture',
+    captureType: 'window',
+  });
+  assert.doesNotMatch(JSON.stringify(failed), /private|window:7:0/u);
+
+  now = 700;
+  const replacement = start({ sourceId: source.id });
+  now = 701;
+  stop({ id: replacement.id, failure: { stage: 'sample', name: 'private sample error' } });
+  const sampling = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(sampling.lastWatchStart.code, 'CAPRI_SCREEN_WATCH_ARMED');
+  assert.deepEqual(sampling.lastWatchFailure, {
+    code: 'CAPRI_SCREEN_WATCH_UPDATE_FAILED',
+    captureStep: 'sample',
+    captureType: 'window',
+    timestampMs: 701,
+  });
+  assert.doesNotMatch(JSON.stringify(sampling), /private|window:7:0/u);
+});
 
 test('a delayed observation stop remains bound to its own capture ID', () => {
   const handlers = new Map(),
@@ -87,9 +241,8 @@ test('all-monitor frames are available only to the exact companion main frame', 
 });
 
 test('a clean installation supplies the bundled screenshot cue without a private data/sounds folder', () => {
-  const parent = path.join(root, '.runtime/test-data/sound');
-  mkdirSync(parent, { recursive: true });
-  const folder = mkdtempSync(path.join(parent, 'fixture-'));
+  using temporary = mkdtempDisposableSync(path.join(tmpdir(), 'capri-screen-sound-'));
+  const folder = temporary.path;
   mkdirSync(path.join(folder, 'assets/default'), { recursive: true });
   const bundled = path.join(folder, 'assets/default/screenshot-capture.mp3');
   copyFileSync(path.join(root, 'assets/default/screenshot-capture.mp3'), bundled);

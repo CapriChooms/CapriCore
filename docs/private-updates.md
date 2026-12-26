@@ -6,23 +6,24 @@ Anyone who has accepted an invitation to **CapriChooms/Capri** and has Read
 access can update inside Capri. Membership in the CapriChooms organization is
 optional. The repository stays private.
 
-Open **Settings → Updates → Connect GitHub for private updates** and enable
-**Include experimental updates**. A saved token or existing GitHub CLI login can provide access.
+### Connect once on Windows or Android
 
-1. If you were invited directly to the repository, expand **Create read-only token**
-   and click **GitHub access token (classic · repo)**. Sign in to GitHub with the account that accepted the
-   repository invitation, keep the `repo` scope selected, and set an expiry.
-2. If you joined the organization, use **Create read-only token** to limit access
-   to Capri. Select **CapriChooms → Only select repositories → Capri** and set
-   **Contents → Read-only**. If GitHub marks this token **Pending**, wait for
-   approval from the organization owner.
-3. Paste the token into Capri's password field and click **Save and check
-   access**. Once saved, use **Check for updates** directly in Capri.
+1. Sign in to the GitHub account that accepted the invitation. Check that you can open
+   [CapriChooms/Capri](https://github.com/CapriChooms/Capri). A token cannot grant missing access.
+2. In **Settings → Updates**, open the GitHub section. The token button opens GitHub’s
+   **Personal access token (classic)** form. Leave only the preset `repo` scope selected.
+   Use a short expiry. This scope can allow writes to other private repositories you can edit.
+   If your current connection works, keep it. You do not need to replace an approved read-only token.
+3. Generate the token, paste it into CapriCore and save it. After GitHub verifies access,
+   CapriCore enables experimental updates. The automatic check schedule stays as you set it.
+   Installing an update is still a separate action.
 
-GitHub requires classic tokens for outside collaborators. The classic `repo`
-scope covers other repositories the same account can access, so keep the token
-private. An expired or revoked token must be replaced. Either token inherits the
-account's existing repository permissions.
+GitHub does not require organization approval for classic tokens. An organization can
+block them or require SSO authorization. If you see a request marked **Pending**, you
+opened the fine-grained token form. Use the classic link in the app instead.
+Existing installations with a working GitHub CLI login can still use it on Windows.
+
+Keep the token private. Replace it when it expires or is revoked.
 
 The token stays in the main process. On Windows its local file under
 `data/secrets` contains OS-encrypted ciphertext, not the token. Electron uses

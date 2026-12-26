@@ -52,22 +52,28 @@ class ToolSandbox {
  [DllImport("fwpuclnt.dll")]static extern uint FwpmSubLayerAdd0(IntPtr engine,ref SubLayer sublayer,IntPtr security);
  [DllImport("fwpuclnt.dll")]static extern uint FwpmFilterAdd0(IntPtr engine,ref Filter filter,IntPtr security,out ulong id);
  static uint networkError;
- static void NetworkCheck(uint code){if(code!=0){networkError=code;throw new InvalidOperationException("Network isolation unavailable.");}}
+ static string networkOperation;
+ static void NetworkCheck(string operation,uint code){
+  if(code==0)return;
+  networkError=code;
+  networkOperation=operation;
+  throw new InvalidOperationException("Network isolation unavailable.");
+ }
  static IntPtr BlockNetwork(IntPtr sid){
   // Explicit per-AppContainer IPv4/IPv6 block, including on hosts whose VPN or
   // firewall configuration bypasses default AppContainer network isolation.
   IntPtr engine=IntPtr.Zero,condition=IntPtr.Zero,weight=IntPtr.Zero;
   try{
    var session=new WfpSession{key=Guid.NewGuid(),display=new Display{name="Capri temporary tool isolation"},flags=1};
-   NetworkCheck(FwpmEngineOpen0(null,10,IntPtr.Zero,ref session,out engine));
+   NetworkCheck("FwpmEngineOpen0",FwpmEngineOpen0(null,10,IntPtr.Zero,ref session,out engine));
    var sublayer=new SubLayer{key=Guid.NewGuid(),display=new Display{name="Capri isolated tool network block"},weight=65535};
-   NetworkCheck(FwpmSubLayerAdd0(engine,ref sublayer,IntPtr.Zero));
+   NetworkCheck("FwpmSubLayerAdd0",FwpmSubLayerAdd0(engine,ref sublayer,IntPtr.Zero));
    var value=new WfpCondition{key=new Guid("71bc78fa-f17c-4997-a602-6abb261f351c"),match=0,value=new WfpValue{type=13,data=sid}};
    condition=Marshal.AllocHGlobal(Marshal.SizeOf(value));Marshal.StructureToPtr(value,condition,false);
    weight=Marshal.AllocHGlobal(8);Marshal.WriteInt64(weight,-1);
    foreach(string layer in new[]{"c38d57d1-05a7-4c33-904f-7fbceee60e82","4a72393b-319f-44bc-84c3-ba54dcb3b6b4","e1cd9fe7-f4b5-4273-96c0-592e487b8650","a3b42c97-9f04-4672-b87e-cee9c483257f"}){
     var filter=new Filter{key=Guid.NewGuid(),display=new Display{name="Capri offline user tool"},flags=8,layer=new Guid(layer),sublayer=sublayer.key,weight=new WfpValue{type=4,data=weight},count=1,condition=condition,action=new WfpAction{type=0x1001}};
-    ulong id;NetworkCheck(FwpmFilterAdd0(engine,ref filter,IntPtr.Zero,out id));
+    ulong id;NetworkCheck("FwpmFilterAdd0",FwpmFilterAdd0(engine,ref filter,IntPtr.Zero,out id));
    }
    return engine;
   }catch{if(engine!=IntPtr.Zero)FwpmEngineClose0(engine);throw;}
@@ -77,6 +83,29 @@ class ToolSandbox {
  [DllImport("advapi32.dll",SetLastError=true)]static extern bool GetTokenInformation(IntPtr token,int type,out int info,int size,out int length);
  static volatile bool tooLarge,cancelled;
  static void Check(bool success){if(!success)throw new InvalidOperationException("Sandbox operation failed: "+Marshal.GetLastWin32Error());}
+ static bool SamePath(string first,string second){return String.Equals(first,second,StringComparison.OrdinalIgnoreCase);}
+ static string Workspace(string directory){
+  string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+  if(String.IsNullOrEmpty(local))throw new InvalidOperationException();
+  string root=Path.Combine(local,"Temp","CapriToolRuns"),full=Path.GetFullPath(directory);
+  if(!SamePath(Path.GetDirectoryName(full),root)||!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(full),@"^run-[a-zA-Z0-9]{6}$"))throw new InvalidOperationException();
+  for(DirectoryInfo cursor=new DirectoryInfo(full);cursor!=null;cursor=cursor.Parent){
+   if((cursor.Attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)throw new InvalidOperationException();
+  }
+  return full;
+ }
+ static void PrepareWorkspace(string directory){
+  string full=Workspace(directory);
+  using(WindowsIdentity identity=WindowsIdentity.GetCurrent()){
+   var owner=Directory.GetAccessControl(full,AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+   if(!identity.User.Equals(owner)&&!identity.Owner.Equals(owner))throw new InvalidOperationException();
+   var security=new DirectorySecurity();
+   security.SetAccessRuleProtection(true,false);
+   if(!identity.User.Equals(owner))security.SetOwner(identity.User);
+   security.AddAccessRule(new FileSystemAccessRule(identity.User,FileSystemRights.FullControl,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+   Directory.SetAccessControl(full,security);
+  }
+ }
  static void Grant(string directory,SecurityIdentifier sid,bool write){
   var security=Directory.GetAccessControl(directory);
   security.AddAccessRule(new FileSystemAccessRule(sid,write?FileSystemRights.Modify:FileSystemRights.ReadAndExecute,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
@@ -96,6 +125,9 @@ class ToolSandbox {
  static int Main(string[] args){
   Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
   if(args.Length==2&&args[0]=="--cleanup"&&System.Text.RegularExpressions.Regex.IsMatch(args[1],@"^Capri\.Tool\.[a-f0-9]{24}$")){DeleteAppContainerProfile(args[1]);return 0;}
+  if(args.Length==2&&args[0]=="--prepare-workspace"){
+   try{PrepareWorkspace(args[1]);return 0;}catch{return 1;}
+  }
   IntPtr sid=IntPtr.Zero,network=IntPtr.Zero,list=IntPtr.Zero,capsPtr=IntPtr.Zero,capEntry=IntPtr.Zero,job=IntPtr.Zero,environment=IntPtr.Zero,handles=IntPtr.Zero,networkEngine=IntPtr.Zero;
   string profile=null,stage="request";
   ProcessInfo process=new ProcessInfo();
@@ -104,6 +136,9 @@ class ToolSandbox {
    string request=Console.ReadLine();if(request==null||request.Length>524288)throw new InvalidOperationException();
    var q=json.Deserialize<Dictionary<string,object>>(request);
    string name=profile=(string)q["profile"],code=Path.GetFullPath((string)q["code"]),output=Path.GetFullPath((string)q["output"]),runtime=Path.GetFullPath((string)q["runtime"]),exe=Path.GetFullPath((string)q["executable"]);
+   string folder=Workspace(Path.GetDirectoryName(output));
+   if(!SamePath(code,Path.Combine(folder,"code"))||!SamePath(output,Path.Combine(folder,"output"))||(!SamePath(runtime,code)&&!SamePath(runtime,Path.Combine(folder,"runtime"))))throw new InvalidOperationException();
+   foreach(string directory in new[]{code,output,runtime})if((File.GetAttributes(directory)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)throw new InvalidOperationException();
    int timeout=Convert.ToInt32(q["timeoutMs"]);if(timeout<100||timeout>60000||!exe.StartsWith(runtime+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
    stage="profile";if(CreateAppContainerProfile(name,name,"Capri explicitly approved user tool",IntPtr.Zero,0,out sid)<0){if(DeriveAppContainerSidFromAppContainerName(name,out sid)<0)throw new InvalidOperationException();}
    stage="permissions";var identity=new SecurityIdentifier(sid);Grant(code,identity,false);Grant(runtime,identity,false);Grant(output,identity,true);
@@ -143,7 +178,7 @@ class ToolSandbox {
     string reason=diagnostic.Contains("EACCES")?"access_denied":diagnostic.Contains("EPERM")?"operation_denied":diagnostic.Contains("Cannot find module")||diagnostic.Contains("ERR_MODULE_NOT_FOUND")?"module_unavailable":diagnostic.Contains("ENOMEM")?"memory_limit":"tool_exit";
     Console.WriteLine(json.Serialize(new{ok=exit==0,appContainer=true,exitCode=exit,reason,output=read.Result}));return exit==0?0:1;
    }
-  }catch{Console.WriteLine(json.Serialize(new{ok=false,stage,code=networkError!=0?networkError:(uint)Marshal.GetLastWin32Error(),error="The isolated tool failed, timed out or was blocked by Windows."}));return 1;}
+  }catch{Console.WriteLine(json.Serialize(new{ok=false,stage,code=networkError!=0?networkError:(uint)Marshal.GetLastWin32Error(),networkOperation,error="The isolated tool failed, timed out or was blocked by Windows."}));return 1;}
   finally{
    if(process.process!=IntPtr.Zero){TerminateProcess(process.process,1);CloseHandle(process.process);}if(process.thread!=IntPtr.Zero)CloseHandle(process.thread);if(job!=IntPtr.Zero)CloseHandle(job);
    if(networkEngine!=IntPtr.Zero)FwpmEngineClose0(networkEngine);

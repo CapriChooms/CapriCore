@@ -3,26 +3,48 @@ import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
 import { writeJsonAtomic } from './storage.mjs';
-import { githubCredential, listReleases } from '../../packages/updater/src/github.mjs';
+import { listReleases } from '../../packages/updater/src/github.mjs';
 import { EXPERIMENTAL_REPOSITORY } from '../../packages/updater/src/releases.mjs';
 
 export const GITHUB_ACCESS_URL =
-  'https://github.com/settings/personal-access-tokens/new?name=Capri%20updates&description=Read%20Capri%20releases&target_name=CapriChooms&expires_in=90&contents=read';
-export const GITHUB_CLASSIC_ACCESS_URL =
   'https://github.com/settings/tokens/new?description=Capri%20updates&scopes=repo';
-export function githubTokenUrl(kind = 'fine-grained') {
-  if (kind === 'fine-grained') return GITHUB_ACCESS_URL;
-  if (kind === 'classic') return GITHUB_CLASSIC_ACCESS_URL;
-  throw new Error('Unknown GitHub token page.');
+export function githubTokenUrl(kind = 'classic') {
+  if (kind !== 'classic') throw new Error('Unknown GitHub token page.');
+  return GITHUB_ACCESS_URL;
 }
+// Already approved, narrower credentials should keep working without reissuing them.
 const validToken = (value) =>
   typeof value === 'string' && /^(?:github_pat_|ghp_)[A-Za-z0-9_]{20,240}$/.test(value);
 
-export function credentialStorage(safeStorage, platform = process.platform) {
+export function credentialStorage(
+  safeStorage,
+  platform = process.platform,
+  { timeoutMs = 3000 } = {},
+) {
+  // On KDE the KWallet check can wait forever for a wallet prompt. Report
+  // secure storage as unavailable after a short wait so Settings still loads;
+  // a later answer from the same check is used by the next request.
+  let pending = null;
+  let last = false;
+  const asyncAvailable = () => {
+    pending ??= Promise.resolve()
+      .then(() => safeStorage.isAsyncEncryptionAvailable())
+      .then(Boolean, () => false)
+      .then((value) => {
+        pending = null;
+        return (last = value);
+      });
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(last), timeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([pending, late]).finally(() => clearTimeout(timer));
+  };
   return {
     available: async () => {
       const available = safeStorage.isAsyncEncryptionAvailable
-        ? await safeStorage.isAsyncEncryptionAvailable()
+        ? await asyncAvailable()
         : safeStorage.isEncryptionAvailable();
       return (
         available &&
@@ -42,8 +64,8 @@ export function credentialStorage(safeStorage, platform = process.platform) {
 
 /** Main-process only. The renderer receives status, never a token or ciphertext. */
 export class GitHubAccess {
-  constructor({ root, storage, verify = listReleases, fallback = githubCredential }) {
-    Object.assign(this, { root, storage, verify, fallback });
+  constructor({ root, storage, verify = listReleases }) {
+    Object.assign(this, { storage, verify });
     this.file = path.join(root, 'data/secrets/github-updates.json');
     this.controller = null;
   }
@@ -79,7 +101,7 @@ export class GitHubAccess {
     }
   }
   async credential() {
-    return (await this.saved()) ?? (await this.fallback(this.root));
+    return this.saved();
   }
   async status() {
     let connected = false,

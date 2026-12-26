@@ -1,3 +1,4 @@
+import { screenImageWarning } from './screen-source-errors.mjs';
 import { sampleScreen } from './screen-change.mjs';
 import {
   screenFrameCanvas,
@@ -27,14 +28,26 @@ export class ScreenWatch {
       run.allMonitors = grant.allMonitors === true;
       if (this.run !== run) throw new Error('Cancelled');
       stage = 'capture';
-      stream = await navigator.mediaDevices.getDisplayMedia({
+      const constraints = {
         audio: false,
         video: {
           width: { ideal: screenSnapshotWidth, max: screenSnapshotWidth },
           height: { ideal: screenSnapshotHeight, max: screenSnapshotHeight },
-          frameRate: { ideal: 1, max: 1 },
+          // Windows can reject a hard 1 fps ceiling. A 5 fps preference also
+          // leaves enough frames for on-demand questions between background polls.
+          frameRate: 5,
         },
-      });
+      };
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia(constraints);
+      } catch (error) {
+        if (error?.name !== 'NotReadableError' || this.run !== run) throw error;
+        // A driver can reject the requested size or frame rate. Try the
+        // native format once, keeping the original grant and video only.
+        const retry = await this.api.prepareScreenWatch({ ...options, retryId: grant.id });
+        if (this.run !== run || retry.id !== grant.id) throw error;
+        stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: true });
+      }
       if (
         this.run !== run ||
         stream.getAudioTracks().length ||
@@ -60,34 +73,27 @@ export class ScreenWatch {
       if (this.run !== run) throw new Error('Cancelled');
       for (const track of stream?.getTracks() ?? [])
         track.addEventListener('ended', () => {
-          if (this.run === run) this.stop();
+          if (this.run === run) this.stop(true, { stage: 'stream' });
         });
       run.ready = true;
       this.onChange();
       void this.tick(run, firstMosaic);
+      return true;
     } catch (error) {
-      // Only bounded stage/code metadata: never pixels, window titles or paths.
-      console.warn(
-        'Capri screen startup failed:',
-        JSON.stringify({
-          stage,
-          name: [
-            'NotAllowedError',
-            'NotReadableError',
-            'AbortError',
-            'InvalidStateError',
-            'NotFoundError',
-            'TypeError',
-          ].includes(error?.name)
-            ? error.name
-            : 'Error',
-        }),
-      );
       for (const track of stream?.getTracks() ?? []) track.stop();
-      if (grant) this.api.releaseScreen(grant.id).catch(() => {});
+      if (grant) {
+        const release = () => this.api.releaseScreen(grant.id).catch(() => {});
+        if (this.run === run)
+          this.api.stopScreenWatch(grant.id, { stage, name: error?.name }).catch(release);
+        else void release();
+      }
       if (this.run === run) {
         this.stop(false);
-        this.onError('The selected source could not be observed. Choose it again.');
+        this.onError(
+          screenImageWarning(error) ??
+            'The selected source could not be observed. Choose it again.',
+        );
+        return false;
       }
     } finally {
       clearTimeout(startupTimer);
@@ -130,10 +136,10 @@ export class ScreenWatch {
     // preview element. Reusing its last decoded video frame can show old pixels.
     let bitmap;
     if (typeof ImageCapture === 'function') {
-      const grab = new ImageCapture(run.stream.getVideoTracks()[0]).grabFrame();
       let expired = false,
         timer;
       try {
+        const grab = new ImageCapture(run.stream.getVideoTracks()[0]).grabFrame();
         bitmap = await Promise.race([
           grab.then((frame) => {
             if (expired) {
@@ -216,7 +222,7 @@ export class ScreenWatch {
         // Explicit stop, expiry and ended tracks still close it immediately.
         run.failures = (run.failures ?? 0) + 1;
         if (run.failures >= 3) {
-          this.stop();
+          this.stop(true, { stage: 'sample' });
           this.onError('Screen observation stopped. Select the source again.');
         } else if (run.failures === 1) this.onError('A screen update was skipped. Retrying later.');
       }
@@ -228,13 +234,13 @@ export class ScreenWatch {
         );
     }
   }
-  stop(notify = true) {
+  stop(notify = true, failure) {
     const run = this.run;
     this.run = null;
     if (run) {
       clearTimeout(run.timer);
       for (const track of run.stream?.getTracks() ?? []) track.stop();
-      if (notify && run.id) this.api.stopScreenWatch(run.id).catch(() => {});
+      if (notify && run.id) this.api.stopScreenWatch(run.id, failure).catch(() => {});
     }
     this.video.pause();
     this.video.srcObject = null;

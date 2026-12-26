@@ -1,6 +1,6 @@
-# CapriCore application icon
+# CapriCore branding
 
-The application mark is the red lightning with a green offset layer, shared with capri-core.com. Its editable source is `assets/default/brand/capricore.svg`. The colors are `#ff003d` and `#00f452`; the green layer is offset by four horizontal and three vertical SVG units. The app version has a transparent background and is centered in a square canvas.
+The approved CapriDesign logo consists of a green lightning bolt with a red extruded edge and the CapriCore wordmark. Use `assets/default/brand/capricore-wordmark.svg` for the full lockup and `assets/default/brand/capricore.svg` for the standalone icon. The application icon is centered on a transparent square canvas. The Windows setup and update windows and the Android app use the transparent raster version in `assets/default/brand/capricore-wordmark.png`.
 
 Regenerate the checked-in Windows icon and PNG from the vector:
 

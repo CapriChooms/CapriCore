@@ -3,6 +3,7 @@ import {
   COMPOSER_SKILLS,
   SKILL_SETTINGS,
   showComposerSkill,
+  showToolbarSkill,
 } from '../../../packages/skills/src/settings-catalog.mjs';
 export { showComposerSkill };
 
@@ -13,17 +14,26 @@ export function skillToolbar({ ui, openSettings, onLayout, inputMic }) {
   const group = document.createElement('div');
   group.className = 'toolbar-group skills-toolbar';
   group.setAttribute('role', 'group');
-  toolbar.querySelector('#quick-controls').prepend(group);
-  let previousHeight;
-  new ResizeObserver(([entry]) => {
-    const unit =
-      Number.parseFloat(getComputedStyle(toolbar).getPropertyValue('--toolbar-button-size')) || 26;
-    const extra = Math.max(0, Math.ceil(entry.contentRect.height - unit));
-    if (extra === previousHeight) return;
-    previousHeight = extra;
-    document.body.style.setProperty('--toolbar-extra', extra + 'px');
-    onLayout();
-  }).observe(toolbar);
+  toolbar.querySelector('.toolbar-readouts').after(group);
+  const handle = document.getElementById('handle');
+  const rowObserver = new ResizeObserver((entries) => {
+    let resized = false;
+    for (const { target } of entries) {
+      const isHandle = target === handle;
+      const unit =
+        Number.parseFloat(getComputedStyle(target).getPropertyValue('--toolbar-button-size')) || 26;
+      const height = Math.max(0, target.offsetHeight - unit - (isHandle ? 2 : 0));
+      const property = isHandle ? '--handle-extra' : '--toolbar-extra';
+      const value = height + 'px';
+      if (document.body.style.getPropertyValue(property) !== value) {
+        document.body.style.setProperty(property, value);
+        resized = true;
+      }
+    }
+    if (resized) onLayout();
+  });
+  rowObserver.observe(handle);
+  rowObserver.observe(toolbar);
   let state = {};
   const buttons = SKILL_SETTINGS.map((skill) => {
     const composer =
@@ -74,7 +84,7 @@ export function skillToolbar({ ui, openSettings, onLayout, inputMic }) {
     group.setAttribute('aria-label', ui.text('Skills'));
     for (const { button, composer, existing, skill, syncComposer } of buttons) {
       const entry = settings[skill.id];
-      button.hidden = !(entry?.showButton ?? skill.showButton);
+      button.hidden = !showToolbarSkill(skill, entry);
       button.dataset.skillEnabled = String(entry?.enabled === true);
       if (!existing || !entry?.enabled) {
         button.title = ui.text(skill.name);

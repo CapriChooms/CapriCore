@@ -4,11 +4,11 @@ import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { voiceWorkerEnvironment } from '../host/voice-worker-environment.mjs';
 import {
   readModelDevices,
   deviceEnvironment,
   unrestrictedDeviceEnvironment,
-  voiceDevicePreference,
 } from '../model-device-settings.mjs';
 const run = promisify(execFile);
 const validName = (name) =>
@@ -18,7 +18,7 @@ const validName = (name) =>
   !/[\x00-\x1f\x7f]/.test(name);
 export function modelDevice(backend, ordinal, name, extra = {}) {
   if (
-    !['cuda', 'rocm', 'vulkan'].includes(backend) ||
+    !['cuda', 'rocm', 'vulkan', 'metal'].includes(backend) ||
     !Number.isInteger(ordinal) ||
     ordinal < 0 ||
     ordinal > 63 ||
@@ -38,10 +38,12 @@ export function modelDevice(backend, ordinal, name, extra = {}) {
   };
 }
 export function parseLlamaDevices(text, backend) {
-  const prefix = { cuda: 'CUDA', rocm: 'ROCm', vulkan: 'Vulkan' }[backend];
+  const prefix = { cuda: 'CUDA', rocm: 'ROCm', vulkan: 'Vulkan', metal: 'MTL' }[backend];
   if (!prefix || typeof text !== 'string' || text.length > 65536) return [];
   return text.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(CUDA|ROCm|Vulkan)(\d+): (.+) \((\d+) MiB, \d+ MiB free\)\s*$/.exec(line);
+    const match = /^\s*(CUDA|ROCm|Vulkan|MTL)(\d+): (.+) \((\d+) MiB, \d+ MiB free\)\s*$/.exec(
+      line,
+    );
     if (!match || match[1] !== prefix) return [];
     const value = modelDevice(backend, Number(match[2]), match[3], {
       totalBytes: Number(match[4]) * 1024 ** 2,
@@ -49,23 +51,36 @@ export function parseLlamaDevices(text, backend) {
     return value ? [value] : [];
   });
 }
+export async function probeManagedLlamaDevices(executable, { env, runImpl = run } = {}) {
+  if (!executable || !existsSync(executable)) return undefined;
+  try {
+    const { stdout, stderr } = await runImpl(executable, ['--list-devices'], {
+      cwd: path.dirname(executable),
+      env,
+      windowsHide: true,
+      timeout: 7000,
+      maxBuffer: 65536,
+      encoding: 'utf8',
+    });
+    const output = stdout + '\n' + stderr;
+    const devices = ['vulkan', 'metal', 'cuda', 'rocm'].flatMap((backend) =>
+      parseLlamaDevices(output, backend),
+    );
+    if (devices.length) return devices;
+    // A failed probe or unknown device format does not establish CPU-only inference.
+    const empty = /(?:^|\n)Available devices:[ \t]*(?:\r?\n[ \t]*\(none\))?\s*$/;
+    if ([stdout, stderr].some((text) => empty.test(text))) return [];
+  } catch {
+    return undefined;
+  }
+}
 export async function probeLanguageDevices(ollama, { runImpl = run } = {}) {
   if (!ollama || !existsSync(ollama)) return [];
   if (/^llama-server(?:\.exe)?$/i.test(path.basename(ollama))) {
-    try {
-      const env = unrestrictedDeviceEnvironment(process.env);
-      for (const key of Object.keys(env)) if (/^(?:LLAMA_|GGML_|VK_)/i.test(key)) delete env[key];
-      const result = await runImpl(ollama, ['--list-devices'], {
-        env,
-        windowsHide: true,
-        timeout: 7000,
-        maxBuffer: 65536,
-        encoding: 'utf8',
-      });
-      return parseLlamaDevices(result.stdout + '\n' + result.stderr, 'vulkan');
-    } catch {
-      return [];
-    }
+    const env = unrestrictedDeviceEnvironment(process.env);
+    for (const key of Object.keys(env)) if (/^(?:LLAMA_|GGML_|VK_)/i.test(key)) delete env[key];
+    const devices = await probeManagedLlamaDevices(ollama, { env, runImpl });
+    return devices?.filter(({ backend }) => backend === 'vulkan' || backend === 'metal') ?? [];
   }
   const folder = path.join(path.dirname(ollama), 'lib/ollama'),
     executable = path.join(folder, 'llama-server.exe');
@@ -148,7 +163,7 @@ export async function probeVoiceDevices(
       {
         cwd: root,
         env: {
-          ...unrestrictedDeviceEnvironment(process.env),
+          ...unrestrictedDeviceEnvironment(voiceWorkerEnvironment()),
           ...env,
           PYTHONUTF8: '1',
           PYTHONDONTWRITEBYTECODE: '1',
@@ -184,9 +199,9 @@ export async function voiceDeviceLaunch(
   root,
   python,
   runtimeEnv,
-  { probe = probeVoiceDevices, qwen = false } = {},
+  { probe = probeVoiceDevices, qwen = false, deviceKey = readModelDevices(root).voice } = {},
 ) {
-  const id = voiceDevicePreference(readModelDevices(root).voice);
+  const id = deviceKey;
   const selected = resolveModelDevice(
     id,
     id === 'auto' || id === 'cpu' ? [] : await probe(root, python, { env: runtimeEnv, qwen }),

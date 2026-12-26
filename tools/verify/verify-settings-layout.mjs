@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron } from './sandboxed-electron.mjs';
 import { loadCommunityLinks } from '../../apps/desktop/community-links.mjs';
 import {
   SETTINGS_GROUPS,
@@ -33,6 +33,7 @@ delete env.ELECTRON_RUN_AS_NODE;
 let application;
 const narrow = process.argv.includes('--narrow');
 const supportOnly = process.argv.includes('--support');
+const supportScrollOnly = process.argv.includes('--support-scroll');
 const supportLinks = [
   'boosty-donate',
   'lava-donate',
@@ -55,8 +56,79 @@ verifyLayout: try {
   await owner.waitForFunction(() => document.body.dataset.phase === 'ready');
   let settings = await settingsView(
     application,
-    sidebarOnly ? 'languages' : supportOnly ? 'support' : themeOnly ? 'appearance' : 'general',
+    sidebarOnly
+      ? 'languages'
+      : supportOnly || supportScrollOnly
+        ? 'support'
+        : themeOnly
+          ? 'appearance'
+          : 'general',
   );
+  if (supportScrollOnly) {
+    await application.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((view) =>
+        view.webContents.getURL().endsWith('/settings.html'),
+      );
+      window.setContentSize(window.getContentBounds().width, 580);
+    });
+    await settings.waitForFunction(() => {
+      const canvas = document.querySelector('#support-frame canvas:nth-of-type(even)');
+      return canvas?.width > 1;
+    });
+    await settings.evaluate(() => {
+      const canvas = document.querySelector('#support-frame canvas');
+      if (getComputedStyle(canvas).filter !== 'none') throw new Error('Bloom is not cached');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let covered = 0;
+      for (let index = 3; index < pixels.length; index += 4) {
+        if (pixels[index]) covered++;
+      }
+      if (covered < canvas.width * 12) throw new Error('Cached bloom has no visible spread');
+      const sparks = document.querySelector('#support-frame canvas:nth-of-type(even)');
+      const context = sparks.getContext('2d');
+      const clear = context.clearRect.bind(context);
+      window.supportFramePaints = 0;
+      window.supportFramePaintTimes = [];
+      context.clearRect = (...args) => {
+        window.supportFramePaints++;
+        window.supportFramePaintTimes.push(performance.now());
+        return clear(...args);
+      };
+    });
+    await settings.waitForFunction(() => window.supportFramePaints >= 2);
+    const scroll = await settings.locator('#companion').evaluate(async (pane) => {
+      const limit = pane.scrollHeight - pane.clientHeight;
+      if (limit < 16) throw new Error('Support scroll test requires overflowing content');
+      const radius = Math.min(30, limit);
+      const start = performance.now();
+      for (let step = 1; performance.now() - start < 500; step++) {
+        const sweep = step % 20;
+        pane.scrollTop = radius * (1 - Math.abs(sweep - 10) / 10);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const paints = window.supportFramePaintTimes.filter((time) => time >= start);
+      const timeline = [start, ...paints, performance.now()];
+      return {
+        paints: paints.length,
+        maxGap: Math.max(...timeline.slice(1).map((time, index) => time - timeline[index])),
+      };
+    });
+    assert(
+      scroll.paints >= 12 && scroll.maxGap < 110,
+      `Sparks keep painting while scrolling: ${JSON.stringify(scroll)}`,
+    );
+    assert.equal(await settings.locator('#support-frame').isVisible(), true);
+    await settings.screenshot({ path: path.join(folder, 'support-scroll.png') });
+    await settingsView(application, 'updates');
+    await settings.locator('#support-frame').waitFor({ state: 'hidden' });
+    const hiddenPaints = await settings.evaluate(() => window.supportFramePaints);
+    await settings.waitForTimeout(180);
+    assert.equal(await settings.evaluate(() => window.supportFramePaints), hiddenPaints);
+    console.log(
+      'PASS Support scroll and frame lifecycle. ' + JSON.stringify({ ...scroll, folder }),
+    );
+    break verifyLayout;
+  }
   if (supportOnly)
     await application.evaluate(({ shell }) => {
       globalThis.supportExternalLinks = [];
@@ -146,18 +218,20 @@ verifyLayout: try {
     assert.equal(await width(), 120);
     await settings.locator('#language-interface').selectOption('ar');
     await settings.waitForFunction(() => document.documentElement.dir === 'rtl');
-    const beta = sidebar.locator('[data-section="chess"] .beta-badge');
-    await beta.scrollIntoViewIfNeeded();
-    assert.equal(await beta.textContent(), 'BETA');
-    const betaBounds = await beta.evaluate((badge) => ({
-      badge: badge.getBoundingClientRect().toJSON(),
-      caption: badge.parentElement.getBoundingClientRect().toJSON(),
-    }));
-    assert.ok(
-      betaBounds.badge.left >= betaBounds.caption.left - 1 &&
-        betaBounds.badge.right <= betaBounds.caption.right + 1,
-      JSON.stringify(betaBounds),
-    );
+    for (const section of ['telegram', 'mobile', 'clipping']) {
+      const badge = sidebar.locator(`[data-section="${section}"] .new-badge`);
+      await badge.scrollIntoViewIfNeeded();
+      assert.equal(await badge.textContent(), 'NEW');
+      const bounds = await badge.evaluate((element) => ({
+        badge: element.getBoundingClientRect().toJSON(),
+        button: element.parentElement.getBoundingClientRect().toJSON(),
+      }));
+      assert.ok(
+        bounds.badge.left >= bounds.button.left - 1 &&
+          bounds.badge.right <= bounds.button.right + 1,
+        JSON.stringify(bounds),
+      );
+    }
     await drag(-120);
     assert.equal(await width(), 240);
     await divider.press('ArrowLeft');
@@ -180,6 +254,7 @@ verifyLayout: try {
     await owner.locator('[data-quick="languages"]').click();
     await settings.locator('[data-section="languages"][aria-current="page"]').waitFor();
     assert.equal(await settings.locator('#language-interface').isVisible(), true);
+    await settings.evaluate(() => window.capri.setSkill({ id: 'capri.screen', enabled: true }));
     await settings.evaluate(() => window.capri.setSkill({ id: 'capri.screen', showButton: true }));
     await owner.locator('#screen-indicator:not([hidden]) svg path').waitFor();
     assert.equal(await owner.locator('#screen-indicator svg path').count(), 1);
@@ -239,14 +314,15 @@ verifyLayout: try {
       await settings.waitForFunction(
         () => document.getElementById('companion').getAttribute('aria-busy') === 'false',
       );
-      assert.ok(
-        (await settings
-          .locator(
-            `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
-          )
-          .count()) > 0,
-        `${section} has no visible settings blocks`,
-      );
+      const content =
+        section === 'avatar-gallery'
+          ? settings.locator('#avatar-gallery-items .avatar-gallery-card:visible')
+          : section === 'resources'
+            ? settings.locator('#resource-monitor-panel .resource-card:visible')
+            : settings.locator(
+                `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
+              );
+      await content.first().waitFor({ timeout: 8000 });
       if (narrow)
         assert.ok(
           await settings.evaluate(() => innerWidth <= 430),
@@ -286,7 +362,7 @@ verifyLayout: try {
         assert.ok(primaryBounds && browserBounds);
         assert.ok(browserBounds.y >= primaryBounds.y + primaryBounds.height);
         const marks = await support
-          .locator('.support-links button:has(.brand-icon)')
+          .locator('.support-links button:has(.brand-icon), .support-links .brand-website')
           .evaluateAll((buttons) =>
             buttons.map((button) => {
               const icon = button.querySelector('.brand-icon');
@@ -331,7 +407,7 @@ verifyLayout: try {
           marks.map(({ id }) => id),
           ['boosty', 'lava', 'discord', 'tiktok', 'youtube', 'github', 'website'],
         );
-        const [boosty, lava, discord, tiktok, youtube, github, website] = marks;
+        const [boosty, lava, discord, tiktok, youtube, github] = marks;
         if (narrow) {
           assert.equal(boosty.x, lava.x);
           assert.ok(boosty.y + boosty.height < lava.y);
@@ -354,23 +430,14 @@ verifyLayout: try {
         assert.ok(tiktok.strokes.includes('rgb(255, 255, 255)'));
         assert.match(tiktok.filter, /rgb\(37, 244, 238\).*rgb\(254, 44, 85\)/);
         assert.ok(youtube.fills.includes('rgb(255, 51, 51)'));
-        assert.ok(website.fills.includes('rgb(0, 244, 82)'));
-        assert.ok(website.fills.includes('rgb(255, 0, 61)'));
         assert.equal(
           await support.locator('[data-community="website"]').getAttribute('aria-label'),
           'capri-core.com',
         );
-        assert.deepEqual(
-          await support
-            .locator('.site-brand-wordmark > span')
-            .evaluateAll((words) =>
-              words.map((word) => [word.textContent, getComputedStyle(word).color]),
-            ),
-          [
-            ['CAPRI', 'rgb(0, 244, 82)'],
-            ['CORE', 'rgb(255, 0, 61)'],
-          ],
-        );
+        const wordmark = support.locator('img.site-brand-wordmark');
+        assert.equal(await wordmark.getAttribute('src'), '/brand/capricore-wordmark.svg');
+        await wordmark.evaluate((image) => image.decode());
+        assert.ok(await wordmark.isVisible());
         for (const mark of [boosty, lava]) {
           assert.ok(mark.mask.includes(`/brand/${mark.id}.svg`));
           assert.match(mark.background, /linear-gradient/);
@@ -569,7 +636,6 @@ verifyLayout: try {
         dropdownBorder: style('#theme-preset').borderTopColor,
         preview: style('#glitch-preview').color,
         previewBorder: style('#glitch-preview').borderTopColor,
-        frame: style('#companion-settings .panel-outline').stroke,
         themeCard: style('[data-companion-group="Interface theme"]').borderTopColor,
       };
     });
@@ -609,15 +675,9 @@ verifyLayout: try {
     assert.equal(new Set(groupIcons.map(({ path }) => path)).size, SETTINGS_GROUPS.length);
     assert.ok(groupIcons.every(({ decorative, accent }) => decorative && accent));
     assert.equal(
-      await settings
-        .locator('#companion-settings')
-        .evaluate(
-          (panel) =>
-            getComputedStyle(panel.querySelector('.panel-outline')).stroke ===
-            getComputedStyle(panel.querySelector('h3')).color,
-        ),
-      true,
-      'The Settings frame follows the accent preview',
+      await settings.locator('#companion-settings .panel-outline').count(),
+      0,
+      'Settings uses its flat layout without a decorative frame',
     );
     await settings.locator('#theme-preset').selectOption('custom');
     await settings.locator('#theme-hue').fill('344');
@@ -634,7 +694,9 @@ verifyLayout: try {
         [accent, background],
       );
     const palette = () =>
-      owner.evaluate(() => {
+      owner.evaluate(async () => {
+        // A palette update can schedule its transitions on the next paint.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         for (const animation of document.getAnimations())
           if (animation instanceof CSSTransition) animation.finish();
         const read = (selector, property) =>
@@ -721,17 +783,19 @@ verifyLayout: try {
         animations: 'disabled',
       });
     }
-    assert.equal(await settings.locator('#settings-draft-actions').isHidden(), true);
+    await settings.locator('#settings-draft-actions').waitFor();
     await settings.locator('#settings-window-close').click();
     await settings.locator('#settings-draft-actions').waitFor();
     const actionsFit = await settings.locator('#settings-header').evaluate((header) => {
       const bounds = header.getBoundingClientRect();
-      return [...header.querySelectorAll('button')].every((button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.left >= bounds.left && rect.right <= bounds.right;
-      });
+      return [...header.querySelectorAll('button')]
+        .filter((button) => button.checkVisibility())
+        .every((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= bounds.left && rect.right <= bounds.right;
+        });
     });
-    assert.equal(actionsFit, true, 'Save, Discard, Keep editing and Close fit the header');
+    assert.equal(actionsFit, true, 'Apply, Discard, Help and Close fit the header');
     await settings.screenshot({
       path: path.join(folder, 'close-draft.png'),
       animations: 'disabled',
@@ -746,7 +810,6 @@ verifyLayout: try {
       await settings.locator('#theme-panel-linked').uncheck();
       await settings.locator('#theme-panel-hue').fill('212');
       await settings.locator('#theme-background-brightness').fill('16');
-      await settings.locator('#settings-window-close').click();
       await settings.locator('#settings-apply').click();
       await settings.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
       await settings.locator('#settings-window-close').click();
@@ -764,7 +827,7 @@ verifyLayout: try {
     });
     await owner.evaluate(() => window.capri.timeAction({ action: 'stopwatch' }));
     await owner.locator('#quick-actions #stopwatch-hud').waitFor();
-    assert.equal(await owner.locator('#handle #context-hud').count(), 1);
+    assert.equal(await owner.locator('#quick-actions .toolbar-readouts #context-hud').count(), 1);
     assert.equal(await owner.locator('[data-quick="time"]').isHidden(), true);
     await owner.evaluate(async () => {
       if (document.body.dataset.presence !== 'core')
@@ -773,12 +836,25 @@ verifyLayout: try {
     await owner.waitForFunction(() => document.body.dataset.presence === 'core');
     const toolbarFits = await owner.locator('#quick-actions').evaluate((nav) => {
       const bounds = nav.getBoundingClientRect();
-      return [...nav.querySelectorAll('button')]
-        .filter((button) => button.getClientRects().length)
-        .every((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-        });
+      const buttons = [...nav.querySelectorAll('button')]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.getBoundingClientRect());
+      return buttons.every(
+        (rect, index) =>
+          rect.left >= bounds.left - 1 &&
+          rect.right <= bounds.right + 1 &&
+          rect.top >= bounds.top - 1 &&
+          rect.bottom <= bounds.bottom + 1 &&
+          buttons
+            .slice(index + 1)
+            .every(
+              (other) =>
+                rect.right <= other.left + 1 ||
+                other.right <= rect.left + 1 ||
+                rect.bottom <= other.top + 1 ||
+                other.bottom <= rect.top + 1,
+            ),
+      );
     });
     assert.equal(toolbarFits, true, 'Stopwatch and quick actions fit the compact second row');
     console.log(`PASS ${SETTINGS_SECTIONS.length} Settings categories. Screenshots: ${folder}`);

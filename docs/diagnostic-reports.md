@@ -10,10 +10,61 @@ relevant log tails. **Save diagnostics** creates a ZIP containing `setup.log`,
 `setup.json` for system and installation details, and `REPORT.md` for an overview.
 Setup uses separate internal recovery files to reconnect to an active installation.
 
-Open the bug-report button in Capri, select the affected component and describe
-what happened. Reproduction steps, expected and actual results are optional but
+Open **Report a bug** in Settings. Choose a section, then choose the affected
+feature. If the feature is missing, choose **Other in this section**. Changing the
+section clears the feature. Describe what happened before sending. If sending
+fails, you can retry or save the same report locally without picking again.
+Reproduction steps, expected and actual results are optional but
 helpful. Save report creates a ZIP at a location chosen in a native file dialog
 and shows it in Explorer. Nothing is submitted to GitHub automatically.
+
+The [privacy policy](privacy.md) describes the optional voice control log.
+**Include recent diagnostic logs** includes both recent technical logs and
+any available command log. This box starts unchecked and resets after each
+save or send attempt. Leave it unchecked to exclude both types of logs.
+The local `includeCommands` flag is consumed before writing `problem.json`.
+When attached, `manifest.json` records the number of entries and `session.json`
+contains `realtimeCommands`.
+
+### Classification contract
+
+[The shared catalog](../apps/shared/report-categories.json) defines the sections,
+items, display names and legacy mappings for CapriCore, CapriApp and the website.
+The desktop reads the file directly. The Android build stages the same bytes in
+its assets. The iOS generator copies this file from the APK into MobileData,
+using the shared catalog for older APKs without this asset. The native form
+under Diagnostics sends the selected pair, description and version information
+after confirmation. All platforms use the same pair of strings in `problem.json`.
+
+```json
+{
+  "sectionId": "skills",
+  "itemId": "computer",
+  "description": "The computer control session stopped after opening the app."
+}
+```
+
+| Section ID | Example item IDs                             |
+| ---------- | -------------------------------------------- |
+| `models`   | `api-connections`, `providers`, `generation` |
+| `skills`   | `computer`, `voice-control`, `timers`        |
+| `chat`     | `messages`, `history`, `attachments`         |
+| `media`    | `microphone`, `voice-output`, `clipping`     |
+| `system`   | `mobile`, `installation`, `updates`          |
+
+Catalog version 1 uses the existing ZIP endpoint. Both IDs are required on new
+submissions. Validate the pair against one section, including its own `other`
+item. Never use translated labels as IDs. Treat published IDs as permanent.
+Changing a label leaves existing reports intact.
+
+For older ZIPs without either ID, retain the original `category`. The reader
+maps `recognition`, `startup` and `installer` for display only. It leaves broad
+categories such as `model` or `voice` unclassified at the second level. A partial
+pair, an invalid pair or a pair mixed with a legacy category is invalid.
+
+After changing the catalog, run `node tools/release/sync-report-catalog.mjs <website-deploy-dir>`
+and repeat with `--check` to verify byte equality. Update both website services
+before distributing clients that send new IDs.
 
 Unzip and review REPORT.md first. It contains the exact release tag, a report ID,
 UTC capture time, reproduction details, hardware summary and automatic findings.

@@ -38,9 +38,10 @@ export class Confirmations {
         cleanup: () => signal?.removeEventListener('abort', abort),
         acceptAfter: this.now() + delayMs,
         choices: new Set(choices.map((choice) => choice.id)),
+        target: options.target,
       };
       signal?.addEventListener('abort', abort, { once: true });
-      this.show();
+      this.show(options.target);
       this.emit({ type: 'confirmation.request', id, ...options, choices });
       if (signal?.aborted) abort();
     });
@@ -58,5 +59,9 @@ export class Confirmations {
   }
   cancel() {
     if (this.pending) this.respond({ id: this.pending.id, choice: 'cancel' });
+  }
+  /** A dialog shown in a window that closes can no longer be answered there. */
+  cancelTarget(target) {
+    if (this.pending?.target === target) this.cancel();
   }
 }

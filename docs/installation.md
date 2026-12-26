@@ -1,8 +1,10 @@
 # Installation
 
+Choose your platform to get started. [Windows](installation-wizard.md) · [macOS on Apple Silicon or Intel](macos.md) · [Linux x86-64](LINUX-PREVIEW.md) · [Android pairing](readme/skills.md#mobile-connection)
+
 Download the Windows setup executable from the [latest public CapriCore release](https://github.com/CapriChooms/CapriCore/releases/latest). No GitHub account, invitation or token is required. The unsigned Windows installer provisions its own runtimes. The manual prerequisites below apply to command-line installation. You can also double-click **Install Capri.cmd** from a complete extracted source package. See [the wizard guide](installation-wizard.md).
 
-Choose a bundled local LLM, local Hugging Face GGUF selection, or **Use an API without installing local LLMs (BETA)**. API mode skips local conversation-model downloads and startup loading; its local memory helper and CPU request classifier remain installed. Optional recognition and voice have separate downloads and memory requirements. See [system requirements](../README.md#system-requirements).
+Select **On this PC** to install a local model, **Choose later** to pick a model in Settings or **Online API** to use an external provider. API mode skips local conversation-model downloads and startup loading; its local memory helper and CPU request classifier remain installed. Optional recognition and voice have separate downloads and memory requirements. See [system requirements](readme/reference.md#system-requirements).
 
 To upgrade from private early access, run the public installer and select the existing Capri folder without uninstalling. This preserves data and models and switches future update checks to CapriCore. Older private-channel updaters cannot discover the new repository themselves.
 
@@ -16,14 +18,13 @@ private data, logs, model caches and other root distribution exclusions.
 
 ## Manual source installation
 
-The first desktop target is Windows x64. ARM64 and Linux/macOS desktop integrations
-are not qualified. Install Node.js 24.22.1 or a newer compatible 24.x release,
-including npm, and extract the [llama.cpp b12317 Windows x64 Vulkan runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b12317).
+These manual setup steps target Windows x64. For Linux and macOS, use the platform guides above. Install Node.js 24.22.3 or a newer compatible 24.x release,
+including npm, and extract the [llama.cpp b13030 Windows x64 Vulkan runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13030).
 Reopen PowerShell after installation,
 then open the writable project folder containing `package.json`.
 
 Check `node --version` and `npm --version`, then follow the commands in the
-[root README](../README.md#start-from-source). The `npm ci` step installs the
+[source instructions](readme/reference.md#start-from-source). The `npm ci` step installs the
 required JavaScript libraries from `package-lock.json`; complete it before
 starting Capri. Missing `node`/`npm` commands require Node.js with npm, while
 `Cannot find module`/`ERR_MODULE_NOT_FOUND` requires a successful `npm ci` in
@@ -63,12 +64,12 @@ missing, run Capri Setup to repair this folder or install Node 24 with npm and
 retry. No global Python or `uv` installation is required for the graphical path.
 
 The common bootstrap locates or obtains pinned Python 3.11.17 and creates separate
-environments. `setup-streaming-asr.cmd` installs CPU recognition;
-`setup-multilingual.cmd` adds multilingual recognition and voice components.
-`setup-request-router.cmd` installs the CPU classifier, which the wizard already
+environments. `.\scripts\windows\setup-streaming-asr.cmd` installs CPU recognition;
+`.\scripts\windows\setup-multilingual.cmd` adds multilingual recognition and voice components.
+`.\scripts\windows\setup-request-router.cmd` installs the CPU classifier, which the wizard already
 includes automatically. These commands download locked files.
 
-`setup-voice-training.cmd` selects NVIDIA CUDA or the experimental supported AMD ROCm runtime for Chatterbox. Both a compatible environment and a valid exported voice profile are required; support is not universal across AMD cards. A release setup includes Capri's reference profile: select **Chatterbox / Capri / Conversation language** to install its matching backend and pinned base weights without user training. For compatible languages, **Hugging Face · Qwen3-TTS (CPU, BETA)** is a separate option that does not require a dedicated GPU and may synthesize slower than real time. Source-only exports do not include the optional voice pack; use the release setup, import a compatible release pack or build with `--voice-pack`. See [AMD voice](amd-voice.md), [voice installation](voice-installation.md) and [voice distribution](voice-distribution.md).
+`.\scripts\windows\setup-voice-training.cmd` selects NVIDIA CUDA or the experimental supported AMD ROCm runtime for Chatterbox. Both a compatible environment and a valid exported voice profile are required; support is not universal across AMD cards. A release setup includes Capri's reference profile: select **Chatterbox / Capri / Conversation language** to install its matching backend and pinned base weights without user training. For compatible languages, **Hugging Face · Qwen3-TTS (CPU, BETA)** is a separate option that does not require a dedicated GPU and may synthesize slower than real time. Source-only exports do not include the optional voice pack; use the release setup, import a compatible release pack or build with `--voice-pack`. See [AMD voice](amd-voice.md), [voice installation](voice-installation.md) and [voice distribution](voice-distribution.md).
 
 Capri starts with microphone capture and voice replies off. Their models remain unloaded until you enable the corresponding microphone or speaker button. Installing a pack does not grant microphone permission or automatically enable it at each launch.
 
@@ -83,7 +84,7 @@ and the pinned Chatterbox Turbo base models. Recognition has its own environment
 and does not install speech synthesis. Use **Download voice installer**, run
 `CapriSetup`, select the existing Capri folder and choose the included English
 voice. Close Capri before repair, complete setup and restart it. Existing models,
-history and settings are retained. `setup-voice-training.cmd` alone downloads the
+history and settings are retained. `.\scripts\windows\setup-voice-training.cmd` alone downloads the
 base runtime/model but does not supply the Capri adapter/reference pack.
 
 Portable data/, .runtime/ and logs/ remain ignored. data/workspace owns memory, data/openclaw owns conversation/credentials, and data/desktop stores UI settings. Back up private data separately from source. For rollback, stop Capri and use a separate folder with a verified release source archive; do not overwrite live data or assume an older application can read newer settings. See [updates and recovery](updates.md).

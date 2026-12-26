@@ -10,7 +10,7 @@ if($MyInvocation.InvocationName -ne '.') {
     }catch{
         if($Show){
             $reportError=$_.Exception.Message
-            $title='Capri Setup'
+            $title='CapriCore Setup'
             $failed='The report could not be saved. Please try again.'
             $details='Technical details'
             try {

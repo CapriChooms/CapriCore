@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { availableParallelism } from 'node:os';
 import { settings } from '../packages/runtime/src/config/settings.mjs';
 import { generationParams } from '../packages/runtime/src/config/inference.mjs';
-import { createGatewayConfiguration } from '../packages/runtime/src/context.mjs';
+import { createGatewayConfiguration, syncRunnerOptions } from '../packages/runtime/src/context.mjs';
 import { nativeModelDefinition } from '../packages/runtime/src/providers/native-model.mjs';
 import { ensureLanguageModelReady } from '../packages/runtime/src/providers/model-residency.mjs';
 import { localRunnerOptions } from '../packages/runtime/src/providers/runner-policy.mjs';
@@ -85,6 +85,25 @@ for (const device of [
     assert.equal(intent.think, false);
   });
 }
+
+test('upgrading LFM3 migrates the previously shipped temperature without losing custom settings', () => {
+  const config = {
+    ...settings,
+    generation: { temperature: 0.85, repeat_last_n: 512 },
+    model: 'lfm3:1.7b-qad',
+  };
+  const rt = { ollamaUrl: 'http://127.0.0.1:11435', gatewayPort: 18789, workspace: 'fixture' };
+  const target = createGatewayConfiguration(rt, config);
+  const saved = structuredClone(target);
+  const entry = saved.models.providers.ollama.models[0];
+  assert.equal(entry.params.temperature, 0.1);
+  entry.params.temperature = 0.85;
+  syncRunnerOptions(saved, target, config.model);
+  assert.equal(entry.params.temperature, 0.1);
+  entry.params.temperature = 0.2;
+  syncRunnerOptions(saved, target, config.model);
+  assert.equal(entry.params.temperature, 0.2);
+});
 
 test('thread allocation is bounded by the host and ignores unrelated settings', () => {
   assert.deepEqual(

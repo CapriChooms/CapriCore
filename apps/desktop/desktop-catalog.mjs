@@ -12,10 +12,14 @@ import {
 } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  confirmedReceiptRetentionMs,
+  receiptMaintenanceIntervalMs,
+} from '../../packages/runtime/src/operation-receipts.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { callApplicationBridge } from '../../integrations/desktop-actions/service.mjs';
 import { exactApplications, matchingApplications } from './application-target.mjs';
-import { browserExecutableCandidate } from './browser-identity.mjs';
+import { browserExecutableCandidate, DEFAULT_BROWSER } from './browser-identity.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const idValid = (id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
@@ -42,6 +46,16 @@ function executable(file) {
   // Launching a fixed local .exe does not modify its file or other hard links.
   return regular(file, true).file;
 }
+
+function webAddress(value) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x20\x7f]/.test(value))
+    throw new Error('Choose a complete HTTP or HTTPS web address.');
+  const url = URL.parse(value);
+  if (!url) throw new Error('Choose a complete HTTP or HTTPS web address.');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw new Error('Only HTTP and HTTPS web pages without embedded credentials are supported.');
+  return url.href;
+}
 /** Owner-selected executables only. Native controls are short-lived inspection capabilities. */
 export class DesktopCatalog {
   constructor({
@@ -56,6 +70,7 @@ export class DesktopCatalog {
     accessAllowed = () => true,
     accessSignal = () => null,
     currentTurn = () => null,
+    openDefaultBrowser,
   }) {
     Object.assign(this, {
       root,
@@ -69,6 +84,7 @@ export class DesktopCatalog {
       accessAllowed,
       accessSignal,
       currentTurn,
+      openDefaultBrowser,
     });
     mkdirSync(state, { recursive: true });
     this.file = path.join(state, 'app-catalog.json');
@@ -76,10 +92,11 @@ export class DesktopCatalog {
     this.discovered = new Map();
     this.db = new DatabaseSync(path.join(state, 'desktop-operations.sqlite'));
     this.db.exec(
-      'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,fingerprint TEXT,state TEXT,result TEXT,created INTEGER); CREATE TABLE IF NOT EXISTS recovery(id TEXT PRIMARY KEY,scope TEXT,relative TEXT,backup TEXT,sha TEXT,bytes INTEGER);',
+      'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,fingerprint TEXT,state TEXT,result TEXT,created INTEGER); CREATE INDEX IF NOT EXISTS operations_receipt_expiry ON operations(state,created); CREATE TABLE IF NOT EXISTS recovery(id TEXT PRIMARY KEY,scope TEXT,relative TEXT,backup TEXT,sha TEXT,bytes INTEGER);',
     );
     this.tail = Promise.resolve();
     this.waiting = 0;
+    this.nextReceiptMaintenance = 0;
   }
   apps() {
     if (!existsSync(this.file)) {
@@ -232,7 +249,23 @@ export class DesktopCatalog {
   async findApplications(query, signal, { exact = false } = {}) {
     const match = exact ? exactApplications : matchingApplications;
     const known = match(this.availableApps(), query);
-    if (known.length || !this.fullAccess()) return known;
+    if (!this.fullAccess()) return known;
+    // Versioned install directories can disappear between voice commands.
+    // Only rediscover missing paths. Never transfer an owner's stored grant.
+    const current = exact
+      ? known.filter((app) => {
+          if (app.packageId) return true;
+          try {
+            lstatSync(app.executable);
+            return true;
+          } catch (error) {
+            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+            this.discovered.delete(app.id);
+            return false;
+          }
+        })
+      : known;
+    if (current.length) return current;
     const found = await this.bridge(
       this.root,
       { action: 'catalog_discover', query },
@@ -347,13 +380,20 @@ export class DesktopCatalog {
     this.db.prepare('DELETE FROM recovery WHERE id=?').run(id);
     return { ok: true, confirmation: 'Deleted the recovery copy permanently.' };
   }
-  operation(id, args, run, signal) {
+  operation(id, args, run, signal, beforeInput) {
     if (this.waiting >= 4) throw new Error('Too many pending desktop actions.');
     this.waiting++;
     const task = this.tail
       .catch(() => {})
       .then(async () => {
         signal?.throwIfAborted();
+        const now = this.now();
+        if (now >= this.nextReceiptMaintenance) {
+          this.db
+            .prepare("DELETE FROM operations WHERE state='complete' AND created<?")
+            .run(now - confirmedReceiptRetentionMs);
+          this.nextReceiptMaintenance = now + receiptMaintenanceIntervalMs;
+        }
         const fingerprint = hash(JSON.stringify(args)),
           prior = this.db.prepare('SELECT * FROM operations WHERE id=?').get(id);
         if (prior) {
@@ -364,13 +404,22 @@ export class DesktopCatalog {
             'An earlier action may have partially completed. Check its actual state before trying again.',
           );
         }
-        if (this.db.prepare('SELECT count(*) AS n FROM operations').get().n >= 10000)
-          throw new Error('The desktop action journal is full.');
+        // A new utterance may have started while an older operation owned
+        // the queue. Cancellation here cannot leave an uncertain receipt.
+        const commit = beforeInput && (await beforeInput(signal));
+        signal?.throwIfAborted();
         this.db
           .prepare("INSERT INTO operations VALUES(?,?,'started',NULL,?)")
           .run(id, fingerprint, this.now());
         try {
           const result = await run();
+          if (
+            result?.ok === true &&
+            !result.needsWindow &&
+            !result.needsApproval &&
+            result.inputPerformed !== false
+          )
+            commit?.();
           this.db
             .prepare("UPDATE operations SET state='complete',result=? WHERE id=?")
             .run(JSON.stringify(result), id);
@@ -386,7 +435,58 @@ export class DesktopCatalog {
     this.tail = task;
     return task;
   }
+  async launchFromFileAccess(id, executable, signal, ownerTurn) {
+    signal.throwIfAborted();
+    if (!this.accessAllowed() || !ownerTurn()) return { status: 'denied' };
+    const paused = this.accessSignal();
+    signal = paused ? AbortSignal.any([signal, paused]) : signal;
+    signal.throwIfAborted();
+    let target;
+    try {
+      target = this.filePermissions.launchTarget(executable);
+    } catch (error) {
+      return { status: ['ENOENT', 'ENOTDIR'].includes(error?.code) ? 'missing' : 'denied' };
+    }
+    if (!target) return null;
+    const stillAllowed = () => {
+      if (signal.aborted || !this.accessAllowed() || !ownerTurn()) return false;
+      try {
+        const current = this.filePermissions.launchTarget(executable, target.grantId);
+        return current?.identity === target.identity && current.scopeRoot === target.scopeRoot;
+      } catch {
+        return false;
+      }
+    };
+    const command = { action: 'file_launch', executable: target.file, scopeRoot: target.scopeRoot };
+    try {
+      return await this.operation(
+        id,
+        command,
+        async () => {
+          if (!stillAllowed()) return { status: 'denied' };
+          const result = await this.bridge(this.root, command, { signal, stillAllowed });
+          signal.throwIfAborted();
+          if (!stillAllowed()) return { status: 'denied' };
+          const launched = result?.ok === true && result.launched === true;
+          const verified =
+            launched &&
+            !result.needsWindow &&
+            result.windowVerified === true &&
+            /^[1-9]\d{0,18}$/u.test(result.windowId ?? '') &&
+            Number.isSafeInteger(result.processId) &&
+            result.processId > 0 &&
+            /^[1-9]\d{0,19}$/u.test(result.startedAtTicks ?? '');
+          return { status: verified ? 'opened' : launched ? 'unverified' : 'failed' };
+        },
+        signal,
+      );
+    } catch {
+      signal.throwIfAborted();
+      return { status: stillAllowed() ? 'failed' : 'denied' };
+    }
+  }
   async execute(id, args, approvals, signal) {
+    const beforeInput = approvals?.realtime === true ? approvals.beforeInput : undefined;
     const accessSignal = this.accessSignal();
     if (accessSignal) signal = AbortSignal.any([accessSignal, ...(signal ? [signal] : [])]);
     signal?.throwIfAborted();
@@ -477,10 +577,15 @@ export class DesktopCatalog {
         () =>
           this.bridge(
             this.root,
-            { action: 'catalog_launch', executable: file },
+            {
+              action: 'catalog_launch',
+              executable: file,
+              ...(approvals?.realtime === true && { liveLaunch: true }),
+            },
             { signal, stillAllowed: () => this.fullAccess() },
           ),
         signal,
+        beforeInput,
       );
       return this.bindApplication(app, launched);
     }
@@ -499,6 +604,31 @@ export class DesktopCatalog {
           };
         }),
       };
+    if (args.action === 'open_url' && args.query === DEFAULT_BROWSER && !args.appId) {
+      if (!this.fullAccess() || !this.openDefaultBrowser)
+        throw new Error('Opening the default browser requires full computer access.');
+      const url = webAddress(args.url);
+      return approvals.propose({
+        title: 'Open this web page?',
+        detail: DEFAULT_BROWSER + '\n\n' + url,
+        kind: 'browser',
+        voice: false,
+        execute: () =>
+          this.operation(
+            id,
+            args,
+            async () => {
+              signal?.throwIfAborted();
+              if (!this.fullAccess()) throw new Error('Full computer access is off.');
+              await this.openDefaultBrowser(url);
+              // Windows accepted navigation. The agent still needs to observe the loaded URL.
+              return { ok: true, navigationRequested: true, windowVerified: false };
+            },
+            signal,
+            beforeInput,
+          ),
+      });
+    }
     if (args.query || (typeof args.appId === 'string' && !idValid(args.appId))) {
       const matches = await this.findApplications(args.query || args.appId, signal, {
         exact: ['launch', 'browser_input', 'open_url'].includes(args.action),
@@ -576,6 +706,7 @@ export class DesktopCatalog {
             this.root,
             {
               action: 'catalog_launch',
+              ...(approvals?.realtime === true && { liveLaunch: true }),
               ...(app.packageId ? { packageId: app.packageId } : { executable: app.executable }),
               ...(args.windowId ? { windowId: args.windowId } : {}),
               ...(args.windowTitle ? { windowTitle: args.windowTitle } : {}),
@@ -583,6 +714,7 @@ export class DesktopCatalog {
             { signal, stillAllowed: () => Boolean(this.allowed(app.id, 'launch')) },
           ),
         signal,
+        beforeInput,
       );
       return this.bindApplication(app, launched);
     }
@@ -638,6 +770,7 @@ export class DesktopCatalog {
                 }
               },
               signal,
+              beforeInput,
             ),
           ),
       });
@@ -645,27 +778,12 @@ export class DesktopCatalog {
     if (args.action === 'open_url') {
       const app = this.allowed(args.appId, 'launch');
       this.allowed(app.id, 'text');
-      if (
-        typeof args.url !== 'string' ||
-        args.url.length > 2048 ||
-        /[\x00-\x20\x7f]/.test(args.url)
-      )
-        throw new Error('Choose a complete HTTP or HTTPS web address.');
-      let url;
-      try {
-        url = new URL(args.url);
-      } catch {
-        throw new Error('Choose a complete HTTP or HTTPS web address.');
-      }
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-        throw new Error(
-          'Only HTTP and HTTPS web pages without embedded credentials are supported.',
-        );
+      const url = webAddress(args.url);
       if (!browserExecutableCandidate(app, { explicit: true }))
         throw new Error('Choose a supported browser executable.');
       return approvals.propose({
         title: 'Open this web page?',
-        detail: app.name + '\n\n' + url.href,
+        detail: app.name + '\n\n' + url,
         kind: 'browser',
         voice: false,
         execute: () =>
@@ -675,7 +793,7 @@ export class DesktopCatalog {
             () =>
               this.bridge(
                 this.root,
-                { action: 'browser_open', executable: app.executable, url: url.href },
+                { action: 'browser_open', executable: app.executable, url },
                 {
                   signal,
                   stillAllowed: () =>
@@ -683,6 +801,7 @@ export class DesktopCatalog {
                 },
               ),
             signal,
+            beforeInput,
           ),
       });
     }
@@ -822,7 +941,7 @@ export class DesktopCatalog {
             throw new Error('Windows did not confirm removal. Check the file and Recycle Bin.');
           return { ok: true, confirmation: 'Moved the file to Recycle Bin.', recoveryId: id };
         });
-      if (this.fullAccess() || this.filePermissions.isInstallation(target.scope)) return execute();
+      if (this.fullAccess()) return execute();
       return approvals.propose({
         title: 'Move this file to Recycle Bin?',
         detail:

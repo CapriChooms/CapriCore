@@ -9,7 +9,12 @@ import { plainDialogueText } from './text.mjs';
 
 export async function chat(
   text,
-  { rt = runtime(), sessionKey = settings.sessionKey, channel = 'webchat', image } = {},
+  {
+    rt = runtime(),
+    sessionKey = rt.sessionKey ?? settings.sessionKey,
+    channel = 'webchat',
+    image,
+  } = {},
 ) {
   const mime = image?.[0] === 0xff && image?.[1] === 0xd8 ? 'image/jpeg' : 'image/png';
   const content = image

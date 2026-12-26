@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron } from './sandboxed-electron.mjs';
 import { environment, initialize, root, runtime } from '../../packages/runtime/src/index.mjs';
 import { settingsView } from './settings-view.mjs';
 
@@ -245,7 +245,7 @@ try {
   const savedTheme = () =>
     companion.evaluate(async () => (await window.capri.bootstrap()).companion.interfaceTheme);
   await theme.selectOption('blackwall');
-  assert.equal(await draft.isHidden(), true);
+  await draft.waitFor();
   await companion.waitForFunction(
     () => document.documentElement.dataset.interfaceTheme === 'blackwall',
   );
@@ -256,7 +256,7 @@ try {
   assert.equal((await savedTheme()).preset, 'capri');
   await appearance.locator('[data-section="dialogue"]').click();
   await appearance.locator('#memory-clear').waitFor();
-  assert.equal(await draft.isHidden(), true);
+  await draft.waitFor();
   await appearance.locator('[data-section="appearance"]').click();
   assert.equal(await theme.inputValue(), 'blackwall');
   await appearance.locator('[data-section="general"]').click();
@@ -289,10 +289,8 @@ try {
   await appearance.locator('#communication-style').selectOption('wild');
   await appearance.locator('#settings-window-close').click();
   await draft.waitFor();
-  await appearance.locator('#settings-stay').click();
-  await draft.waitFor({ state: 'hidden' });
+  assert.equal(await appearance.locator('#settings-stay').count(), 0);
   assert.equal(await appearance.locator('#communication-style').inputValue(), 'wild');
-  await appearance.locator('#settings-window-close').click();
   await appearance.locator('#settings-apply').click();
   await draft.waitFor({ state: 'hidden' });
   assert.equal((await savedTheme()).preset, 'custom');
@@ -326,29 +324,33 @@ try {
   assert.equal(await time.locator('#time-hours').inputValue(), '00');
   assert.equal(await time.locator('#time-minutes').inputValue(), '00');
   const secondReel = time.locator('.time-dial-reel:has(#time-seconds)');
-  const flickSeconds = (holdMs = 0) =>
-    secondReel.evaluate(async (reel, holdMs) => {
-      // Keep samples in the same renderer clock. CDP mouse commands against a
-      // hidden native window can take longer than the entire momentum window.
-      reel.setPointerCapture = () => {};
-      const { y, height } = reel.getBoundingClientRect();
-      const dispatch = (type, progress) =>
-        reel.dispatchEvent(
-          new PointerEvent(type, { pointerId: 1, button: 0, clientY: y + height * progress }),
-        );
-      try {
-        dispatch('pointerdown', 0.8);
-        await new Promise((resolve) => setTimeout(resolve, 24));
-        dispatch('pointermove', 0.2);
-        if (holdMs) await new Promise((resolve) => setTimeout(resolve, holdMs));
-        const atRelease = Number(reel.querySelector('input').value);
-        dispatch('pointerup', 0.2);
-        return atRelease;
-      } finally {
-        delete reel.setPointerCapture;
-      }
-    }, holdMs);
-  const atRelease = await flickSeconds();
+  const flick = (reel, holdMs = 0, backwards = false) =>
+    reel.evaluate(
+      async (reel, { holdMs, backwards }) => {
+        // Keep samples in the same renderer clock. CDP mouse commands against a
+        // hidden native window can take longer than the entire momentum window.
+        reel.setPointerCapture = () => {};
+        const { y, height } = reel.getBoundingClientRect();
+        const dispatch = (type, progress) =>
+          reel.dispatchEvent(
+            new PointerEvent(type, { pointerId: 1, button: 0, clientY: y + height * progress }),
+          );
+        try {
+          const [from, to] = backwards ? [0.2, 0.8] : [0.8, 0.2];
+          dispatch('pointerdown', from);
+          await new Promise((resolve) => setTimeout(resolve, 24));
+          dispatch('pointermove', to);
+          if (holdMs) await new Promise((resolve) => setTimeout(resolve, holdMs));
+          const atRelease = Number(reel.querySelector('input').value);
+          dispatch('pointerup', to);
+          return atRelease;
+        } finally {
+          delete reel.setPointerCapture;
+        }
+      },
+      { holdMs, backwards },
+    );
+  const atRelease = await flick(secondReel);
   assert.equal(atRelease, 3);
   await time.waitForFunction(
     () => !document.getElementById('time-seconds').parentElement.hasAttribute('data-rolling'),
@@ -357,9 +359,34 @@ try {
   assert.equal(await time.locator('#time-minutes').inputValue(), '00');
   assert.equal(await time.locator('#time-hours').inputValue(), '00');
   await time.locator('#time-seconds').fill('58');
-  assert.equal(await flickSeconds(160), 1);
+  assert.equal(await flick(secondReel, 160), 1);
   assert.equal(await time.locator('#time-seconds').inputValue(), '01');
   assert.equal(await time.locator('#time-minutes').inputValue(), '00');
+  const days = time.locator('#time-days');
+  const dayReel = time.locator('.time-dial-reel:has(#time-days)');
+  const dayRows = dayReel.locator('.time-dial-track > span');
+  const hours = time.locator('#time-hours');
+  assert.deepEqual(await dayRows.allTextContents(), ['', '', '', '0', '1', '2', '3']);
+  await days.press('ArrowDown');
+  await dayReel.dispatchEvent('wheel', { deltaY: 50, cancelable: true, bubbles: true });
+  assert.equal(await flick(dayReel, 0, true), 0);
+  assert.equal(await days.inputValue(), '0');
+  await days.fill('364');
+  assert.equal(await flick(dayReel), 365);
+  await days.press('ArrowUp');
+  assert.equal(await days.inputValue(), '365');
+  assert.deepEqual(await dayRows.allTextContents(), ['362', '363', '364', '365', '', '', '']);
+  await hours.fill('23');
+  await hours.press('ArrowUp');
+  assert.equal(await hours.inputValue(), '00');
+  await hours.press('ArrowDown');
+  assert.equal(await hours.inputValue(), '23');
+  assert.equal(await days.inputValue(), '365');
+  await time.locator('#time-presets [data-seconds="300"]').click();
+  assert.equal(await days.inputValue(), '0');
+  assert.equal(await hours.inputValue(), '00');
+  assert.equal(await time.locator('#time-minutes').inputValue(), '05');
+  await time.locator('#time-minutes').fill('0');
   await time.emulateMedia({ reducedMotion: 'reduce' });
   const motionReduced = await minuteReel.evaluate((reel) => {
     reel.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -25 }));
@@ -374,6 +401,17 @@ try {
   await time.locator('#time-title').fill('Draft verification timer');
   await time.locator('#time-create').click();
   await time.locator('#time-list').getByText('Draft verification timer').waitFor();
+  await days.fill('365');
+  await hours.fill('23');
+  await time.locator('#time-minutes').fill('59');
+  await time.locator('#time-seconds').fill('59');
+  await time.locator('#time-title').fill('Maximum duration timer');
+  await time.locator('#time-create').click();
+  await time.locator('#time-list').getByText('Maximum duration timer').waitFor();
+  const maximumTimer = await time.evaluate(async () =>
+    (await window.capri.timeStatus()).find(({ title }) => title === 'Maximum duration timer'),
+  );
+  assert.equal(maximumTimer.dueAt - maximumTimer.createdAt, (366 * 86400 - 1) * 1000);
 
   const general = await settingsView(application, 'general');
   await general.locator('[data-section="appearance"]').click();
@@ -442,23 +480,27 @@ try {
       ).id,
   );
   const wait = async (condition, message) => {
-    for (let i = 0; i < 100; i++) {
+    const deadline = performance.now() + 10000;
+    do {
       if (await condition()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error(message);
+    } while (performance.now() < deadline);
+    if (!(await condition())) throw new Error(message);
   };
   const crash = (id) =>
     application.evaluate(({ BrowserWindow }, id) => {
-      BrowserWindow.fromId(id).webContents.forcefullyCrashRenderer();
+      BrowserWindow.getAllWindows()
+        .find((view) => view.id === id)
+        .webContents.forcefullyCrashRenderer();
     }, id);
   const ready = () =>
     application.evaluate(async ({ BrowserWindow }, id) => {
-      const owner = BrowserWindow.fromId(id);
+      const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
       if (!owner?.isVisible() || owner.webContents.isCrashed()) return false;
-      return owner.webContents
-        .executeJavaScript("document.body.dataset.phase === 'ready'")
-        .catch(() => false);
+      const phase = await owner.webContents
+        .executeJavaScript('document.body.dataset.phase')
+        .catch(() => null);
+      return phase === 'ready';
     }, ownerId);
   const settingsId = () =>
     application.evaluate(
@@ -471,7 +513,10 @@ try {
   await crash(firstSettingsId);
   await wait(
     () =>
-      application.evaluate(({ BrowserWindow }, id) => !BrowserWindow.fromId(id), firstSettingsId),
+      application.evaluate(
+        ({ BrowserWindow }, id) => !BrowserWindow.getAllWindows().some((view) => view.id === id),
+        firstSettingsId,
+      ),
     'Crashed Settings window was not removed',
   );
   await wait(ready, 'Settings failure interrupted the companion');
@@ -485,13 +530,10 @@ try {
   await companion.waitForFunction(() =>
     document.getElementById('notice-message').textContent.includes('Settings closed unexpectedly'),
   );
-  await application.evaluate(
-    ({ BrowserWindow }, id) =>
-      BrowserWindow.fromId(id).webContents.executeJavaScript(
-        "window.capri.openSettings('general')",
-      ),
-    ownerId,
-  );
+  await application.evaluate(({ BrowserWindow }, id) => {
+    const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
+    return owner.webContents.executeJavaScript("window.capri.openSettings('general')");
+  }, ownerId);
   await wait(
     async () => (await visibility())['/settings.html'] === true,
     'Settings did not reopen after the crash',
@@ -507,7 +549,7 @@ try {
   await wait(
     () =>
       application.evaluate(({ BrowserWindow }, id) => {
-        const owner = BrowserWindow.fromId(id);
+        const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
         return owner && owner.webContents.isCrashed() && !owner.isVisible();
       }, ownerId),
     'A repeated crash should wait for an explicit tray request',
@@ -516,8 +558,10 @@ try {
   await wait(ready, 'Explicit restore did not recover the companion');
   const evaluateRecovered = (code) =>
     application.evaluate(
-      ({ BrowserWindow }, { id, code }) =>
-        BrowserWindow.fromId(id).webContents.executeJavaScript(code),
+      ({ BrowserWindow }, { id, code }) => {
+        const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
+        return owner.webContents.executeJavaScript(code);
+      },
       { id: ownerId, code },
     );
   await evaluateRecovered('void (window.pendingQuit = window.capri.quit())');

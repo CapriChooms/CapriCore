@@ -17,79 +17,88 @@ import { spriteDragHit, spriteHit, validateRegions } from '../apps/desktop/geome
 import { requireCapriAvatar } from '../apps/desktop/avatar-catalog.mjs';
 import { avatarPoseLandmarks } from '../apps/desktop/renderer/avatar-mouth.mjs';
 import { root } from '../packages/runtime/src/host/paths.mjs';
+import { needsArtwork, SPRITE_SET } from './artwork.mjs';
 
 const viewport = { x: 16, y: 50, width: 428, height: 420 };
 
-test('reset fits all visible sprite bounds at tall, short and horizontal portrait sizes', () => {
-  assert.deepEqual(validateAvatarLayout(FULL_AVATAR_LAYOUT), FULL_AVATAR_LAYOUT);
-  const catalog = requireCapriAvatar(root);
-  for (const frame of [...catalog.publicAnimation().frames, ...catalog.publicMusic().frames]) {
-    for (const [width, height] of [
-      [428, 266],
-      [192, 147],
-      [410, 90],
-    ]) {
-      const area = {
-        x: 16,
-        y: 40,
-        width,
-        height,
-        baseSize: Math.min(width, height),
-        centerFaces: true,
-      };
-      const rect = registeredAvatarRect(
-        fitAvatarLayout(FULL_AVATAR_LAYOUT, area, frame),
-        area,
-        frame,
-      );
-      const { x, y, width: artWidth, height: artHeight } = frame.visibleBounds;
-      const scale = rect.width / 1254;
-      assert.ok(rect.x + x * scale >= area.x, frame.id);
-      assert.ok(rect.y + y * scale >= area.y, frame.id);
-      assert.ok(rect.x + (x + artWidth) * scale <= area.x + width, frame.id);
-      assert.ok(rect.y + (y + artHeight) * scale <= area.y + height, frame.id);
+test(
+  'reset fits all visible sprite bounds at tall, short and horizontal portrait sizes',
+  { skip: needsArtwork(SPRITE_SET) },
+  () => {
+    assert.deepEqual(validateAvatarLayout(FULL_AVATAR_LAYOUT), FULL_AVATAR_LAYOUT);
+    const catalog = requireCapriAvatar(root);
+    for (const frame of [...catalog.publicAnimation().frames, ...catalog.publicMusic().frames]) {
+      for (const [width, height] of [
+        [428, 266],
+        [192, 147],
+        [410, 90],
+      ]) {
+        const area = {
+          x: 16,
+          y: 40,
+          width,
+          height,
+          baseSize: Math.min(width, height),
+          centerFaces: true,
+        };
+        const rect = registeredAvatarRect(
+          fitAvatarLayout(FULL_AVATAR_LAYOUT, area, frame),
+          area,
+          frame,
+        );
+        const { x, y, width: artWidth, height: artHeight } = frame.visibleBounds;
+        const scale = rect.width / 1254;
+        assert.ok(rect.x + x * scale >= area.x, frame.id);
+        assert.ok(rect.y + y * scale >= area.y, frame.id);
+        assert.ok(rect.x + (x + artWidth) * scale <= area.x + width, frame.id);
+        assert.ok(rect.y + (y + artHeight) * scale <= area.y + height, frame.id);
+      }
     }
-  }
-});
+  },
+);
 
-test('the home camera centers the authored face of every portrait and music pose at every zoom', () => {
-  const catalog = requireCapriAvatar(root);
-  const frames = [...catalog.publicAnimation().frames, ...catalog.publicMusic().frames];
-  for (const frame of frames) {
-    for (const [width, height] of [
-      [428, 420],
-      [428, 160],
-      [264, 264],
-    ]) {
-      const area = {
-        x: 16,
-        y: 40,
-        width,
-        height,
-        baseSize: Math.min(430, width, height),
-        centerFaces: true,
-      };
-      for (const zoom of [0.6, 1.15, 2, 3]) {
-        for (const pan of [0, 1]) {
-          const initial = { x: pan, y: pan, zoom };
-          const landmarks = avatarPoseLandmarks(frame.id)?.face;
-          const centered = centerAvatarFace(initial, area, frame, landmarks);
-          const point = avatarFacePoint(centered, area, frame, landmarks);
-          assert.ok(
-            Math.abs(point.x - area.x - width / 2) < 1e-7,
-            frame.id + ' horizontal face center',
-          );
-          assert.ok(
-            Math.abs(point.y - area.y - height / 2) < 1e-7,
-            frame.id + ' vertical face center',
-          );
-          assert.equal(centered.zoom, zoom);
-          validateAvatarLayout(centered);
+test(
+  'the home camera centers the authored face of every portrait and music pose at every zoom',
+  { skip: needsArtwork(SPRITE_SET) },
+  () => {
+    const catalog = requireCapriAvatar(root);
+    const frames = [...catalog.publicAnimation().frames, ...catalog.publicMusic().frames];
+    for (const frame of frames) {
+      for (const [width, height] of [
+        [428, 420],
+        [428, 160],
+        [264, 264],
+      ]) {
+        const area = {
+          x: 16,
+          y: 40,
+          width,
+          height,
+          baseSize: Math.min(430, width, height),
+          centerFaces: true,
+        };
+        for (const zoom of [0.6, 1.15, 2, 3]) {
+          for (const pan of [0, 1]) {
+            const initial = { x: pan, y: pan, zoom };
+            const landmarks = avatarPoseLandmarks(frame.id)?.face;
+            const centered = centerAvatarFace(initial, area, frame, landmarks);
+            const point = avatarFacePoint(centered, area, frame, landmarks);
+            assert.ok(
+              Math.abs(point.x - area.x - width / 2) < 1e-7,
+              frame.id + ' horizontal face center',
+            );
+            assert.ok(
+              Math.abs(point.y - area.y - height / 2) < 1e-7,
+              frame.id + ' vertical face center',
+            );
+            assert.equal(centered.zoom, zoom);
+            validateAvatarLayout(centered);
+          }
         }
       }
     }
-  }
-});
+  },
+);
 
 test('the default avatar is centred and larger, with independent movement inside its area', () => {
   const rect = avatarRect(DEFAULT_AVATAR_LAYOUT, viewport);
@@ -103,6 +112,32 @@ test('the default avatar is centred and larger, with independent movement inside
   assert.ok(edge.x < viewport.x);
   assert.ok(edge.x + edge.width > viewport.x + viewport.width / 2);
   assert.equal(edge.y + edge.height, viewport.y + viewport.height);
+});
+
+test('portrait scale applies once to both home framing modes and keeps the clip in canvas coordinates', () => {
+  const frame = { visibleBounds: { x: 100, y: 200, width: 980, height: 960 } };
+  const area = { x: 24, y: 40, width: 400, height: 215, baseSize: 215, centerFaces: true };
+  const scaled = { ...area, spriteScale: 1.75 };
+  for (const layout of [DEFAULT_AVATAR_LAYOUT, FULL_AVATAR_LAYOUT]) {
+    const render = (viewport) =>
+      registeredAvatarRect(
+        layout.framing === 'full' ? fitAvatarLayout(layout, viewport, frame) : layout,
+        viewport,
+        frame,
+      );
+    const rect = render(scaled);
+    assert.equal(rect.width, render(area).width * scaled.spriteScale);
+    const clip = clippedAvatarRect(rect, { width: 480, height: 660 }, scaled);
+    assert.ok(clip.width <= area.width && clip.height <= area.height);
+    assert.ok(Math.abs(rect.x + clip.source.x * rect.width - clip.x) < 0.000001);
+    assert.ok(Math.abs(rect.y + clip.source.y * rect.height - clip.y) < 0.000001);
+  }
+  const face = [646, 290];
+  const large = { ...area, spriteScale: 3.55 };
+  const fitted = fitAvatarLayout(FULL_AVATAR_LAYOUT, large, frame, face);
+  const rect = registeredAvatarRect(fitted, large, frame);
+  const point = avatarFacePoint(fitted, large, frame, face);
+  assert.ok(point.y - large.y >= rect.height * 0.1 - 1e-7);
 });
 
 test('both portrait pan axes keep their range around a perfect fit and at higher zoom', () => {

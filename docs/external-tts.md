@@ -5,7 +5,7 @@ external TTS connection; it does not change the LLM or speech recognition provid
 No external voice is contacted until you enable it and request speech, or press
 the explicit connection test.
 
-1. Choose **OpenAI / OpenAI-compatible** or **ElevenLabs**.
+1. Choose **OpenAI / OpenAI-compatible**, **ElevenLabs**, or **Fish Audio**.
 2. Enter your provider's base URL, TTS model ID, voice name/ID and API key.
 3. Enable **Use external TTS**, then **Save connection**. The speaker button
    separately enables Capri's spoken replies, as it does for local voice.
@@ -24,6 +24,12 @@ instead of being played at an incorrect pitch or speed.
 For ElevenLabs, use `https://api.elevenlabs.io/v1`, a model such as
 `eleven_multilingual_v2`, and the voice ID from your ElevenLabs account. Capri
 uses the provider's `/text-to-speech/{voice_id}` endpoint with `pcm_24000`.
+
+For Fish Audio, enter an API key from your account and the ID of a voice from
+the Fish Audio library or your account. The model `s3-pro-free` is preselected
+for the free developer tier. Choose a different supported model ID if your
+account uses another tier. CapriCore uses `https://api.fish.audio/v1/tts` and
+requests mono 24 kHz PCM for playback.
 Model/voice availability, languages, quotas and billing depend on the provider.
 The selected cloud voice is not guaranteed to sound like Capri. No reference
 recording is uploaded automatically.
@@ -51,7 +57,8 @@ and elapsed time. DPAPI does not protect a compromised Windows account.
 
 Protocol references: [OpenAI speech API](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create),
 [OpenAI audio formats](https://developers.openai.com/api/docs/guides/text-to-speech#supported-output-formats),
-[ElevenLabs speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert).
+[ElevenLabs speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert),
+[Fish Audio speech API](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech).
 
 Verification: `node --test tests/external-tts.test.mjs` covers persistence,
 credentials, payload boundaries, PCM/WAV conversion, provider errors, cancellation

@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
+import { assistantChoice } from '../../packages/runtime/src/providers/chat-reply.mjs';
 import { REASONING_BUDGETS } from '../../packages/skills/src/settings-catalog.mjs';
 import { CHATGPT_RESOURCE, ChatGPTPlanError } from './chatgpt-plan-auth.mjs';
 import { chatGPTCompletion } from './chatgpt-plan-completions.mjs';
@@ -12,9 +13,15 @@ import { chatGPTFastEffort, chatGPTModelCapabilities } from './chatgpt-plan-mode
 import { writeJsonAtomic } from './storage.mjs';
 import { normalizeApiKey, validApiKey as validKey, apiKeyProblem } from './renderer/api-key.mjs';
 import {
+  apiOutputTokenBudget,
+  DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+  MAX_API_OUTPUT_TOKEN_LIMIT,
+} from '../../packages/runtime/src/config/api-output-tokens.mjs';
+import {
   inferenceEndpoint,
   isLemonadeNpuEndpoint,
   isLemonadePhiEndpoint,
+  isLanApiEndpoint,
   isLocalApiEndpoint,
   lemonadeNpuModel,
 } from './renderer/inference-endpoint.mjs';
@@ -26,9 +33,12 @@ const DEFAULT = {
   model: '',
   vision: false,
   contextTokens: 32768,
+  outputTokenLimit: DEFAULT_API_OUTPUT_TOKEN_LIMIT,
 };
 const LEGACY_PROFILE = 'legacy';
 const MAX_PROFILES = 20;
+const STREAM_TRAILER_GRACE_MS = 1000;
+const STREAM_TRAILER_LIMIT = 64 * 1024;
 const OPENROUTER_ORIGIN = 'https://openrouter.ai';
 const GROQ_ORIGIN = 'https://api.groq.com';
 const ANTHROPIC_ORIGIN = 'https://api.anthropic.com';
@@ -49,13 +59,14 @@ const API_FAILURE_CODES = new Set([
   'CAPRI_API_NETWORK_ERROR',
   'CAPRI_API_PROVIDER_ERROR',
   'CAPRI_API_RESPONSE_INVALID',
+  'CAPRI_API_INVALID_ENVELOPE',
   'CAPRI_API_RESPONSE_LIMIT',
   'CAPRI_API_TIMEOUT',
   'CAPRI_API_CANCELLED',
   'CAPRI_API_REQUEST_FAILED',
 ]);
 const NETWORK_CODE =
-  /^(?:UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_TLS_CERT_ALTNAME_INVALID|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/u;
+  /^(?:UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_TLS_CERT_ALTNAME_INVALID|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/u;
 function failureNetworkCode(error) {
   return [
     error.networkCode,
@@ -86,6 +97,21 @@ function hasImageInput(payload) {
     )
   );
 }
+// Some chat templates accept exactly one leading system message. Keep the
+// caller's instructions and the output contract in that same message. Never
+// fold user content or interleaved conversation turns into the system role.
+function withOutputInstruction(messages, hint) {
+  let end = 0;
+  while (messages[end]?.role === 'system') end++;
+  const headers = messages.slice(0, end).map((message) => message.content);
+  const content = headers.some(Array.isArray)
+    ? [...headers, hint].flatMap((value) =>
+        Array.isArray(value) ? value : [{ type: 'text', text: value }],
+      )
+    : [...headers, hint].join('\n\n');
+  return [{ role: 'system', content }, ...messages.slice(end)];
+}
+
 function conversationReasoning(payload, config) {
   const effort = payload.reasoning_effort;
   const selected = Object.hasOwn(REASONING_BUDGETS, effort);
@@ -106,10 +132,23 @@ function conversationReasoning(payload, config) {
       request.reasoning_effort = effort;
     if (config.authMode === 'chatgpt') request.reasoning = { effort };
   } else {
-    if (request.max_tokens > 2048) request.max_tokens = 2048;
-    if (request.max_completion_tokens > 2048) request.max_completion_tokens = 2048;
-    if (config.authMode === 'chatgpt')
+    if (config.authMode === 'chatgpt') {
+      if (request.max_tokens > DEFAULT_API_OUTPUT_TOKEN_LIMIT)
+        request.max_tokens = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
+      if (request.max_completion_tokens > DEFAULT_API_OUTPUT_TOKEN_LIMIT)
+        request.max_completion_tokens = DEFAULT_API_OUTPUT_TOKEN_LIMIT;
       request.reasoning = { effort: chatGPTFastEffort(config.model) };
+    } else {
+      const limit = apiOutputTokenBudget(config);
+      for (const field of ['max_tokens', 'max_completion_tokens']) {
+        const requested = request[field];
+        if (requested === undefined) continue;
+        request[field] =
+          Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, limit) : limit;
+      }
+      if (request.max_tokens === undefined && request.max_completion_tokens === undefined)
+        request.max_tokens = limit;
+    }
   }
   return { request, selected };
 }
@@ -171,10 +210,42 @@ async function providerErrorText(body, signal) {
     reader.releaseLock();
   }
 }
-async function providerRejectsImages(response, signal) {
+async function providerErrorDetails(response, signal) {
   try {
     const boundedSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(1000)]);
-    const packet = JSON.parse(await providerErrorText(response.body, boundedSignal));
+    return JSON.parse(await providerErrorText(response.body, boundedSignal));
+  } catch {
+    return null;
+  }
+}
+
+// Keep only a fixed category. Providers sometimes echo prompts, keys and tool
+// arguments in both the error message and the reported parameter name.
+function rejectedField(packet) {
+  const field = packet?.error?.param ?? packet?.param;
+  if (typeof field !== 'string') return;
+  switch (field.split(/\.|\[/u, 1)[0]) {
+    case 'tools':
+    case 'tool_choice':
+    case 'functions':
+      return 'CAPRI_API_FIELD_TOOLS';
+    case 'max_tokens':
+    case 'max_completion_tokens':
+      return 'CAPRI_API_FIELD_TOKENS';
+    case 'messages':
+      return 'CAPRI_API_FIELD_MESSAGES';
+    case 'reasoning_effort':
+    case 'reasoning':
+      return 'CAPRI_API_FIELD_REASONING';
+    case 'response_format':
+      return 'CAPRI_API_FIELD_FORMAT';
+    case 'model':
+      return 'CAPRI_API_FIELD_MODEL';
+  }
+}
+
+function providerRejectsImages(packet) {
+  try {
     const detail = packet?.error;
     const code = typeof detail?.code === 'string' ? detail.code : packet?.code;
     const message = typeof detail === 'string' ? detail : (detail?.message ?? packet?.message);
@@ -219,8 +290,26 @@ const PROVIDER_ERRORS = {
   413: API_REQUEST_TOO_LARGE,
   429: 'API provider returned HTTP 429. The provider rate limit was reached.',
 };
-export const providerRejectionMessage = (status) =>
-  Object.hasOwn(PROVIDER_ERRORS, status) ? PROVIDER_ERRORS[status] : undefined;
+function unwrapPlannerEnvelope(content) {
+  let envelope;
+  try {
+    if (typeof content === 'string') envelope = JSON.parse(content);
+  } catch {
+    // Never propagate JSON parser excerpts containing model output.
+  }
+  if (
+    !envelope ||
+    typeof envelope !== 'object' ||
+    Array.isArray(envelope) ||
+    Object.keys(envelope).length !== 1 ||
+    !Object.hasOwn(envelope, 'result')
+  )
+    throw Object.assign(new Error('API model returned an invalid tool-free response.'), {
+      code: 'CAPRI_API_INVALID_ENVELOPE',
+    });
+  return JSON.stringify(envelope.result);
+}
+
 function publicApiError(error, failure) {
   if (error instanceof ChatGPTPlanError) return error.message;
   if (error.code === 'MODEL_IMAGES_UNSUPPORTED') return IMAGES_UNSUPPORTED;
@@ -237,7 +326,7 @@ function publicApiError(error, failure) {
     if (error.message === message) return message;
   if (Number.isInteger(failure.providerStatus) && failure.providerStatus >= 400)
     return (
-      providerRejectionMessage(failure.providerStatus) ??
+      PROVIDER_ERRORS[failure.providerStatus] ??
       'API provider returned HTTP ' +
         failure.providerStatus +
         '. Check access, model availability and account balance.'
@@ -255,7 +344,7 @@ function publicApiError(error, failure) {
 }
 const validProfileId = (id) => id === LEGACY_PROFILE || /^[a-f0-9-]{36}$/u.test(id);
 const invalidEndpoint =
-  'Use HTTPS for remote APIs or HTTP for a loopback address. Omit credentials, query parameters and fragments.';
+  'Use HTTPS, or HTTP with localhost or a private IPv4 address. Omit credentials, query parameters and fragments.';
 export function apiSettings(value = DEFAULT) {
   if (
     !value ||
@@ -263,8 +352,9 @@ export function apiSettings(value = DEFAULT) {
     Array.isArray(value) ||
     Object.keys(value).some(
       (key) =>
-        !['profileId', 'tools', 'authMode', 'accountId', 'visionMode'].includes(key) &&
-        !Object.hasOwn(DEFAULT, key),
+        !['profileId', 'tools', 'authMode', 'accountId', 'visionMode', 'allowLanHttp'].includes(
+          key,
+        ) && !Object.hasOwn(DEFAULT, key),
     )
   )
     throw new Error('Invalid API settings.');
@@ -272,7 +362,10 @@ export function apiSettings(value = DEFAULT) {
   const url = inferenceEndpoint(result.baseUrl, result.model);
   if (!url) throw new Error(invalidEndpoint);
   const local = isLocalApiEndpoint(url);
-  result.tools = value.tools === undefined ? !local : value.tools;
+  const lan = isLanApiEndpoint(url);
+  if (lan ? value.allowLanHttp !== true : value.allowLanHttp !== undefined)
+    throw new Error(invalidEndpoint);
+  result.tools = value.tools === undefined ? !local && !lan : value.tools;
   if (
     typeof result.enabled !== 'boolean' ||
     typeof result.setupRequired !== 'boolean' ||
@@ -282,7 +375,7 @@ export function apiSettings(value = DEFAULT) {
     (result.profileId !== undefined &&
       (typeof result.profileId !== 'string' || !validProfileId(result.profileId))) ||
     !Number.isInteger(result.contextTokens) ||
-    result.contextTokens < (local ? 8192 : 32768) ||
+    result.contextTokens < (local || lan ? 8192 : 32768) ||
     result.contextTokens > 262144 ||
     typeof result.model !== 'string' ||
     result.model.length > 128 ||
@@ -291,8 +384,14 @@ export function apiSettings(value = DEFAULT) {
   )
     throw new Error('Invalid API model settings.');
   if (
+    !Number.isSafeInteger(result.outputTokenLimit) ||
+    result.outputTokenLimit < 1 ||
+    result.outputTokenLimit > MAX_API_OUTPUT_TOKEN_LIMIT
+  )
+    throw new Error('Invalid API output token limit.');
+  if (
     url.href.length > 512 ||
-    (url.protocol !== 'https:' && !local) ||
+    (url.protocol !== 'https:' && !local && !lan) ||
     url.username ||
     url.password ||
     url.search ||
@@ -366,7 +465,9 @@ export function readApiSettings(root) {
   }
 }
 const requiresKey = (settings) =>
-  settings.authMode !== 'chatgpt' && !isLocalApiEndpoint(new URL(settings.baseUrl));
+  settings.authMode !== 'chatgpt' &&
+  !isLocalApiEndpoint(new URL(settings.baseUrl)) &&
+  !(settings.allowLanHttp && isLanApiEndpoint(new URL(settings.baseUrl)));
 
 function withoutTools(payload) {
   const {
@@ -412,7 +513,11 @@ function latestTextTurn(payload) {
   return compact.length < messages.length ? { ...payload, messages: compact } : null;
 }
 
-function lemonadeNpuRequest({ messages, stop, stream, max_tokens, temperature }, vision) {
+function lemonadeNpuRequest(
+  { messages, stop, stream, max_tokens, max_completion_tokens, temperature },
+  vision,
+) {
+  const maxTokens = max_completion_tokens ?? max_tokens;
   // Keep the RyzenAI request independent of OpenClaw SDK metadata and null
   // content/tool entries. Phi consumes strings; the Gemma user turn can carry images.
   const textMessages = messages.flatMap(({ role, content }) => {
@@ -442,8 +547,8 @@ function lemonadeNpuRequest({ messages, stop, stream, max_tokens, temperature },
   return {
     messages: textMessages,
     stream: stream === true,
-    ...(Number.isInteger(max_tokens) && max_tokens > 0
-      ? { max_tokens: Math.min(4096, max_tokens) }
+    ...(Number.isInteger(maxTokens) && maxTokens > 0
+      ? { max_tokens: Math.min(4096, maxTokens) }
       : {}),
     ...(Number.isFinite(temperature) ? { temperature } : {}),
     ...(sequences.length ? { stop: sequences } : {}),
@@ -474,7 +579,7 @@ async function postProxyApi(session, fetchDirect, url, options) {
   });
 }
 
-function postLoopback(url, { headers, body, signal }) {
+function postDirectHttp(url, { headers, body, signal }) {
   // A user-configured environment proxy must not receive a local model's payload.
   // The destination is a validated IP literal, and node:http does not follow redirects.
   return new Promise((resolve, reject) => {
@@ -541,6 +646,249 @@ async function bounded(body, limit, signal) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+function validateScopedText(messages, temperature, timeoutMs) {
+  if (
+    !Array.isArray(messages) ||
+    messages.length < 2 ||
+    messages.length > 14 ||
+    messages[0]?.role !== 'system' ||
+    messages.at(-1)?.role !== 'user' ||
+    messages.some(
+      (row, i) =>
+        !row ||
+        Object.keys(row).sort().join(',') !== 'content,role' ||
+        row.role !== (i === 0 ? 'system' : i % 2 ? 'user' : 'assistant') ||
+        typeof row.content !== 'string' ||
+        !row.content.trim() ||
+        row.content.length > (i === 0 ? 64000 : 2000) ||
+        row.content.includes('\0'),
+    ) ||
+    messages.reduce((total, row) => total + row.content.length, 0) > 80000 ||
+    !Number.isFinite(temperature) ||
+    temperature < 0 ||
+    temperature > 2 ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 600000
+  )
+    throw new Error('Invalid scoped API text conversation.');
+}
+
+function scopedVisibleText(packet, key = '') {
+  const choice = assistantChoice(packet),
+    message = choice?.message;
+  if (
+    !['stop', 'length'].includes(choice?.finish_reason) ||
+    typeof message?.content !== 'string' ||
+    !message.content.trim()
+  )
+    throw new Error('Invalid scoped API text response.');
+  const visible = key ? message.content.replaceAll(key, '[REDACTED]') : message.content;
+  const capped = visible.length > 31000;
+  const text = capped ? visible.slice(0, 31000).replace(/[\uD800-\uDBFF]$/u, '') : visible;
+  return (
+    text +
+    (choice.finish_reason === 'length' || capped
+      ? '\n\n[Output limit reached / Достигнут лимит ответа.]'
+      : '')
+  );
+}
+
+/**
+ * Capture the host-selected inference route for one scoped text turn. This
+ * does not authorize Telegram, choose an account, or select a model from
+ * chat input. The host must supply lifecycle/permission checks and prepare
+ * the native local model before inference. No fallback or automatic replay.
+ *
+ * The existing active API instance retains its credential and output-limit
+ * handling. Native local dialogue uses the same validated, bounded buffered
+ * completion contract, directly on the selected managed loopback endpoint.
+ */
+export function scopedProviderDenial(api, role = 'owner', pairedPhone) {
+  const config = api?.config;
+  if (!config || config.setupRequired) return 'provider-not-ready';
+  if (!['owner', 'guest'].includes(role)) return 'provider-unsupported';
+  if (config.authMode === 'chatgpt') {
+    // SIWC plan usage belongs to the signed-in user, never a paired guest.
+    if (
+      !config.enabled ||
+      (pairedPhone !== undefined ? pairedPhone?.() !== true : role !== 'owner')
+    )
+      return 'provider-unsupported';
+    if (api.chatgpt?.planAccessGranted?.(config.accountId) !== true) return 'chatgpt-consent';
+  }
+  if (config.enabled && isLemonadeNpuEndpoint(URL.parse(config.baseUrl), config.model))
+    return 'provider-unsupported';
+  return null;
+}
+
+export function scopedDialogueProvider({
+  progress,
+  pairedPhone,
+  api,
+  scope,
+  role = 'owner',
+  local,
+  allowed,
+  prepareLocal,
+  temperature = 0.85,
+  timeoutMs = 180000,
+}) {
+  if (typeof allowed !== 'function' || allowed() !== true || !api?.config)
+    throw new Error('Scoped dialogue provider unavailable.');
+  const config = api.config;
+  const snapshot = JSON.stringify(config);
+  const check = (signal) => {
+    signal?.throwIfAborted();
+    if (
+      allowed() !== true ||
+      api.config !== config ||
+      JSON.stringify(api.config) !== snapshot ||
+      scopedProviderDenial(api, role, pairedPhone)
+    )
+      throw new Error('Scoped dialogue provider changed or unavailable.');
+  };
+  if (scopedProviderDenial(api, role, pairedPhone))
+    throw new Error('Scoped dialogue provider unavailable.');
+  if (config.enabled) {
+    if (
+      typeof api.completeScopedText !== 'function' ||
+      isLemonadeNpuEndpoint(URL.parse(config.baseUrl), config.model)
+    )
+      throw new Error('Scoped dialogue provider unavailable.');
+    return async (messages, signal) => {
+      check(signal);
+      validateScopedText(messages, temperature, timeoutMs);
+      const text = await api.completeScopedText(messages, {
+        signal,
+        timeoutMs,
+        temperature,
+        role,
+        pairedPhone,
+        scope,
+        allowed: () => {
+          check(signal);
+          return true;
+        },
+      });
+      check(signal);
+      return text;
+    };
+  }
+  // An unsupported or unprepared local selection is not a request to choose
+  // a different model. Only trusted, managed IPv4 loopback native inference.
+  const endpoint = URL.parse(local?.url ?? '');
+  if (
+    !local ||
+    !endpoint ||
+    endpoint.protocol !== 'http:' ||
+    endpoint.hostname !== '127.0.0.1' ||
+    !endpoint.port ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.pathname !== '/' ||
+    endpoint.search ||
+    endpoint.hash ||
+    typeof prepareLocal !== 'function'
+  )
+    throw new Error('Scoped dialogue provider unavailable.');
+  const selected = apiSettings({
+    enabled: true,
+    baseUrl: endpoint.origin + '/v1',
+    model: local.model,
+    contextTokens: local.contextTokens,
+    outputTokenLimit: DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+    tools: false,
+    vision: false,
+  });
+  return async (messages, signal) => {
+    check(signal);
+    validateScopedText(messages, temperature, timeoutMs);
+    // Preparation has its own existing native readiness budget; the bounded
+    // completion timeout starts only after successful model preparation.
+    await prepareLocal(signal);
+    check(signal);
+    const effective = AbortSignal.any([
+      AbortSignal.timeout(timeoutMs),
+      ...(signal ? [signal] : []),
+    ]);
+    const controller = new AbortController();
+    const completionSignal = AbortSignal.any([effective, controller.signal]);
+    try {
+      const response = await postDirectHttp(selected.baseUrl + '/chat/completions', {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          messages: messages.map(({ role, content }) => ({ role, content })),
+          model: selected.model,
+          stream: typeof progress === 'function',
+          temperature,
+          max_tokens: apiOutputTokenBudget(selected),
+          reasoning_effort: 'none',
+        }),
+        signal: completionSignal,
+      });
+      if (!response.ok || !response.body) throw new Error('Invalid scoped local response.');
+      if (
+        typeof progress === 'function' &&
+        response.headers.get('content-type')?.startsWith('text/event-stream')
+      ) {
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        let total = 0,
+          content = '',
+          pending = '',
+          finish = null;
+        for await (const chunk of responseBytes(response.body, completionSignal)) {
+          check(completionSignal);
+          if ((total += chunk.byteLength) > 2 * 1024 * 1024) throw Error();
+          pending += decoder.decode(chunk, { stream: true });
+          let end;
+          while ((end = pending.indexOf('\n')) >= 0) {
+            const line = pending.slice(0, end).trim();
+            pending = pending.slice(end + 1);
+            if (!line || line.startsWith(':')) continue;
+            if (!line.startsWith('data:')) throw Error();
+            const payload = line.slice(5).trim();
+            if (payload === '[DONE]') continue;
+            const packet = JSON.parse(payload);
+            if (packet.error || !Array.isArray(packet.choices)) throw Error();
+            if (!packet.choices.length && packet.usage) continue;
+            const choice = packet.choices[0];
+            const delta = choice?.delta;
+            if (
+              finish ||
+              packet.choices.length !== 1 ||
+              !delta ||
+              (delta.role && delta.role !== 'assistant') ||
+              delta.tool_calls?.length ||
+              delta.function_call ||
+              (delta.content != null && typeof delta.content !== 'string')
+            )
+              throw Error();
+            if (delta.content) {
+              content += delta.content;
+              // Never project provider metadata or separate reasoning fields onto the phone.
+              if (content.length <= 31000) progress(content);
+            }
+            finish = choice.finish_reason;
+          }
+        }
+        check(completionSignal);
+        if ((pending + decoder.decode()).trim() && pending.trim() !== 'data: [DONE]') throw Error();
+        return scopedVisibleText({
+          choices: [{ finish_reason: finish, message: { role: 'assistant', content } }],
+        });
+      }
+      const packet = JSON.parse(await bounded(response.body, 2 * 1024 * 1024, completionSignal));
+      check(completionSignal);
+      return scopedVisibleText(packet);
+    } catch {
+      throw new Error('Scoped local completion did not finish.');
+    } finally {
+      controller.abort();
+    }
+  };
+}
+
 function eventData(frame) {
   return frame
     .split(/\r?\n/u)
@@ -548,6 +896,17 @@ function eventData(frame) {
     .map((line) => line.slice(5).replace(/^ /u, ''))
     .join('\n')
     .trim();
+}
+
+function terminalEventEnd(events) {
+  if (!events.includes('[DONE]')) return 0;
+  let start = 0;
+  for (const separator of events.matchAll(/\r?\n\r?\n/gu)) {
+    const end = separator.index + separator[0].length;
+    if (eventData(events.slice(start, separator.index)) === '[DONE]') return end;
+    start = end;
+  }
+  return 0;
 }
 
 function streamHasReply(body) {
@@ -664,27 +1023,54 @@ async function* completionStream(response, { key, signal, limit = 16 * 1024 * 10
       throw invalidCompletion();
     }
     const event = withoutPrivateReasoning(completionEvent(packet));
-    yield redact('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', true);
+    yield {
+      data: redact('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', true),
+      complete: true,
+    };
     return;
   }
-  let tail = '',
-    total = 0;
+  let tail = '';
+  let total = 0;
+  let trailerBytes = 0;
+  let complete = false;
+  let drainTimer;
   const decoder = new TextDecoder();
-  for await (const bytes of responseBytes(response.body, signal)) {
-    total += bytes.length;
-    if (total > limit) throw completionLimit();
-    tail += decoder.decode(bytes, { stream: true });
-    const lf = tail.lastIndexOf('\n\n');
-    const crlf = tail.lastIndexOf('\n\r\n');
-    const end = crlf > lf ? crlf + 3 : lf >= 0 ? lf + 2 : 0;
-    if (end) {
-      const safe = redact(privateReasoningFreeSse(tail.slice(0, end)));
-      if (safe) yield safe;
-      tail = tail.slice(end);
+  const drain = new AbortController();
+  const readSignal = signal ? AbortSignal.any([signal, drain.signal]) : drain.signal;
+  try {
+    for await (const bytes of responseBytes(response.body, readSignal)) {
+      if (complete) {
+        trailerBytes += bytes.length;
+        if (trailerBytes > STREAM_TRAILER_LIMIT) return;
+        continue;
+      }
+      total += bytes.length;
+      if (total > limit) throw completionLimit();
+      tail += decoder.decode(bytes, { stream: true });
+      const lf = tail.lastIndexOf('\n\n');
+      const crlf = tail.lastIndexOf('\n\r\n');
+      const end = crlf > lf ? crlf + 3 : lf >= 0 ? lf + 2 : 0;
+      if (!end) continue;
+      const terminal = terminalEventEnd(tail.slice(0, end));
+      const safe = redact(
+        privateReasoningFreeSse(tail.slice(0, terminal || end)),
+        Boolean(terminal),
+      );
+      complete = Boolean(terminal);
+      tail = complete ? '' : tail.slice(end);
+      // Let the provider finish HTTP framing without holding up the completed reply.
+      if (complete) drainTimer = setTimeout(() => drain.abort(), STREAM_TRAILER_GRACE_MS).unref();
+      if (safe) yield { data: safe, complete };
     }
+    if (!complete) {
+      const safe = redact(privateReasoningFreeSse(tail + decoder.decode()), true);
+      if (safe) yield { data: safe, complete: false };
+    }
+  } catch (error) {
+    if (!complete) throw error;
+  } finally {
+    clearTimeout(drainTimer);
   }
-  const safe = redact(privateReasoningFreeSse(tail + decoder.decode()), true);
-  if (safe) yield safe;
 }
 
 // Withhold frames that could begin a credential echoed over separate SSE deltas.
@@ -752,6 +1138,32 @@ function streamingRedactor(key) {
 
 /** The real credential never enters OpenClaw, child environments, configuration, or diagnostics. */
 export class InferenceApi {
+  // Opaque per-conversation routing IDs. Never forward a local scope or client header.
+  #providerSessions = new Map();
+
+  resetProviderSession(scope = 'owner') {
+    this.#providerSessions.delete(scope);
+  }
+
+  #sessionHeaders(endpoint, scope) {
+    if (
+      endpoint.origin !== 'https://opencode.ai' ||
+      !/^\/inference\/(?:go\/)?openai\/v1\/?$/u.test(endpoint.pathname)
+    )
+      return {};
+    let id = this.#providerSessions.get(scope);
+    if (!id) {
+      id = 'ses_' + randomBytes(16).toString('hex');
+      if (scope !== null) {
+        // Bound retired guest scopes even across repeated device pairings.
+        if (this.#providerSessions.size >= 64)
+          this.#providerSessions.delete(this.#providerSessions.keys().next().value);
+        this.#providerSessions.set(scope, id);
+      }
+    }
+    return { 'x-opencode-session': id };
+  }
+
   constructor({
     root,
     storage,
@@ -785,9 +1197,8 @@ export class InferenceApi {
       lastFailure: structuredClone(this.lastFailure),
     };
   }
-  chatProviderRejectionSince(startedAt) {
-    if (Number.isFinite(startedAt) && this.lastChatRejection?.at >= startedAt)
-      return this.lastChatRejection.status;
+  requestTooLargeSince(startedAt) {
+    return Number.isFinite(startedAt) && this.lastChatSizeRejection >= startedAt;
   }
   recordFailure(error, { stage, streaming, startedAt, signal, httpStatus } = {}) {
     const networkCode = failureNetworkCode(error);
@@ -812,6 +1223,11 @@ export class InferenceApi {
       failedAtMs: Date.now(),
       monotonicMs: Math.round(performance.now()),
       ...(networkCode ? { networkCode } : {}),
+      ...(/^CAPRI_API_FIELD_(TOOLS|TOKENS|MESSAGES|REASONING|FORMAT|MODEL)$/.test(
+        error.rejectedField,
+      )
+        ? { failureCode: error.rejectedField }
+        : {}),
       ...(Number.isInteger(error.providerStatus) &&
       error.providerStatus >= 100 &&
       error.providerStatus <= 599
@@ -951,6 +1367,7 @@ export class InferenceApi {
         await this.chatgpt.accessToken(config.accountId);
         credential = null;
       }
+      if (!replacingKey && config.allowLanHttp && credential?.origin !== origin) credential = null;
       if (!replacingKey && credential && credential.origin !== origin)
         throw new Error('Enter a new API key when changing the provider address.');
       if (requiresKey(config) || replacingKey || credential) {
@@ -1050,13 +1467,18 @@ export class InferenceApi {
         signal,
         profile.settings,
         key,
+        null, // A connection check never joins a real conversation.
       );
       let packet, replied;
       try {
         let body = '';
         if (stream) {
-          for await (const events of completionStream(response, { key, signal, limit: 64 * 1024 }))
-            body += events;
+          for await (const { data } of completionStream(response, {
+            key,
+            signal,
+            limit: 64 * 1024,
+          }))
+            body += data;
         } else body = await bounded(response.body, 64 * 1024, signal);
         packet = stream ? null : JSON.parse(body);
         replied = stream
@@ -1133,7 +1555,93 @@ export class InferenceApi {
     signal?.throwIfAborted();
     return true;
   }
-  async upstream(payload, signal, config = this.config, key = undefined) {
+  /**
+   * Host-only, buffered text completion using the selected API profile.
+   * Authorization and history selection are the caller's responsibility.
+   * Do not pass an arbitrary provider, model, tools or credential from a chat.
+   */
+  async completeScopedText(
+    messages,
+    {
+      signal,
+      timeoutMs = 180000,
+      temperature = 0.85,
+      role = 'owner',
+      pairedPhone,
+      scope,
+      allowed = () => true,
+    } = {},
+  ) {
+    const config = this.config;
+    if (
+      !config.enabled ||
+      scopedProviderDenial(this, role, pairedPhone) ||
+      typeof allowed !== 'function'
+    )
+      throw new Error('Scoped API text profile unavailable.');
+    validateScopedText(messages, temperature, timeoutMs);
+    const payload = conversationReasoning(
+      {
+        messages: messages.map(({ role, content }) => ({ role, content })),
+        stream: false,
+        temperature,
+      },
+      config,
+    ).request;
+    const controller = new AbortController();
+    const effective = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(timeoutMs),
+      ...(signal ? [signal] : []),
+    ]);
+    const profileSnapshot = JSON.stringify(config);
+    this.controllers.add(controller);
+    const check = () => {
+      effective.throwIfAborted();
+      if (
+        this.config !== config ||
+        JSON.stringify(this.config) !== profileSnapshot ||
+        allowed() !== true ||
+        scopedProviderDenial(this, role, pairedPhone)
+      )
+        throw new Error('Scoped API profile changed.');
+    };
+    try {
+      check();
+      const key = await this.key();
+      check();
+      const { response } = await this.upstream(
+        payload,
+        effective,
+        config,
+        key,
+        role === 'guest' ? (scope ?? null) : 'owner',
+      );
+      const packet = JSON.parse(await bounded(response.body, 2 * 1024 * 1024, effective));
+      check();
+      return scopedVisibleText(packet, key);
+    } catch (error) {
+      // Keep only reviewed fixed codes; never forward upstream messages or bodies.
+      const failure = new Error('Scoped API completion did not finish.');
+      if (
+        config.authMode === 'chatgpt' &&
+        error instanceof ChatGPTPlanError &&
+        [
+          'CAPRI_CHATGPT_CONSENT',
+          'CAPRI_CHATGPT_LIMIT',
+          'CAPRI_CHATGPT_CONNECTION',
+          'CAPRI_CHATGPT_RESPONSE',
+        ].includes(error.code)
+      )
+        failure.code = error.code;
+      throw failure;
+    } finally {
+      controller.abort();
+      this.controllers.delete(controller);
+    }
+  }
+
+  async upstream(payload, signal, config = this.config, key = undefined, scope = 'owner') {
     const startedAt = performance.now();
     if (hasImageInput(payload)) await this.assertImageSupport(signal, config);
     if (key === undefined) key = await this.key();
@@ -1171,13 +1679,18 @@ export class InferenceApi {
     }
     let response;
     try {
-      const url = config.baseUrl + '/chat/completions';
+      const lan = config.allowLanHttp === true && isLanApiEndpoint(endpoint);
+      const url =
+        lan && endpoint.pathname.endsWith('/chat/completions')
+          ? config.baseUrl
+          : config.baseUrl + '/chat/completions';
       const options = {
         method: 'POST',
         redirect: 'error',
         signal,
         headers: {
           'content-type': 'application/json',
+          ...this.#sessionHeaders(endpoint, scope),
           ...(key ? { authorization: 'Bearer ' + key } : {}),
         },
         body: JSON.stringify({
@@ -1185,11 +1698,12 @@ export class InferenceApi {
           model: config.model,
         }),
       };
-      response = !remote
-        ? await postLoopback(url, options)
-        : proxyApi && this.proxySession
-          ? await postProxyApi(this.proxySession(), this.fetchImpl, url, options)
-          : await this.fetchImpl(url, options);
+      response =
+        !remote || lan
+          ? await postDirectHttp(url, options)
+          : proxyApi && this.proxySession
+            ? await postProxyApi(this.proxySession(), this.fetchImpl, url, options)
+            : await this.fetchImpl(url, options);
     } catch (error) {
       const networkCode = failureNetworkCode(error);
       const proxyTimeout =
@@ -1225,13 +1739,14 @@ export class InferenceApi {
       throw failure;
     }
     if (!response.ok || !response.body) {
-      if (
-        hasImageInput(payload) &&
-        [400, 404, 415, 422].includes(response.status) &&
+      const withImages = hasImageInput(payload);
+      const detail =
         response.body &&
-        (await providerRejectsImages(response, signal))
-      )
-        throw imagesUnsupported();
+        ([400, 422].includes(response.status) ||
+          (withImages && [404, 415].includes(response.status)))
+          ? await providerErrorDetails(response, signal)
+          : null;
+      if (withImages && providerRejectsImages(detail)) throw imagesUnsupported();
       await response.body?.cancel();
       const failure = Object.assign(
         new Error(
@@ -1240,7 +1755,12 @@ export class InferenceApi {
               response.status +
               '. Check access, model availability and account balance.',
         ),
-        { code: 'CAPRI_API_PROVIDER_ERROR', apiStage: 'upstream', providerStatus: response.status },
+        {
+          code: 'CAPRI_API_PROVIDER_ERROR',
+          apiStage: 'upstream',
+          providerStatus: response.status,
+          rejectedField: rejectedField(detail),
+        },
       );
       this.recordFailure(failure, {
         stage: 'upstream',
@@ -1260,11 +1780,14 @@ export class InferenceApi {
       const startedAt = performance.now();
       let stage = 'request',
         streaming = false;
+      let streamComplete = false;
       const timedOut = () =>
         controller.abort(new DOMException('API request cancelled or timed out.', 'TimeoutError'));
       let timeout = setTimeout(timedOut, 180000);
       this.controllers.add(controller);
-      res.on('close', () => controller.abort());
+      res.on('close', () => {
+        if (!streamComplete && !res.writableFinished) controller.abort();
+      });
       try {
         if (!equal(req.headers.authorization, 'Bearer ' + this.proxyToken)) {
           res.writeHead(401).end();
@@ -1279,8 +1802,7 @@ export class InferenceApi {
         if (!Array.isArray(input.messages)) throw new Error('Invalid API conversation.');
         streaming = input.stream === true;
         const ollama = req.url === '/api/chat';
-        if (!ollama && streaming && !(this.lastChatRejection?.at > startedAt))
-          this.lastChatRejection = { at: startedAt };
+        if (!ollama && streaming) this.lastChatSizeRejection = undefined;
         // Native planners use root unions for llama.cpp's grammar. Responses
         // requires an object root; nest the unchanged union and unwrap exactly
         // once below so each planner still validates its original command shape.
@@ -1380,20 +1902,22 @@ export class InferenceApi {
             { ...payload, ...(selectedReasoning ? { reasoning_effort: effort } : {}) },
             this.config,
           ).request;
-        if (envelopeFormat) {
-          const hint =
-            'Put the JSON response under the single root property "result", as required by the supplied schema. Do not add other root properties.';
-          const instruction = payload.messages.find(
-            (message) => message.role === 'system' && typeof message.content === 'string',
-          );
-          if (instruction) instruction.content += '\n' + hint;
-          else payload.messages.unshift({ role: 'system', content: hint });
+        if (envelopeFormat || (ollama && input.format && this.config.authMode !== 'chatgpt')) {
+          let hint;
+          if (envelopeFormat)
+            hint =
+              'Put the JSON response under the single root property "result", as required by the supplied schema. Do not add other root properties.';
+          else if (
+            !structuredOutput &&
+            typeof input.format_hint === 'string' &&
+            input.format_hint.trim() &&
+            input.format_hint.length <= 8192
+          )
+            hint = input.format_hint;
+          else if (input.format === 'json') hint = 'Reply with a single JSON object.';
+          else hint = 'Return JSON matching this output schema: ' + JSON.stringify(input.format);
+          payload.messages = withOutputInstruction(payload.messages, hint);
         }
-        if (ollama && input.format && this.config.authMode !== 'chatgpt')
-          payload.messages.unshift({
-            role: 'system',
-            content: 'Return JSON matching this output schema: ' + JSON.stringify(input.format),
-          });
         stage = 'upstream';
         const key = await this.key();
         let response;
@@ -1420,27 +1944,19 @@ export class InferenceApi {
           const raw = key ? serialized.replaceAll(key, '[REDACTED]') : serialized;
           const result = JSON.parse(raw);
           if (ollama) {
-            const message = result.choices?.[0]?.message;
-            if (!message || message.tool_calls?.length)
+            const choice = assistantChoice(result);
+            // Check before converting to the local format, which drops tool and error fields.
+            if (!choice) {
+              res.setHeader('x-capri-rejection', 'invalid_response');
               throw new Error('API model returned an invalid tool-free response.');
-            let content = message.content ?? '';
-            if (envelopeFormat) {
-              const envelope = JSON.parse(content);
-              if (
-                !envelope ||
-                typeof envelope !== 'object' ||
-                Array.isArray(envelope) ||
-                Object.keys(envelope).length !== 1 ||
-                !Object.hasOwn(envelope, 'result')
-              )
-                throw new Error('API model returned an invalid tool-free response.');
-              content = JSON.stringify(envelope.result);
             }
+            let content = choice.message.content ?? '';
+            if (envelopeFormat) content = unwrapPlannerEnvelope(content);
             const value = {
               model: this.config.model,
               message: { role: 'assistant', content },
               done: true,
-              done_reason: result.choices[0].finish_reason,
+              done_reason: choice.finish_reason,
               prompt_eval_count: result.usage?.prompt_tokens,
               eval_count: result.usage?.completion_tokens,
             };
@@ -1451,20 +1967,26 @@ export class InferenceApi {
               .end(JSON.stringify(value) + '\n');
           } else res.writeHead(200, { 'content-type': 'application/json' }).end(raw);
         } else {
-          for await (const safe of completionStream(response, { key, signal: controller.signal })) {
+          for await (const { data, complete } of completionStream(response, {
+            key,
+            signal: controller.signal,
+          })) {
             if (!res.headersSent)
               res.writeHead(200, {
                 'content-type': 'text/event-stream',
                 'cache-control': 'no-store',
               });
-            res.write(safe);
+            if (complete) {
+              streamComplete = true;
+              res.end(data);
+            } else res.write(data);
           }
           if (!res.headersSent)
             res.writeHead(200, {
               'content-type': 'text/event-stream',
               'cache-control': 'no-store',
             });
-          res.end();
+          if (!streamComplete) res.end();
         }
       } catch (error) {
         // Never include provider response bodies, fetch causes or credentials.
@@ -1478,11 +2000,10 @@ export class InferenceApi {
         if (
           req.url === '/v1/chat/completions' &&
           streaming &&
-          this.lastChatRejection?.at === startedAt &&
-          providerRejectionMessage(httpStatus) &&
+          httpStatus === 413 &&
           !res.headersSent
         )
-          this.lastChatRejection = { at: startedAt, status: httpStatus };
+          this.lastChatSizeRejection = performance.now();
         this.recordFailure(error, {
           stage,
           streaming,
@@ -1492,15 +2013,24 @@ export class InferenceApi {
         });
         const message = publicApiError(error, this.lastFailure);
         if (!res.headersSent)
-          res.writeHead(httpStatus, { 'content-type': 'application/json' }).end(
-            JSON.stringify({
-              error: {
-                message,
-                ...(unsupportedImages ? { code: 'model_images_unsupported' } : {}),
-                ...(!unsupportedImages ? { code: this.lastFailure.code } : {}),
-              },
-            }),
-          );
+          res
+            .writeHead(httpStatus, {
+              'content-type': 'application/json',
+              'x-capri-api-error': this.lastFailure.code,
+              'x-capri-api-stage': this.lastFailure.stage,
+              ...(this.lastFailure.providerStatus && {
+                'x-capri-provider-status': String(this.lastFailure.providerStatus),
+              }),
+            })
+            .end(
+              JSON.stringify({
+                error: {
+                  message,
+                  ...(unsupportedImages ? { code: 'model_images_unsupported' } : {}),
+                  ...(!unsupportedImages ? { code: this.lastFailure.code } : {}),
+                },
+              }),
+            );
         else res.destroy();
       } finally {
         clearTimeout(timeout);

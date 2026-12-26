@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { ASRWorker } from '../apps/desktop/asr-worker.mjs';
+import { ASRWorker, asrPython, asrSitePackages } from '../apps/desktop/asr-worker.mjs';
+import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import { recognitionModelsInstalled } from '../apps/desktop/language-models.mjs';
 import settings from '../config/companion-asr.json' with { type: 'json' };
 import candidates from '../config/multilingual-candidates.json' with { type: 'json' };
@@ -24,17 +25,19 @@ function fixture(t) {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   };
-  file('.runtime/asr-venv/Scripts/python.exe', 'fixture');
+  file(path.relative(root, asrPython(root)), 'fixture');
   const child = new EventEmitter();
   for (const channel of ['stdin', 'stdout', 'stderr']) child[channel] = new PassThrough();
   child.kill = () => {};
   const children = [child];
   const environments = [],
-    argumentsBySpawn = [];
+    argumentsBySpawn = [],
+    interpretersBySpawn = [];
   let spawns = 0;
   const worker = new ASRWorker({
     root,
-    spawnImpl: (_python, args, { env }) => {
+    spawnImpl: (python, args, { env }) => {
+      interpretersBySpawn.push(python);
       environments.push(env);
       argumentsBySpawn.push(args);
       if (spawns) {
@@ -48,8 +51,90 @@ function fixture(t) {
     },
   });
   t.after(() => worker.close());
-  return { root, file, worker, child, children, environments, argumentsBySpawn };
+  return {
+    root,
+    file,
+    worker,
+    child,
+    children,
+    environments,
+    argumentsBySpawn,
+    interpretersBySpawn,
+  };
 }
+
+for (const [platform, version, config] of [
+  ['linux', '3.12', 'home = /usr/bin\nversion_info = 3.12.7\n'],
+  ['darwin', '3.13', 'home = /Library/Python\nversion = 3.13.2\n'],
+]) {
+  test(`${platform} ASR starts with its managed Python and matching site-packages`, async (t) => {
+    t.mock.property(process, 'platform', platform);
+    const { root, file, worker, child, interpretersBySpawn } = fixture(t);
+    file('.runtime/asr-venv/pyvenv.cfg', config);
+    file('.runtime/asr-venv/lib/python3.11/site-packages/faster_whisper/__init__.py', 'old');
+    const python = path.join(root, '.runtime/asr-venv/bin/python');
+    assert.equal(asrPython(root), python);
+    assert.equal(
+      asrSitePackages(root),
+      path.join(root, '.runtime/asr-venv/lib', 'python' + version, 'site-packages'),
+    );
+    const ready = worker.start();
+    child.stdout.write(
+      '{"type":"ready","protocol":1,"language":"en","sampleRate":16000,"provider":"cpu","mode":"utterance","draft":false}\n',
+    );
+    assert.equal((await ready).language, 'en');
+    assert.deepEqual(interpretersBySpawn, [python]);
+  });
+}
+
+test('Windows ASR retains the managed interpreter and unversioned site-packages layout', (t) => {
+  t.mock.property(process, 'platform', 'win32');
+  const { root } = fixture(t);
+  assert.equal(asrPython(root), path.join(root, '.runtime/asr-venv/Scripts/python.exe'));
+  assert.equal(asrSitePackages(root), path.join(root, '.runtime/asr-venv/Lib/site-packages'));
+});
+
+test('Cohere gets its own runtime and a supported language, and Russian keeps its usual runtime', async (t) => {
+  const { root, file, worker, child, children, environments, interpretersBySpawn } = fixture(t);
+  const id = 'cohere-transcribe-2.0-nano';
+  const optionalPython = runtimePython(root, 'cohere-asr-venv');
+  file(path.relative(root, optionalPython), 'fixture');
+  worker.modelId = id;
+  worker.language = 'pt-BR';
+  const announce = (process, language, engine, provider) =>
+    process.stdout.write(
+      JSON.stringify({
+        type: 'ready',
+        protocol: 1,
+        language,
+        sampleRate: 16000,
+        provider,
+        engine,
+        mode: 'utterance',
+        draft: false,
+      }) + '\n',
+    );
+  const first = worker.start();
+  announce(child, 'pt-BR', id, 'cuda');
+  assert.equal((await first).engine, id);
+  assert.equal(interpretersBySpawn[0], optionalPython);
+  assert.equal(environments[0].CAPRI_ASR_MODEL, id);
+  worker.close();
+  worker.language = 'ru';
+  const fallback = worker.start();
+  announce(children[1], 'ru', 'parakeet-tdt-0.6b-v3', 'cpu');
+  assert.equal((await fallback).engine, 'parakeet-tdt-0.6b-v3');
+  assert.equal(interpretersBySpawn[1], asrPython(root));
+  assert.equal(environments[1].CAPRI_ASR_MODEL, 'auto');
+});
+
+test('macOS ASR rejects an unknown venv version rather than loading stale site-packages', (t) => {
+  t.mock.property(process, 'platform', 'darwin');
+  const { root, file } = fixture(t);
+  file('.runtime/asr-venv/pyvenv.cfg', 'home = /Library/Python\n');
+  file('.runtime/asr-venv/lib/python3.11/site-packages/faster_whisper/__init__.py', 'old');
+  assert.throws(() => asrSitePackages(root), /virtual environment has no Python version/);
+});
 
 test('Russian speech recognition does not report truncated Parakeet files as installed', (t) => {
   const { root, file } = fixture(t);

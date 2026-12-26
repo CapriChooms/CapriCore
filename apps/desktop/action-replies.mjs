@@ -22,6 +22,9 @@ export function youtubeMusicReply(result, language) {
   if (status === 'disabled') key = 'Enable YouTube Music in Settings → Skills first.';
   else if (status === 'tab_not_found')
     key = 'YouTube Music tab not found. Open it in your browser and select the tab.';
+  else if (status === 'collection_unavailable' || status === 'ambiguous_collection')
+    key =
+      'I couldn’t find a unique match in YouTube Music. Check the title and the signed-in account.';
   else if (status === 'player_unavailable') key = 'YouTube Music is not playing anything.';
   else if (result?.ok === true) {
     if (status === 'volume_set' && Number.isFinite(result.volume))
@@ -85,6 +88,20 @@ export function factualActionReply(tool, args, result, language = 'en') {
     return uiText('Spotify volume: {value}%.', language, { value: result.data.volumePercent });
   if (result?.ok === true && tool === 'spotify_control') {
     const data = result.data ?? {};
+    if (
+      args.action === 'status' &&
+      typeof data.playing === 'boolean' &&
+      typeof data.title === 'string' &&
+      data.title.trim()
+    ) {
+      const track =
+        typeof data.artist === 'string' && data.artist.trim()
+          ? `${data.title} — ${data.artist}`
+          : data.title;
+      return ['Spotify', track, !data.playing && uiText('Paused.', language)]
+        .filter(Boolean)
+        .join(' · ');
+    }
     const text =
       ['pause', 'resume', 'toggle', 'play', 'next', 'previous'].includes(args.action) &&
       typeof data.playing === 'boolean'

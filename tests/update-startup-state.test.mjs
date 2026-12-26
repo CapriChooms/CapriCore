@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { updateBlocksStartup } from '../packages/runtime/src/host/update-state.mjs';
+import { processStartedAt } from '../packages/runtime/src/host/processes.mjs';
 
 const parent = path.join(root, '.runtime/update-startup-tests');
 mkdirSync(parent, { recursive: true });
@@ -59,6 +60,30 @@ const huge = fixture('oversized journal', true);
 writeFileSync(huge.saved, ' '.repeat(2 * 1024 ** 2 + 1));
 const empty = mkdtempSync(path.join(parent, 'empty-'));
 cases.push({ name: 'no pending update', folder: empty, blocked: false });
+for (const [phase, blocked] of [
+  ['staged', true],
+  ['committed', false],
+  ['reverted', false],
+]) {
+  const setup = fixture('full Setup has phase ' + phase, blocked);
+  const id = 'setup-' + randomUUID();
+  setup.put('.runtime/installer/setup-active.json', { schemaVersion: 1, id });
+  setup.put(`.runtime/installer/backups/${id}/journal.json`, { schemaVersion: 1, id, phase });
+}
+for (const [startedAt, blocked] of [
+  [processStartedAt(process.pid), true],
+  ['0', false],
+]) {
+  assert.ok(startedAt);
+  const setup = fixture(blocked ? 'live Setup lease' : 'reused Setup lease PID', blocked);
+  const id = randomUUID();
+  setup.put(`.runtime/installer/install.lock.json/owner-${id}.json`, {
+    schemaVersion: 1,
+    id,
+    pid: process.pid,
+    startedAt,
+  });
+}
 const dead = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
 assert.equal(dead.status, 0);
 fixture('terminal journal and exited installer', false, { lock: { pid: dead.pid } });

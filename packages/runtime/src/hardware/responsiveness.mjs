@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { cpus, machine, totalmem } from 'node:os';
+import { isQwen4Model } from '../config/context-policy.mjs';
 
 export function windowsX64Emulation({
   platform = process.platform,
@@ -22,16 +23,24 @@ export function responsiveness({
   availableRamBytes,
   resourceProfile,
   acceleration,
+  model,
 } = {}) {
   const lowMemory = Number.isFinite(ramBytes) && ramBytes > 0 && ramBytes <= 17 * 1024 ** 3;
   const memoryPressure =
     Number.isFinite(availableRamBytes) &&
     availableRamBytes >= 0 &&
     availableRamBytes < 6 * 1024 ** 3;
+  // The Qwen4 test with a full CapriCore persona prompt exceeded 30 seconds
+  // even with the embedding shard on NVMe and available GPU memory.
+  const largeModel = isQwen4Model(model);
   const slow =
-    lowMemory || memoryPressure || resourceProfile === 'minimal' || acceleration === 'cpu';
+    lowMemory ||
+    memoryPressure ||
+    largeModel ||
+    resourceProfile === 'minimal' ||
+    acceleration === 'cpu';
   return {
-    sequentialModels: lowMemory || memoryPressure,
+    sequentialModels: lowMemory || memoryPressure || largeModel,
     firstTextTimeoutMs: slow ? 120000 : 30000,
     timeoutMs: slow ? 300000 : 180000,
     agentWarmupTimeoutMs: slow ? 180000 : 60000,

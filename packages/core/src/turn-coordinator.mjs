@@ -25,9 +25,11 @@ export function coordinateTurn(handlers, signal) {
       const { id, run, exclusive } = stages[index];
       const result = run();
       if (result?.then)
-        return Promise.resolve(result).then((outcome) =>
-          outcome === TURN_HANDLED ? finish(id, exclusive) : runFrom(index + 1),
-        );
+        return Promise.resolve(result).then((outcome) => {
+          signal.throwIfAborted();
+          return outcome === TURN_HANDLED ? finish(id, exclusive) : runFrom(index + 1);
+        });
+      signal.throwIfAborted();
       if (result === TURN_HANDLED) return finish(id, exclusive);
     }
     signal.throwIfAborted();

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { compareVersions, parseVersion } from '../../runtime/src/release-version.mjs';
+export { compareVersions, parseVersion };
+
 export const REPOSITORY = 'CapriChooms/CapriCore';
 export const EXPERIMENTAL_REPOSITORY = 'CapriChooms/Capri';
 export const LEGACY_PREVIEW_TAG = 'v1.1.0';
@@ -11,49 +14,24 @@ export function releaseVersion(release, repository = release.repository) {
     ? LEGACY_PREVIEW_VERSION
     : release.tag_name;
 }
-export function parseVersion(tag) {
-  const match =
-    typeof tag === 'string' &&
-    tag.match(
-      /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/,
-    );
-  if (!match || tag.length > 100) throw new Error('Invalid release version');
-  const numbers = match.slice(1, 4).map(Number);
-  if (numbers.some((n) => !Number.isSafeInteger(n))) throw new Error('Invalid release version');
-  const pre = match[4]?.split('.') ?? [];
-  if (pre.some((n) => /^\d+$/.test(n) && (n.length > 15 || (n.length > 1 && n[0] === '0'))))
-    throw new Error('Invalid release version');
-  return { numbers, pre, version: numbers.join('.') };
-}
-export function compareVersions(a, b) {
-  a = parseVersion(a);
-  b = parseVersion(b);
-  for (let i = 0; i < 3; i++)
-    if (a.numbers[i] !== b.numbers[i]) return Math.sign(a.numbers[i] - b.numbers[i]);
-  if (!a.pre.length || !b.pre.length) return Math.sign(b.pre.length - a.pre.length);
-  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
-    if (a.pre[i] === undefined) return -1;
-    if (b.pre[i] === undefined) return 1;
-    if (a.pre[i] === b.pre[i]) continue;
-    const an = /^\d+$/.test(a.pre[i]),
-      bn = /^\d+$/.test(b.pre[i]);
-    if (an && bn) return Math.sign(Number(a.pre[i]) - Number(b.pre[i]));
-    if (an !== bn) return an ? -1 : 1;
-    return a.pre[i] < b.pre[i] ? -1 : 1;
-  }
-  return 0;
-}
 export function releaseAsset(release, kind = 'source') {
   const { version } = parseVersion(release.tag_name);
-  const name = kind === 'source' ? `Capri-${version}-source.zip` : `CapriSetup-${version}.exe`;
+  const name = {
+    source: `Capri-${version}-source.zip`,
+    installer: `CapriSetup-${version}.exe`,
+    'macos-arm64': `Capri-${version}-macOS-arm64.zip`,
+    'macos-x64': `Capri-${version}-macOS-x64.zip`,
+    'linux-x64': `Capri-${version}-linux-x86_64.tar.gz`,
+  }[kind];
+  if (typeof name !== 'string') return null;
   const asset = release.assets?.find((item) => item.name === name && item.state === 'uploaded');
+  const directLinux = kind === 'linux-x64' && release.downloadSource === 'github-release';
   if (
     !asset ||
-    !Number.isSafeInteger(asset.id) ||
-    asset.id <= 0 ||
+    (!directLinux && (!Number.isSafeInteger(asset.id) || asset.id <= 0)) ||
     !Number.isSafeInteger(asset.size) ||
     asset.size <= 0 ||
-    asset.size > 512 * 1024 ** 2 ||
+    asset.size > (kind.startsWith('macos-') ? 1024 : 512) * 1024 ** 2 ||
     !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')
   )
     return null;

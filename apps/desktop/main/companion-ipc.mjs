@@ -15,10 +15,10 @@ import {
   readCommunicationStyle,
   saveCommunicationStyle,
 } from '../../../packages/runtime/src/communication.mjs';
+import { writeFile, rename, unlink } from 'node:fs/promises';
 import { createDiagnosticReport, validateReport } from '../diagnostics/report.mjs';
-import { saveDiagnosticReport } from '../diagnostics/save.mjs';
-import { crashReportInput } from './crash-report.mjs';
 import { COMMUNITY_LINKS, loadCommunityLinks } from '../community-links.mjs';
+import { creditProfile } from '../credits-team.mjs';
 import { validateCompanionSettings } from '../companion-settings.mjs';
 export { COMMUNITY_LINKS } from '../community-links.mjs';
 import {
@@ -34,6 +34,12 @@ export function registerCompanionIpc(handle, deps) {
   const links = loadCommunityLinks(root);
   let preparing = false;
   let collectingReport = false;
+  const personalityValue = (request) => {
+    if (!deps.personalityEpoch) return request;
+    if (!request || request.epoch !== deps.personalityEpoch())
+      throw new Error('The active character changed. Reopen the personality settings.');
+    return request.value;
+  };
   const snapshot = () => ({ ...preferences.snapshot(), customAudio: existsSync(file) });
   const currentSettings = () => deps.currentSettings?.() ?? preferences.value;
   handle('capri:companion-settings', (value) => {
@@ -42,30 +48,37 @@ export function registerCompanionIpc(handle, deps) {
     emit({ type: 'companion.settings', settings: next });
     return next;
   });
-  handle('capri:community-link', async (id) => {
+  handle('capri:community-link', async (id, context) => {
+    const profile = context?.role === 'settings' && creditProfile(id);
+    if (profile) return shell.openExternal(profile);
     if (!Object.hasOwn(COMMUNITY_LINKS, id)) throw new Error('Unknown community link');
     await shell.openExternal(links[id]);
   });
-  handle('capri:donation-open', (_value, { role }) =>
-    role === 'settings' ? deps.openDonation() : false,
-  );
+  handle('capri:donation-open', async (_value, { role }) => {
+    if (role !== 'settings') return false;
+    await shell.openExternal(links['lava-donate']);
+    return true;
+  });
   handle('capri:personality-get', () => ({
-    text: readPersonality(rt.workspace),
-    original: defaultPersonality(),
+    text: readPersonality(rt.workspace, rt.defaultPersonality),
+    original: rt.defaultPersonality ?? defaultPersonality(),
     communicationStyle: readCommunicationStyle(rt.workspace),
+    epoch: deps.personalityEpoch?.(),
   }));
-  handle('capri:communication-style', (style) => {
-    const saved = saveCommunicationStyle(rt.workspace, style);
+  handle('capri:communication-style', (request) => {
+    const saved = saveCommunicationStyle(rt.workspace, personalityValue(request));
     deps.onStyleChanged?.(saved);
     return saved;
   });
-  handle('capri:personality-save', (value) => {
+  handle('capri:personality-save', (request) => {
+    const value = personalityValue(request);
     deps.assertIdle();
-    return savePersonality(rt.workspace, value);
+    return savePersonality(rt.workspace, value, rt.defaultPersonality);
   });
-  handle('capri:personality-open', () => {
+  handle('capri:personality-open', (request) => {
+    personalityValue(request);
     const file = path.join(rt.workspace, PERSONALITY_FILE);
-    if (!existsSync(file)) savePersonality(rt.workspace, '');
+    if (!existsSync(file)) savePersonality(rt.workspace, '', rt.defaultPersonality);
     shell.showItemInFolder(file);
     return true;
   });
@@ -130,6 +143,7 @@ export function registerCompanionIpc(handle, deps) {
     if (preparing) throw new Error('The wake voice is already being prepared.');
     preparing = true;
     try {
+      deps.onWakeVoicePreparation?.(true);
       await deps.prepareVoice();
       const { phrase, language, text } = selected;
       const request = { text, language, requestId: `wake:${randomUUID()}` };
@@ -164,6 +178,7 @@ export function registerCompanionIpc(handle, deps) {
       return true;
     } finally {
       preparing = false;
+      deps.onWakeVoicePreparation?.(false);
     }
   };
   handle('capri:wake-prepare', () => prepareWakeVoice());
@@ -181,14 +196,19 @@ export function registerCompanionIpc(handle, deps) {
   snapshot.prepareWakeVoice = prepareWakeVoice;
   handle('capri:reset-context', () => deps.resetContext());
   handle('capri:reset-memory', () => deps.resetMemory());
-  const createReport = async (input, extraSnapshot) => {
+  const captureCommands = (input, role) =>
+    role === 'settings' && input.includeCommands
+      ? deps.commandTrace?.captureForReport()
+      : undefined;
+  const createReport = async (input, commandTrace) => {
     if (input.includeLogs) await deps.prepareDiagnosticLogs?.();
     return (deps.createReport ?? createDiagnosticReport)({
       root: deps.diagnosticRoot ?? root,
       state,
       rt,
       input,
-      snapshot: { ...deps.diagnosticSnapshot?.(), ...extraSnapshot },
+      snapshot: deps.diagnosticSnapshot?.() ?? {},
+      commandTrace,
       resourceProbe: deps.diagnosticResources,
       health: deps.verification
         ? async () => ({
@@ -201,12 +221,12 @@ export function registerCompanionIpc(handle, deps) {
   };
   handle('capri:bug-report-send', async (value, { role }) => {
     if (role !== 'settings' || deps.verification) throw new Error('Open Report a bug in Settings.');
-    const input = validateReport(value);
+    const input = validateReport(value, { requireSelection: true });
     if (!input.description) throw new Error('Describe the problem before sending the report.');
     if (collectingReport) throw new Error('A diagnostic report is already being collected.');
     collectingReport = true;
     try {
-      const report = await createReport(input);
+      const report = await createReport(input, captureCommands(input, role));
       if (report.bytes.length > 4 * 1024 ** 2)
         throw new Error('The report is too large. Try sending without recent logs.');
       const response = await fetch('https://capri-core.com/api/reports/v1', {
@@ -226,21 +246,34 @@ export function registerCompanionIpc(handle, deps) {
       collectingReport = false;
     }
   });
-  const saveReport = async (input, owner, extraSnapshot) => {
+  handle('capri:bug-report', async (value, { role } = {}) => {
+    const input = validateReport(value);
     if (collectingReport) throw new Error('A diagnostic report is already being collected.');
     collectingReport = true;
+    let temporary;
     try {
-      return await saveDiagnosticReport({
-        dialog,
-        shell,
-        owner,
-        createReport: () => createReport(input, extraSnapshot),
+      const commands = captureCommands(input, role);
+      const destination = await dialog.showSaveDialog(getWindow(), {
+        title: 'Save and review bug report',
+        defaultPath: `capri-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`,
+        filters: [{ name: 'Diagnostic ZIP archive', extensions: ['zip'] }],
       });
+      if (destination.canceled) return false;
+      const report = await createReport(input, commands);
+      temporary = destination.filePath + '.' + randomUUID() + '.tmp';
+      await writeFile(temporary, report.bytes, { flag: 'wx' });
+      await rename(temporary, destination.filePath);
+      shell.showItemInFolder?.(destination.filePath);
+      return {
+        saved: true,
+        reportId: report.id,
+        files: report.fileCount,
+        bytes: report.bytes.length,
+      };
     } finally {
+      if (temporary) await unlink(temporary).catch(() => {});
       collectingReport = false;
     }
-  };
-  handle('capri:bug-report', (value) => saveReport(validateReport(value), getWindow()));
-  snapshot.saveCrashReport = (desktopCrash) => saveReport(crashReportInput, null, { desktopCrash });
+  });
   return snapshot;
 }

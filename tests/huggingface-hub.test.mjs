@@ -189,6 +189,30 @@ test('artifact download resumes partial bytes, verifies digest and reuses verifi
   assert.equal(calls, 1);
 });
 
+test('bounded downloads resume the partial file and request each remaining byte exactly once', async () => {
+  const base = folder();
+  const ranges = [];
+  writeFileSync(path.join(base, sha256 + '.partial'), bytes.subarray(0, 3));
+  const result = await downloadArtifact({ ...artifact, rangeBytes: 5 }, base, {
+    diskFree: () => 1e12,
+    fetchImpl: async (_url, { headers }) => {
+      const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(headers.range);
+      const start = Number(first),
+        end = Number(last);
+      ranges.push([start, end]);
+      assert.equal(end, Math.min(start + 5, bytes.length) - 1);
+      assert.equal(start, ranges.at(-2) ? ranges.at(-2)[1] + 1 : 3);
+      return new Response(bytes.subarray(start, end + 1), {
+        status: 206,
+        headers: { 'content-range': `bytes ${start}-${end}/${bytes.length}` },
+      });
+    },
+  });
+  assert.ok(ranges.length > 1);
+  assert.deepEqual(readFileSync(result), bytes);
+  assert.equal(existsSync(result + '.partial'), false);
+});
+
 test('ignored Range replaces partial prefix instead of corrupting the model', async () => {
   const base = folder();
   writeFileSync(path.join(base, sha256 + '.partial'), bytes.subarray(0, 5));

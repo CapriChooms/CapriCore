@@ -4,10 +4,14 @@ const labels = {
   model: 'Preparing the model',
   routing: 'Request routing',
   intent: 'Intent classification',
+  web_search_selection: 'Web search decision',
+  web_search_retrieval: 'Searching the web…',
   context: 'Preparing context',
   gateway: 'Waiting for gateway text',
   stream: 'Receiving the reply',
   voice: 'Voice',
+  voice_wait: 'Preparing Capri’s voice…',
+  voice_synthesis: 'Spoken replies',
 };
 const stages = {
   received: 'Request received',
@@ -18,6 +22,10 @@ const stages = {
   routing_ready: 'Routing finished',
   intent_start: 'Intent classification started',
   intent_ready: 'Intent classification finished',
+  web_search_selection_start: 'Web search decision started',
+  web_search_selection_ready: 'Web search decision finished',
+  web_search_retrieval_start: 'Web search started',
+  web_search_retrieval_ready: 'Web search finished',
   context_start: 'Context preparation started',
   context_ready: 'Context ready',
   gateway_dispatch: 'Sent to gateway',
@@ -36,6 +44,7 @@ const stages = {
   first_paint: 'First text painted',
   voice_text: 'First text sent to interface',
   voice_queued: 'Voice',
+  voice_wait_expired: 'Capri’s voice is loading…',
   voice_synthesis: 'Generating tokens',
   voice_audio: 'Ready',
   completed: 'Completed',
@@ -57,57 +66,30 @@ function element(tag, text, className) {
 }
 
 export class DeveloperPanel {
-  constructor({ api, ui, onError, host = document.getElementById('settings-forms') }) {
+  constructor({ api, ui, onError, panel }) {
     Object.assign(this, { api, ui, onError });
     this.visible = false;
     this.generation = 0;
     this.followLatest = true;
-    this.panel = element('section', undefined, 'preferences-panel');
-    this.panel.id = 'developer-panel';
-    this.panel.hidden = true;
-    this.panel.dataset.panelCut = '12';
-    this.panel.innerHTML = `<h2>For developers</h2><div class="preferences-content">
-      <section class="settings-card" id="developer-refresh-card">
-        <div class="developer-toolbar settings-actions">
-          <button type="button" id="developer-refresh">Refresh</button>
-          <label><input type="checkbox" id="developer-live" checked> Live refresh</label>
-        </div>
-        <p class="settings-help" data-inline-help>Technical counters only. Conversations, memory, images and API keys are not shown.</p>
-        <p id="developer-status" class="settings-help" role="status"></p>
-      </section>
-      <section class="settings-card" aria-labelledby="developer-timing-title">
-        <h3 id="developer-timing-title">Response timing</h3>
-        <label for="developer-turn">Recent requests</label>
-        <select id="developer-turn"></select>
-        <p id="developer-empty" class="settings-help">No measurements yet. Send a message to Capri, then refresh.</p>
-        <div id="developer-turn-details" hidden>
-          <p id="developer-turn-meta" class="settings-help" data-untranslated></p>
-          <div id="developer-metrics" class="developer-metrics"></div>
-          <div class="settings-actions"><button id="developer-copy-turn" type="button">Copy timing summary</button></div>
-          <h4>Pipeline stages</h4>
-          <p class="settings-help" data-inline-help>Some stages overlap. Missing measurements are shown as a dash; stage times should not be added together.</p>
-          <div id="developer-phases"></div>
-          <h4>Model calls</h4>
-          <p class="settings-help" data-inline-help>Model-reported load, prompt evaluation and generation times are available for local Ollama. External APIs may not provide these counters.</p>
-          <div id="developer-calls"></div>
-          <details class="developer-events"><summary>All timing events</summary>
-            <p class="settings-help" data-inline-help>Event offsets across processes use system timestamps. Paired stage durations use each process's own clock.</p>
-            <div id="developer-events"></div>
-          </details>
-        </div>
-      </section>
-      <section class="settings-card" aria-labelledby="developer-logs-title">
-        <h3 id="developer-logs-title">Logs</h3>
-        <label for="developer-log">Log file</label><select id="developer-log"></select>
-        <p id="developer-log-status" class="settings-help" role="status"></p>
-        <pre id="developer-log-content" tabindex="0" aria-label="Technical log" data-untranslated></pre>
-        <p class="settings-help" data-inline-help>Only the latest log tail is shown. Private text and unknown fields are omitted. Nothing is uploaded.</p>
-        <div class="settings-actions"><button type="button" id="developer-folder">Open logs folder</button></div>
-      </section></div>`;
-    host.append(this.panel);
+    this.panel = panel;
     this.get('refresh').onclick = () => void this.refresh();
     this.get('folder').onclick = () => void this.api.openDeveloperLogs().catch(() => this.error());
     this.get('live').onchange = () => this.schedule();
+    const trace = this.get('command-trace');
+    this.traceRevision = 0;
+    trace.onchange = async () => {
+      this.traceRevision++;
+      trace.disabled = true;
+      try {
+        this.showTrace(await this.api.setDeveloperCommandTrace(trace.checked));
+      } catch {
+        this.showTrace({ enabled: false, entries: [] });
+        this.error();
+      } finally {
+        this.traceRevision++;
+        trace.disabled = false;
+      }
+    };
     this.get('copy-turn').onclick = async () => {
       const turn = this.activeTurn;
       if (!turn) return;
@@ -186,14 +168,26 @@ export class DeveloperPanel {
   close() {
     this.setVisible(false);
   }
+  showTrace(trace) {
+    const toggle = this.get('command-trace');
+    const list = this.get('command-list');
+    toggle.checked = trace?.enabled === true;
+    toggle.disabled = !trace;
+    const rows = toggle.checked ? trace.entries.slice().reverse() : [];
+    list.hidden = !rows.length;
+    const text = rows.map((row) => JSON.stringify(row, null, 2)).join('\n\n');
+    if (list.textContent !== text) list.textContent = text;
+  }
   async refresh() {
     if (this.busy || !this.visible || document.hidden) return;
     const generation = this.generation;
     this.busy = true;
     this.get('refresh').disabled = true;
     try {
-      const value = await this.api.developerDiagnostics();
+      const revision = this.traceRevision;
+      const { commandTrace, ...value } = await this.api.developerDiagnostics();
       if (!this.visible || generation !== this.generation) return;
+      if (revision === this.traceRevision && !(revision % 2)) this.showTrace(commandTrace);
       this.value = value;
       this.render();
       await this.readLog();
@@ -280,7 +274,14 @@ export class DeveloperPanel {
     this.metric(metrics, 'Full reply', this.ms(turn.totalMs));
     this.metric(metrics, 'First interface paint', this.ms(turn.firstPaintMs));
     this.metric(metrics, 'Model calls', this.number(turn.calls.length));
-    const slowest = turn.phases
+    const splitVoice = turn.phases.some(
+      ({ id, durationMs }) =>
+        (id === 'voice_wait' || id === 'voice_synthesis') && Number.isFinite(durationMs),
+    );
+    const visiblePhases = turn.phases.filter(({ id }) =>
+      splitVoice ? id !== 'voice' : id !== 'voice_wait' && id !== 'voice_synthesis',
+    );
+    const slowest = visiblePhases
       .filter(({ durationMs }) => Number.isFinite(durationMs) && durationMs > 0)
       .sort((a, b) => b.durationMs - a.durationMs)[0];
     if (slowest)
@@ -291,8 +292,8 @@ export class DeveloperPanel {
       );
     const phases = this.get('phases');
     phases.replaceChildren();
-    const maximum = Math.max(turn.totalMs ?? 0, ...turn.phases.map((p) => p.durationMs ?? 0), 1);
-    for (const phase of turn.phases) {
+    const maximum = Math.max(turn.totalMs ?? 0, ...visiblePhases.map((p) => p.durationMs ?? 0), 1);
+    for (const phase of visiblePhases) {
       const row = element('div', undefined, 'developer-phase'),
         title = element('div', undefined, 'developer-phase-title');
       title.append(

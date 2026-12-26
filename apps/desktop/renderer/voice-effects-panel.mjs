@@ -2,8 +2,18 @@ import {
   VOICE_EFFECT_DEFAULTS,
   VOICE_EFFECT_PRESETS,
   VOICE_EFFECT_LIMITS,
+  VOICE_EFFECT_MINIMUMS,
   validateVoiceEffects,
 } from './voice-effects-settings.mjs';
+
+export function voicePreviewMessage(error) {
+  const message = String(error?.message ?? '');
+  if (message.endsWith('Enable Capri’s voice first.'))
+    return 'Enable Spoken replies, check that the speaker is unmuted, and select a compatible installed voice or configure a voice API. Microphone input and spoken replies have separate controls.';
+  const busy = 'Wait for the current reply or preview to finish.';
+  if (message.endsWith(busy)) return busy;
+  return 'Voice preview could not start. Check the local voice service and try again.';
+}
 
 export class VoiceEffectsPanel {
   constructor({
@@ -20,6 +30,7 @@ export class VoiceEffectsPanel {
     this.inputs = new Map();
     this.revision = 0;
     for (const [key, label] of Object.entries({
+      pitch: 'Pitch (semitones)',
       intensity: 'Intensity',
       mix: 'Effect mix',
       reverb: 'Room / reverb',
@@ -38,7 +49,7 @@ export class VoiceEffectsPanel {
       const input = document.createElement('input');
       input.type = 'range';
       input.id = `fx-${key}`;
-      input.min = key === 'carrierHz' ? '20' : '0';
+      input.min = String(VOICE_EFFECT_MINIMUMS[key] ?? 0);
       input.max = String(VOICE_EFFECT_LIMITS[key]);
       input.step = '1';
       input.addEventListener('input', () =>
@@ -68,8 +79,8 @@ export class VoiceEffectsPanel {
       this.availability(this.available);
       try {
         await this.api.previewVoice(this.settings);
-      } catch {
-        this.onError('Voice preview could not start. Check the local voice service and try again.');
+      } catch (error) {
+        this.onError(voicePreviewMessage(error));
       } finally {
         this.previewPending = false;
         this.availability(this.available);
@@ -90,9 +101,16 @@ export class VoiceEffectsPanel {
       style: 'percent',
       maximumFractionDigits: 0,
     });
-    for (const [key, { output }] of this.inputs)
-      output.textContent =
-        key === 'carrierHz' ? this.settings[key] + ' Hz' : format.format(this.settings[key] / 100);
+    const pitchFormat = new Intl.NumberFormat(this.ui.language, { signDisplay: 'exceptZero' });
+    for (const [key, { input, output }] of this.inputs) {
+      const amount = this.settings[key];
+      if (key === 'pitch') {
+        output.textContent = pitchFormat.format(amount);
+        input.setAttribute('aria-valuetext', output.textContent);
+      } else {
+        output.textContent = key === 'carrierHz' ? amount + ' Hz' : format.format(amount / 100);
+      }
+    }
     this.availability(this.available);
   }
   save(value) {

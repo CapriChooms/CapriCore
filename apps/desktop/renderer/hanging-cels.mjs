@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { artKeyFromUrl, withArtKey } from './avatar-colors.mjs';
 // The cells include the entire registered figure. Holding a drawing does not
 // transform the sprite, its grip, or its individual limbs at playback time.
 export const hangingCelActions = Object.freeze(['hang-pullup', 'hang-catch', 'hang-wrist-scan']);
@@ -99,20 +100,19 @@ register('ledge-keytar', 'ledge-keytar', 'pose-sit-edge', [
   [master, 190],
 ]);
 register('ledge-peek-below', 'hang-pullup', 'pose-ceiling', [
-  [master, 150],
-  [6, 80],
-  [0, 115],
+  [master, 200],
+  [6, 90],
+  [0, 125],
+  [7, 100],
+  [1, 125],
+  [8, 90],
+  [2, 760],
+  [8, 100],
+  [1, 140],
   [7, 90],
-  [1, 190],
-  [8, 75],
-  [2, 125],
-  [9, 90],
-  [3, 445],
-  [4, 170],
-  [10, 110],
-  [11, 105],
-  [5, 110],
-  [master, 215],
+  [0, 105],
+  [6, 80],
+  [master, 200],
 ]);
 
 export function registeredCelClip(action) {
@@ -132,11 +132,11 @@ export function validRegisteredCel(clip, action, frameId) {
   const known = registeredCelClip(action);
   return Boolean(
     known &&
-      frameId === known.frameId &&
-      clip?.kind === known.kind &&
-      clip.action === action &&
-      clip.frameId === frameId &&
-      clip.durationMs === known.durationMs,
+    frameId === known.frameId &&
+    clip?.kind === known.kind &&
+    clip.action === action &&
+    clip.frameId === frameId &&
+    clip.durationMs === known.durationMs,
   );
 }
 
@@ -156,14 +156,15 @@ export const hangingCelAssetNames = Object.freeze([
   ),
 ]);
 
-function atlasEntry(asset) {
-  let entry = assets.get(asset);
+function atlasEntry(asset, key = '') {
+  const url = withArtKey('capri://desktop/hanging-cels/' + asset + '.webp', key);
+  let entry = assets.get(url);
   if (!entry || (entry.retryAt && Date.now() >= entry.retryAt)) {
     const image = new Image();
     entry = { image };
     image.decoding = 'async';
-    image.src = 'capri://desktop/hanging-cels/' + asset + '.webp';
-    assets.set(asset, entry);
+    image.src = url;
+    assets.set(url, entry);
     entry.ready = image.decode().then(
       () => image.naturalWidth === columns * cellSize && image.naturalHeight === rows * cellSize,
       () => {
@@ -172,11 +173,14 @@ function atlasEntry(asset) {
       },
     );
   }
+  assets.delete(url);
+  assets.set(url, entry);
+  if (assets.size > hangingCelAssetNames.length * 2) assets.delete(assets.keys().next().value);
   return entry;
 }
 
-function loadAtlas(asset) {
-  const { image } = atlasEntry(asset);
+function loadAtlas(asset, key) {
+  const { image } = atlasEntry(asset, key);
   return image.complete &&
     image.naturalWidth === columns * cellSize &&
     image.naturalHeight === rows * cellSize
@@ -184,13 +188,13 @@ function loadAtlas(asset) {
     : null;
 }
 
-export async function prepareRegisteredCel(action) {
+export async function prepareRegisteredCel(action, key) {
   const timeline = timelines.get(action);
   if (!timeline) return true;
   const { asset, hasBreakdowns } = timeline;
   const [ready] = await Promise.all([
-    atlasEntry(asset).ready,
-    hasBreakdowns ? atlasEntry(asset + '-breakdowns').ready : true,
+    atlasEntry(asset, key).ready,
+    hasBreakdowns ? atlasEntry(asset + '-breakdowns', key).ready : true,
   ]);
   return ready;
 }
@@ -204,8 +208,11 @@ export function createCelPainter(canvas, getAtlas = loadAtlas) {
     draw(original, action, elapsedMs) {
       const timeline = timelines.get(action);
       if (!timeline) return false;
-      const keys = getAtlas(timeline.asset);
-      const breakdowns = timeline.hasBreakdowns ? getAtlas(timeline.asset + '-breakdowns') : null;
+      const key = artKeyFromUrl(original.currentSrc || original.src);
+      const keys = getAtlas(timeline.asset, key);
+      const breakdowns = timeline.hasBreakdowns
+        ? getAtlas(timeline.asset + '-breakdowns', key)
+        : null;
       const stop = timeline.stops.find((stop) => elapsedMs >= 0 && elapsedMs < stop.until);
       let cell = keys ? (stop?.cell ?? master) : master;
       let atlas = keys;

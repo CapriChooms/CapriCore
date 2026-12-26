@@ -6,6 +6,19 @@ export const EXTERNAL_TTS_DEFAULTS = Object.freeze({
   model: 'gpt-4o-mini-tts',
   voice: 'coral',
 });
+export const FISH_AUDIO_TTS = Object.freeze({
+  baseUrl: 'https://api.fish.audio/v1',
+  model: 's3-pro-free',
+  models: Object.freeze([
+    's3-pro-free',
+    's3-pro',
+    's2.1-pro-free',
+    's2.1-pro',
+    's2-pro',
+    'drama-3',
+  ]),
+});
+
 export function externalTtsSettings(value) {
   if (
     !value ||
@@ -31,7 +44,7 @@ export function externalTtsSettings(value) {
     );
   if (
     typeof result.enabled !== 'boolean' ||
-    !['openai', 'elevenlabs'].includes(result.provider) ||
+    !['openai', 'elevenlabs', 'fish-audio'].includes(result.provider) ||
     typeof result.model !== 'string' ||
     !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(result.model) ||
     typeof result.voice !== 'string' ||
@@ -39,5 +52,12 @@ export function externalTtsSettings(value) {
   )
     throw new Error('Enter a voice model ID and a voice name or ID.');
   result.baseUrl = url.href.replace(/\/+$/, '');
+  if (result.provider === 'fish-audio') {
+    if (result.baseUrl !== FISH_AUDIO_TTS.baseUrl)
+      throw new Error("Use the provider's API address, not its website address.");
+    // Fish Audio falls back to its paid default when it receives an unknown model.
+    if (!FISH_AUDIO_TTS.models.includes(result.model))
+      throw new Error("Copy the exact model ID from the provider's model list.");
+  }
   return result;
 }

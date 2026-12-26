@@ -14,14 +14,23 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Preferences } from './preferences.mjs';
+import { PatchNotes } from './patch-notes.mjs';
 import { writeJsonAtomic } from './storage.mjs';
 import { noLinks } from '../../packages/installer/src/policy.mjs';
+import { installationLock } from '../../packages/installer/src/lock.mjs';
 import {
   installedUpdateVersion,
   managedInstallation,
   runtimeUpgradeRequired,
 } from '../../packages/updater/src/transaction.mjs';
-import { listUpdateReleases, githubCredential } from '../../packages/updater/src/github.mjs';
+import { listReleases, listUpdateReleases } from '../../packages/updater/src/github.mjs';
+import { launchMacUpdate, macUpdateInstallation } from '../../packages/updater/src/macos.mjs';
+import { listLinuxReleases } from '../../packages/updater/src/linux-release.mjs';
+import {
+  launchLinuxUpdate,
+  linuxUpdateFailed,
+  linuxUpdateInstallation,
+} from '../../packages/updater/src/linux.mjs';
 import { gitlabReleaseUrl } from '../../packages/updater/src/gitlab.mjs';
 import {
   EXPERIMENTAL_REPOSITORY,
@@ -34,6 +43,7 @@ import {
 } from '../../packages/updater/src/releases.mjs';
 import { downloadUpdate } from '../../packages/updater/src/download.mjs';
 import { stageUpdate } from '../../packages/updater/src/stage.mjs';
+import { rememberPreparedUpdate } from '../../packages/updater/src/cache.mjs';
 import { fileHash } from '../../packages/installer/src/download.mjs';
 import { prepareUpdateHost } from '../../packages/updater/src/launcher.mjs';
 
@@ -47,7 +57,7 @@ function isExperimentalRelease(release) {
 }
 
 const privateAccessMessage =
-  'GitHub access is unavailable for this private repository. Connect GitHub in Updates and check your Capri invitation and token approval.';
+  'Private preview versions are unavailable. Connect GitHub to see them.';
 const automaticCheckInterval = 30 * 60_000;
 
 export function validateUpdateSettings(value, automaticDefault = true) {
@@ -64,49 +74,90 @@ export function validateUpdateSettings(value, automaticDefault = true) {
 export class UpdateService {
   constructor({
     root,
+    notesRoot = root,
     state,
     node,
     emit = () => {},
-    credential = githubCredential,
-    releases = listUpdateReleases,
+    credential = async () => null,
+    releases,
     download = downloadUpdate,
     stage = stageUpdate,
     launch = spawn,
     prepareHost = prepareUpdateHost,
     startupTimeoutMs = 15000,
+    installSupported = true,
+    executable = process.execPath,
+    platform = process.platform,
+    arch = process.arch,
   }) {
+    this.archiveKind = !installSupported
+      ? {
+          'linux:x64': 'linux-x64',
+          'darwin:arm64': 'macos-arm64',
+          'darwin:x64': 'macos-x64',
+        }[platform + ':' + arch]
+      : null;
+    const archive = Boolean(this.archiveKind);
     Object.assign(this, {
       root,
       node,
       emit,
       credential,
-      releases,
+      releases:
+        releases ??
+        (this.archiveKind === 'linux-x64'
+          ? listLinuxReleases
+          : archive
+            ? listReleases
+            : listUpdateReleases),
       download,
       stage,
       launch,
       prepareHost,
       startupTimeoutMs,
     });
+    const metadata = JSON.parse(readFileSync(path.join(root, 'config/release.json'), 'utf8'));
+    const version = parseVersion(metadata.tag);
     this.preferences = new Preferences(
       path.join(state, 'updates.json'),
-      { experimental: false, automatic: true },
+      { experimental: archive && version.pre.length > 0, automatic: true },
       validateUpdateSettings,
     );
-    const metadata = JSON.parse(readFileSync(path.join(root, 'config/release.json'), 'utf8'));
-    parseVersion(metadata.tag);
-    this.current = installedUpdateVersion(root, metadata.tag);
-    this.mode = 'installer';
-    try {
-      managedInstallation(root);
-      this.mode = 'managed';
-    } catch {
-      /* A source checkout is never overwritten by the updater. */
+    this.current = archive ? metadata.tag : installedUpdateVersion(root, metadata.tag);
+    this.mode = archive ? 'archive' : installSupported ? 'installer' : 'manual';
+    this.linuxInstallation =
+      this.archiveKind === 'linux-x64' && linuxUpdateInstallation(root, metadata.tag);
+    if (this.linuxInstallation) this.mode = 'linux';
+    this.macInstallation =
+      this.archiveKind?.startsWith('macos-') && macUpdateInstallation(executable);
+    if (this.macInstallation) this.mode = 'macos';
+    const failed =
+      (this.mode === 'linux' && linuxUpdateFailed(root)) ||
+      (this.mode === 'macos' && existsSync(path.join(root, 'logs/macos-update-failed')));
+    let previous;
+    if (installSupported) {
+      try {
+        previous = managedInstallation(root).previousReleaseTag;
+        this.mode = 'managed';
+      } catch {
+        /* A source checkout is never overwritten by the updater. */
+      }
     }
+    // On macOS the writable profile links to docs in the signed application.
+    // Read the bundle directly so patch notes never have to follow that link.
+    this.patchNotes = new PatchNotes({ root: notesRoot, state, current: this.current, previous });
     this.value = {
-      phase: 'idle',
+      phase: this.mode === 'manual' ? 'manual' : failed ? 'error' : 'idle',
+      ...(failed && {
+        error:
+          this.mode === 'macos'
+            ? 'The macOS update could not be completed. See logs/macos-update.log.'
+            : 'The Linux update could not be completed. See logs/linux-update.log.',
+      }),
       current: this.current,
       mode: this.mode,
       ...this.preferences.snapshot(),
+      ...(this.mode === 'manual' && { automatic: false, experimental: false }),
       notification: null,
     };
     this.selected = null;
@@ -125,6 +176,43 @@ export class UpdateService {
   snapshot() {
     return structuredClone(this.value);
   }
+  async currentPatchNotes({ network = true, locale } = {}) {
+    const local = this.patchNotes.localBody(locale);
+    if (local || !network || !this.patchNotes.current) return local;
+    this.patchNotesRequest ??= this.fetchCurrentPatchNotes().catch(() => '');
+    const body = await this.patchNotesRequest;
+    if (!body) this.patchNotesRequest = null;
+    return body;
+  }
+  async fetchCurrentPatchNotes() {
+    const signal = AbortSignal.timeout(5500);
+    const preview = !this.archiveKind && parseVersion(this.current).pre.length > 0;
+    const token = preview ? await this.optionalCredential() : null;
+    signal.throwIfAborted();
+    const repositories = token ? [EXPERIMENTAL_REPOSITORY, REPOSITORY] : [REPOSITORY];
+    const answers = await Promise.allSettled(
+      repositories.map((repository) =>
+        this.releases({ repository, token, signal, allowAnonymousFallback: true }),
+      ),
+    );
+    for (const [index, answer] of answers.entries()) {
+      if (answer.status !== 'fulfilled') continue;
+      for (const release of answer.value) {
+        if (release.draft || typeof release.body !== 'string' || !release.body.trim()) continue;
+        try {
+          if (compareVersions(this.current, releaseVersion(release, repositories[index])) === 0)
+            return release.body.slice(0, 12000).trim();
+        } catch {
+          // Ignore unrelated or malformed tags.
+        }
+      }
+    }
+    return '';
+  }
+  get assetKind() {
+    if (this.archiveKind) return this.archiveKind;
+    return this.mode === 'managed' ? 'source' : 'installer';
+  }
   publish(patch) {
     Object.assign(this.value, patch);
     this.emit({ type: 'updates.status', ...this.snapshot() });
@@ -141,7 +229,7 @@ export class UpdateService {
     this.automaticController?.abort(new Error('Automatic update check cancelled'));
   }
   startAutomaticChecks() {
-    if (this.closed || this.automaticChecksStarted) return;
+    if (this.mode === 'manual' || this.closed || this.automaticChecksStarted) return;
     this.automaticChecksStarted = true;
     this.syncAutomaticCheckTimer();
     return this.checkOnStartup();
@@ -169,12 +257,12 @@ export class UpdateService {
     }
   }
   async findRelease(experimental, signal, { reportPrivateFailure = false } = {}) {
-    const token = await this.optionalCredential();
+    const token = this.archiveKind ? null : await this.optionalCredential();
     signal.throwIfAborted();
     const selection = {
       current: this.current,
       experimental,
-      kind: this.mode === 'managed' ? 'source' : 'installer',
+      kind: this.assetKind,
     };
     const publicReleases = this.releases({ token, signal, allowAnonymousFallback: true });
     const selectPublic = (items) => {
@@ -183,7 +271,7 @@ export class UpdateService {
     };
     if (!experimental || !token) {
       const release = selectPublic(await publicReleases);
-      if (experimental && !token && !release && reportPrivateFailure)
+      if (experimental && !token && !release && reportPrivateFailure && !this.archiveKind)
         throw Object.assign(new Error(privateAccessMessage), { code: 'GITHUB_ACCESS_REQUIRED' });
       return release;
     }
@@ -228,6 +316,7 @@ export class UpdateService {
   }
   checkAutomatically() {
     if (
+      this.mode === 'manual' ||
       this.closed ||
       !this.preferences.value.automatic ||
       this.busy() ||
@@ -286,7 +375,7 @@ export class UpdateService {
     return {
       tag: selected.tag_name,
       experimental: isExperimentalRelease(selected),
-      bytes: releaseAsset(selected, this.mode === 'managed' ? 'source' : 'installer').bytes,
+      bytes: releaseAsset(selected, this.assetKind).bytes,
       ...(selected.repository === EXPERIMENTAL_REPOSITORY
         ? { repository: EXPERIMENTAL_REPOSITORY }
         : {}),
@@ -294,7 +383,7 @@ export class UpdateService {
   }
   async history(experimental = false) {
     if (typeof experimental !== 'boolean') throw new Error('Invalid update channel.');
-    const token = await this.optionalCredential();
+    const token = this.archiveKind ? null : await this.optionalCredential();
     const signal = AbortSignal.timeout(20000);
     const publicRequest = this.releases({ token, signal, allowAnonymousFallback: true });
     const previewRequest =
@@ -310,6 +399,8 @@ export class UpdateService {
           const prerelease = isExperimentalRelease(release);
           if (release.draft || (repository === EXPERIMENTAL_REPOSITORY && !prerelease)) continue;
           if (prerelease && !experimental) continue;
+          const asset = releaseAsset(release, this.assetKind);
+          if (this.archiveKind && !asset) continue;
           const id = repository + '@' + release.tag_name;
           entries.set(id, {
             release: { ...release, repository },
@@ -319,8 +410,9 @@ export class UpdateService {
               experimental: prerelease,
               notes: typeof release.body === 'string' ? release.body.slice(0, 12000) : '',
               update:
+                this.mode !== 'manual' &&
                 compareVersions(releaseVersion(release, repository), this.current) > 0 &&
-                Boolean(releaseAsset(release, this.mode === 'managed' ? 'source' : 'installer')),
+                Boolean(asset),
             },
           });
         } catch {
@@ -338,7 +430,9 @@ export class UpdateService {
         .sort((a, b) => compareVersions(releaseVersion(b.release), releaseVersion(a.release)))
         .map(({ view }) => view),
       previewUnavailable:
-        experimental && (previewResult.status === 'rejected' || !previewResult.value),
+        !this.archiveKind &&
+        experimental &&
+        (previewResult.status === 'rejected' || !previewResult.value),
     };
   }
   historyUrl(id) {
@@ -352,7 +446,14 @@ export class UpdateService {
       encodeURIComponent(entry.release.tag_name)
     );
   }
+  archiveReleaseUrl() {
+    if (this.mode !== 'archive' || this.selected?.repository !== REPOSITORY)
+      throw new Error('Check for updates first.');
+    this.patchNotes.remember(this.selected);
+    return `https://github.com/${REPOSITORY}/releases/tag/${encodeURIComponent(this.selected.tag_name)}`;
+  }
   async chooseHistory(id) {
+    if (this.mode === 'manual') return this.snapshot();
     const entry = this.historyEntries?.get(id);
     if (!entry?.view.update) throw new Error('This version is not available as an in-app update.');
     if (this.busy()) throw new Error('Wait for the update operation to finish.');
@@ -380,6 +481,7 @@ export class UpdateService {
     return this.publish({ notification: null });
   }
   setSettings(value) {
+    if (this.mode === 'manual') return this.snapshot();
     if (this.busy()) throw new Error('Wait for the update operation to finish.');
     const previous = this.preferences.value;
     const settings = this.preferences.set(validateUpdateSettings(value, previous.automatic));
@@ -410,6 +512,7 @@ export class UpdateService {
     return snapshot;
   }
   async check(value) {
+    if (this.mode === 'manual') return this.snapshot();
     this.cancelAutomaticCheck();
     const experimental =
       value === undefined
@@ -451,6 +554,7 @@ export class UpdateService {
     }
   }
   async prepare() {
+    if (this.mode === 'manual' || this.mode === 'archive') return this.snapshot();
     this.cancelAutomaticCheck();
     if (this.busy()) return this.snapshot();
     if (!this.selected) throw new Error('Check for updates first.');
@@ -463,10 +567,14 @@ export class UpdateService {
       installerReason: null,
       notification: null,
     });
-    const asset = releaseAsset(this.selected, this.mode === 'managed' ? 'source' : 'installer');
+    const asset = releaseAsset(this.selected, this.assetKind);
+    let releaseStorage;
     try {
+      releaseStorage = installationLock(path.join(this.root, '.runtime/installer'));
       const token =
-        this.selected.downloadSource === 'gitlab' ? null : await this.optionalCredential();
+        this.archiveKind || this.selected.downloadSource === 'gitlab'
+          ? null
+          : await this.optionalCredential();
       this.controller.signal.throwIfAborted();
       const downloadOptions = {
         token,
@@ -513,12 +621,15 @@ export class UpdateService {
           this.prepared = { executable, asset: installer, archive };
           this.publish({ installerReason });
         } else this.prepared = { source, tag: this.selected.tag_name, asset, archive };
+      } else if (this.mode === 'linux' || this.mode === 'macos') {
+        this.prepared = { asset, archive, tag: this.selected.tag_name };
       } else {
         const executable = path.join(path.dirname(archive), asset.sha256 + '.exe');
         noLinks(executable);
         copyFileSync(archive, executable);
         this.prepared = { executable, asset, archive };
       }
+      rememberPreparedUpdate(this.root, this.prepared);
       return this.publish({
         phase: 'ready',
         progress: null,
@@ -533,6 +644,7 @@ export class UpdateService {
       });
     } finally {
       this.controller = null;
+      releaseStorage?.();
     }
   }
   cancel() {
@@ -541,6 +653,7 @@ export class UpdateService {
     return this.snapshot();
   }
   async install({ parentPid, language, shutdown }) {
+    if (this.mode === 'manual' || this.mode === 'archive') return false;
     this.cancelAutomaticCheck();
     if (this.busy() || this.installOperation) return false;
     if (!this.prepared || this.value.phase !== 'ready')
@@ -561,11 +674,34 @@ export class UpdateService {
     const prepared = this.prepared;
     if ((await fileHash(prepared.archive)) !== prepared.asset.sha256)
       throw new Error('Update checksum verification failed. Download it again.');
+    if (this.mode === 'linux' || this.mode === 'macos') {
+      this.patchNotes.remember(this.selected);
+      const handoff = this.macInstallation ? launchMacUpdate : launchLinuxUpdate;
+      await handoff({
+        arch: this.archiveKind.split('-')[1],
+        root: this.root,
+        installation: this.macInstallation || this.linuxInstallation,
+        node: this.node,
+        prepared,
+        parentPid,
+        launch: this.launch,
+        shutdown,
+      });
+      this.handoff = true;
+      return true;
+    }
+    if (this.mode === 'managed') this.patchNotes.remember(this.selected);
     if (prepared.executable) {
       if ((await fileHash(prepared.executable)) !== prepared.asset.sha256)
         throw new Error('Installer checksum verification failed.');
+      // Older installers reject extra arguments. A process-local hint lets a
+      // compatible Setup prefill this installation while older ones still open.
+      const env = { ...process.env };
+      delete env.CAPRI_SETUP_UPDATE_TARGET;
+      if (this.mode === 'managed') env.CAPRI_SETUP_UPDATE_TARGET = this.root;
       const child = this.launch(prepared.executable, [], {
         cwd: this.root,
+        env,
         detached: true,
         windowsHide: true,
         stdio: 'ignore',

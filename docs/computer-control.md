@@ -1,4 +1,4 @@
-# Computer control (BETA)
+# Computer control
 
 Individual application/folder grants remain the default. To allow supported
 actions across local fixed drives, open **Settings → Computer control → Full
@@ -6,6 +6,101 @@ computer access**. Read the scope and wait three seconds before confirming.
 Turn it off there to restore individual permissions; revocation also stops an
 active control session. Windows permissions still apply. Network shares, path
 traversal and linked filesystem paths are not granted by this option.
+
+## Realtime computer control on Windows
+
+With **Full computer access** and **Voice input** enabled, press **Start voice
+control** in **Settings → Computer control**. You can also type “Start voice
+control” in chat, or say “Capri, start voice control” while the microphone is
+already on. In Russian, say “Капри, включи голосовое управление”.
+
+Wait for the listening indicator. You can close Settings and switch apps
+normally. You only need to say the companion’s name to start the session.
+
+On Windows, CapriCore keeps its screen reader ready between commands. In
+supported WinForms apps it can recheck one button or text box without
+reading the whole window again. Other apps use the full accessibility
+view. If you switch windows while CapriCore is deciding where to click,
+it discards the old target, even if you switch straight back. Repeat the
+command with the intended window in front.
+
+These checks adapt [Numillyash’s AD-1 work](https://github.com/Numillyash/CapriCore/tree/6a6fba81f20ec7eebe05b0b29a34dbed30459925)
+to the existing voice controls. No extra setup is needed.
+
+When the app's list of controls is incomplete, a model with image support
+can also look for a visible button, card or list item. For example, try
+“Open the second video”. CapriCore counts the matching visible items from
+top to bottom and left to right. If the screen has several similar groups,
+name the item instead. To switch browser tabs, try “Open the Projects tab”.
+Only a single matching tab title can be selected.
+
+If a button is only visible in a screenshot, CapriCore compares the area
+around it with a fresh frame just before clicking. A menu that opens over
+the button or a page that moves can invalidate the click. For a drag,
+CapriCore checks both ends that depend on the image. This check runs
+locally and sends no extra image to the model. If the target changed,
+wait for the page to settle and repeat the command.
+
+You can take a short breath in the middle of a request. If your voice
+starts again just as the first part is ready to send, CapriCore briefly
+waits for the speech detector to confirm that you are still talking. A
+longer pause can still start a separate command. These checks draw on
+[OpenSky’s visual checks](https://github.com/saadkamal/opensky/blob/a227370674f93ba4a640f2d4b939a3c16898a093/app/controls/guard.js)
+and [speech handling](https://github.com/saadkamal/opensky/blob/a227370674f93ba4a640f2d4b939a3c16898a093/app/speech.js).
+
+- Say “Next tab” or “Прокрути вниз” to control the active window. If several
+  areas can scroll, point at the one you want. “A little more” can repeat a
+  verified scroll for up to 12 seconds.
+- Try “Go to the third tab and read the first two lines” or “Перейди на
+  следующую вкладку, прочитай итог и вернись на исходную”. To search within
+  a page, ask to find a phrase. To compare several pages, ask explicitly,
+  for example “Compare prices in all three tabs”. CapriCore visits the tabs
+  in this browser window and checks short excerpts of visible text. The
+  selected model may receive excerpts from several tabs. A comparison needs
+  a clearly labelled value with matching units on each page.
+- If you ask for several fields to be filled in, review the proposed values
+  together. Cancel if a name or value was misheard. A failed operation can
+  leave earlier changes in place, so check the page before trying again.
+- Ask a question in your own words. For an ordinary question the selected
+  CapriCore model receives the transcribed text without a screenshot. For
+  questions about what you see, it can read the active window. If spoken
+  replies are on, you can hear the answer as well as read it.
+- Describe a whole task, such as “Open Calculator and calculate 35 times 12”.
+  CapriCore can work across apps and check the result. If it asks for a
+  detail, answer while the same session is active. The model can refer to
+  the previous request for up to 45 seconds.
+- “Open my mail” looks for an installed mail reader. If there is none, it
+  asks the default browser to open Gmail. You can also name Gmail or Outlook.
+
+**Privacy.** The microphone listens without a wake word during a session.
+Shortcuts work locally. Other speech may be sent as text to the selected API
+provider. For screen questions and computer tasks the provider may also
+receive window contents and screenshots. Pause before discussing or showing
+private information. Check any request for confirmation in Settings within
+20 seconds. If the result is uncertain, check the app before repeating it.
+
+The session uses available local speech recognition packs. For an English
+Parakeet v2 profile, CapriCore automatically uses multilingual Parakeet v3
+when installed. It can also use an installed recognizer with automatic
+language detection. Language coverage depends on the installed recognizer
+and the selected model. No extra packs are downloaded during a session.
+
+Say “Pause” or “Пауза” to suspend actions. While paused the microphone waits
+for resume or stop commands. Say “Resume” or “Продолжай” to continue. Say
+“Stop”, “Стоп” or press **Esc** to end control. A microphone started for the
+session switches off. An already active microphone returns to its previous
+mode. Revoking access ends the session. A session lasts up to 10 minutes
+or 80 actions.
+
+“Take a screenshot” requires Screen observation. “Record this window for
+3 seconds” uses Clipping and saves a silent video of the active window
+(1–30 seconds) in the Clipping folder.
+
+If a command fails, save a diagnostic report soon afterwards. The recent
+voice and control events contain stage names and error codes. They omit
+spoken words, audio samples, window titles, screenshots and model replies.
+The separate [voice control log](privacy.md) can include command text and model
+decisions. Attach it explicitly for each report after reviewing the entries.
 
 The **Computer control** settings panel now contains a task field and **Start**.
 Enter the whole task there to run the dedicated executor directly, without relying
@@ -44,6 +139,16 @@ images remain transient. Planning and visual interpretation use the selected loc
 model or the owner's explicitly configured provider. An external model with image
 support enabled receives those task screenshots. Structured Discord operations
 use their own Windows controls and do not send screenshots of the chat.
+
+In Voice Control, say “Open the general channel”, “Click the third Discord
+server” or “Open user settings”. Use the full channel name when several
+channels have similar names. Unread and private channel indicators are
+ignored for navigation only. Selecting a channel does not send a message.
+
+To switch to an existing browser tab, include the word “tab” and its title.
+If the active window cannot be read, Capri can bring a single browser window
+forward after finding a unique matching tab. It checks the tab again before
+selecting it. Relative commands like “Next tab” stay in the current window.
 
 The executor is bounded to 100 decisions, 80 input actions and ten minutes per
 owner request. Early completed milestones remain available after the detailed
@@ -191,3 +296,29 @@ It creates a uniquely named new montage and checks two adjacent 48-frame ranges.
 The complete native input check is `node tools/verify/verify-input-workflow.mjs`;
 it covers copying/pasting, double/right/middle clicks, an owned context menu,
 Ctrl-drag and smooth pointer motion, restoring the clipboard afterward.
+
+## Real-application benchmark
+
+`tools/verify/computer-control-scenarios.json` defines 50 development cases and
+20 separate holdout cases. Each specifies fixture inputs, real applications and
+observable completion evidence. Keep the holdout cases separate while tuning.
+Count a pass only when the agent reports completion and the independent checks
+agree. Report unavailable apps, policy stops, and partial outcomes separately.
+
+`tools/verify/benchmark-computer-control.mjs` prepares a new scratch directory
+per run. Its live runner covers Windows Calculator, scratch Notepad, and the
+Explorer rename cases D11 and H06. It uses the production planner and control
+indicator with an independently armed Escape stop. Select a dedicated real
+window before starting. The runner pins its process and window identity,
+observes again after input, and checks actual UI or file state.
+
+`tools/verify/benchmark-browser-catalog.mjs` supports 11 Chrome and Edge cases
+in disposable profiles on loopback. `tools/verify/benchmark-office-control.mjs`
+supports D39 in a selected blank Word document. The Office and Paint proof
+helpers independently check output files. They can be used after running a
+task and do not count as real-application runs on their own.
+
+Run `node tools/verify/summarize-computer-control.mjs --since <ISO timestamp>`
+to assemble the model-by-case matrix. It separates setup blocks and missing
+checks from failures after a model run, and identifies results handled by the
+native Calculator path without a planner request.

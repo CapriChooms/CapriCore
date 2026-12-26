@@ -20,7 +20,7 @@ function Get-CapriEstimateDirectory([string]$Target,[string]$ConfigName,[string]
     }catch{}
     return ''
 }
-function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[string]$FallbackDirectory='') {
+function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[string]$FallbackDirectory='', [switch]$IgnorePartial) {
     [long]$remaining=0
     foreach($item in $Files){
         [long]$bytes=$item.bytes
@@ -32,8 +32,10 @@ function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[st
                 $cached=Get-CapriEstimateFile (Join-Path $Target (Join-Path $FallbackDirectory $item.file))
                 if($cached -and $cached.Length -eq $bytes){continue}
             }
-            $partial=Get-CapriEstimateFile ($path+'.partial')
-            if($partial -and $partial.Length -lt $bytes){$bytes-=$partial.Length}
+            if(-not $IgnorePartial){
+                $partial=Get-CapriEstimateFile ($path+'.partial')
+                if($partial -and $partial.Length -lt $bytes){$bytes-=$partial.Length}
+            }
         }
         $remaining+=$bytes
     }
@@ -42,7 +44,15 @@ function Get-CapriMissingFileBytes([string]$Target,[string]$Directory,$Files,[st
 function Get-CapriRegistryDownloadBytes([string]$Target,$Spec,[long]$CleanBytes) {
     if(-not $Target -or -not $Spec){return $CleanBytes}
     $files=if($Spec.PSObject.Properties['nativeModel']){
-        foreach($item in @($Spec.nativeModel,$Spec.extraProjector)){@{file='sha256-'+$item.sha256;bytes=$item.bytes}}
+        @{file='sha256-'+$Spec.nativeModel.sha256;bytes=$Spec.nativeModel.bytes}
+        if($Spec.PSObject.Properties['extraWeights']){
+            foreach($weight in $Spec.extraWeights){
+                @{file='sha256-'+$weight.sha256;bytes=$weight.bytes}
+            }
+        }
+        if($Spec.PSObject.Properties['extraProjector'] -and $Spec.extraProjector){
+            @{file='sha256-'+$Spec.extraProjector.sha256;bytes=$Spec.extraProjector.bytes}
+        }
     }else{
         foreach($layer in $Spec.layers){
             if($layer.mediaType -match '\.(model|projector|license)$'){
@@ -55,6 +65,7 @@ function Get-CapriRegistryDownloadBytes([string]$Target,$Spec,[long]$CleanBytes)
 function Read-CapriStorageCatalog([string]$Source) {
     $config=Join-Path $Source 'config'
     $asr=Read-CapriJson (Join-Path $config 'asr-model-upstream.json')
+    $asrCatalog=Read-CapriJson (Join-Path $config 'asr-model-catalog.json')
     $vad=Read-CapriJson (Join-Path $config 'asr-vad-upstream.json')
     $router=Read-CapriJson (Join-Path $config 'request-router-upstream.json')
     $candidates=Read-CapriJson (Join-Path $config 'multilingual-candidates.json')
@@ -67,11 +78,15 @@ function Read-CapriStorageCatalog([string]$Source) {
     })
     return @{
         config=$config
+        source=$Source
         voiceTrainingDirectory=(Read-CapriJson (Join-Path $config 'voice-training.json')).modelDir
+        voiceRuntime=(Read-CapriJson (Join-Path $config 'voice-runtime.json'))
         packageLock=Join-Path $Source 'package-lock.json'
         models=(Read-CapriJson (Join-Path $config 'qwen-download-sizes.json')).models
         registry=Read-CapriJson (Join-Path $config 'llama-models.json')
         recognition=@($asr.files.PSObject.Properties.Value)
+        asrModels=@($asrCatalog.models)
+        asrRuntime=$asrCatalog.runtime
         vad=@($vad.files.PSObject.Properties.Value)
         parakeetV3=$candidates.asr
         whisper=$speech.whisper
@@ -133,8 +148,13 @@ function Test-CapriNpmCache([string]$Target,[string]$PackageLock) {
         return $true
     }catch{return $false}
 }
-function Test-CapriInstalledPythonPackages([string]$Target,[string]$Environment,[string]$Lock,[string]$PythonSeries) {
+function Test-CapriInstalledPython([string]$Target,[string]$PythonVersion='3.11.17') {
+    return ($Target -and (Get-CapriEstimateFile (Join-Path $Target ('.runtime/python/cpython-'+$PythonVersion+'-windows-x86_64-none/python.exe'))))
+}
+function Test-CapriInstalledPythonPackages([string]$Target,[string]$Environment,[string]$Lock,[string]$PythonVersion='3.11.17') {
     if(-not $Target){return $false}
+    if(-not (Test-CapriInstalledPython $Target $PythonVersion)){return $false}
+    $PythonSeries=([version]$PythonVersion).ToString(2)
     $venv=Join-Path $Target ('.runtime/'+$Environment)
     if(-not (Get-CapriEstimateFile (Join-Path $venv 'Scripts/python.exe'))){return $false}
     $site=Join-Path $venv 'Lib/site-packages'
@@ -148,6 +168,7 @@ function Test-CapriInstalledPythonPackages([string]$Target,[string]$Environment,
             $name=[IO.Path]::GetFileName($path)
             if($name -match '^(.+?)-([^-]+)\.dist-info$'){$packages[$Matches[1]]=@{path=$path;version=$Matches[2]}}
         }
+        $pins=0
         foreach($line in [IO.File]::ReadLines($Lock)){
             if($line -notmatch '^[a-zA-Z0-9]'){continue}
             if($line -match '^([\w.-]+)==([^\s;]+)(?:\s*;\s*python_version\s*>=\s*''([\d.]+)'')?\s*\\?\s*$'){
@@ -166,14 +187,60 @@ function Test-CapriInstalledPythonPackages([string]$Target,[string]$Environment,
                 $direct=Read-CapriJson $metadata.FullName
                 if($url -match '^git\+(.+)@([a-f0-9]{40})$'){
                     if($direct.url -cne $Matches[1] -or $direct.vcs_info.commit_id -cne $Matches[2]){return $false}
-                }elseif([Uri]::UnescapeDataString($direct.url) -cne [Uri]::UnescapeDataString($url)){return $false}
+                }elseif([Uri]::UnescapeDataString($direct.url) -cne [Uri]::UnescapeDataString(($url -split '#sha256=')[0])){return $false}
             }else{return $false}
             if(-not (Get-CapriEstimateFile (Join-Path $package.path 'METADATA'))){return $false}
+            $pins++
         }
-        return $true
+        return $pins -gt 0
+    }catch{return $false}
+}
+function Get-CapriCohereRuntimeReceipt([string]$Target) {
+    if(-not $Target){return $null}
+    $venv=Join-Path $Target '.runtime/cohere-asr-venv'
+    $stamp=Get-CapriEstimateFile (Join-Path $venv '.capri-ready.json')
+    if(-not $stamp -or $stamp.Length -gt 8KB){return $null}
+    try {
+        $receipt=Read-CapriJson $stamp.FullName
+        if($receipt.schemaVersion -eq 1 -and $receipt.transformers -eq '5.27.0' -and
+            $receipt.torch -eq '2.7.1' -and $receipt.backend -cin @('windows-cpu','windows-cuda') -and
+            (Get-CapriEstimateFile (Join-Path $venv 'Scripts/python.exe'))){return $receipt}
+    }catch{}
+    return $null
+}
+function Test-CapriInstalledChatterbox([string]$Target,$Catalog,[string]$Profile) {
+    if(-not $Target){return $false}
+    try {
+        $receiptPath=Join-Path $Target '.runtime/voice-runtime.json'
+        $receipt=Get-CapriEstimateFile $receiptPath
+        if(-not $receipt -or $receipt.Length -gt 8KB){return $false}
+        $runtime=Read-CapriJson $receiptPath
+        $spec=$Catalog.voiceRuntime.profiles.$Profile
+        $python=if($spec.PSObject.Properties['python']){$spec.python}else{'3.11.17'}
+        return ($runtime.profile -ceq $Profile -and $runtime.backend -ceq $spec.backend -and $runtime.torch -ceq $spec.torch -and
+            (Test-CapriInstalledPythonPackages $Target 'voice-training-venv' (Join-Path $Catalog.source $spec.requirements) $python))
     }catch{return $false}
 }
 function Get-CapriStorageEstimate($Selection,$Manifest,$Catalog,[bool]$RocmVoice=$false,$Hardware=$null) {
+    $base=Get-CapriComponentStorageEstimate $Selection $Manifest $Catalog $RocmVoice $Hardware
+    return Get-CapriStorageWithModel $base $Selection $Manifest $Catalog
+}
+
+# The component scan is common to every model. Only the selected LLM can
+# add bytes when switching modes, companies or sizes on the model page.
+function Get-CapriStorageWithModel($Base,$Selection,$Manifest,$Catalog) {
+    [long]$bytes=0
+    $source=if($Selection -is [Collections.IDictionary]){$Selection['modelSource']}elseif($Selection.PSObject.Properties['modelSource']){$Selection.modelSource}
+    if($Selection.inferenceMode -ne 'api' -and $source -ne 'huggingface' -and $Selection.downloadModels -and $Selection.profile -notmatch '^hf-[a-f0-9]{24}$'){
+        $profile=$Manifest.profiles|Where-Object{$_.id -eq $Selection.profile}|Select-Object -First 1
+        $size=$Catalog.models.PSObject.Properties[$profile.model].Value
+        $spec=$Catalog.registry.PSObject.Properties[$profile.model].Value
+        $bytes=Get-CapriRegistryDownloadBytes $Base.target $spec $size
+    }
+    return @{downloadBytes=$Base.downloadBytes+$bytes;requiredBytes=$Base.requiredBytes+$bytes}
+}
+
+function Get-CapriComponentStorageEstimate($Selection,$Manifest,$Catalog,[bool]$RocmVoice=$false,$Hardware=$null) {
     $storage=$Manifest.storage
     $artifacts=$Manifest.artifacts
     $target=''
@@ -190,89 +257,104 @@ function Get-CapriStorageEstimate($Selection,$Manifest,$Catalog,[bool]$RocmVoice
             }
         }catch{}
     }
-    # Keep the clean-install disk reserve. The network estimate may reuse files,
-    # but Setup still needs space for repair, staging and extracted packages.
-    [long]$required=$artifacts.node.bytes+$artifacts.electron.bytes+$artifacts.llama.bytes+$storage.npmDownloadMiB*1MB+$storage.embeddingBytes
     [long]$download=0
     foreach($name in @('node','electron','llama','uv')){
         $download+=Get-CapriRuntimeDownloadBytes $target $name $artifacts.$name
     }
     if(-not (Test-CapriNpmCache $target $Catalog.packageLock)){$download+=$storage.npmDownloadMiB*1MB}
     $download+=Get-CapriRegistryDownloadBytes $target $Catalog.registry.'bge-m3:latest' $storage.embeddingBytes
+    # Even with cached downloads, Setup needs room to stage and roll back the core.
     [long]$extra=($storage.coreExpandedMiB+$storage.nodeExpandedMiB+$storage.reserveMiB)*1MB+$artifacts.llama.expandedBytes
     $english=$Selection.conversationLanguage -eq 'en'
     $packages=@()
-    $modelSource=if($Selection -is [Collections.IDictionary]){$Selection['modelSource']}elseif($Selection.PSObject.Properties['modelSource']){$Selection.modelSource}else{'catalog'}
-    $deferredHub=$modelSource -eq 'huggingface'
+    $repair=if($Selection -is [Collections.IDictionary]){$Selection['repair']}elseif($Selection.PSObject.Properties['repair']){$Selection.repair}
+    $reuse=if($Selection -is [Collections.IDictionary]){$Selection['reuseDependencies']}elseif($Selection.PSObject.Properties['reuseDependencies']){$Selection.reuseDependencies}
+    $rebuildPackages=$repair -eq $true -and $reuse -is [bool] -and -not $reuse
+    $packageTarget=if($rebuildPackages){''}else{$target}
     $voiceMode=if($Selection -is [Collections.IDictionary]){$Selection['voiceMode']}elseif($Selection.PSObject.Properties['voiceMode']){$Selection.voiceMode}else{'off'}
-    if($Selection.inferenceMode -ne 'api' -and -not $deferredHub -and $Selection.downloadModels -and $Selection.profile -notmatch '^hf-[a-f0-9]{24}$'){
-        $profile=$Manifest.profiles|Where-Object{$_.id -eq $Selection.profile}|Select-Object -First 1
-        $bytes=$Catalog.models.PSObject.Properties[$profile.model].Value
-        $required+=$bytes
-        $download+=Get-CapriRegistryDownloadBytes $target $Catalog.registry.PSObject.Properties[$profile.model].Value $bytes
-    }
-    $required+=$artifacts.uv.bytes+(Get-CapriMissingFileBytes '' '' $Catalog.router)
     $routerDirectory=Get-CapriEstimateDirectory $target 'request-router' 'data/models/request-router/minilm-int8' ''
     $download+=Get-CapriMissingFileBytes $target $routerDirectory $Catalog.router
     $packages+=@(
-        @{size=$storage.python;ready=($target -and (Get-CapriEstimateFile (Join-Path $target '.runtime/python/cpython-3.11.17-windows-x86_64-none/python.exe')))}
-        @{size=$storage.router;ready=(Test-CapriInstalledPythonPackages $target 'router-venv' (Join-Path $Catalog.config 'router-requirements.lock.txt') '3.11')}
+        @{size=$storage.python;ready=(Test-CapriInstalledPython $target)}
+        @{size=$storage.router;ready=(Test-CapriInstalledPythonPackages $packageTarget 'router-venv' (Join-Path $Catalog.config 'router-requirements.lock.txt'))}
     )
     if($Selection.recognition){
-        $packages+=@{size=$storage.recognition;ready=(Test-CapriInstalledPythonPackages $target 'asr-venv' (Join-Path $Catalog.config 'asr-requirements.lock.txt') '3.11')}
+        $packages+=@{size=$storage.recognition;ready=(Test-CapriInstalledPythonPackages $packageTarget 'asr-venv' (Join-Path $Catalog.config 'asr-requirements.lock.txt'))}
         $asrDirectory=Get-CapriEstimateDirectory $target 'companion-asr' 'data/speech/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8' ''
         $vadDirectory=Get-CapriEstimateDirectory $target 'companion-asr' 'data/speech/silero-vad-v5' 'vad'
-        $required+=(Get-CapriMissingFileBytes '' '' $Catalog.recognition)+(Get-CapriMissingFileBytes '' '' $Catalog.vad)
         $download+=(Get-CapriMissingFileBytes $target $asrDirectory $Catalog.recognition)+(Get-CapriMissingFileBytes $target $vadDirectory $Catalog.vad)
         if(-not $english){
             $models=if($Selection.conversationLanguage -eq 'pt-BR'){@($Catalog.parakeetV3)}else{@($Catalog.parakeetV3,$Catalog.whisper)}
             foreach($model in $models){
-                $required+=Get-CapriMissingFileBytes '' '' $model.files
                 $download+=Get-CapriMissingFileBytes $target $model.directory $model.files
+            }
+        }
+        $asrId=if($Selection -is [Collections.IDictionary]){$Selection['asrModel']}
+            elseif($Selection.PSObject.Properties['asrModel']){$Selection.asrModel}
+        $cohere=$Catalog.asrModels | Where-Object id -CEQ $asrId | Select-Object -First 1
+        if($cohere){
+            $download+=Get-CapriMissingFileBytes $target $cohere.directory $cohere.files -IgnorePartial
+            $runtime=Get-CapriCohereRuntimeReceipt $target
+            if(-not $runtime){
+                $download+=$Catalog.asrRuntime.downloadBytes
+                $extra+=$Catalog.asrRuntime.requiredBytes-$Catalog.asrRuntime.downloadBytes
+            }elseif(-not $runtime.PSObject.Properties['torchaudio'] -or $runtime.torchaudio -ne '2.7.1'){
+                $download+=$Catalog.asrRuntime.alignmentDownloadBytes
+                $extra+=$Catalog.asrRuntime.alignmentRequiredBytes-$Catalog.asrRuntime.alignmentDownloadBytes
             }
         }
     }
     if($voiceMode -in @('qwen','qwen-ru')){
         $models=if($voiceMode -eq 'qwen-ru'){@($Catalog.russianVoice,$Catalog.russianVoice.accent)}else{@($Catalog.qwenVoice)}
         foreach($model in $models){
-            $required+=Get-CapriMissingFileBytes '' '' $model.files
             $download+=Get-CapriMissingFileBytes $target $model.directory $model.files
         }
-        $packages+=@{size=$storage.qwenVoice;ready=(Test-CapriInstalledPythonPackages $target 'qwen-tts-venv' (Join-Path $Catalog.config 'requirements-qwen-tts.lock') '3.11')}
-    }elseif($Selection.voicePack){
-        $required+=$artifacts.git.bytes
+        $packages+=@{size=$storage.qwenVoice;ready=(Test-CapriInstalledPythonPackages $packageTarget 'qwen-tts-venv' (Join-Path $Catalog.config 'requirements-qwen-tts.lock'))}
+    }elseif($Selection.voicePack -or $voiceMode -eq 'bundled'){
         $download+=Get-CapriRuntimeDownloadBytes $target 'git' $artifacts.git
         if($english){
-            $required+=$storage.englishVoiceBytes
             $download+=Get-CapriMissingFileBytes $target $Catalog.voiceTrainingDirectory $Catalog.englishVoice
         }else{
             $model=if($Selection.conversationLanguage -eq 'pt-BR'){$Catalog.brazilianVoice}else{$Catalog.multilingualVoice}
-            $required+=Get-CapriMissingFileBytes '' '' $model.files
             $cached=if($Selection.conversationLanguage -eq 'pt-BR'){''}else{'data/speech/candidates/chatterbox-multilingual-v2'}
             $download+=Get-CapriMissingFileBytes $target $model.directory $model.files $cached
         }
         $gpu=if($Hardware -is [Collections.IDictionary]){$Hardware['gpu']}else{''}
-        $series=if($RocmVoice){'3.12'}else{'3.11'}
-        $lock=if($RocmVoice){'requirements-voice-amd.lock'}elseif($gpu -match 'Blackwell|\bRTX\s*(?:PRO\s*)?50\d{2}\b'){'requirements-voice-blackwell.lock'}else{'requirements-voice-training.lock'}
-        $packages+=@{size=$(if($RocmVoice){$storage.rocmVoice}else{$storage.cudaVoice});ready=(Test-CapriInstalledPythonPackages $target 'voice-training-venv' (Join-Path $Catalog.config $lock) $series)}
+        $voiceProfile=if($RocmVoice){'amd'}elseif($gpu -match 'Blackwell|\bRTX\s*(?:PRO\s*)?50\d{2}\b'){'blackwell'}else{'legacy'}
+        $packages+=@{size=$(if($RocmVoice){$storage.rocmVoice}else{$storage.cudaVoice});ready=(Test-CapriInstalledChatterbox $packageTarget $Catalog $voiceProfile)}
         if($RocmVoice){
-            $packages+=@{size=$storage.python;ready=($target -and (Get-CapriEstimateFile (Join-Path $target '.runtime/python/cpython-3.12.12-windows-x86_64-none/python.exe')))}
+            $packages+=@{size=$storage.python;ready=(Test-CapriInstalledPython $target $Catalog.voiceRuntime.profiles.amd.python)}
         }
         if($Selection.conversationLanguage -eq 'zh'){
             $model=$Catalog.chinese
-            $required+=$model.archiveBytes
-            $extra+=Get-CapriMissingFileBytes '' '' $model.files
             if((Get-CapriMissingFileBytes $target $model.directory $model.files) -gt 0){
+                # The full directory is staged while the archive is being extracted.
+                $extra+=Get-CapriMissingFileBytes '' '' $model.files
                 $download+=Get-CapriMissingFileBytes $target (Split-Path -Parent $model.directory) @(@{file='spacy_ontonotes.zip';bytes=$model.archiveBytes})
             }
         }
     }
     foreach($item in $packages){
-        $required+=$item.size.downloadMiB*1MB
-        if(-not $item.ready){$download+=$item.size.downloadMiB*1MB}
-        $extra+=$item.size.expandedMiB*1MB
+        if(-not $item.ready){
+            $download+=$item.size.downloadMiB*1MB
+            $extra+=$item.size.expandedMiB*1MB
+        }
     }
-    return @{downloadBytes=$download;requiredBytes=$required+$extra}
+    $selectedCharacter=if($Selection -is [Collections.IDictionary]){$Selection['characterId']}
+        elseif($Selection.PSObject.Properties['characterId']){$Selection.characterId}
+    if($selectedCharacter -or (Test-Path -LiteralPath (Join-Path $Catalog.source '.bundled-characters') -PathType Container)){
+        $release=(Read-CapriJson (Join-Path $Catalog.config 'release.json')).tag
+        $entries=@(Get-CapriSetupCharacterCatalog $Catalog.source $release)
+        $entry=$entries | Where-Object id -EQ $selectedCharacter | Select-Object -First 1
+        $character=Get-CapriSetupCharacterEstimate $entry $target
+        $download+=$character.downloadBytes
+        $extra+=$character.requiredBytes-$character.downloadBytes
+        $voice=Get-CapriSetupCharacterEstimate (Get-CapriSetupStockVoice $entry $voiceMode) $target
+        $download+=$voice.downloadBytes
+        $extra+=$voice.requiredBytes-$voice.downloadBytes
+        $extra+=Get-CapriSetupBundledCharacterCacheBytes $entries $Catalog.source $target
+    }
+    return @{target=$target;downloadBytes=$download;requiredBytes=$download+$extra}
 }
 function Get-CapriAvailableDiskBytes([string]$Target) {
     try {

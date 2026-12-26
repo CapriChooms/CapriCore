@@ -27,18 +27,18 @@ export function createConversationSkills(
   core,
   { initiative, brain, privateMemory, files, attachments },
 ) {
-  const knowledge = brain.service;
+  const knowledge = () => brain.service;
   const vault = privateMemory.service;
-  const { permissions, snapshot: fileSnapshot } = files;
+  const { permissions, snapshot: fileSnapshot, revokeComputerAccess, validateLaunchFolder } = files;
 
   core.register(initiativeSkill, initiative);
   core.register(brainSkill, {
-    status: () => knowledge.snapshot(),
+    status: () => knowledge().snapshot(),
     open: brain.open,
-    refresh: () => knowledge.refresh(),
-    search: (query) => knowledge.search(query),
-    configure: (value) => knowledge.configure(value),
-    context: ({ query, remote }) => knowledge.context(query, { remote }),
+    refresh: () => knowledge().refresh(),
+    search: (query) => knowledge().search(query),
+    configure: (value) => knowledge().configure(value),
+    context: ({ query, remote }) => knowledge().context(query, { remote }),
   });
   core.register(privateMemorySkill, {
     status: () => vault.snapshot(),
@@ -55,8 +55,13 @@ export function createConversationSkills(
   });
   core.register(fileAccessSkill, {
     snapshot: fileSnapshot,
-    grant(root) {
-      permissions.grant(root);
+    grant(value) {
+      if (typeof value !== 'string')
+        return validateLaunchFolder(value.root).then(() => {
+          permissions.grantLaunch(value.root);
+          return fileSnapshot();
+        });
+      permissions.grant(value);
       return fileSnapshot();
     },
     write({ id, write }) {
@@ -67,7 +72,8 @@ export function createConversationSkills(
       permissions.revoke(id);
       return fileSnapshot();
     },
-    clear() {
+    async clear() {
+      await revokeComputerAccess();
       permissions.save([]);
       return fileSnapshot();
     },

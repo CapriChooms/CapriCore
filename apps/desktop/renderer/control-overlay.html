@@ -3,12 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="control-overlay.css" />
-    <title>Capri computer control</title>
+    <title>CapriCore · Computer control</title>
   </head>
   <body>
     <div class="control-label">CAPRI // COMPUTER CONTROL · ESC TO STOP</div>
     <ol id="control-task-chain" aria-label="Computer task stages" aria-live="polite" hidden></ol>
     <canvas id="control-effects" aria-hidden="true"></canvas>
+    <canvas id="control-teleport" aria-hidden="true" hidden></canvas>
+    <div id="control-cursor-landing" aria-hidden="true" hidden></div>
+    <div id="guide-highlight" aria-hidden="true" hidden></div>
+    <div id="guide-arrow" aria-hidden="true" hidden></div>
+    <aside id="control-guide" role="status" hidden>
+      <div class="guide-content">
+        <strong dir="auto"></strong>
+        <p dir="auto"></p>
+      </div>
+    </aside>
     <script type="module" src="control-overlay.mjs"></script>
   </body>
 </html>

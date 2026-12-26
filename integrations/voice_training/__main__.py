@@ -16,9 +16,13 @@ from .dataset import (
 )
 
 
+def runtime_progress(step):
+    print(f'Voice runtime check: {step}.', flush=True)
+
+
 def doctor(config, *, inference_only=False, runtime_only=False):
     if runtime_only:
-        print('Voice runtime check: loading PyTorch.', flush=True)
+        runtime_progress('loading PyTorch')
     import torch
 
     from .provision import verify_model, verify_source
@@ -36,8 +40,9 @@ def doctor(config, *, inference_only=False, runtime_only=False):
     from integrations.voice_runtime.compatibility import cuda_preflight
     if runtime_only:
         verify_source()
-        print('Voice runtime check: verifying GPU compute.', flush=True)
-    report['cudaCompute'] = cuda_preflight(torch)
+        report['cudaCompute'] = cuda_preflight(torch, on_step=runtime_progress)
+    else:
+        report['cudaCompute'] = cuda_preflight(torch)
     report['cuda'] = report['cudaCompute']['available']
     if report["cudaCompute"].get("device"):
         report["gpu"] = report["cudaCompute"]["device"]

@@ -59,7 +59,7 @@ export class DiscordPresence {
   activity() {
     const config = this.preferences.snapshot();
     return {
-      details: 'Hanging out with Capri',
+      details: this.phone ? 'Hanging out with Capri on mobile' : 'Hanging out with Capri',
       timestamps: { start: this.started },
       ...(config.assetKey ? { assets: { large_image: config.assetKey, large_text: 'Capri' } } : {}),
       buttons: [
@@ -71,6 +71,50 @@ export class DiscordPresence {
   }
   send(opcode, body) {
     if (this.socket && !this.socket.destroyed) this.socket.write(discordFrame(opcode, body));
+  }
+  updateActivity() {
+    this.send(1, {
+      cmd: 'SET_ACTIVITY',
+      args: { pid: process.pid, activity: this.activity() },
+      nonce: randomUUID(),
+    });
+  }
+  // Only an already enabled local Discord session can lend its activity to a
+  // phone. No user text, model output, IDs or device information enter the RPC.
+  canShowPhone() {
+    return (
+      this.phase === 'connected' &&
+      !this.phone &&
+      this.preferences.snapshot().enabled &&
+      !!this.socket &&
+      !this.socket.destroyed
+    );
+  }
+  showPhone() {
+    if (!this.canShowPhone()) throw Error('Discord unavailable');
+    let timer;
+    const expires = this.now() + 15 * 60_000;
+    const lease = {
+      active: () => this.phone === lease,
+      stop: (restore = true) => {
+        if (!lease.active()) return;
+        this.phone = undefined;
+        clearTimeout(timer);
+        if (restore && this.canShowPhone()) this.updateActivity();
+      },
+      keep: () => {
+        if (!lease.active()) return;
+        clearTimeout(timer);
+        const remaining = expires - this.now();
+        if (remaining <= 0) return lease.stop();
+        timer = setTimeout(() => lease.stop(), Math.min(remaining, 45_000));
+        timer.unref?.();
+      },
+    };
+    this.phone = lease;
+    lease.keep();
+    this.updateActivity();
+    return lease;
   }
   start() {
     this.close();
@@ -102,6 +146,7 @@ export class DiscordPresence {
       ended = true;
       socket.destroy();
       if (epoch !== this.epoch) return;
+      this.phone?.stop(false);
       this.socket = null;
       if (!ready && index < 9) {
         this.tryPipe(index + 1, epoch);
@@ -151,11 +196,7 @@ export class DiscordPresence {
             ready = true;
             socket.setTimeout(0);
             this.publish('connected');
-            this.send(1, {
-              cmd: 'SET_ACTIVITY',
-              args: { pid: process.pid, activity: this.activity() },
-              nonce: randomUUID(),
-            });
+            this.updateActivity();
           }
         }
       } catch {
@@ -164,6 +205,7 @@ export class DiscordPresence {
     });
   }
   close() {
+    this.phone?.stop(false);
     ++this.epoch;
     clearTimeout(this.retry);
     this.retry = null;

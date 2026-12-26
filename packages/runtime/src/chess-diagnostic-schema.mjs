@@ -81,6 +81,8 @@ const strings = {
     'view_rebound',
     'display_changed',
     'overlay_failed',
+    'desktop_capture_fallback',
+    'native_capture_restored',
     'board_not_found',
     'board_ambiguous',
     'board_relocated',

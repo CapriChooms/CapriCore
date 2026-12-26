@@ -105,7 +105,7 @@ const voiceGroup =
   /^(?:voice controls|voice status|voice connection|voice panel|user status and settings|голосовое подключение|управление голосом|статус подключения|панель голосовой связи)$/iu;
 const actualUserGroup = /^user status and settings$/iu;
 const userGroup =
-  /^(?:user area|user controls|user status and settings|область пользователя|панель пользователя)$/iu;
+  /^(?:user area|user controls|user status and settings|область пользователя|панель пользователя|статус пользователя и настройки)$/iu;
 const channelSuffix = /\s*\(channel\)\s*$/iu;
 const connectedLabel =
   /^(?:voice connected|connected to voice|голосовая связь подключена|голосовое подключение установлено|подключено к голосовому каналу)$/iu;
@@ -116,6 +116,14 @@ const disconnectLabel =
 const joinLabel =
   /^(?:join voice(?: channel)?|connect(?: to voice)?|присоединиться к голосовому каналу|подключиться(?: к голосовому каналу)?)$/iu;
 const settingsLabel = /^(?:user settings|настройки пользователя)$/iu;
+// UI Automation decorates a sidebar caption with unread and access state.
+// Keep the raw name for native preflight. Never use a relaxed caption for
+// composing, sending messages, joining voice, or identifying a chat pane.
+function navigationCaption(label) {
+  return label
+    .replace(/^(?:unread|непрочитано|непрочитанные)\s*,\s*/iu, '')
+    .replace(/(\))\s*,\s*(?:private channel \(locked\)|закрытый канал \(заблокировано\))$/iu, '$1');
+}
 const quickGroup =
   /^(?:quick switcher|quick switch|быстрое переключение|быстрый переключатель|переключатель каналов)$/iu;
 const quickFieldLabel =
@@ -334,9 +342,15 @@ export function validateDiscordRequest(value) {
 }
 
 /** Read only the bounded, fresh UI observation supplied by ComputerControl. */
-export function discordObservation(view) {
+// The sidebar exposes multiple kinds of read-only destinations with a
+// localized accessible suffix. Broader navigation never grants permission
+// to compose in a channel or use controls in message content.
+export function discordObservation(view, { navigation = false } = {}) {
   if (view?.window?.applicationKind !== 'discord' && view?.application?.kind !== 'discord')
     return null;
+  const destination = navigation
+    ? /\s*\((?:[^()]+ channel|канал [^()]+|[^()]+ канал)\)\s*$/iu
+    : textSuffix;
   const targets = (view.targets ?? [])
     .filter((target) => !target.surface && target.source !== 'vision')
     .map((target) => {
@@ -354,21 +368,37 @@ export function discordObservation(view) {
         !inMessages &&
         /(?:^|\.)(?:TreeItem|ListItem|Button)$/u.test(target.role ?? '') &&
         ancestors.some((entry) => serverGroup.test(entry));
+      const caption = navigation && channelControl ? navigationCaption(label) : label;
+      const settings =
+        navigation &&
+        !inMessages &&
+        settingsLabel.test(label) &&
+        /(?:^|\.)Button$/u.test(target.role) &&
+        ancestors.some((entry) => userGroup.test(entry));
+      const serverIcon =
+        navigation &&
+        !inMessages &&
+        /(?:^|\.)Image$/u.test(target.role) &&
+        ancestors.some((entry) => serverGroup.test(entry));
       const kind =
-        channelControl && voiceSuffix.test(label)
+        channelControl && voiceSuffix.test(caption)
           ? 'voice'
-          : channelControl && textSuffix.test(label)
+          : channelControl &&
+              (textSuffix.test(caption) ||
+                (navigation && /Hyperlink$/u.test(target.role) && destination.test(caption)))
             ? 'text'
-            : serverControl
+            : serverControl || serverIcon
               ? 'server'
-              : null;
+              : settings
+                ? 'settings'
+                : null;
       return {
         ...target,
         label,
         ancestors,
         inMessages,
         kind,
-        name: label.replace(voiceSuffix, '').replace(textSuffix, '').replace(/^#\s*/u, ''),
+        name: caption.replace(voiceSuffix, '').replace(destination, '').replace(/^#\s*/u, ''),
       };
     });
   const title = name(view.window?.untrustedTitle).replace(/\s*[-–—]\s*Discord$/iu, '');

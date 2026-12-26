@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ChatService } from '../apps/desktop/chat-service.mjs';
 import { ContextSampler } from '../apps/desktop/context-usage.mjs';
 import { conversationBudget } from '../apps/desktop/conversation-budget.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 async function capture(text, extra = {}) {
   const store = {
@@ -54,19 +55,19 @@ test('casual dialogue and personal-memory questions keep their narrow scopes wit
   assert(prompt.length < unclassified.body.messages[0].content.length * 0.6);
   assert.equal(unclassified.headers['x-capri-tools-once'], undefined);
   assert(unclassified.body.messages[0].content.includes('filesystem_control'));
-  const memory = await capture('What did I tell you yesterday?', {
-    computerIntent: async () => ({ intent: 'memory', usesPrevious: true }),
+  const memory = await capture('What is my favourite game?', {
+    interfaceState: () => ({ activeSkills: new Set(['capri.owner-memory']) }),
   });
   assert.equal(memory.headers['x-capri-tools-once'], 'conversation');
   assert(memory.body.messages[0].content.includes('Only memory tools'));
   assert(!memory.body.messages[0].content.includes('filesystem_control trash'));
 });
 
-test('unclassified questions cannot reach action tools when no action skill is available', async () => {
+test('factual questions stay out of action scopes even when an unrelated skill is available', async () => {
   for (const [skills, expected] of [
     [['capri.avatar-interaction', 'capri.attachment-viewer'], 'dialogue'],
     [['capri.owner-memory'], 'conversation'],
-    [['capri.timers'], undefined],
+    [['capri.timers'], 'conversation'],
   ]) {
     const result = await capture('What is the capital of Slovakia?', {
       interfaceState: () => ({ activeSkills: new Set(skills) }),
@@ -82,6 +83,84 @@ test('unclassified questions cannot reach action tools when no action skill is a
     interfaceState: () => ({ activeSkills: new Set() }),
   });
   assert.equal(settings.headers['x-capri-tools-once'], undefined);
+});
+
+test('a scoped skill receives its own prompt and skips unrelated expensive context', async () => {
+  const activeSkills = new Set([
+    'capri.applications',
+    'capri.brain',
+    'capri.calculator',
+    'capri.computer',
+    'capri.files',
+    'capri.owner-memory',
+    'capri.screen',
+    'capri.spotify',
+    'capri.timers',
+    'capri.user-tools',
+  ]);
+  for (const [query, scope, expected, unrelated] of [
+    [
+      'Search for Samurai albums on Spotify.',
+      'spotify',
+      /spotify_control/,
+      /application_control calculate/,
+    ],
+    [
+      'Use the calculator to evaluate a base-2 logarithm.',
+      'calculator',
+      /application_control/,
+      /spotify_control/,
+    ],
+  ]) {
+    let sources;
+    const request = await capture(query, {
+      interfaceState: () => ({
+        activeSkills,
+        applications: { calculator: true },
+        screenObservation: {
+          active: true,
+          current: true,
+          observation: { summary: 'Screen fixture' },
+        },
+        spotify: { enabled: true, prepared: true },
+        temporalContext: 'Clock fixture',
+      }),
+      prepareContext: (_input, options) => {
+        sources = options;
+        return {};
+      },
+    });
+    assert.equal(request.headers['x-capri-tools-once'], scope);
+    assert.equal(request.body.messages[1].content, query);
+    assert.match(request.body.messages[0].content, expected);
+    assert.doesNotMatch(request.body.messages[0].content, unrelated);
+    assert.doesNotMatch(
+      request.body.messages[0].content,
+      /filesystem_control|Screen setup|time_control/,
+    );
+    assert.doesNotMatch(request.body.capriTurnContext ?? '', /Screen fixture|Clock fixture/);
+    assert.equal(sources.screen, false);
+    assert.equal(sources.knowledge, false);
+    assert.equal(sources.ownerNotes, false);
+    assert.equal(sources.userTools, false);
+  }
+});
+
+test('active character greetings and identity questions do not activate unrelated tools', async () => {
+  for (const text of ['Hey Johnny!', 'What is your name?', 'Как тебя зовут?', 'Привет, Джонни!']) {
+    const request = await capture(text, {
+      interfaceState: () => ({
+        characterId: 'johnny',
+        fullComputerAccess: true,
+        activeSkills: new Set(['capri.computer', 'capri.owner-memory', 'capri.spotify']),
+      }),
+    });
+    assert.equal(request.headers['x-capri-tools-once'], 'dialogue');
+    assert.equal(request.body.messages[1].content, text);
+    assert.equal(request.body.capriTurnContext, undefined);
+  }
+  const mixed = await capture('Hey Johnny, find the missing file.');
+  assert.notEqual(mixed.headers['x-capri-tools-once'], 'dialogue');
 });
 
 test('cached context can budget a turn immediately while a shared metadata read is still pending', async () => {
@@ -118,7 +197,12 @@ test('cached context can budget a turn immediately while a shared metadata read 
       contextBudgetStatus: {
         model: 'fixture',
         sessionId: 'technical-id',
+        contextTokenBudget: 32768,
+        route: 'fits',
         estimatedPromptTokens: 22000,
+        effectiveReserveTokens: 2048,
+        overflowTokens: 0,
+        shouldCompact: false,
         privateText: 'MUST-NOT-CACHE',
       },
     },
@@ -132,6 +216,14 @@ test('cached context can budget a turn immediately while a shared metadata read 
   );
   cached.totalTokens = 0;
   assert.equal(sampler.peekSession().totalTokens, 18000);
+  assert.deepEqual(diagnosticState({ inferenceBudget: sampler.diagnostics() }).inferenceBudget, {
+    budgetRoute: 'fits',
+    estimatedPromptTokens: 22000,
+    effectiveReserveTokens: 2048,
+    overflowTokens: 0,
+    shouldCompact: false,
+  });
   sampler.invalidate();
   assert.equal(sampler.peekSession(), null);
+  assert.equal(sampler.diagnostics(), null);
 });

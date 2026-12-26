@@ -797,7 +797,18 @@ try {
       document.getElementById('dimming-softness').getAttribute('aria-valuetext') === '9.5%' &&
       getComputedStyle(document.getElementById('window-shade')).opacity === '0.57',
   );
-  await configuration.evaluate(() => window.capri.closeSettings());
+  // Discard completes the pending close. The renderer may already be gone.
+  const deadline = Date.now() + 10000;
+  while (
+    await application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().some(
+        (win) => win.webContents.getURL() === 'capri://desktop/settings.html' && win.isVisible(),
+      ),
+    )
+  ) {
+    assert.ok(Date.now() < deadline, 'Settings did not close after discarding changes');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
   checks.push(
     'Window settings preview Strength and feather percentages live, then restore both on discard',
   );

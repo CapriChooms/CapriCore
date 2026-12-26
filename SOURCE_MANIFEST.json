@@ -12224,8 +12224,8 @@
     },
     {
       "path": "tools/verify/verify-window-dimming.mjs",
-      "bytes": 36151,
-      "sha256": "b5119745c01b7c94bd0908a30384c373134e340bf42f88406c29781e1102b4e7"
+      "bytes": 36577,
+      "sha256": "da595b84e6e6ae903e0a8961def624a26dbbb9c75778257fd3aee41d8022e1e6"
     },
     {
       "path": "tools/verify/verify-window-resize.mjs",

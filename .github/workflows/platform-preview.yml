@@ -246,7 +246,7 @@ jobs:
               ' "$file"
             fi
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() && steps.distribution.outcome == 'success' && github.ref != 'refs/heads/testing/candidate' && (matrix.label == 'macos-x64' || !startsWith(github.ref_name, 'codex/ports-macos-intel-')) }}
         with:
           name: capri-preview-${{ matrix.label }}

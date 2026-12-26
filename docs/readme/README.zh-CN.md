@@ -111,58 +111,58 @@
 
 在 **设置 → 技能** 中启用功能，然后点击 **应用更改**。
 
-| 预览 | 技能 |
-| :---: | --- |
-| <a href="./skills.md#mobile-connection"><img src="./skill-art/mobile.svg" width="192" alt="连接手机"></a> | <strong><a href="./skills.md#mobile-connection">连接手机</a></strong><br>扫描二维码连接 Android 手机，选择允许手机使用的电脑功能。 |
-| <a href="./skills.md#clipping"><img src="./skill-art/clipping.svg" width="192" alt="视频剪辑"></a> | <strong><a href="./skills.md#clipping">视频剪辑</a></strong><br>在 Windows 上开启录制缓冲区。通过语音或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> 将最近 15 秒至 10 分钟的画面保存为 MP4。 |
-| <a href="./skills.md#telegram"><img src="./skill-art/telegram.svg" width="192" alt="Telegram"></a> | <strong><a href="./skills.md#telegram">Telegram</a></strong><br>通过自己的 Telegram 机器人继续电脑上的对话。 |
-| <a href="./skills.md#screen-observation"><img src="./skill-art/screen.svg" width="192" alt="屏幕观察"></a> | <strong><a href="./skills.md#screen-observation">屏幕观察</a></strong><br>允许访问选定的窗口或监视器并询问您所看到的内容。图像支持可能因型号而异。 |
-| <a href="./skills.md#music-listening"><img src="./skill-art/music.svg" width="192" alt="聆听音乐"></a> | <strong><a href="./skills.md#music-listening">聆听音乐</a></strong><br>在 Windows 上，打开音乐聆听功能，即可看到 Capri 戴上耳机并随着系统音频的节拍移动。 |
+|                                                    预览                                                    | 技能                                                                                                                                                                                                 |
+| :--------------------------------------------------------------------------------------------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a href="./skills.md#mobile-connection"><img src="./skill-art/mobile.svg" width="192" alt="连接手机"></a>  | <strong><a href="./skills.md#mobile-connection">连接手机</a></strong><br>扫描二维码连接 Android 手机，选择允许手机使用的电脑功能。                                                                   |
+|     <a href="./skills.md#clipping"><img src="./skill-art/clipping.svg" width="192" alt="视频剪辑"></a>     | <strong><a href="./skills.md#clipping">视频剪辑</a></strong><br>在 Windows 上开启录制缓冲区。通过语音或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> 将最近 15 秒至 10 分钟的画面保存为 MP4。 |
+|     <a href="./skills.md#telegram"><img src="./skill-art/telegram.svg" width="192" alt="Telegram"></a>     | <strong><a href="./skills.md#telegram">Telegram</a></strong><br>通过自己的 Telegram 机器人继续电脑上的对话。                                                                                         |
+| <a href="./skills.md#screen-observation"><img src="./skill-art/screen.svg" width="192" alt="屏幕观察"></a> | <strong><a href="./skills.md#screen-observation">屏幕观察</a></strong><br>允许访问选定的窗口或监视器并询问您所看到的内容。图像支持可能因型号而异。                                                   |
+|   <a href="./skills.md#music-listening"><img src="./skill-art/music.svg" width="192" alt="聆听音乐"></a>   | <strong><a href="./skills.md#music-listening">聆听音乐</a></strong><br>在 Windows 上，打开音乐聆听功能，即可看到 Capri 戴上耳机并随着系统音频的节拍移动。                                            |
 
 <details>
 <summary><strong>对话 · 7</strong></summary>
 
-| 预览 | 技能 |
-| :---: | --- |
-| <a href="./skills.md#voice-input"><img src="./skill-art/microphone.svg" width="192" alt="语音输入"></a> | <strong><a href="./skills.md#voice-input">语音输入</a></strong><br>监听唤醒词，并将你说的话转为文字。 |
-| <a href="./skills.md#spoken-replies"><img src="./skill-art/voice.svg" width="192" alt="语音回复"></a> | <strong><a href="./skills.md#spoken-replies">语音回复</a></strong><br>使用本地语音或语音 API 朗读 Capri 的回复。 |
-| <a href="./skills.md#deep-thinking"><img src="./skill-art/thinking.svg" width="192" alt="深度思考"></a> | <strong><a href="./skills.md#deep-thinking">深度思考</a></strong><br>给 Capri 更多时间思考复杂问题。 |
-| <a href="./skills.md#conversation-memory"><img src="./skill-art/dialogue.svg" width="192" alt="对话记忆"></a> | <strong><a href="./skills.md#conversation-memory">对话记忆</a></strong><br>共同的历史记录和长期记忆让您的对话保持联系。让Capri记住一些重要的事情，然后稍后再回来。 |
-| <a href="./skills.md#attachments"><img src="./skill-art/attachments.svg" width="192" alt="附件"></a> | <strong><a href="./skills.md#attachments">附件</a></strong><br>在消息中附加文件，并从对话记录打开文件预览。 |
-| <a href="./skills.md#voice-calls"><img src="./skill-art/calls.svg" width="192" alt="语音通话"></a> | <strong><a href="./skills.md#voice-calls">语音通话</a></strong><br>在Windows上，语音通话可以通过虚拟音频线将Capri的语音和麦克风路由到通话应用程序。 |
-| <a href="./skills.md#private-memory"><img src="./skill-art/private-memory.svg" width="192" alt="私密记忆"></a> | <strong><a href="./skills.md#private-memory">私密记忆</a></strong><br>将敏感笔记存放在有密码保护的保险库中。 |
+|                                                      预览                                                      | 技能                                                                                                                                                               |
+| :------------------------------------------------------------------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|    <a href="./skills.md#voice-input"><img src="./skill-art/microphone.svg" width="192" alt="语音输入"></a>     | <strong><a href="./skills.md#voice-input">语音输入</a></strong><br>监听唤醒词，并将你说的话转为文字。                                                              |
+|     <a href="./skills.md#spoken-replies"><img src="./skill-art/voice.svg" width="192" alt="语音回复"></a>      | <strong><a href="./skills.md#spoken-replies">语音回复</a></strong><br>使用本地语音或语音 API 朗读 Capri 的回复。                                                   |
+|    <a href="./skills.md#deep-thinking"><img src="./skill-art/thinking.svg" width="192" alt="深度思考"></a>     | <strong><a href="./skills.md#deep-thinking">深度思考</a></strong><br>给 Capri 更多时间思考复杂问题。                                                               |
+| <a href="./skills.md#conversation-memory"><img src="./skill-art/dialogue.svg" width="192" alt="对话记忆"></a>  | <strong><a href="./skills.md#conversation-memory">对话记忆</a></strong><br>共同的历史记录和长期记忆让您的对话保持联系。让Capri记住一些重要的事情，然后稍后再回来。 |
+|      <a href="./skills.md#attachments"><img src="./skill-art/attachments.svg" width="192" alt="附件"></a>      | <strong><a href="./skills.md#attachments">附件</a></strong><br>在消息中附加文件，并从对话记录打开文件预览。                                                        |
+|       <a href="./skills.md#voice-calls"><img src="./skill-art/calls.svg" width="192" alt="语音通话"></a>       | <strong><a href="./skills.md#voice-calls">语音通话</a></strong><br>在Windows上，语音通话可以通过虚拟音频线将Capri的语音和麦克风路由到通话应用程序。                |
+| <a href="./skills.md#private-memory"><img src="./skill-art/private-memory.svg" width="192" alt="私密记忆"></a> | <strong><a href="./skills.md#private-memory">私密记忆</a></strong><br>将敏感笔记存放在有密码保护的保险库中。                                                       |
 
 </details>
 
 <details>
 <summary><strong>桌面 · 5</strong></summary>
 
-| 预览 | 技能 |
-| :---: | --- |
-| <a href="./skills.md#application-access"><img src="./skill-art/applications.svg" width="192" alt="应用访问"></a> | <strong><a href="./skills.md#application-access">应用访问</a></strong><br>按名称启动并使用你授权的应用。 |
-| <a href="./skills.md#avatar-interaction"><img src="./skill-art/avatar-interaction.svg" width="192" alt="角色互动"></a> | <strong><a href="./skills.md#avatar-interaction">角色互动</a></strong><br>让 Capri 对点击作出反应，并响应移动请求。 |
-| <a href="./skills.md#initiative"><img src="./skill-art/initiative.svg" width="192" alt="主动性"></a> | <strong><a href="./skills.md#initiative">主动性</a></strong><br>可选的主动评论让她感觉更有临在感。设置频率、安静时间和应用程序例外。 |
-| <a href="./skills.md#computer-control"><img src="./skill-art/control.svg" width="192" alt="电脑控制"></a> | <strong><a href="./skills.md#computer-control">电脑控制</a></strong><br>在 Windows 上，你可以让卡普里打开应用、查找网页或在界面中执行操作。只有在你授权后才会启用电脑控制。 |
-| <a href="./skills.md#discord-presence"><img src="./skill-art/discord-presence.svg" width="192" alt="Discord 状态"></a> | <strong><a href="./skills.md#discord-presence">Discord 状态</a></strong><br>在 Discord 中将 Capri 显示为一项活动。 |
+|                                                          预览                                                          | 技能                                                                                                                                                                        |
+| :--------------------------------------------------------------------------------------------------------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|    <a href="./skills.md#application-access"><img src="./skill-art/applications.svg" width="192" alt="应用访问"></a>    | <strong><a href="./skills.md#application-access">应用访问</a></strong><br>按名称启动并使用你授权的应用。                                                                    |
+| <a href="./skills.md#avatar-interaction"><img src="./skill-art/avatar-interaction.svg" width="192" alt="角色互动"></a> | <strong><a href="./skills.md#avatar-interaction">角色互动</a></strong><br>让 Capri 对点击作出反应，并响应移动请求。                                                         |
+|          <a href="./skills.md#initiative"><img src="./skill-art/initiative.svg" width="192" alt="主动性"></a>          | <strong><a href="./skills.md#initiative">主动性</a></strong><br>可选的主动评论让她感觉更有临在感。设置频率、安静时间和应用程序例外。                                        |
+|       <a href="./skills.md#computer-control"><img src="./skill-art/control.svg" width="192" alt="电脑控制"></a>        | <strong><a href="./skills.md#computer-control">电脑控制</a></strong><br>在 Windows 上，你可以让卡普里打开应用、查找网页或在界面中执行操作。只有在你授权后才会启用电脑控制。 |
+| <a href="./skills.md#discord-presence"><img src="./skill-art/discord-presence.svg" width="192" alt="Discord 状态"></a> | <strong><a href="./skills.md#discord-presence">Discord 状态</a></strong><br>在 Discord 中将 Capri 显示为一项活动。                                                          |
 
 </details>
 
 <details>
 <summary><strong>工具 · 11</strong></summary>
 
-| 预览 | 技能 |
-| :---: | --- |
-| <a href="./skills.md#web-search"><img src="./skill-art/web-search.svg" width="192" alt="网页搜索"></a> | <strong><a href="./skills.md#web-search">网页搜索</a></strong><br>在网上查找最新信息并显示来源。 |
-| <a href="./skills.md#timers-and-reminders"><img src="./skill-art/timers.svg" width="192" alt="计时器和提醒"></a> | <strong><a href="./skills.md#timers-and-reminders">计时器和提醒</a></strong><br>计时器、秒表和一次性提醒使用本地时间服务，与语言模型负载无关。 |
-| <a href="./skills.md#calculator"><img src="./skill-art/calculator.svg" width="192" alt="计算器"></a> | <strong><a href="./skills.md#calculator">计算器</a></strong><br>用计算器核对算术和科学计算。 |
-| <a href="./skills.md#chess"><img src="./skill-art/chess.svg" width="192" alt="国际象棋"></a> | <strong><a href="./skills.md#chess">国际象棋</a></strong><br>使用 Stockfish 分析国际象棋局面。 |
-| <a href="./skills.md#spotify"><img src="./skill-art/spotify.svg" width="192" alt="Spotify"></a> | <strong><a href="./skills.md#spotify">Spotify</a></strong><br>要求Capri播放Spotify中的歌曲、降低音量、跳过曲目或将曲目添加到队列中。文本和语音使用相同的工具。 |
-| <a href="./skills.md#youtube-music"><img src="./skill-art/youtube-music.svg" width="192" alt="YouTube Music"></a> | <strong><a href="./skills.md#youtube-music">YouTube Music</a></strong><br>查找歌曲、控制播放并调节 YouTube Music 音量。 |
-| <a href="./skills.md#coding-mode"><img src="./skill-art/coding.svg" width="192" alt="编程模式"></a> | <strong><a href="./skills.md#coding-mode">编程模式</a></strong><br>连接所选代码项目的编辑器，并在该项目中工作。 |
-| <a href="./skills.md#file-access"><img src="./skill-art/files.svg" width="192" alt="文件访问"></a> | <strong><a href="./skills.md#file-access">文件访问</a></strong><br>仅在你共享的文件夹中读取或编辑文件。 |
-| <a href="./skills.md#local-brain"><img src="./skill-art/brain.svg" width="192" alt="本地知识库"></a> | <strong><a href="./skills.md#local-brain">本地知识库</a></strong><br>从 Brain 文件夹中的文档提取相关片段。 |
-| <a href="./skills.md#task-training"><img src="./skill-art/tools.svg" width="192" alt="任务训练"></a> | <strong><a href="./skills.md#task-training">任务训练</a></strong><br>录制并重放你教给 Capri 的工作流程。 |
-| <a href="./skills.md#user-tools"><img src="./skill-art/user-tools.svg" width="192" alt="用户工具"></a> | <strong><a href="./skills.md#user-tools">用户工具</a></strong><br>按用户安装的工具所声明的权限配置和运行这些工具。 |
+|                                                       预览                                                        | 技能                                                                                                                                                           |
+| :---------------------------------------------------------------------------------------------------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|      <a href="./skills.md#web-search"><img src="./skill-art/web-search.svg" width="192" alt="网页搜索"></a>       | <strong><a href="./skills.md#web-search">网页搜索</a></strong><br>在网上查找最新信息并显示来源。                                                               |
+| <a href="./skills.md#timers-and-reminders"><img src="./skill-art/timers.svg" width="192" alt="计时器和提醒"></a>  | <strong><a href="./skills.md#timers-and-reminders">计时器和提醒</a></strong><br>计时器、秒表和一次性提醒使用本地时间服务，与语言模型负载无关。                 |
+|       <a href="./skills.md#calculator"><img src="./skill-art/calculator.svg" width="192" alt="计算器"></a>        | <strong><a href="./skills.md#calculator">计算器</a></strong><br>用计算器核对算术和科学计算。                                                                   |
+|           <a href="./skills.md#chess"><img src="./skill-art/chess.svg" width="192" alt="国际象棋"></a>            | <strong><a href="./skills.md#chess">国际象棋</a></strong><br>使用 Stockfish 分析国际象棋局面。                                                                 |
+|          <a href="./skills.md#spotify"><img src="./skill-art/spotify.svg" width="192" alt="Spotify"></a>          | <strong><a href="./skills.md#spotify">Spotify</a></strong><br>要求Capri播放Spotify中的歌曲、降低音量、跳过曲目或将曲目添加到队列中。文本和语音使用相同的工具。 |
+| <a href="./skills.md#youtube-music"><img src="./skill-art/youtube-music.svg" width="192" alt="YouTube Music"></a> | <strong><a href="./skills.md#youtube-music">YouTube Music</a></strong><br>查找歌曲、控制播放并调节 YouTube Music 音量。                                        |
+|        <a href="./skills.md#coding-mode"><img src="./skill-art/coding.svg" width="192" alt="编程模式"></a>        | <strong><a href="./skills.md#coding-mode">编程模式</a></strong><br>连接所选代码项目的编辑器，并在该项目中工作。                                                |
+|        <a href="./skills.md#file-access"><img src="./skill-art/files.svg" width="192" alt="文件访问"></a>         | <strong><a href="./skills.md#file-access">文件访问</a></strong><br>仅在你共享的文件夹中读取或编辑文件。                                                        |
+|       <a href="./skills.md#local-brain"><img src="./skill-art/brain.svg" width="192" alt="本地知识库"></a>        | <strong><a href="./skills.md#local-brain">本地知识库</a></strong><br>从 Brain 文件夹中的文档提取相关片段。                                                     |
+|       <a href="./skills.md#task-training"><img src="./skill-art/tools.svg" width="192" alt="任务训练"></a>        | <strong><a href="./skills.md#task-training">任务训练</a></strong><br>录制并重放你教给 Capri 的工作流程。                                                       |
+|      <a href="./skills.md#user-tools"><img src="./skill-art/user-tools.svg" width="192" alt="用户工具"></a>       | <strong><a href="./skills.md#user-tools">用户工具</a></strong><br>按用户安装的工具所声明的权限配置和运行这些工具。                                             |
 
 </details>
 

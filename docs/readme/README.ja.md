@@ -111,58 +111,58 @@ Capri をウィンドウの端にドラッグしたり、音楽を流して踊�
 
 **設定 → スキル** で機能を有効にして **変更を適用** を押します。
 
-| プレビュー | スキル |
-| :---: | --- |
-| <a href="./skills.md#mobile-connection"><img src="./skill-art/mobile.svg" width="192" alt="スマートフォンの接続"></a> | <strong><a href="./skills.md#mobile-connection">スマートフォンの接続</a></strong><br>QR コードで Android スマートフォンを接続し、利用を許可する PC の機能を選びます。 |
-| <a href="./skills.md#clipping"><img src="./skill-art/clipping.svg" width="192" alt="ビデオクリップ"></a> | <strong><a href="./skills.md#clipping">ビデオクリップ</a></strong><br>Windows で録画バッファーを有効にします。音声または <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> で直前の 15 秒から 10 分間を MP4 に保存できます。 |
-| <a href="./skills.md#telegram"><img src="./skill-art/telegram.svg" width="192" alt="Telegram"></a> | <strong><a href="./skills.md#telegram">Telegram</a></strong><br>自分の Telegram ボットで PC の会話を続けられます。 |
-| <a href="./skills.md#screen-observation"><img src="./skill-art/screen.svg" width="192" alt="画面の観察"></a> | <strong><a href="./skills.md#screen-observation">画面の観察</a></strong><br>選択したウィンドウまたはモニターへのアクセスを許可し、何が表示されているかを尋ねます。画像のサポートはモデルによって異なる場合があります。 |
-| <a href="./skills.md#music-listening"><img src="./skill-art/music.svg" width="192" alt="音楽を聴く"></a> | <strong><a href="./skills.md#music-listening">音楽を聴く</a></strong><br>Windows で、音楽鑑賞をオンにして、Capri がヘッドフォンを装着し、システム オーディオのビートに合わせて移動することを確認します。 |
+|                                                      プレビュー                                                       | スキル                                                                                                                                                                                                                       |
+| :-------------------------------------------------------------------------------------------------------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a href="./skills.md#mobile-connection"><img src="./skill-art/mobile.svg" width="192" alt="スマートフォンの接続"></a> | <strong><a href="./skills.md#mobile-connection">スマートフォンの接続</a></strong><br>QR コードで Android スマートフォンを接続し、利用を許可する PC の機能を選びます。                                                        |
+|       <a href="./skills.md#clipping"><img src="./skill-art/clipping.svg" width="192" alt="ビデオクリップ"></a>        | <strong><a href="./skills.md#clipping">ビデオクリップ</a></strong><br>Windows で録画バッファーを有効にします。音声または <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> で直前の 15 秒から 10 分間を MP4 に保存できます。 |
+|          <a href="./skills.md#telegram"><img src="./skill-art/telegram.svg" width="192" alt="Telegram"></a>           | <strong><a href="./skills.md#telegram">Telegram</a></strong><br>自分の Telegram ボットで PC の会話を続けられます。                                                                                                           |
+|     <a href="./skills.md#screen-observation"><img src="./skill-art/screen.svg" width="192" alt="画面の観察"></a>      | <strong><a href="./skills.md#screen-observation">画面の観察</a></strong><br>選択したウィンドウまたはモニターへのアクセスを許可し、何が表示されているかを尋ねます。画像のサポートはモデルによって異なる場合があります。       |
+|       <a href="./skills.md#music-listening"><img src="./skill-art/music.svg" width="192" alt="音楽を聴く"></a>        | <strong><a href="./skills.md#music-listening">音楽を聴く</a></strong><br>Windows で、音楽鑑賞をオンにして、Capri がヘッドフォンを装着し、システム オーディオのビートに合わせて移動することを確認します。                     |
 
 <details>
 <summary><strong>会話 · 7</strong></summary>
 
-| プレビュー | スキル |
-| :---: | --- |
-| <a href="./skills.md#voice-input"><img src="./skill-art/microphone.svg" width="192" alt="音声入力"></a> | <strong><a href="./skills.md#voice-input">音声入力</a></strong><br>起動フレーズを検出して、話した内容を文字に起こします。 |
-| <a href="./skills.md#spoken-replies"><img src="./skill-art/voice.svg" width="192" alt="音声での返答"></a> | <strong><a href="./skills.md#spoken-replies">音声での返答</a></strong><br>ローカル音声または音声 API を使って Capri の返答を読み上げます。 |
-| <a href="./skills.md#deep-thinking"><img src="./skill-art/thinking.svg" width="192" alt="じっくり考える"></a> | <strong><a href="./skills.md#deep-thinking">じっくり考える</a></strong><br>難しい質問に対して Capri が考える時間を長くします。 |
-| <a href="./skills.md#conversation-memory"><img src="./skill-art/dialogue.svg" width="192" alt="会話メモリ"></a> | <strong><a href="./skills.md#conversation-memory">会話メモリ</a></strong><br>共有履歴と長期記憶により、会話のつながりが維持されます。 Capri に重要なことを思い出して、後で戻ってくるように頼みます。 |
-| <a href="./skills.md#attachments"><img src="./skill-art/attachments.svg" width="192" alt="添付ファイル"></a> | <strong><a href="./skills.md#attachments">添付ファイル</a></strong><br>メッセージにファイルを添付し、会話履歴からプレビューを開けます。 |
-| <a href="./skills.md#voice-calls"><img src="./skill-art/calls.svg" width="192" alt="ボイスコール"></a> | <strong><a href="./skills.md#voice-calls">ボイスコール</a></strong><br>Windows では、音声通話により、Capri の音声とマイクを仮想オーディオ ケーブル経由で通話アプリにルーティングできます。 |
-| <a href="./skills.md#private-memory"><img src="./skill-art/private-memory.svg" width="192" alt="プライベートメモリ"></a> | <strong><a href="./skills.md#private-memory">プライベートメモリ</a></strong><br>機密メモをパスワードで保護された保管庫に保存します。 |
+|                                                        プレビュー                                                        | スキル                                                                                                                                                                                               |
+| :----------------------------------------------------------------------------------------------------------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|         <a href="./skills.md#voice-input"><img src="./skill-art/microphone.svg" width="192" alt="音声入力"></a>          | <strong><a href="./skills.md#voice-input">音声入力</a></strong><br>起動フレーズを検出して、話した内容を文字に起こします。                                                                            |
+|        <a href="./skills.md#spoken-replies"><img src="./skill-art/voice.svg" width="192" alt="音声での返答"></a>         | <strong><a href="./skills.md#spoken-replies">音声での返答</a></strong><br>ローカル音声または音声 API を使って Capri の返答を読み上げます。                                                           |
+|      <a href="./skills.md#deep-thinking"><img src="./skill-art/thinking.svg" width="192" alt="じっくり考える"></a>       | <strong><a href="./skills.md#deep-thinking">じっくり考える</a></strong><br>難しい質問に対して Capri が考える時間を長くします。                                                                       |
+|     <a href="./skills.md#conversation-memory"><img src="./skill-art/dialogue.svg" width="192" alt="会話メモリ"></a>      | <strong><a href="./skills.md#conversation-memory">会話メモリ</a></strong><br>共有履歴と長期記憶により、会話のつながりが維持されます。 Capri に重要なことを思い出して、後で戻ってくるように頼みます。 |
+|       <a href="./skills.md#attachments"><img src="./skill-art/attachments.svg" width="192" alt="添付ファイル"></a>       | <strong><a href="./skills.md#attachments">添付ファイル</a></strong><br>メッセージにファイルを添付し、会話履歴からプレビューを開けます。                                                              |
+|          <a href="./skills.md#voice-calls"><img src="./skill-art/calls.svg" width="192" alt="ボイスコール"></a>          | <strong><a href="./skills.md#voice-calls">ボイスコール</a></strong><br>Windows では、音声通話により、Capri の音声とマイクを仮想オーディオ ケーブル経由で通話アプリにルーティングできます。           |
+| <a href="./skills.md#private-memory"><img src="./skill-art/private-memory.svg" width="192" alt="プライベートメモリ"></a> | <strong><a href="./skills.md#private-memory">プライベートメモリ</a></strong><br>機密メモをパスワードで保護された保管庫に保存します。                                                                 |
 
 </details>
 
 <details>
 <summary><strong>デスクトップ · 5</strong></summary>
 
-| プレビュー | スキル |
-| :---: | --- |
-| <a href="./skills.md#application-access"><img src="./skill-art/applications.svg" width="192" alt="アプリケーションアクセス"></a> | <strong><a href="./skills.md#application-access">アプリケーションアクセス</a></strong><br>名前で指定して許可したアプリを起動して操作します。 |
-| <a href="./skills.md#avatar-interaction"><img src="./skill-art/avatar-interaction.svg" width="192" alt="アバターとのやり取り"></a> | <strong><a href="./skills.md#avatar-interaction">アバターとのやり取り</a></strong><br>Capri がタップに反応したり、移動のリクエストに応じたりします。 |
-| <a href="./skills.md#initiative"><img src="./skill-art/initiative.svg" width="192" alt="自発的な会話"></a> | <strong><a href="./skills.md#initiative">自発的な会話</a></strong><br>オプションの積極的なコメントにより、彼女はより存在感を感じることができます。頻度、静かな時間、アプリの例外を設定します。 |
-| <a href="./skills.md#computer-control"><img src="./skill-art/control.svg" width="192" alt="コンピューター操作"></a> | <strong><a href="./skills.md#computer-control">コンピューター操作</a></strong><br>Windows で、Capri にアプリを開いたり、ページを検索したり、インターフェイスでアクションを実行するように依頼します。コンピュータ制御にはあなたの許可が必要です。 |
-| <a href="./skills.md#discord-presence"><img src="./skill-art/discord-presence.svg" width="192" alt="Discord プレゼンス"></a> | <strong><a href="./skills.md#discord-presence">Discord プレゼンス</a></strong><br>Discord のアクティビティに Capri を表示します。 |
+|                                                             プレビュー                                                             | スキル                                                                                                                                                                                                                                           |
+| :--------------------------------------------------------------------------------------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|  <a href="./skills.md#application-access"><img src="./skill-art/applications.svg" width="192" alt="アプリケーションアクセス"></a>  | <strong><a href="./skills.md#application-access">アプリケーションアクセス</a></strong><br>名前で指定して許可したアプリを起動して操作します。                                                                                                     |
+| <a href="./skills.md#avatar-interaction"><img src="./skill-art/avatar-interaction.svg" width="192" alt="アバターとのやり取り"></a> | <strong><a href="./skills.md#avatar-interaction">アバターとのやり取り</a></strong><br>Capri がタップに反応したり、移動のリクエストに応じたりします。                                                                                             |
+|             <a href="./skills.md#initiative"><img src="./skill-art/initiative.svg" width="192" alt="自発的な会話"></a>             | <strong><a href="./skills.md#initiative">自発的な会話</a></strong><br>オプションの積極的なコメントにより、彼女はより存在感を感じることができます。頻度、静かな時間、アプリの例外を設定します。                                                   |
+|        <a href="./skills.md#computer-control"><img src="./skill-art/control.svg" width="192" alt="コンピューター操作"></a>         | <strong><a href="./skills.md#computer-control">コンピューター操作</a></strong><br>Windows で、Capri にアプリを開いたり、ページを検索したり、インターフェイスでアクションを実行するように依頼します。コンピュータ制御にはあなたの許可が必要です。 |
+|    <a href="./skills.md#discord-presence"><img src="./skill-art/discord-presence.svg" width="192" alt="Discord プレゼンス"></a>    | <strong><a href="./skills.md#discord-presence">Discord プレゼンス</a></strong><br>Discord のアクティビティに Capri を表示します。                                                                                                                |
 
 </details>
 
 <details>
 <summary><strong>ツール · 11</strong></summary>
 
-| プレビュー | スキル |
-| :---: | --- |
-| <a href="./skills.md#web-search"><img src="./skill-art/web-search.svg" width="192" alt="ウェブ検索"></a> | <strong><a href="./skills.md#web-search">ウェブ検索</a></strong><br>ウェブで最新の情報を探し、出典を表示します。 |
-| <a href="./skills.md#timers-and-reminders"><img src="./skill-art/timers.svg" width="192" alt="タイマーとリマインダー"></a> | <strong><a href="./skills.md#timers-and-reminders">タイマーとリマインダー</a></strong><br>タイマー、ストップウォッチ、ワンタイム リマインダーは、言語モデルの負荷とは関係なく、ローカル タイム サービスを使用します。 |
-| <a href="./skills.md#calculator"><img src="./skill-art/calculator.svg" width="192" alt="電卓"></a> | <strong><a href="./skills.md#calculator">電卓</a></strong><br>電卓で四則演算や科学計算を確認します。 |
-| <a href="./skills.md#chess"><img src="./skill-art/chess.svg" width="192" alt="チェス"></a> | <strong><a href="./skills.md#chess">チェス</a></strong><br>Stockfish でチェスの局面を分析します。 |
-| <a href="./skills.md#spotify"><img src="./skill-art/spotify.svg" width="192" alt="Spotify"></a> | <strong><a href="./skills.md#spotify">Spotify</a></strong><br>Capri に、Spotify で曲を再生するか、音量を下げるか、トラックをスキップするか、キューに追加するかを依頼してください。テキストと音声は同じツールを使用します。 |
-| <a href="./skills.md#youtube-music"><img src="./skill-art/youtube-music.svg" width="192" alt="YouTube Music"></a> | <strong><a href="./skills.md#youtube-music">YouTube Music</a></strong><br>YouTube Music の曲を探し、再生を操作し、音量を調節します。 |
-| <a href="./skills.md#coding-mode"><img src="./skill-art/coding.svg" width="192" alt="コーディングモード"></a> | <strong><a href="./skills.md#coding-mode">コーディングモード</a></strong><br>エディターとの接続を使って、選択したコードプロジェクトで作業します。 |
-| <a href="./skills.md#file-access"><img src="./skill-art/files.svg" width="192" alt="ファイルアクセス"></a> | <strong><a href="./skills.md#file-access">ファイルアクセス</a></strong><br>共有したフォルダー内に限り、ファイルを読み取ったり編集したりします。 |
-| <a href="./skills.md#local-brain"><img src="./skill-art/brain.svg" width="192" alt="ローカル知識ベース"></a> | <strong><a href="./skills.md#local-brain">ローカル知識ベース</a></strong><br>Brain フォルダーにある文書から関連する箇所を取り出します。 |
-| <a href="./skills.md#task-training"><img src="./skill-art/tools.svg" width="192" alt="タスクトレーニング"></a> | <strong><a href="./skills.md#task-training">タスクトレーニング</a></strong><br>Capri に教えた作業手順を記録し、再実行します。 |
-| <a href="./skills.md#user-tools"><img src="./skill-art/user-tools.svg" width="192" alt="ユーザーツール"></a> | <strong><a href="./skills.md#user-tools">ユーザーツール</a></strong><br>ユーザーがインストールしたツールを設定し、宣言された権限で実行します。 |
+|                                                         プレビュー                                                         | スキル                                                                                                                                                                                                                     |
+| :------------------------------------------------------------------------------------------------------------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|          <a href="./skills.md#web-search"><img src="./skill-art/web-search.svg" width="192" alt="ウェブ検索"></a>          | <strong><a href="./skills.md#web-search">ウェブ検索</a></strong><br>ウェブで最新の情報を探し、出典を表示します。                                                                                                           |
+| <a href="./skills.md#timers-and-reminders"><img src="./skill-art/timers.svg" width="192" alt="タイマーとリマインダー"></a> | <strong><a href="./skills.md#timers-and-reminders">タイマーとリマインダー</a></strong><br>タイマー、ストップウォッチ、ワンタイム リマインダーは、言語モデルの負荷とは関係なく、ローカル タイム サービスを使用します。      |
+|             <a href="./skills.md#calculator"><img src="./skill-art/calculator.svg" width="192" alt="電卓"></a>             | <strong><a href="./skills.md#calculator">電卓</a></strong><br>電卓で四則演算や科学計算を確認します。                                                                                                                       |
+|                 <a href="./skills.md#chess"><img src="./skill-art/chess.svg" width="192" alt="チェス"></a>                 | <strong><a href="./skills.md#chess">チェス</a></strong><br>Stockfish でチェスの局面を分析します。                                                                                                                          |
+|              <a href="./skills.md#spotify"><img src="./skill-art/spotify.svg" width="192" alt="Spotify"></a>               | <strong><a href="./skills.md#spotify">Spotify</a></strong><br>Capri に、Spotify で曲を再生するか、音量を下げるか、トラックをスキップするか、キューに追加するかを依頼してください。テキストと音声は同じツールを使用します。 |
+|     <a href="./skills.md#youtube-music"><img src="./skill-art/youtube-music.svg" width="192" alt="YouTube Music"></a>      | <strong><a href="./skills.md#youtube-music">YouTube Music</a></strong><br>YouTube Music の曲を探し、再生を操作し、音量を調節します。                                                                                       |
+|       <a href="./skills.md#coding-mode"><img src="./skill-art/coding.svg" width="192" alt="コーディングモード"></a>        | <strong><a href="./skills.md#coding-mode">コーディングモード</a></strong><br>エディターとの接続を使って、選択したコードプロジェクトで作業します。                                                                          |
+|         <a href="./skills.md#file-access"><img src="./skill-art/files.svg" width="192" alt="ファイルアクセス"></a>         | <strong><a href="./skills.md#file-access">ファイルアクセス</a></strong><br>共有したフォルダー内に限り、ファイルを読み取ったり編集したりします。                                                                            |
+|        <a href="./skills.md#local-brain"><img src="./skill-art/brain.svg" width="192" alt="ローカル知識ベース"></a>        | <strong><a href="./skills.md#local-brain">ローカル知識ベース</a></strong><br>Brain フォルダーにある文書から関連する箇所を取り出します。                                                                                    |
+|       <a href="./skills.md#task-training"><img src="./skill-art/tools.svg" width="192" alt="タスクトレーニング"></a>       | <strong><a href="./skills.md#task-training">タスクトレーニング</a></strong><br>Capri に教えた作業手順を記録し、再実行します。                                                                                              |
+|        <a href="./skills.md#user-tools"><img src="./skill-art/user-tools.svg" width="192" alt="ユーザーツール"></a>        | <strong><a href="./skills.md#user-tools">ユーザーツール</a></strong><br>ユーザーがインストールしたツールを設定し、宣言された権限で実行します。                                                                             |
 
 </details>
 

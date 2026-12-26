@@ -10019,8 +10019,8 @@
     },
     {
       "path": "tests/runtime-koffi-declared.test.mjs",
-      "bytes": 687,
-      "sha256": "ec734d94ed5602ea66c9177fd0c4922cac5935c17239ed5586f98641901b28a1"
+      "bytes": 995,
+      "sha256": "3c887aaaeafbc23e0f699f1cdfb74e0ab7b3e4db51b242f785faf3d128574662"
     },
     {
       "path": "tests/runtime-macos.test.mjs",

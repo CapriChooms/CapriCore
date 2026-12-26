@@ -9,7 +9,12 @@ const read = (file) =>
 test('the runtime package that loads koffi on Darwin declares it and the lockfile records it', () => {
   const declared = read('packages/runtime/package.json').dependencies?.koffi;
   const lock = read('package-lock.json');
-  assert.equal(declared, '3.3.2');
+  assert.match(declared, /^3\.\d+\.\d+$/);
+  assert.equal(read('apps/desktop/package.json').dependencies?.koffi, declared);
+  assert.equal(lock.packages['apps/desktop'].dependencies?.koffi, declared);
+  for (const arch of ['arm64', 'x64']) {
+    assert.equal(lock.packages[`node_modules/@koromix/koffi-darwin-${arch}`].version, declared);
+  }
   assert.equal(lock.packages['node_modules/koffi'].version, declared);
   assert.equal(lock.packages['packages/runtime'].dependencies?.koffi, declared);
 });

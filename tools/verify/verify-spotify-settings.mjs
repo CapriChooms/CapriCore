@@ -101,7 +101,13 @@ try {
           writeJsonAtomic(path.join(build, 'build.json'), { sourceSha256, artifact });
         },
       });
-      globalThis.spotifyVerification = { broker, service, steps, failStop: false, failRestart: false };
+      globalThis.spotifyVerification = {
+        broker,
+        service,
+        steps,
+        failStop: false,
+        failRestart: false,
+      };
       for (const channel of ['capri:spotify-access', 'capri:spotify-status', 'capri:confirmation'])
         ipcMain.removeHandler(channel);
       ipcMain.handle('capri:spotify-status', () => service.snapshot());
@@ -163,9 +169,9 @@ try {
   await open();
   await dialog.locator('[data-choice="confirm"]').click();
   await settings.waitForFunction(() =>
-    document.getElementById('spotify-result').textContent.includes(
-      'Spotify access could not be applied. Reconnect to try again.',
-    ),
+    document
+      .getElementById('spotify-result')
+      .textContent.includes('Spotify access could not be applied. Reconnect to try again.'),
   );
   assert.deepEqual(await app.evaluate(() => globalThis.spotifyVerification.steps), [
     'prepare',

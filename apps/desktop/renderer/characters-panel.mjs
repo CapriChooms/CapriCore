@@ -43,11 +43,27 @@ export class CharactersPanel {
   cards = new Map();
   visible = false;
 
-  constructor(panel, {
-    ui, command, confirm, openGallery, openVoice, character3dEnabled = true, character3dSoftware = false,
-  }) {
+  constructor(
+    panel,
+    {
+      ui,
+      command,
+      confirm,
+      openGallery,
+      openVoice,
+      character3dEnabled = true,
+      character3dSoftware = false,
+    },
+  ) {
     Object.assign(this, {
-      panel, ui, command, confirm, openGallery, openVoice, character3dEnabled, character3dSoftware,
+      panel,
+      ui,
+      command,
+      confirm,
+      openGallery,
+      openVoice,
+      character3dEnabled,
+      character3dSoftware,
     });
     for (const name of [
       'stage',
@@ -140,7 +156,8 @@ export class CharactersPanel {
   selectAvailable(preferred, alternate) {
     const { entries } = this.value;
     this.selectedId =
-      [preferred, alternate].find((id) => entries.some((entry) => entry.id === id)) ?? entries[0]?.id;
+      [preferred, alternate].find((id) => entries.some((entry) => entry.id === id)) ??
+      entries[0]?.id;
   }
 
   translate() {
@@ -216,7 +233,8 @@ export class CharactersPanel {
       button.setAttribute('aria-pressed', String(index === selected));
       badge.textContent = this.ui.text(isActive ? 'Active' : entry.placeholder ? 'Mannequin' : '');
       badge.hidden = !badge.textContent;
-      if (position === 0) this.stage.setAttribute('aria-describedby', this.cards.get(entry.id).name.id);
+      if (position === 0)
+        this.stage.setAttribute('aria-describedby', this.cards.get(entry.id).name.id);
     });
     const entry = entries[selected];
     const isActive = active?.characterId === entry?.id;
@@ -364,15 +382,18 @@ export class CharactersPanel {
     if (state === 'damaged') actions.append(button('Repair character', 'repair', { disabled }));
     else if (!installed)
       actions.append(
-        button(localArchiveFile ? 'Choose a local character package' : 'Install and enable', 'install', {
-          disabled,
-        }),
+        button(
+          localArchiveFile ? 'Choose a local character package' : 'Install and enable',
+          'install',
+          {
+            disabled,
+          },
+        ),
       );
     else if (!isActive)
       actions.append(button('Use character', 'activate', { disabled: switching || !available }));
     if (isActive && installed) actions.append(button('Avatar gallery', 'gallery'));
-    if (isActive && installed)
-      actions.append(button('Spoken replies', 'voice'));
+    if (isActive && installed) actions.append(button('Spoken replies', 'voice'));
     if (installed || state === 'damaged')
       actions.append(button('Remove', 'remove', { disabled: locked, danger: true }));
     header.append(heading, meta);
@@ -390,7 +411,9 @@ export class CharactersPanel {
         preview.append(image);
       }
       if (preview && !this.character3dEnabled)
-        preview.title = this.ui.text('Johnny is shown as a 2D sprite while software rendering is on.');
+        preview.title = this.ui.text(
+          'Johnny is shown as a 2D sprite while software rendering is on.',
+        );
       if (preview && this.character3dEnabled) {
         const lighting = form.querySelector('.character-lighting');
         const update = () => {
@@ -438,9 +461,7 @@ export class CharactersPanel {
           .join(' · ');
         row.append(text);
         if (voice.installed)
-          row.append(
-            button('Remove', 'voice-remove', { voice, disabled: locked, danger: true }),
-          );
+          row.append(button('Remove', 'voice-remove', { voice, disabled: locked, danger: true }));
         else row.append(button('Install', 'voice-install', { voice, disabled }));
         list.append(row);
       }
@@ -528,7 +549,11 @@ export class CharactersPanel {
     }
     try {
       const result = await this.command(request);
-      if (!switching && activeSwitch !== this.switchFeedback && this.switchFeedback?.phase === 'working')
+      if (
+        !switching &&
+        activeSwitch !== this.switchFeedback &&
+        this.switchFeedback?.phase === 'working'
+      )
         return;
       if (result?.entries) this.show(result);
       else if (result?.snapshot?.entries) this.show(result.snapshot);

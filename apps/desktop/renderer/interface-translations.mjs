@@ -148,7 +148,9 @@ export class InterfaceLanguage {
     return translate(text, this.language, values, this.#messages, this.copy);
   }
   formatCopy(source, translated, language = this.language) {
-    return this.copy ? this.copy(source, translated, language, localeMessages(language)) : translated;
+    return this.copy
+      ? this.copy(source, translated, language, localeMessages(language))
+      : translated;
   }
   languageName(id) {
     return displayLanguage(id, this.language);

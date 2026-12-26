@@ -40,7 +40,15 @@ export function validateReport(input, { requireSelection = false } = {}) {
   const limits = { title: 160, description: 4000, steps: 3000, expected: 1500, actual: 1500 };
   if (
     Object.keys(input).some(
-      (key) => ![...Object.keys(limits), 'category', 'sectionId', 'itemId', 'includeLogs', 'includeCommands'].includes(key),
+      (key) =>
+        ![
+          ...Object.keys(limits),
+          'category',
+          'sectionId',
+          'itemId',
+          'includeLogs',
+          'includeCommands',
+        ].includes(key),
     )
   )
     throw new Error('Unknown report field');
@@ -328,7 +336,9 @@ export async function createDiagnosticReport({
     ...(avatarManifest.available === false ? { failure: avatarManifest } : {}),
     files: avatarFiles,
   };
-  let profile = null, profileDir, characterPackReady;
+  let profile = null,
+    profileDir,
+    characterPackReady;
   if (johnny && (turbo || model?.backend === 'qwen3-tts')) {
     try {
       const pack = installedCharacterVoice(root, turbo ? 'johnny-en-v1' : 'johnny-ru-v1', {
@@ -354,10 +364,14 @@ export async function createDiagnosticReport({
   const expectedVoiceBytes = new Map();
   if (multilingualComponent) {
     const manifest = await meta('config/multilingual-runtime.json');
-    const components = [multilingualComponent, ...(model?.voiceIdentity === 'standard' ? ['tts-stock'] : [])];
+    const components = [
+      multilingualComponent,
+      ...(model?.voiceIdentity === 'standard' ? ['tts-stock'] : []),
+    ];
     for (const component of components) {
       const spec = manifest[component];
-      if (!/^data\/speech\/[a-z\d_-]+$/i.test(spec?.directory ?? '') || !Array.isArray(spec.files)) continue;
+      if (!/^data\/speech\/[a-z\d_-]+$/i.test(spec?.directory ?? '') || !Array.isArray(spec.files))
+        continue;
       for (const { file, bytes } of spec.files.slice(0, 8).filter(Boolean)) {
         if (
           !/^[a-z\d_-]+\.(?:pt|safetensors|json)$/i.test(file ?? '') ||
@@ -657,8 +671,11 @@ export async function createDiagnosticReport({
     watchStartCode !== 'CAPRI_SCREEN_WATCH_ARMED'
   ) {
     const step = isDiagnosticControlValue('captureStep', watchFailure?.captureStep)
-      ? ' during ' + watchFailure.captureStep : '';
-    findings.push(`The last recorded screen observation failure occurred${step} (${watchStartCode}).`);
+      ? ' during ' + watchFailure.captureStep
+      : '';
+    findings.push(
+      `The last recorded screen observation failure occurred${step} (${watchStartCode}).`,
+    );
   }
   if (snapshot.artwork?.mode === 'fallback')
     findings.push('The desktop is displaying the procedural fallback instead of Capri artwork.');
@@ -697,7 +714,9 @@ export async function createDiagnosticReport({
       findings.push('The imported Breeze TTS voice profile is missing or invalid.');
   }
   if (characterPackReady === false)
-    findings.push('Johnny’s voice pack is missing or invalid. Open Settings → Spoken replies and install the selected voice.');
+    findings.push(
+      'Johnny’s voice pack is missing or invalid. Open Settings → Spoken replies and install the selected voice.',
+    );
   if (model?.backend === 'qwen3-tts' && python?.available === false)
     findings.push('The selected Qwen3-TTS Python runtime could not be verified. See voice.json.');
   if (usesChatterbox && python?.cuda?.available === false)
@@ -711,7 +730,8 @@ export async function createDiagnosticReport({
   if (snapshot.lastVoiceFailure) {
     const { startupStage, code, exitKind } = snapshot.lastVoiceFailure;
     const native = isDiagnosticControlValue('exitKind', exitKind)
-      ? ' Native process exit: ' + exitKind + '.' : '';
+      ? ' Native process exit: ' + exitKind + '.'
+      : '';
     const stage = isDiagnosticControlValue('startupStage', startupStage)
       ? ` during ${startupStage}`
       : '';
@@ -723,7 +743,10 @@ export async function createDiagnosticReport({
   }
   for (const [label, exit] of [
     ['GPU process', snapshot.windowGraphics?.lastGpuExit],
-    ['GPU process in the previous graphics mode', snapshot.windowGraphics?.lastFallback?.lastGpuExit],
+    [
+      'GPU process in the previous graphics mode',
+      snapshot.windowGraphics?.lastFallback?.lastGpuExit,
+    ],
     ['Companion renderer', snapshot.windowGraphics?.lastRendererExit],
   ])
     if (isDiagnosticControlValue('processReason', exit?.processReason))

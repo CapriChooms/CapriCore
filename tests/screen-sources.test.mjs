@@ -96,7 +96,9 @@ test('Windows source timeouts never display Linux portal instructions or schedul
   const sources = boundedScreenSources(
     () => {
       calls++;
-      return new Promise((_, reject) => { rejectLookup = reject; });
+      return new Promise((_, reject) => {
+        rejectLookup = reject;
+      });
     },
     { platform: 'win32', timeoutMs: 1 },
   );
@@ -154,7 +156,11 @@ test('a macOS listing failure distinguishes confirmed permission denial from a c
     async () => {
       throw cause;
     },
-    { platform: 'darwin', permission: () => status, onFailure: (failure) => recorded.push(failure) },
+    {
+      platform: 'darwin',
+      permission: () => status,
+      onFailure: (failure) => recorded.push(failure),
+    },
   );
   await assert.rejects(sources({}), (error) => {
     assert.equal(error.message, 'Screen sources could not be listed.');
@@ -162,11 +168,16 @@ test('a macOS listing failure distinguishes confirmed permission denial from a c
     assert.equal(error.cause, cause);
     return true;
   });
-  assert.deepEqual(recorded, [{ code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED', screenPermission: 'granted' }]);
-  const rejectedAfterPrompt = boundedScreenSources(async () => {
-    status = 'denied';
-    throw cause;
-  }, { platform: 'darwin', permission: () => status });
+  assert.deepEqual(recorded, [
+    { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED', screenPermission: 'granted' },
+  ]);
+  const rejectedAfterPrompt = boundedScreenSources(
+    async () => {
+      status = 'denied';
+      throw cause;
+    },
+    { platform: 'darwin', permission: () => status },
+  );
   await assert.rejects(rejectedAfterPrompt({}), { code: 'CAPRI_SCREEN_PERMISSION' });
   const slow = boundedScreenSources(() => new Promise(() => {}), {
     platform: 'darwin',

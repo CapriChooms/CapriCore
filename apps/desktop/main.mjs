@@ -1,5 +1,7 @@
 import {
-  InferenceApi, scopedDialogueProvider, scopedProviderDenial,
+  InferenceApi,
+  scopedDialogueProvider,
+  scopedProviderDenial,
   apiSettings,
   openRouterFreeReplyTimeoutMs,
   readApiSettings,
@@ -296,7 +298,10 @@ import {
 } from './renderer/resource-metrics.mjs';
 import { ContextSampler } from './context-usage.mjs';
 import { MutedVoiceResidency } from './voice-residency.mjs';
-import { ensureLanguageModelReady, modelLoadBudget } from '../../packages/runtime/src/providers/model-residency.mjs';
+import {
+  ensureLanguageModelReady,
+  modelLoadBudget,
+} from '../../packages/runtime/src/providers/model-residency.mjs';
 import { localRunnerOptions } from '../../packages/runtime/src/providers/runner-policy.mjs';
 import { conversationBudget } from './conversation-budget.mjs';
 import { Confirmations } from './main/confirmations.mjs';
@@ -466,7 +471,11 @@ import {
   NON_WINDOWS_SPEECH_SETUP,
 } from './renderer/language-settings.mjs';
 import { characterUiText, uiText } from './interface-translations.mjs';
-import { FilePermissions, protectedLaunchLocations, protectedLocations } from '../../integrations/filesystem/permissions.mjs';
+import {
+  FilePermissions,
+  protectedLaunchLocations,
+  protectedLocations,
+} from '../../integrations/filesystem/permissions.mjs';
 import {
   APPLICATION_DEFAULTS,
   validateApplications,
@@ -520,13 +529,14 @@ import {
 import { isSettingsWindowTitle, randomAvatarDestination } from './desktop-avatar-commands.mjs';
 import { johnnyGestures, requestedJohnnyGesture } from './renderer/character-mesh-motions.mjs';
 import { johnnyFloorGuitarBounds } from './renderer/johnny-desktop-seats.mjs';
-import {
-  AvatarClickReactions,
-  avatarClickGenerator,
-} from './avatar-click-reactions.mjs';
+import { AvatarClickReactions, avatarClickGenerator } from './avatar-click-reactions.mjs';
 import { avatarTapApology, avatarTapLine } from './avatar-tap-dialogue.mjs';
 import { characterWakeAddress } from './wake-phrase.mjs';
-import { computerModeRequest, ownerAppLaunch, ownerExecutableLaunch } from './computer-mode-request.mjs';
+import {
+  computerModeRequest,
+  ownerAppLaunch,
+  ownerExecutableLaunch,
+} from './computer-mode-request.mjs';
 import {
   avatarDockFrame,
   avatarDockHasRoom,
@@ -579,25 +589,42 @@ if (
 }
 // Explicit, isolated manual acceptance only. Ordinary verification stays offline.
 const telegramLiveVerification = process.argv.includes('--telegram-live-verification');
-if (telegramLiveVerification && (
-  !verification ||
-  process.env.CAPRI_DESKTOP_VERIFICATION_SKIP_START !== '1' ||
-  !verificationFolder ||
-  !path.resolve(verificationFolder).startsWith(path.join(root, '.runtime', 'telegram-desktop-live') + path.sep)
-)) throw new Error('Telegram live verification requires an isolated desktop test profile.');
+if (
+  telegramLiveVerification &&
+  (!verification ||
+    process.env.CAPRI_DESKTOP_VERIFICATION_SKIP_START !== '1' ||
+    !verificationFolder ||
+    !path
+      .resolve(verificationFolder)
+      .startsWith(path.join(root, '.runtime', 'telegram-desktop-live') + path.sep))
+)
+  throw new Error('Telegram live verification requires an isolated desktop test profile.');
 const telegramQwen4Verification = process.argv.includes('--telegram-qwen4-verification');
-const telegramSelectedApiVerification = process.argv.includes('--telegram-selected-api-verification');
-if (telegramSelectedApiVerification && (!telegramLiveVerification || !verification || telegramQwen4Verification))
+const telegramSelectedApiVerification = process.argv.includes(
+  '--telegram-selected-api-verification',
+);
+if (
+  telegramSelectedApiVerification &&
+  (!telegramLiveVerification || !verification || telegramQwen4Verification)
+)
   throw Error('Selected API verification requires the isolated Telegram live test profile.');
-if (telegramQwen4Verification && (!telegramLiveVerification || !verification ||
+if (
+  telegramQwen4Verification &&
+  (!telegramLiveVerification ||
+    !verification ||
     typeof process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL !== 'string' ||
     !process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL.trim() ||
-    process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL.length > 128))
+    process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL.length > 128)
+)
   throw Error('Qwen4 dialogue pilot requires explicit isolated Telegram verification.');
 // Verification uses a disposable provider profile, never installed user settings.
-const pilotOutputTokens = Number(process.env.CAPRI_TELEGRAM_QWEN4_TEST_OUTPUT_TOKENS ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT);
-if (telegramQwen4Verification && (!Number.isInteger(pilotOutputTokens) ||
-    pilotOutputTokens < 1 || pilotOutputTokens > 8192))
+const pilotOutputTokens = Number(
+  process.env.CAPRI_TELEGRAM_QWEN4_TEST_OUTPUT_TOKENS ?? DEFAULT_API_OUTPUT_TOKEN_LIMIT,
+);
+if (
+  telegramQwen4Verification &&
+  (!Number.isInteger(pilotOutputTokens) || pilotOutputTokens < 1 || pilotOutputTokens > 8192)
+)
   throw Error('Invalid isolated Qwen4 output budget.');
 const state = verification
   ? path.join(verificationFolder, 'desktop')
@@ -606,8 +633,12 @@ const desktopLogs = path.join(verification ? verificationFolder : root, 'logs');
 const reportedLoadFailures = new Set();
 function recordRendererFailure(stage, message) {
   if (typeof message !== 'string') return;
-  const code = message === 'CAPRI_REPORT_CATALOG_UNAVAILABLE' ? message
-    : message.includes('Content Security Policy') ? 'CAPRI_RENDERER_CSP' : null;
+  const code =
+    message === 'CAPRI_REPORT_CATALOG_UNAVAILABLE'
+      ? message
+      : message.includes('Content Security Policy')
+        ? 'CAPRI_RENDERER_CSP'
+        : null;
   if (!code || reportedLoadFailures.has(stage + code)) return;
   reportedLoadFailures.add(stage + code);
   writeDesktopFailure(desktopLogs, stage, { code });
@@ -783,17 +814,21 @@ async function initializeDesktop() {
       const ensureDraftClear = () => {
         attachmentDrafts.prune();
         if (draftBusy || attachmentDrafts.drafts.size)
-          throw new Error(uiText(
-            'Send or clear the unsent message and attachments before switching characters.',
-            languages.value.interface,
-          ));
+          throw new Error(
+            uiText(
+              'Send or clear the unsent message and attachments before switching characters.',
+              languages.value.interface,
+            ),
+          );
       };
       ensureDraftClear();
       if (updates.installOperation || cableInstaller.snapshot().busy)
-        throw new Error(uiText(
-          'Wait for the current installation to finish before switching characters.',
-          languages.value.interface,
-        ));
+        throw new Error(
+          uiText(
+            'Wait for the current installation to finish before switching characters.',
+            languages.value.interface,
+          ),
+        );
       const art = loadCharacterAvatar(candidate, resourceRoot);
       if (candidate && (art.warning || !art.catalog.sprites.length)) {
         characterManager.markDamaged(candidate);
@@ -807,7 +842,8 @@ async function initializeDesktop() {
       preparedCharacter = { candidate, art };
       characterPreparation = {
         draining: true,
-        restartBackend: Boolean(backendPromise) ||
+        restartBackend:
+          Boolean(backendPromise) ||
           ['ready', 'starting', 'downloading-models'].includes(backendState.phase),
         interruptedStartup: Boolean(backendPromise),
         resumeMicrophone: Boolean(microphone.capture && !microphone.capture.systemAudioReview),
@@ -847,8 +883,14 @@ async function initializeDesktop() {
       if (previous && !shuttingDown && !quitting && !sessionLocked) {
         if (previous.interruptedStartup && profile === previous.originalProfile)
           void connectBackend().catch(() => {});
-        if (previous.microphoneStopped && previous.resumeMicrophone && profile.characterId &&
-          asrAllowed && asrInstalled && skillEnabled('capri.microphone'))
+        if (
+          previous.microphoneStopped &&
+          previous.resumeMicrophone &&
+          profile.characterId &&
+          asrAllowed &&
+          asrInstalled &&
+          skillEnabled('capri.microphone')
+        )
           emit({ type: 'character.resume-microphone', characterEpoch: characterManager.epoch });
       }
       const request = deferredRendererReveal;
@@ -969,10 +1011,14 @@ async function initializeDesktop() {
     // Use the ordinary persisted profile selection, but never start an
     // unselected local model or send the isolated test to an external API.
     const selected = readApiSettings(verificationFolder);
-    if (!selected.enabled || selected.setupRequired || !selected.profileId ||
-        selected.authMode === 'chatgpt' ||
-        !isLocalApiEndpoint(URL.parse(selected.baseUrl)) ||
-        isLemonadeNpuEndpoint(URL.parse(selected.baseUrl), selected.model))
+    if (
+      !selected.enabled ||
+      selected.setupRequired ||
+      !selected.profileId ||
+      selected.authMode === 'chatgpt' ||
+      !isLocalApiEndpoint(URL.parse(selected.baseUrl)) ||
+      isLemonadeNpuEndpoint(URL.parse(selected.baseUrl), selected.model)
+    )
       throw Error('Select a supported isolated loopback API profile before verification.');
   }
   const inferenceApi = new InferenceApi({
@@ -1027,7 +1073,9 @@ async function initializeDesktop() {
     : rt.remote.enabled
       ? rt.remote.vision
       : !settings.modelCapabilities || settings.modelCapabilities.includes('vision');
-  const visionRequired = rt.remote.enabled ? SCREEN_VISION_REQUIRED : MODEL_IMAGES_UNSUPPORTED_MESSAGE;
+  const visionRequired = rt.remote.enabled
+    ? SCREEN_VISION_REQUIRED
+    : MODEL_IMAGES_UNSUPPORTED_MESSAGE;
   rt.inferenceUrl = rt.remote.enabled ? `http://127.0.0.1:${rt.gatewayPort + 2}` : rt.ollamaUrl;
   rt.remoteProxyToken = inferenceApi.proxyToken;
   const inferenceOptions = rt.nativeNpu
@@ -1085,16 +1133,16 @@ async function initializeDesktop() {
     available: () =>
       Boolean(
         !sessionLocked &&
-          !shuttingDown &&
-          !quitting &&
-          !focusMode &&
-          !avatarOnly &&
-          window &&
-          !window.isDestroyed() &&
-          window.isVisible() &&
-          !window.isMinimized() &&
-          window.webContents.getURL() === rendererUrl &&
-          !settingsHost?.window?.isVisible(),
+        !shuttingDown &&
+        !quitting &&
+        !focusMode &&
+        !avatarOnly &&
+        window &&
+        !window.isDestroyed() &&
+        window.isVisible() &&
+        !window.isMinimized() &&
+        window.webContents.getURL() === rendererUrl &&
+        !settingsHost?.window?.isVisible(),
       ),
   });
   const readDockFrames = () => new Map(catalog.desktopPoseFrames.map((frame) => [frame.id, frame]));
@@ -1675,8 +1723,12 @@ async function initializeDesktop() {
     characterId: profile.characterId,
     characterVoiceReady: (id, language, modelId) =>
       speechModelsInstalled(characterRoot, language, id, process.platform, modelId),
-    characterVoicePackAvailable: (id, language) => Boolean(localCatalog.characters
-      .find((entry) => entry.id === id)?.voices.some((voice) => voice.language === language)),
+    characterVoicePackAvailable: (id, language) =>
+      Boolean(
+        localCatalog.characters
+          .find((entry) => entry.id === id)
+          ?.voices.some((voice) => voice.language === language),
+      ),
     selectionRoot: profile.characterId === 'capri' ? characterRoot : profile.state,
     emit,
     beforeChange: stopVoiceForChange,
@@ -1752,7 +1804,9 @@ async function initializeDesktop() {
   }
   let brain = characterBrain(profile);
   const screenReferenceContext = (png, signal) =>
-    skillEnabled('capri.brain') ? brain.visualContext(png, { remote: rt.remote.enabled, signal }) : '';
+    skillEnabled('capri.brain')
+      ? brain.visualContext(png, { remote: rt.remote.enabled, signal })
+      : '';
   const privateMemory = new PrivateMemory({
     file: path.join(profile.state, 'private-memory.enc.json'),
     changed: (settings) => emit({ type: 'private-memory.status', settings }),
@@ -1834,25 +1888,41 @@ async function initializeDesktop() {
   );
   const windowsAudio = new WindowsAudioEndpoints({ root });
   const clipping = registerClipping({
-    skills, root, state, windowsAudio, screen, globalShortcut, shell, verification,
+    skills,
+    root,
+    state,
+    windowsAudio,
+    screen,
+    globalShortcut,
+    shell,
+    verification,
     folder: () => path.join(app.getPath('videos'), 'CapriCore'),
     async chooseDirectory(defaultPath) {
       const owner = settingsHost?.window;
       if (!owner || owner.isDestroyed()) return;
       const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
-        title: languages.value.interface === 'ru' ? 'Выбрать папку для видео' : 'Choose video folder',
+        title:
+          languages.value.interface === 'ru' ? 'Выбрать папку для видео' : 'Choose video folder',
         defaultPath,
         properties: ['openDirectory', 'createDirectory'],
       });
       if (!canceled) return filePaths[0];
     },
     enabled: () => skillEnabled('capri.clipping'),
-    available: () => !sessionLocked && !shuttingDown && !quitting && !maintenance &&
+    available: () =>
+      !sessionLocked &&
+      !shuttingDown &&
+      !quitting &&
+      !maintenance &&
       powerMonitor.getSystemIdleState(1) !== 'locked',
     visible: () => settingsHost?.window?.isVisible() && !settingsHost.window.isMinimized(),
     changed: (next, previous) => {
-      if (next.phase === previous?.phase && next.mode === previous.mode &&
-          next.enabled === previous.enabled && next.clipLength === previous.clipLength) {
+      if (
+        next.phase === previous?.phase &&
+        next.mode === previous.mode &&
+        next.enabled === previous.enabled &&
+        next.clipLength === previous.clipLength
+      ) {
         settingsHost?.send({ type: 'clipping.status', state: next });
         return;
       }
@@ -1901,10 +1971,14 @@ async function initializeDesktop() {
     voice.preview(turnId, text);
     // The preview may already be buffered in the renderer when generation
     // has ended. Cancel only this live reply, never a later chat or reminder.
-    signal?.addEventListener('abort', () => {
-      if (voice.turn?.id === turnId) voice.cancel();
-      else emit({ type: 'voice.cancelled', turnId });
-    }, { once: true });
+    signal?.addEventListener(
+      'abort',
+      () => {
+        if (voice.turn?.id === turnId) voice.cancel();
+        else emit({ type: 'voice.cancelled', turnId });
+      },
+      { once: true },
+    );
   }
   const musicPreferences = new Preferences(
     path.join(state, 'music-listening.json'),
@@ -2090,7 +2164,8 @@ async function initializeDesktop() {
     skills,
     avatarReplyCue,
     ownerDialogueSession: () =>
-      telegram.phase === 'connected' && !telegram.controller?.signal.aborted &&
+      telegram.phase === 'connected' &&
+      !telegram.controller?.signal.aborted &&
       telegramDialogueAllowed('owner', dialoguePermission(telegram.activeConfig, 'owner'))
         ? telegram.controller
         : null,
@@ -2106,7 +2181,8 @@ async function initializeDesktop() {
     firstTextTimeoutMs: responseTiming.firstTextTimeoutMs,
     timeoutMs: responseTiming.timeoutMs,
     // Include residency checks and device release around the worker request.
-    modelLoadTimeoutMs: rt.remote.enabled || rt.nativeNpu ? 0 : modelLoadBudget(settings.model) + 15000,
+    modelLoadTimeoutMs:
+      rt.remote.enabled || rt.nativeNpu ? 0 : modelLoadBudget(settings.model) + 15000,
     gatewayUrl: rt.gatewayUrl,
     agentId: settings.agentId,
     sessionKey: chatSessionKey,
@@ -2121,9 +2197,7 @@ async function initializeDesktop() {
       characterId: profile.characterId,
       characterName: profile.name,
       reasoningEffort: skillSettings.preferences.value['capri.reasoning']?.effort,
-      activeSkills: new Set(
-        Object.keys(skillSettings.snapshot()).filter(skillEnabled),
-      ),
+      activeSkills: new Set(Object.keys(skillSettings.snapshot()).filter(skillEnabled)),
       applications: {
         notepad:
           process.platform === 'win32' &&
@@ -2185,37 +2259,57 @@ async function initializeDesktop() {
     // A gateway completion may contain hidden session/bootstrap data. Only an
     // explicitly permitted ordinary text turn can use the proven direct route.
     scopedDesktopCompletion: () => {
-      if (verification ||
-          !productionDialogueAllowed('owner', dialoguePermission(telegram.activeConfig, 'owner')))
+      if (
+        verification ||
+        !productionDialogueAllowed('owner', dialoguePermission(telegram.activeConfig, 'owner'))
+      )
         return null;
       const selectedProfile = profile;
       const selectedConfig = inferenceApi.config;
       const selectedTransport = telegram.controller;
-      const selectedLocal = rt.remote.enabled ? null : {
-        url: rt.inferenceUrl, model: settings.model, contextTokens: settings.contextTokens,
-      };
+      const selectedLocal = rt.remote.enabled
+        ? null
+        : {
+            url: rt.inferenceUrl,
+            model: settings.model,
+            contextTokens: settings.contextTokens,
+          };
       const allowed = () =>
         Boolean(selectedTransport && !selectedTransport.signal.aborted) &&
-        (!selectedLocal || (rt.inferenceUrl === selectedLocal.url &&
-          settings.model === selectedLocal.model && settings.contextTokens === selectedLocal.contextTokens)) &&
+        (!selectedLocal ||
+          (rt.inferenceUrl === selectedLocal.url &&
+            settings.model === selectedLocal.model &&
+            settings.contextTokens === selectedLocal.contextTokens)) &&
         telegram.controller === selectedTransport &&
-        profile === selectedProfile && inferenceApi.config === selectedConfig &&
+        profile === selectedProfile &&
+        inferenceApi.config === selectedConfig &&
         productionDialogueAllowed('owner', dialoguePermission(telegram.activeConfig, 'owner'));
       if (!allowed()) return null;
       try {
         return scopedDialogueProvider({
-          api: inferenceApi, allowed,
-          ...(selectedLocal ? {
-            local: selectedLocal,
-            prepareLocal: (signal) => prepareLocalModel(
-              () => ensureLanguageModelReady({
-                ...selectedLocal, modelCapabilities: settings.modelCapabilities,
-                acceleration: settings.acceleration, cpuThreads: settings.cpuThreads,
-              }, { signal }),
-              signal,
-            ),
-          } : {}),
-          temperature: settings.generation.temperature, timeoutMs: 600000,
+          api: inferenceApi,
+          allowed,
+          ...(selectedLocal
+            ? {
+                local: selectedLocal,
+                prepareLocal: (signal) =>
+                  prepareLocalModel(
+                    () =>
+                      ensureLanguageModelReady(
+                        {
+                          ...selectedLocal,
+                          modelCapabilities: settings.modelCapabilities,
+                          acceleration: settings.acceleration,
+                          cpuThreads: settings.cpuThreads,
+                        },
+                        { signal },
+                      ),
+                    signal,
+                  ),
+              }
+            : {}),
+          temperature: settings.generation.temperature,
+          timeoutMs: 600000,
         });
       } catch {
         // Route selection only: no inference has been attempted.
@@ -2261,7 +2355,10 @@ async function initializeDesktop() {
               !sessionLocked &&
               !shuttingDown &&
               !characterChanging;
-            const fileSignal = skillSettings.operationSignal({ skillId: 'capri.files', command: 'execute' });
+            const fileSignal = skillSettings.operationSignal({
+              skillId: 'capri.files',
+              command: 'execute',
+            });
             return desktopCatalog.launchFromFileAccess(
               input.id,
               executable,
@@ -2421,7 +2518,9 @@ async function initializeDesktop() {
     validateVoiceDeliverySettings,
   );
   const johnnyVoiceSetup = (language = resolveLanguages(languages.value).speech) =>
-    process.platform === 'win32' && profile.characterId === 'johnny' && ['en', 'ru'].includes(language);
+    process.platform === 'win32' &&
+    profile.characterId === 'johnny' &&
+    ['en', 'ru'].includes(language);
   const johnnySetupRequired = () => !voiceAvailable && johnnyVoiceSetup();
   const voiceSnapshot = () => ({
     ...voice.snapshot(),
@@ -2527,8 +2626,8 @@ async function initializeDesktop() {
       return process.env.CAPRI_DESKTOP_VERIFICATION_MOCK_PACKS === '1' && language !== 'off';
     return recognitionModelsInstalled(root, language, asrConfig);
   };
-  const optionalAsrReady = (id) => !verification && cohereAsrInstalled(root, id) &&
-    baselineRecognitionInstalled('en');
+  const optionalAsrReady = (id) =>
+    !verification && cohereAsrInstalled(root, id) && baselineRecognitionInstalled('en');
   const effectiveAsrModel = (language, optionalReady = optionalAsrReady(asrModelId)) => {
     if (!asrModelSupports(asrModelId, language)) return DEFAULT_ASR_MODEL;
     return cohereAsrModel(asrModelId) && !optionalReady ? DEFAULT_ASR_MODEL : asrModelId;
@@ -2547,13 +2646,15 @@ async function initializeDesktop() {
   };
   let asrInstalled = recognitionInstalled(asrConfig.language);
   function activeAsrSelection(language) {
-    const baseId = language === 'off'
-      ? 'off'
-      : language === 'en'
-        ? PARAKEET_ASR_MODEL
-        : language === 'auto-europe' || LANGUAGE_PACKS.find(({ id }) => id === language)?.recognizer === 'parakeet-v3'
-          ? 'parakeet-tdt-0.6b-v3'
-          : 'whisper-large-v3-turbo';
+    const baseId =
+      language === 'off'
+        ? 'off'
+        : language === 'en'
+          ? PARAKEET_ASR_MODEL
+          : language === 'auto-europe' ||
+              LANGUAGE_PACKS.find(({ id }) => id === language)?.recognizer === 'parakeet-v3'
+            ? 'parakeet-tdt-0.6b-v3'
+            : 'whisper-large-v3-turbo';
     const model = effectiveAsrModel(language);
     const active = model === DEFAULT_ASR_MODEL ? baseId : model;
     const names = {
@@ -2567,7 +2668,8 @@ async function initializeDesktop() {
   function asrModelsSnapshot() {
     const language = asrConfig.language;
     const { active, activeName, names } = activeAsrSelection(language);
-    const { phase, selection, stage, recognitionStage, currentFile, progress, error } = speechInstaller.snapshot();
+    const { phase, selection, stage, recognitionStage, currentFile, progress, error } =
+      speechInstaller.snapshot();
     const installingId = selection?.recognitionModel;
     const baseInstalled = baselineRecognitionInstalled('en');
     return {
@@ -2576,28 +2678,48 @@ async function initializeDesktop() {
       activeName,
       language,
       models: [
-        { id: DEFAULT_ASR_MODEL, name: 'Automatic', installed: true, compatible: language !== 'off', installable: false, bytes: 0 },
-        { id: PARAKEET_ASR_MODEL, name: names[PARAKEET_ASR_MODEL], installed: baseInstalled,
+        {
+          id: DEFAULT_ASR_MODEL,
+          name: 'Automatic',
+          installed: true,
+          compatible: language !== 'off',
+          installable: false,
+          bytes: 0,
+        },
+        {
+          id: PARAKEET_ASR_MODEL,
+          name: names[PARAKEET_ASR_MODEL],
+          installed: baseInstalled,
           compatible: asrModelSupports(PARAKEET_ASR_MODEL, language),
-          installable: !verification && process.platform === 'win32', bytes: 0 },
+          installable: !verification && process.platform === 'win32',
+          bytes: 0,
+        },
         ...cohereAsrModels.map(({ id, name }) => ({
-          id, name, installed: baseInstalled && !verification && cohereAsrInstalled(root, id),
+          id,
+          name,
+          installed: baseInstalled && !verification && cohereAsrInstalled(root, id),
           compatible: asrModelSupports(id, language),
-          installable: !verification && cohereAsrSupported(root) && (baseInstalled || process.platform === 'win32'),
+          installable:
+            !verification &&
+            cohereAsrSupported(root) &&
+            (baseInstalled || process.platform === 'win32'),
           bytes: cohereAsrStorage(root, id).downloadBytes,
         })),
       ],
-      operation: installingId && phase !== 'idle' ? {
-        id: installingId,
-        phase: phase === 'interrupted' ? 'error' : phase,
-        stage,
-        recognitionStage,
-        currentFile,
-        progress,
-        received: progress?.received ?? 0,
-        total: progress?.total ?? 0,
-        error,
-      } : null,
+      operation:
+        installingId && phase !== 'idle'
+          ? {
+              id: installingId,
+              phase: phase === 'interrupted' ? 'error' : phase,
+              stage,
+              recognitionStage,
+              currentFile,
+              progress,
+              received: progress?.received ?? 0,
+              total: progress?.total ?? 0,
+              error,
+            }
+          : null,
     };
   }
   function publishAsrModels() {
@@ -2605,7 +2727,10 @@ async function initializeDesktop() {
   }
   function refreshAsrWorker() {
     const effective = effectiveAsrModel(asrConfig.language);
-    if (microphone.worker.language !== asrConfig.language || microphone.worker.modelId !== effective) {
+    if (
+      microphone.worker.language !== asrConfig.language ||
+      microphone.worker.modelId !== effective
+    ) {
       microphone.stop();
       microphone.worker.close();
       microphone.worker.language = asrConfig.language;
@@ -2620,7 +2745,9 @@ async function initializeDesktop() {
     refreshAsrWorker();
     emit({
       type: 'speech-components',
-      speechAvailability: Object.fromEntries(LANGUAGE_PACKS.map((p) => [p.id, speechInstalled(p.id)])),
+      speechAvailability: Object.fromEntries(
+        LANGUAGE_PACKS.map((p) => [p.id, speechInstalled(p.id)]),
+      ),
       recognitionAvailability: recognitionAvailability(),
     });
     publishAsrModels();
@@ -2661,12 +2788,17 @@ async function initializeDesktop() {
   }
   async function submitMessage(value, origin = 'text') {
     const epoch = characterManager.epoch;
-    if(value?.mode!=='coding' && value?.mode!=='computer' && !value?.attachments?.length && typeof value?.text==='string' &&
-      (startDesktopRequest(value.text) || (realtimeControl?.active && isRealtimeStop(value.text)))) {
-      const input=validateInput(value);
-      if(isRealtimeStop(input.text)){
+    if (
+      value?.mode !== 'coding' &&
+      value?.mode !== 'computer' &&
+      !value?.attachments?.length &&
+      typeof value?.text === 'string' &&
+      (startDesktopRequest(value.text) || (realtimeControl?.active && isRealtimeStop(value.text)))
+    ) {
+      const input = validateInput(value);
+      if (isRealtimeStop(input.text)) {
         await realtimeControl.stop();
-        return {ok:true};
+        return { ok: true };
       }
       return startDesktopControl();
     }
@@ -2699,13 +2831,21 @@ async function initializeDesktop() {
   }
   async function submitMessageTurn(value, origin, epoch) {
     if (store.gatewayResetPending)
-      throw new SubmissionError('unavailable', 'Conversation reset is incomplete. Reconnect first.');
+      throw new SubmissionError(
+        'unavailable',
+        'Conversation reset is incomplete. Reconnect first.',
+      );
     if (telegramQwen4Verification) {
       if (origin !== 'text' || value?.mode || value?.internet || value?.thinking)
         throw new SubmissionError('unavailable', 'This isolated Qwen4 pilot is text only.');
       const input = validateInput(value);
-      await runQwen4VerificationDialogue({ role: 'owner', scope: 'owner',
-        requestId: input.id, text: input.text, source: 'desktop' });
+      await runQwen4VerificationDialogue({
+        role: 'owner',
+        scope: 'owner',
+        requestId: input.id,
+        text: input.text,
+        source: 'desktop',
+      });
       return { ok: true };
     }
     if (maintenance)
@@ -2722,9 +2862,15 @@ async function initializeDesktop() {
     chessReactions?.cancel();
     wildTabs?.reset();
     const input = thinkingInput(value);
-    const instant = input.mode !== 'coding' && input.mode !== 'computer' && !input.attachments?.length &&
-      fullComputerAccess.enabled && skillEnabled('capri.computer') && applicationAccess.enabled &&
-      !sessionLocked && instantControl?.parse(input.text);
+    const instant =
+      input.mode !== 'coding' &&
+      input.mode !== 'computer' &&
+      !input.attachments?.length &&
+      fullComputerAccess.enabled &&
+      skillEnabled('capri.computer') &&
+      applicationAccess.enabled &&
+      !sessionLocked &&
+      instantControl?.parse(input.text);
     if (!instant) instantControl?.clear();
     const executableLaunch = input.mode !== 'coding' && ownerExecutableLaunch(input.text);
     const timeRequest = !input.mode && standaloneTimeRequest(input.text);
@@ -2823,8 +2969,12 @@ async function initializeDesktop() {
         throw new SubmissionError('skill_disabled', timeSettingsPath(languages.value.interface));
       markResponseTiming('chat_started');
     }
-    let timeReply = !input.mode && skillEnabled('capri.timers') && !currentChatTask &&
-      !chat.active && temporal?.read(input.text);
+    let timeReply =
+      !input.mode &&
+      skillEnabled('capri.timers') &&
+      !currentChatTask &&
+      !chat.active &&
+      temporal?.read(input.text);
     if (timeRequest) {
       const { time } = companionActions;
       const command =
@@ -3080,10 +3230,10 @@ async function initializeDesktop() {
     }),
     config: asrConfig,
     conversationMode: companionPreferences.value.conversationMode,
-    localControl: (text)=>{
-      if(!startDesktopRequest(text))return false;
-      void startDesktopControl().then(result=>{
-        if(!result.ok)emit({type:'computer.realtime-error',message:result.message});
+    localControl: (text) => {
+      if (!startDesktopRequest(text)) return false;
+      void startDesktopControl().then((result) => {
+        if (!result.ok) emit({ type: 'computer.realtime-error', message: result.message });
       });
       return true;
     },
@@ -3461,7 +3611,8 @@ async function initializeDesktop() {
       ),
       endpoints: windows.status === 'fulfilled' ? windows.value : [],
     };
-    if (web.status === 'fulfilled') speakerPreviewDevices = new Set(devices.outputs.map(({ id }) => id));
+    if (web.status === 'fulfilled')
+      speakerPreviewDevices = new Set(devices.outputs.map(({ id }) => id));
     return {
       ...audioRoutingState(devices),
       ...(web.status === 'rejected' || windows.status === 'rejected'
@@ -3624,25 +3775,40 @@ async function initializeDesktop() {
   // transcript and the already running loopback Qwen4 server. Production
   // dialogue remains disabled until the Settings/policy integration is ready.
   function qwen4DialogueAllowed(role) {
-    return telegramQwen4Verification && !sessionLocked && !shuttingDown &&
-      !maintenance && !characterChanging &&
-      (role === 'owner' || (role === 'guest' && process.env.CAPRI_TELEGRAM_QWEN4_TEST_GUEST === '1'));
+    return (
+      telegramQwen4Verification &&
+      !sessionLocked &&
+      !shuttingDown &&
+      !maintenance &&
+      !characterChanging &&
+      (role === 'owner' ||
+        (role === 'guest' && process.env.CAPRI_TELEGRAM_QWEN4_TEST_GUEST === '1'))
+    );
   }
   // A separate native API profile for verification; the runtime's selected
   // production provider, gateway and credential files are never changed.
-  const pilotInference = telegramQwen4Verification ? new InferenceApi({
-    root: verificationFolder,
-    storage: credentialStorage(safeStorage),
-    config: apiSettings({
-      enabled: true, baseUrl: 'http://127.0.0.1:8081/v1',
-      model: process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL,
-      tools: false, vision: false, contextTokens: 131072, outputTokenLimit: pilotOutputTokens,
-    }),
-  }) : null;
+  const pilotInference = telegramQwen4Verification
+    ? new InferenceApi({
+        root: verificationFolder,
+        storage: credentialStorage(safeStorage),
+        config: apiSettings({
+          enabled: true,
+          baseUrl: 'http://127.0.0.1:8081/v1',
+          model: process.env.CAPRI_TELEGRAM_QWEN4_TEST_MODEL,
+          tools: false,
+          vision: false,
+          contextTokens: 131072,
+          outputTokenLimit: pilotOutputTokens,
+        }),
+      })
+    : null;
   // Pairing is optional. Only the mobile skill may create a host via these desktop ports.
-  let mobilePairing, mobileConnecting = false;
+  let mobilePairing,
+    mobileConnecting = false;
   const mobileSettingsState = (state) =>
-    state.active && settingsHost?.window?.isVisible() ? { ...state, ...mobilePairing?.view() } : state;
+    state.active && settingsHost?.window?.isVisible()
+      ? { ...state, ...mobilePairing?.view() }
+      : state;
   skills.register(mobileSkill, {
     clearGuests() {
       mobilePairing = undefined;
@@ -3650,21 +3816,39 @@ async function initializeDesktop() {
     },
     async open(options) {
       const selected = profile;
-      const available = () => !options.signal.aborted && skillEnabled('capri.mobile') &&
-        profile === selected && !verification && !sessionLocked && !characterChanging &&
-        !maintenance && !shuttingDown && !quitting && !musicSuspended;
+      const available = () =>
+        !options.signal.aborted &&
+        skillEnabled('capri.mobile') &&
+        profile === selected &&
+        !verification &&
+        !sessionLocked &&
+        !characterChanging &&
+        !maintenance &&
+        !shuttingDown &&
+        !quitting &&
+        !musicSuspended;
       if (!available()) return;
-      const { openMobileSession, awaitVoiceWorker, MobileVoiceError } = await import('./main/mobile/service.mjs');
+      const { openMobileSession, awaitVoiceWorker, MobileVoiceError } =
+        await import('./main/mobile/service.mjs');
       if (!available()) return;
       // The paired phone has its own output volume and a separate speech grant.
-      const canSpeak = () => voiceAllowed && voice.language !== 'off' &&
-        skillEnabled('capri.voice-output') && sleepService.phase === 'awake';
+      const canSpeak = () =>
+        voiceAllowed &&
+        voice.language !== 'off' &&
+        skillEnabled('capri.voice-output') &&
+        sleepService.phase === 'awake';
       const host = await openMobileSession(options, {
-        available, skillEnabled, dialog, ru: languages.value.interface === 'ru',
+        available,
+        skillEnabled,
+        dialog,
+        ru: languages.value.interface === 'ru',
         dialogue: (turn, phone) => runScopedDialogue(turn, false, phone),
         sync: {
-          name: selected.name, workspace: rt.workspace, preferences: companionPreferences,
-          memoryEnabled: () => skillEnabled('capri.owner-memory'), canSpeak,
+          name: selected.name,
+          workspace: rt.workspace,
+          preferences: companionPreferences,
+          memoryEnabled: () => skillEnabled('capri.owner-memory'),
+          canSpeak,
           clocks: {
             enabled: () => skillEnabled('capri.timers'),
             snapshot: () => companionActions.time.snapshot(),
@@ -3674,12 +3858,18 @@ async function initializeDesktop() {
             const resolved = resolveLanguages(languages.value);
             const model = rt.remote.enabled ? rt.remote.model : localModelName;
             let speechModel;
-            if (options.grants.includes('settings') && voiceAvailable && !externalTts.config.enabled &&
-                resolved.speech !== 'off' && !systemVoiceSelected(resolved.speech)) {
+            if (
+              options.grants.includes('settings') &&
+              voiceAvailable &&
+              !externalTts.config.enabled &&
+              resolved.speech !== 'off' &&
+              !systemVoiceSelected(resolved.speech)
+            ) {
               try {
-                speechModel = selected.characterId === 'johnny'
-                  ? selectedJohnnyVoiceModel(characterRoot, resolved.speech)?.name
-                  : selectedVoiceModel(voiceCatalog.root, resolved.speech, root).name;
+                speechModel =
+                  selected.characterId === 'johnny'
+                    ? selectedJohnnyVoiceModel(characterRoot, resolved.speech)?.name
+                    : selectedVoiceModel(voiceCatalog.root, resolved.speech, root).name;
               } catch {
                 // Missing voice packs are already reported by the runtime.
               }
@@ -3687,18 +3877,29 @@ async function initializeDesktop() {
             return {
               // Electron's Windows file version loses the release channel and build number.
               version: updates.current,
-              model: typeof model === 'string' && /^(?!.*:\/\/)[\p{L}\p{N}][\p{L}\p{N}._:/ -]{0,159}$/u.test(model)
-                && !/^[a-z]:[/\\]/i.test(model) ? model : undefined,
+              model:
+                typeof model === 'string' &&
+                /^(?!.*:\/\/)[\p{L}\p{N}][\p{L}\p{N}._:/ -]{0,159}$/u.test(model) &&
+                !/^[a-z]:[/\\]/i.test(model)
+                  ? model
+                  : undefined,
               modelSource: rt.remote.enabled ? 'external' : 'local',
               modelState: currentChatTask || chat.active ? 'busy' : backendState.phase,
               interfaceLanguage: languages.value.interface,
               conversationLanguage: languages.value.conversation,
               recognitionLanguage: resolved.recognition,
               speechLanguage: resolved.speech,
-              recognitionModel: asrInstalled ? activeAsrSelection(asrConfig.language).activeName : 'unavailable',
+              recognitionModel: asrInstalled
+                ? activeAsrSelection(asrConfig.language).activeName
+                : 'unavailable',
               speechModel,
-              speechEngine: voiceAvailable ? externalTts.config.enabled ? 'api' :
-                systemVoiceSelected(resolved.speech) ? 'system' : 'local' : 'unavailable',
+              speechEngine: voiceAvailable
+                ? externalTts.config.enabled
+                  ? 'api'
+                  : systemVoiceSelected(resolved.speech)
+                    ? 'system'
+                    : 'local'
+                : 'unavailable',
               microphone: audioInputs.deviceLabel,
               speaker: audioRoutes.value.routes.speaker ? 'custom' : 'system',
               ...(options.grants.includes('settings') && {
@@ -3707,32 +3908,47 @@ async function initializeDesktop() {
               }),
             };
           },
-          cachedSpeech:id => voice.replyCache.get(id),
-          canWrite:() => !currentChatTask && !chat.active && !store.clearing && !store.contextResetting,
-          history:() => {
+          cachedSpeech: (id) => voice.replyCache.get(id),
+          canWrite: () =>
+            !currentChatTask && !chat.active && !store.clearing && !store.contextResetting,
+          history: () => {
             if (store.restoreFailed || store.clearing || store.contextResetting) throw Error();
             // The sync adapter only reads allowlisted fields, synchronously.
             return store.messages;
           },
-          memoryChanged:() => {
+          memoryChanged: () => {
             pendingMemoryDecision?.abort();
-            notifySavedMemoryWrite({saved:true});
+            notifySavedMemoryWrite({ saved: true });
           },
-          settingsChanged:settings => emit({ type:'companion.settings', settings }),
+          settingsChanged: (settings) => emit({ type: 'companion.settings', settings }),
         },
         async *synthesize(text, signal, current, mobileSpeech) {
           if (!current() || !canSpeak()) throw new MobileVoiceError('voice_permission');
-          if (voicePreviewRequest || voice.generating || playbackBusy || currentChatTask || chat.active)
+          if (
+            voicePreviewRequest ||
+            voice.generating ||
+            playbackBusy ||
+            currentChatTask ||
+            chat.active
+          )
             throw new MobileVoiceError('voice_busy');
-          const request = { mobile:true, controller:new AbortController() };
+          const request = { mobile: true, controller: new AbortController() };
           const language = voice.language;
           const external = externalTts.config;
-          const running = AbortSignal.any([signal,request.controller.signal]);
+          const running = AbortSignal.any([signal, request.controller.signal]);
           voicePreviewRequest = request;
           const check = () => {
             running.throwIfAborted();
-            if (!current() || !canSpeak() || voice.language !== language || externalTts.config !== external ||
-                voicePreviewRequest !== request || voice.generating || playbackBusy) throw Error();
+            if (
+              !current() ||
+              !canSpeak() ||
+              voice.language !== language ||
+              externalTts.config !== external ||
+              voicePreviewRequest !== request ||
+              voice.generating ||
+              playbackBusy
+            )
+              throw Error();
           };
           try {
             await connectVoice();
@@ -3741,29 +3957,37 @@ async function initializeDesktop() {
             const render = (sentence, abort) => {
               check();
               const adapter = external.enabled ? externalTts : nativeVoice(language);
-              if (adapter) return adapter.synthesize({text:sentence,signal:abort});
+              if (adapter) return adapter.synthesize({ text: sentence, signal: abort });
               const requestId = randomUUID();
               const url = companionVoiceUrl();
-              const headers = {...companionVoiceHeaders(),'content-type':'application/json'};
+              const headers = { ...companionVoiceHeaders(), 'content-type': 'application/json' };
               const sentenceSignal = AbortSignal.any([abort, AbortSignal.timeout(90000)]);
               const cancel = () => {
-                void fetch(url+'/cancel', {
-                  method:'POST', redirect:'error', signal:AbortSignal.timeout(1500),
+                void fetch(url + '/cancel', {
+                  method: 'POST',
+                  redirect: 'error',
+                  signal: AbortSignal.timeout(1500),
                   headers,
-                  body:JSON.stringify({ requestId }),
-                }).then(response => response.body?.cancel()).catch(() => {});
+                  body: JSON.stringify({ requestId }),
+                })
+                  .then((response) => response.body?.cancel())
+                  .catch(() => {});
               };
-              sentenceSignal.addEventListener('abort',cancel,{once:true});
+              sentenceSignal.addEventListener('abort', cancel, { once: true });
               return awaitVoiceWorker((signal) => {
                 check();
-                return fetch(url+'/synthesize', {
-                  method:'POST', redirect:'error', signal,
+                return fetch(url + '/synthesize', {
+                  method: 'POST',
+                  redirect: 'error',
+                  signal,
                   headers,
-                  body:JSON.stringify({ text:sentence, language, requestId }),
+                  body: JSON.stringify({ text: sentence, language, requestId }),
                 });
-              }, sentenceSignal).finally(() => sentenceSignal.removeEventListener('abort',cancel));
+              }, sentenceSignal).finally(() => sentenceSignal.removeEventListener('abort', cancel));
             };
-            for await (const packet of mobileSpeech(text,language,render,running,{external:external.enabled})) {
+            for await (const packet of mobileSpeech(text, language, render, running, {
+              external: external.enabled,
+            })) {
               check();
               yield packet;
             }
@@ -3777,28 +4001,40 @@ async function initializeDesktop() {
             available: () => discordPresence.canShowPhone(),
             start: () => discordPresence.showPhone(),
           },
-          approvedApp: app => (app !== 'calculator' || skillEnabled('capri.calculator')) &&
+          approvedApp: (app) =>
+            (app !== 'calculator' || skillEnabled('capri.calculator')) &&
             Boolean(applications.snapshot()[app]),
-          async clock(id,args,signal) {
-            const result=await companionActions.time.execute(id,args,{source:'mobile',signal});
-            if(result.ok) temporal?.observe(args,result);
+          async clock(id, args, signal) {
+            const result = await companionActions.time.execute(id, args, {
+              source: 'mobile',
+              signal,
+            });
+            if (result.ok) temporal?.observe(args, result);
             return result;
           },
-          launch(id,args,signal,check) {
-            const checkAccess=()=>{
+          launch(id, args, signal, check) {
+            const checkAccess = () => {
               check();
-              applicationAccess.assertAllowed('application_control',args);
-              if(!applications.snapshot()[args.app]) throw Error('App not approved');
+              applicationAccess.assertAllowed('application_control', args);
+              if (!applications.snapshot()[args.app]) throw Error('App not approved');
             };
             checkAccess();
-            return companionActions.applications.execute(id,args,AbortSignal.any([signal,applicationAccess.signal]),checkAccess);
+            return companionActions.applications.execute(
+              id,
+              args,
+              AbortSignal.any([signal, applicationAccess.signal]),
+              checkAccess,
+            );
           },
           async capture() {
-            const {screen:displays}=await import('electron');
-            const primary=String(displays.getPrimaryDisplay().id);
-            const sources=await desktopCapturer.getSources({types:['screen'], thumbnailSize:{width:1024,height:768}});
-            const source=sources.find(item=>item.display_id===primary);
-            if(!source || source.thumbnail.isEmpty()) throw Error();
+            const { screen: displays } = await import('electron');
+            const primary = String(displays.getPrimaryDisplay().id);
+            const sources = await desktopCapturer.getSources({
+              types: ['screen'],
+              thumbnailSize: { width: 1024, height: 768 },
+            });
+            const source = sources.find((item) => item.display_id === primary);
+            if (!source || source.thumbnail.isEmpty()) throw Error();
             return source.thumbnail.toJPEG(75);
           },
         },
@@ -3821,23 +4057,47 @@ async function initializeDesktop() {
 
   // A phone session owns its own grants. Telegram guests cannot use the owner plan.
   function productionDialogueReason(role, permitted, phone) {
-    if (!['owner', 'guest'].includes(role) || permitted !== true ||
-        (phone ? !skillEnabled('capri.mobile') || (role === 'owner' && !phone.grants.includes('history'))
-               : !skillEnabled('capri.telegram')))
+    if (
+      !['owner', 'guest'].includes(role) ||
+      permitted !== true ||
+      (phone
+        ? !skillEnabled('capri.mobile') || (role === 'owner' && !phone.grants.includes('history'))
+        : !skillEnabled('capri.telegram'))
+    )
       return 'permission-disabled';
     if (verification && (!telegramSelectedApiVerification || role !== 'guest'))
       return 'provider-unsupported';
-    if (role === 'owner' && companionPreferences.value.freshContext === true) return 'fresh-context';
-    if ((role === 'owner' && (store.restoreFailed || store.clearing ||
-          store.gatewayResetPending || store.contextResetting)) ||
-        sessionLocked || shuttingDown || quitting || maintenance || characterChanging ||
-        musicSuspended || sleepService.phase !== 'awake') return 'unavailable';
+    if (role === 'owner' && companionPreferences.value.freshContext === true)
+      return 'fresh-context';
+    if (
+      (role === 'owner' &&
+        (store.restoreFailed ||
+          store.clearing ||
+          store.gatewayResetPending ||
+          store.contextResetting)) ||
+      sessionLocked ||
+      shuttingDown ||
+      quitting ||
+      maintenance ||
+      characterChanging ||
+      musicSuspended ||
+      sleepService.phase !== 'awake'
+    )
+      return 'unavailable';
     if (npuDialogue) return 'provider-unsupported';
-    const denial = scopedProviderDenial(inferenceApi, role, phone ? () => phone.current() : undefined);
+    const denial = scopedProviderDenial(
+      inferenceApi,
+      role,
+      phone ? () => phone.current() : undefined,
+    );
     if (denial) return denial;
     if (chatgpt.signingIn) return 'chatgpt-consent';
-    if (backendState.phase !== 'ready' || rt.remote !== inferenceApi.config ||
-        (!rt.remote.enabled && settings.modelSetupRequired)) return 'provider-not-ready';
+    if (
+      backendState.phase !== 'ready' ||
+      rt.remote !== inferenceApi.config ||
+      (!rt.remote.enabled && settings.modelSetupRequired)
+    )
+      return 'provider-not-ready';
     return null;
   }
   function productionDialogueAllowed(role, permitted, phone) {
@@ -3845,12 +4105,15 @@ async function initializeDesktop() {
   }
   function telegramDialogueReason(role, permitted) {
     return telegramQwen4Verification
-      ? (qwen4DialogueAllowed(role) ? null : 'unavailable')
+      ? qwen4DialogueAllowed(role)
+        ? null
+        : 'unavailable'
       : productionDialogueReason(role, permitted);
   }
   function telegramDialogueAllowed(role, permitted) {
-    return telegramQwen4Verification ? qwen4DialogueAllowed(role) :
-      productionDialogueAllowed(role, permitted);
+    return telegramQwen4Verification
+      ? qwen4DialogueAllowed(role)
+      : productionDialogueAllowed(role, permitted);
   }
   async function runQwen4VerificationDialogue(turn) {
     return runScopedDialogue(turn, true);
@@ -3860,85 +4123,126 @@ async function initializeDesktop() {
     const selectedConfig = inferenceApi.config;
     const mobile = turn.source === 'mobile';
     const selectedTransport = mobile ? phone : telegram.controller;
-    const transportAllowed = () => mobile
-      ? phone?.current() === true
-      : telegram.controller === selectedTransport;
+    const transportAllowed = () =>
+      mobile ? phone?.current() === true : telegram.controller === selectedTransport;
     const allowed = () =>
       (pilot
         ? qwen4DialogueAllowed(turn.role)
-        : transportAllowed() && productionDialogueAllowed(
+        : transportAllowed() &&
+          productionDialogueAllowed(
             turn.role,
             mobile || dialoguePermission(telegram.activeConfig, turn.role),
             mobile ? phone : undefined,
-          ) && profile === selectedProfile && inferenceApi.config === selectedConfig) &&
+          ) &&
+          profile === selectedProfile &&
+          inferenceApi.config === selectedConfig) &&
       (mobile || turn.source === 'desktop' || skillEnabled('capri.telegram')) &&
       !turn.signal?.aborted;
     const ready = allowed();
     if (mobile && !ready) throw new SubmissionError('unavailable', 'Mobile dialogue unavailable.');
-    if (!ready || currentChatTask || chat.active ||
-        (!pilot && (localInferenceTasks || visualTurn || modelWarmup ||
-          voice.generating || initiative.active || avatarClickReactions?.active ||
-          voiceTraining.busy() || speechInstaller.busy('recognition'))))
+    if (
+      !ready ||
+      currentChatTask ||
+      chat.active ||
+      (!pilot &&
+        (localInferenceTasks ||
+          visualTurn ||
+          modelWarmup ||
+          voice.generating ||
+          initiative.active ||
+          avatarClickReactions?.active ||
+          voiceTraining.busy() ||
+          speechInstaller.busy('recognition')))
+    )
       throw new SubmissionError('busy', 'The scoped dialogue is unavailable or busy.');
     if (!pilot) {
       initiative.activity();
       screenObservation?.activity();
     }
-    const scoped = (selection = false) => scopedDialogueProvider({
-      progress: mobile && !selection ? turn.progress : undefined,
-      pairedPhone: mobile ? allowed : undefined,
-      api: pilot ? pilotInference : inferenceApi,
-      role: turn.role,
-      scope: turn.role === 'guest' ? turn.source + ':' + turn.scope : undefined,
-      ...(!pilot && !rt.remote.enabled ? {
-        local: { url: rt.inferenceUrl, model: settings.model, contextTokens: settings.contextTokens },
-        prepareLocal: (signal) => prepareLocalModel(
-          () => ensureLanguageModelReady({
-            url: rt.inferenceUrl, model: settings.model,
-            modelCapabilities: settings.modelCapabilities, contextTokens: settings.contextTokens,
-            acceleration: settings.acceleration, cpuThreads: settings.cpuThreads,
-          }, { signal }),
-          signal,
-        ),
-      } : {}),
-      allowed, temperature: selection ? 0 : settings.generation.temperature, timeoutMs: 600000,
-    });
+    const scoped = (selection = false) =>
+      scopedDialogueProvider({
+        progress: mobile && !selection ? turn.progress : undefined,
+        pairedPhone: mobile ? allowed : undefined,
+        api: pilot ? pilotInference : inferenceApi,
+        role: turn.role,
+        scope: turn.role === 'guest' ? turn.source + ':' + turn.scope : undefined,
+        ...(!pilot && !rt.remote.enabled
+          ? {
+              local: {
+                url: rt.inferenceUrl,
+                model: settings.model,
+                contextTokens: settings.contextTokens,
+              },
+              prepareLocal: (signal) =>
+                prepareLocalModel(
+                  () =>
+                    ensureLanguageModelReady(
+                      {
+                        url: rt.inferenceUrl,
+                        model: settings.model,
+                        modelCapabilities: settings.modelCapabilities,
+                        contextTokens: settings.contextTokens,
+                        acceleration: settings.acceleration,
+                        cpuThreads: settings.cpuThreads,
+                      },
+                      { signal },
+                    ),
+                  signal,
+                ),
+            }
+          : {}),
+        allowed,
+        temperature: selection ? 0 : settings.generation.temperature,
+        timeoutMs: 600000,
+      });
     const complete = scoped();
     const task = chat.sendScopedText(turn, {
-      allowed, characterName: turn.providerHistory ? 'Capri' : profile.name,
+      allowed,
+      characterName: turn.providerHistory ? 'Capri' : profile.name,
       characterId: turn.providerHistory ? 'capri' : profile.characterId,
-      mobileOwner:mobile && selectedTransport.grants.includes('history'),
-      mobileContext:mobile && turn.role === 'owner' && selectedTransport.grants.includes('memory') &&
-        skillEnabled('capri.owner-memory') && !rt.remote.enabled
-        ? ownerNotesContext(rt.workspace, turn.text) : '',
+      mobileOwner: mobile && selectedTransport.grants.includes('history'),
+      mobileContext:
+        mobile &&
+        turn.role === 'owner' &&
+        selectedTransport.grants.includes('memory') &&
+        skillEnabled('capri.owner-memory') &&
+        !rt.remote.enabled
+          ? ownerNotesContext(rt.workspace, turn.text)
+          : '',
       ownerPersona: (style) => livePersona({ style: style === 'default' ? undefined : style }),
       // Explicit defaults prevent personaPrompt from reading private workspace
       // personality or communication files for an untrusted guest.
-      guestPersona: (style) => personaPrompt(rt, {
-        personality: rt.defaultPersonality ?? defaultPersonality(),
-        style: style === 'default' ? 'neutral' : style,
-        characterName: profile.name,
-        prioritizeStyle: true,
-      }),
+      guestPersona: (style) =>
+        personaPrompt(rt, {
+          personality: rt.defaultPersonality ?? defaultPersonality(),
+          style: style === 'default' ? 'neutral' : style,
+          characterName: profile.name,
+          prioritizeStyle: true,
+        }),
       emit: (event) => emit(event),
-      complete: pilot ? complete : async (messages, signal) => {
-        await mutedVoiceResidency.release();
-        signal.throwIfAborted();
-        if (mobile && phone.complete)
-          return phone.complete({ messages, signal, allowed, decide: scoped(true), complete });
-        return complete(messages, signal);
-      },
+      complete: pilot
+        ? complete
+        : async (messages, signal) => {
+            await mutedVoiceResidency.release();
+            signal.throwIfAborted();
+            if (mobile && phone.complete)
+              return phone.complete({ messages, signal, allowed, decide: scoped(true), complete });
+            return complete(messages, signal);
+          },
     });
     currentChatTask = task;
     try {
       const result = await task;
       return { ...result, deliveryAllowed: allowed };
-    } finally { if (currentChatTask === task) currentChatTask = null; }
+    } finally {
+      if (currentChatTask === task) currentChatTask = null;
+    }
   }
   // A logical owner reset is a host lifecycle operation, not a model turn.
   // Use the existing native RPC; never pretend the remote text is webchat.
   async function resetOwnerGateway(journal, sessionKey) {
-    if (store !== journal || chatSessionKey !== sessionKey || metadataRpc.mutationsPending) return false;
+    if (store !== journal || chatSessionKey !== sessionKey || metadataRpc.mutationsPending)
+      return false;
     const result = await metadataRpc.call('sessions.reset', { key: sessionKey, reason: 'new' });
     if (result?.ok !== true || store !== journal || chatSessionKey !== sessionKey) return false;
     inferenceApi.resetProviderSession();
@@ -3946,20 +4250,39 @@ async function initializeDesktop() {
     return true;
   }
   async function resetProductionOwnerContext(scope, signal) {
-    if (signal.aborted || currentChatTask || chat.active || localInferenceTasks || visualTurn ||
-        modelWarmup || voice.generating || initiative.active || avatarClickReactions?.active ||
-        voiceTraining.busy() || speechInstaller.busy('recognition') || backendPromise || maintenance ||
-        metadataRpc.mutationsPending)
+    if (
+      signal.aborted ||
+      currentChatTask ||
+      chat.active ||
+      localInferenceTasks ||
+      visualTurn ||
+      modelWarmup ||
+      voice.generating ||
+      initiative.active ||
+      avatarClickReactions?.active ||
+      voiceTraining.busy() ||
+      speechInstaller.busy('recognition') ||
+      backendPromise ||
+      maintenance ||
+      metadataRpc.mutationsPending
+    )
       return false;
-    const journal = store, sessionKey = chatSessionKey;
+    const journal = store,
+      sessionKey = chatSessionKey;
     maintenance = true;
     try {
-      const task = chat.resetScopedContext({ role: 'owner', scope }, {
-        resetGateway: () => resetOwnerGateway(journal, sessionKey),
-      });
+      const task = chat.resetScopedContext(
+        { role: 'owner', scope },
+        {
+          resetGateway: () => resetOwnerGateway(journal, sessionKey),
+        },
+      );
       currentChatTask = task;
-      try { return await task; }
-      finally { if (currentChatTask === task) currentChatTask = null; }
+      try {
+        return await task;
+      } finally {
+        if (currentChatTask === task) currentChatTask = null;
+      }
     } finally {
       maintenance = false;
       if (journal.gatewayResetPending && store === journal && !shuttingDown)
@@ -3972,18 +4295,27 @@ async function initializeDesktop() {
     enabled: () => (!verification || telegramLiveVerification) && skillEnabled('capri.telegram'),
     dialogueAllowed: telegramDialogueAllowed,
     dialogueDenialReason: telegramDialogueReason,
-    executeDialogue: (!verification || telegramQwen4Verification || telegramSelectedApiVerification)
-      ? (turn) => runScopedDialogue({ ...turn, source: 'telegram' }, telegramQwen4Verification)
-      : null,
-    resetDialogue: (!verification || telegramQwen4Verification || telegramSelectedApiVerification) ? ({ role, scope, signal }) => {
-      signal.throwIfAborted();
-      if (!telegramDialogueAllowed(role, dialoguePermission(telegram.activeConfig, role)) ||
-          !skillEnabled('capri.telegram') || (role === 'owner' && currentChatTask)) return false;
-      if (role === 'owner' && !verification) return resetProductionOwnerContext(scope, signal);
-      const reset = chat.resetScopedContext({ role, scope });
-      if (reset && role === 'guest') inferenceApi.resetProviderSession('telegram:' + scope);
-      return reset;
-    } : null,
+    executeDialogue:
+      !verification || telegramQwen4Verification || telegramSelectedApiVerification
+        ? (turn) => runScopedDialogue({ ...turn, source: 'telegram' }, telegramQwen4Verification)
+        : null,
+    resetDialogue:
+      !verification || telegramQwen4Verification || telegramSelectedApiVerification
+        ? ({ role, scope, signal }) => {
+            signal.throwIfAborted();
+            if (
+              !telegramDialogueAllowed(role, dialoguePermission(telegram.activeConfig, role)) ||
+              !skillEnabled('capri.telegram') ||
+              (role === 'owner' && currentChatTask)
+            )
+              return false;
+            if (role === 'owner' && !verification)
+              return resetProductionOwnerContext(scope, signal);
+            const reset = chat.resetScopedContext({ role, scope });
+            if (reset && role === 'guest') inferenceApi.resetProviderSession('telegram:' + scope);
+            return reset;
+          }
+        : null,
     onDialogueClosed: () => chat.clearScopedGuest(),
     clocksEnabled: () => skillEnabled('capri.timers'),
     memoryEnabled: () => skillEnabled('capri.owner-memory'),
@@ -3993,8 +4325,12 @@ async function initializeDesktop() {
       skillSettings.require('capri.owner-memory');
       if (sessionLocked || shuttingDown || maintenance || characterChanging)
         throw new Error('Remote memory operation unavailable.');
-      if (!['save', 'read'].includes(command)) throw new Error('Unsupported remote memory command.');
-      return skills.call({ skillId: 'capri.owner-memory', command, input, requestId }, { source: 'telegram', signal });
+      if (!['save', 'read'].includes(command))
+        throw new Error('Unsupported remote memory command.');
+      return skills.call(
+        { skillId: 'capri.owner-memory', command, input, requestId },
+        { source: 'telegram', signal },
+      );
     },
     executeClock: async (requestId, args, signal) => {
       signal.throwIfAborted();
@@ -4002,12 +4338,16 @@ async function initializeDesktop() {
       skillSettings.require('capri.timers');
       if (sessionLocked || shuttingDown || maintenance || characterChanging)
         throw new Error('Remote clock operation unavailable.');
-      const result = await companionActions.time.execute(requestId, args, { source: 'telegram', signal });
+      const result = await companionActions.time.execute(requestId, args, {
+        source: 'telegram',
+        signal,
+      });
       if (args.action === 'cancel' && result.ok) reminders.cancel(result.object.id);
       if (['timer', 'remind'].includes(args.action) && result.ok) temporal?.observe(args, result);
       return result;
     },
-    fetchImpl: (url, options) => session.fromPartition('capri-telegram', { cache: false }).fetch(url, options),
+    fetchImpl: (url, options) =>
+      session.fromPartition('capri-telegram', { cache: false }).fetch(url, options),
     applyProxy: async (options) => {
       const transport = session.fromPartition('capri-telegram', { cache: false });
       await transport.setProxy(options);
@@ -4533,11 +4873,11 @@ async function initializeDesktop() {
       quiet: interfaceBusy,
       busy: Boolean(
         chat.active ||
-          currentChatTask ||
-          chessReactions?.active ||
-          avatarClickReactions?.active ||
-          screenObservation.session?.foreground ||
-          screenObservation.session?.controller,
+        currentChatTask ||
+        chessReactions?.active ||
+        avatarClickReactions?.active ||
+        screenObservation.session?.foreground ||
+        screenObservation.session?.controller,
       ),
       speaking: playbackBusy,
       userSpeech: Date.now() < lastSpeechUntil,
@@ -4645,7 +4985,7 @@ async function initializeDesktop() {
         if (!drives?.includes(drive)) throw new Error('Choose a folder on a local fixed drive.');
       },
       revokeComputerAccess: () =>
-        (fullComputerAccess.enabled || fullComputerAccess.enabling)
+        fullComputerAccess.enabled || fullComputerAccess.enabling
           ? fullComputerAccess.configure(false)
           : undefined,
     },
@@ -4687,7 +5027,9 @@ async function initializeDesktop() {
   }
   function avatarReactionAvailable(awakened = false) {
     return (
-      !maintenance && !store.gatewayResetPending && !store.contextResetting &&
+      !maintenance &&
+      !store.gatewayResetPending &&
+      !store.contextResetting &&
       skillEnabled('capri.avatar-interaction') &&
       !characterChanging &&
       !shuttingDown &&
@@ -4765,7 +5107,8 @@ async function initializeDesktop() {
       params: { ...auxiliaryRunnerParams, ...settings.generation },
       languages: liveLanguages,
       style: () => settingsPreview.style ?? readCommunicationStyle(rt.workspace),
-      history: () => chat.turnHistory().filter((row) => row.source !== 'telegram' && row.source !== 'mobile'),
+      history: () =>
+        chat.turnHistory().filter((row) => row.source !== 'telegram' && row.source !== 'mobile'),
       pose: () => currentAvatarContext().pose,
     }),
     onPress: ({ part, tone, count }) => {
@@ -4799,7 +5142,11 @@ async function initializeDesktop() {
     initiative.activity();
     chessReactions?.cancel();
     if (!skillEnabled('capri.avatar-interaction')) return false;
-    callSkill('capri.avatar-interaction', 'react', musicHearts ? { part: kind, musicHearts } : kind);
+    callSkill(
+      'capri.avatar-interaction',
+      'react',
+      musicHearts ? { part: kind, musicHearts } : kind,
+    );
     return true;
   }
 
@@ -5002,13 +5349,13 @@ async function initializeDesktop() {
       prepare: ensureAwareness,
       enabled: Boolean(
         process.platform === 'win32' &&
-          (observeForRoaming ||
-            wildEnabled ||
-            (skillEnabled('capri.initiative') && settings.level !== 'off')) &&
-          companionPresent() &&
-          !shuttingDown &&
-          !verification &&
-          (observeForRoaming || backendState.phase === 'ready'),
+        (observeForRoaming ||
+          wildEnabled ||
+          (skillEnabled('capri.initiative') && settings.level !== 'off')) &&
+        companionPresent() &&
+        !shuttingDown &&
+        !verification &&
+        (observeForRoaming || backendState.phase === 'ready'),
       ),
     });
   }
@@ -5032,11 +5379,11 @@ async function initializeDesktop() {
     idleBusy: () =>
       Boolean(
         voice.generating ||
-          voiceStartPromise ||
-          currentChatTask ||
-          playbackBusy ||
-          voicePreviewRequest ||
-          wakeVoicePreparing,
+        voiceStartPromise ||
+        currentChatTask ||
+        playbackBusy ||
+        voicePreviewRequest ||
+        wakeVoicePreparing,
       ),
     idleMs: () => modelIdleSeconds() * 1000,
     onIdleError: (error) => console.warn('Idle voice release failed:', error.message),
@@ -5051,8 +5398,14 @@ async function initializeDesktop() {
   async function connectVoice() {
     if (characterChanging || !skillEnabled('capri.voice-output')) return false;
     if (mutedVoiceResidency.pending) await mutedVoiceResidency.pending.catch(() => {});
-    if (voice.ready && !verification && !externalTts.config.enabled && !nativeVoice(voice.language) &&
-        !managedProcess('companion-voice')) voice.setReady(false);
+    if (
+      voice.ready &&
+      !verification &&
+      !externalTts.config.enabled &&
+      !nativeVoice(voice.language) &&
+      !managedProcess('companion-voice')
+    )
+      voice.setReady(false);
     if (
       !voiceAllowed ||
       (!voice.enabled && !voicePreviewRequest) ||
@@ -5223,8 +5576,11 @@ async function initializeDesktop() {
           memoryWarmup = controller;
           void Promise.resolve(backendPromise)
             .then(async () => {
-              if (!controller.signal.aborted && backendState.phase === 'ready' &&
-                  coreCapabilities.memory?.phase !== 'ready') {
+              if (
+                !controller.signal.aborted &&
+                backendState.phase === 'ready' &&
+                coreCapabilities.memory?.phase !== 'ready'
+              ) {
                 await prepareMemory(rt, { signal: controller.signal });
                 if (!controller.signal.aborted) setCoreCapability('memory', { phase: 'ready' });
               }
@@ -5233,7 +5589,8 @@ async function initializeDesktop() {
               if (controller.signal.aborted) return;
               console.warn('Capri memory warmup failed.');
               const code = /^CAPRI_[A-Z0-9_]{1,64}$/.test(error?.code ?? '')
-                ? error.code : 'CAPRI_MEMORY_MODEL_MISSING';
+                ? error.code
+                : 'CAPRI_MEMORY_MODEL_MISSING';
               setCoreCapability('memory', { phase: 'unavailable', code });
             })
             .finally(() => {
@@ -5404,7 +5761,12 @@ async function initializeDesktop() {
     if (
       !(
         event.preview &&
-        ['voice.settings', 'skills.settings', 'call-audio.policy', 'audio-routing.changed'].includes(event.type)
+        [
+          'voice.settings',
+          'skills.settings',
+          'call-audio.policy',
+          'audio-routing.changed',
+        ].includes(event.type)
       ) &&
       ![
         'voice.chunk',
@@ -5499,7 +5861,12 @@ async function initializeDesktop() {
       initiative.activity();
       screenObservation?.activity();
     }
-    if (['microphone.settings', 'initiative.status', 'languages', 'clipping.status'].includes(event.type) && tray)
+    if (
+      ['microphone.settings', 'initiative.status', 'languages', 'clipping.status'].includes(
+        event.type,
+      ) &&
+      tray
+    )
       tray.setToolTip(
         (clipping.active ? '● REC · CapriCore — ' : 'Capri — ') +
           [
@@ -5977,8 +6344,12 @@ async function initializeDesktop() {
           );
         if (store.gatewayResetPending) {
           step = 'conversation-reset-recovery';
-          const journal = store, sessionKey = chatSessionKey;
-          if (verification || !await journal.finishGatewayReset(() => resetOwnerGateway(journal, sessionKey)))
+          const journal = store,
+            sessionKey = chatSessionKey;
+          if (
+            verification ||
+            !(await journal.finishGatewayReset(() => resetOwnerGateway(journal, sessionKey)))
+          )
             throw new Error('Conversation reset is incomplete. Select Reconnect.');
         }
         if (!shuttingDown) setBackend('ready', 'Ready');
@@ -6014,11 +6385,11 @@ async function initializeDesktop() {
     if (cursor && current) {
       const hovered = Boolean(
         hud &&
-          !avatarDetach.replyCollapsed &&
-          cursor.x >= hud.x &&
-          cursor.y >= hud.y &&
-          cursor.x <= hud.x + hud.width &&
-          cursor.y <= hud.y + hud.height,
+        !avatarDetach.replyCollapsed &&
+        cursor.x >= hud.x &&
+        cursor.y >= hud.y &&
+        cursor.x <= hud.x + hud.width &&
+        cursor.y <= hud.y + hud.height,
       );
       if (hovered !== detachedReplyHovered) {
         detachedReplyHovered = hovered;
@@ -6167,7 +6538,8 @@ async function initializeDesktop() {
     try {
       const loaded = await rendererLifecycle.restore(view);
       if (
-        loaded && window === view &&
+        loaded &&
+        window === view &&
         !view.isDestroyed() &&
         !recovery.failed &&
         !view.webContents.isCrashed()
@@ -6583,11 +6955,19 @@ async function initializeDesktop() {
   }
 
   function windowDockContact(target, dock) {
-    if (profile.characterId !== 'johnny' || dock.kind !== 'seat' || dock.edge !== 'top' || dock.surface)
+    if (
+      profile.characterId !== 'johnny' ||
+      dock.kind !== 'seat' ||
+      dock.edge !== 'top' ||
+      dock.surface
+    )
       return windowDock(target, dock);
     const { x, y, width, height } = target;
-    const bounds = target.dipBounds ??
-      (process.platform === 'win32' ? screen.screenToDipRect(null, { x, y, width, height }) : target);
+    const bounds =
+      target.dipBounds ??
+      (process.platform === 'win32'
+        ? screen.screenToDipRect(null, { x, y, width, height })
+        : target);
     const point = avatarDockPoint(bounds, dock);
     const { workArea } = screen.getDisplayNearestPoint(point);
     return avatarRestPoint(
@@ -6626,8 +7006,15 @@ async function initializeDesktop() {
       return perchAtEdge(screenDock);
     if (reserved) return false;
     const { target, dock } = await findNativeAvatarDock({
-      platform: process.platform, screen, display, point, radius, johnny, dragPress,
-      avatarWindow, windowDockContact,
+      platform: process.platform,
+      screen,
+      display,
+      point,
+      radius,
+      johnny,
+      dragPress,
+      avatarWindow,
+      windowDockContact,
     });
     if (!canTeleport() || !stillAllowed()) return false;
     const contact = dock && windowDockContact(target, dock);
@@ -6777,7 +7164,9 @@ async function initializeDesktop() {
       johnny &&
       (surface ||
         liveCompanionSettings().detachedStyle === 'dialogue' ||
-        (target ? dock.kind !== 'seat' || dock.edge !== 'top' : dock.kind !== 'floor' || dock.edge !== 'bottom'))
+        (target
+          ? dock.kind !== 'seat' || dock.edge !== 'top'
+          : dock.kind !== 'floor' || dock.edge !== 'bottom'))
     )
       return false;
     const arrival =
@@ -6851,7 +7240,7 @@ async function initializeDesktop() {
         !(johnny && attempt.stopTracking) &&
         !(await avatarContactVisible(record, dock, seat, allowed))
       ) {
-        const latest = johnny && allowed() && await avatarWindow(record).catch(() => null);
+        const latest = johnny && allowed() && (await avatarWindow(record).catch(() => null));
         const point = latest && windowDockContact(latest, dock);
         if (
           !point ||
@@ -6998,30 +7387,30 @@ async function initializeDesktop() {
     const settingsOpen = interfaceBusy || settingsHost?.window?.isVisible();
     return Boolean(
       companionPresent() &&
-        (avatarOnly || !window.isMinimized()) &&
-        !focusMode &&
-        !shuttingDown &&
-        !quitting &&
-        !sessionLocked &&
-        !musicSuspended &&
-        !avatarDetach.operation &&
-        !avatarDetach.press &&
-        !pointer?.avatarPress &&
-        !pointer?.drag &&
-        !resizeSurface?.active &&
-        (!settingsOpen ||
-          (allowInactiveInterface && powerMonitor.getSystemIdleState(15) === 'idle')) &&
-        !draftBusy &&
-        !currentChatTask &&
-        !chat.active &&
-        !playbackBusy &&
-        !voice.generating &&
-        !avatarClickReactions?.active &&
-        !avatarComposerPicking &&
-        !detachedReplyHovered &&
-        Date.now() >= lastSpeechUntil &&
-        sleepService.phase === 'awake' &&
-        !screenObservation.snapshot().analysing,
+      (avatarOnly || !window.isMinimized()) &&
+      !focusMode &&
+      !shuttingDown &&
+      !quitting &&
+      !sessionLocked &&
+      !musicSuspended &&
+      !avatarDetach.operation &&
+      !avatarDetach.press &&
+      !pointer?.avatarPress &&
+      !pointer?.drag &&
+      !resizeSurface?.active &&
+      (!settingsOpen ||
+        (allowInactiveInterface && powerMonitor.getSystemIdleState(15) === 'idle')) &&
+      !draftBusy &&
+      !currentChatTask &&
+      !chat.active &&
+      !playbackBusy &&
+      !voice.generating &&
+      !avatarClickReactions?.active &&
+      !avatarComposerPicking &&
+      !detachedReplyHovered &&
+      Date.now() >= lastSpeechUntil &&
+      sleepService.phase === 'awake' &&
+      !screenObservation.snapshot().analysing,
     );
   }
 
@@ -7533,7 +7922,8 @@ async function initializeDesktop() {
       callVoiceVolume: validateCallVoiceVolume,
       speaker: (deviceId) => {
         const { deviceId: id } = audioRouteRequest({ route: 'speaker', deviceId });
-        if (id && !speakerPreviewDevices.has(id)) throw new Error('The selected audio device is unavailable.');
+        if (id && !speakerPreviewDevices.has(id))
+          throw new Error('The selected audio device is unavailable.');
         return id;
       },
       interfaceVolume: validateVoiceVolume,
@@ -7581,13 +7971,14 @@ async function initializeDesktop() {
     if (changed('alwaysOnTop') && window && !window.isDestroyed()) controlWindowLayer.sync();
     if (changed('voiceEffects'))
       send('voice.effects', { settings: next.voiceEffects ?? voiceEffects.snapshot() });
-    if (changed('voiceVolume') || changed('voiceDelivery'))
-      send('voice.settings', voiceSnapshot());
+    if (changed('voiceVolume') || changed('voiceDelivery')) send('voice.settings', voiceSnapshot());
     if (changed('callVoiceVolume')) send('call-audio.policy', callAudioPolicy.snapshot());
-    if (changed('speaker')) send('audio-routing.changed', { routes: audioRoutes.snapshot().routes });
+    if (changed('speaker'))
+      send('audio-routing.changed', { routes: audioRoutes.snapshot().routes });
     if (changed('interfaceVolume'))
       send('settings.interface-volume-preview', { volume: next.interfaceVolume ?? null });
-    if (changed('skillOptions')) send('skills.settings', { settings: skillSettings.publicSnapshot() });
+    if (changed('skillOptions'))
+      send('skills.settings', { settings: skillSettings.publicSnapshot() });
     if (changed('interface'))
       send('languages', {
         settings: {
@@ -7759,7 +8150,8 @@ async function initializeDesktop() {
     preparedCharacter = null;
     const restartBackend =
       candidate &&
-      (!profile.characterId || characterPreparation?.restartBackend ||
+      (!profile.characterId ||
+        characterPreparation?.restartBackend ||
         ['ready', 'starting'].includes(backendState.phase)) &&
       !chooseCharacterFirst &&
       sleepService.phase === 'awake';
@@ -7878,7 +8270,8 @@ async function initializeDesktop() {
     const displayed = await rendererLifecycle.activate(view, {
       epoch,
       notify: inPlace
-        ? (attempt) => view.webContents.send('capri:event', { type: 'character.activation', epoch, attempt })
+        ? (attempt) =>
+            view.webContents.send('capri:event', { type: 'character.activation', epoch, attempt })
         : null,
       beforeReload: () => {
         rendererReady = false;
@@ -7924,17 +8317,25 @@ async function initializeDesktop() {
       shuttingDown = false;
       if (avatarDetach?.available) avatarDetach.startPointer();
       console.error('Desktop shutdown failed:', error.message);
-      setBackend('offline', error.code === 'CAPRI_TRANSCRIPT_FLUSH_FAILED'
-        ? error.message : 'Some services could not be stopped. Try again.');
+      setBackend(
+        'offline',
+        error.code === 'CAPRI_TRANSCRIPT_FLUSH_FAILED'
+          ? error.message
+          : 'Some services could not be stopped. Try again.',
+      );
     },
   });
 
-  function shutdownForRestart(message, { keepParked = false, allowUnsavedTranscript = false } = {}) {
+  function shutdownForRestart(
+    message,
+    { keepParked = false, allowUnsavedTranscript = false } = {},
+  ) {
     return shutdown.prepare({ message, keepParked, allowUnsavedTranscript });
   }
 
   async function recoverGraphics() {
-    if (!canRecoverGraphics || shuttingDown || quitting || !graphicsRecovery.consume()) return false;
+    if (!canRecoverGraphics || shuttingDown || quitting || !graphicsRecovery.consume())
+      return false;
     try {
       saveWindowGraphics(
         graphicsFile,
@@ -8051,7 +8452,8 @@ async function initializeDesktop() {
       if (error.code !== 'CAPRI_TRANSCRIPT_FLUSH_FAILED') throw error;
       const discard = await confirmations.request({
         title: 'Quit without saving the latest messages?',
-        detail: 'The current conversation could not be saved. Previously saved messages will be kept.',
+        detail:
+          'The current conversation could not be saved. Previously saved messages will be kept.',
         confirmLabel: 'Quit without saving',
         danger: true,
       });
@@ -8064,17 +8466,31 @@ async function initializeDesktop() {
   function menuTemplate() {
     const template = [
       { label: 'Show Capri', click: () => restoreCompanion() },
-      ...(clipping.state.mode === 'replay' ? [
-        { label: languages.value.interface === 'ru' ? '● REC · Сохранить клип' : '● REC · Save clip',
-          click: () => void clipping.save() },
-        { label: languages.value.interface === 'ru' ? 'Остановить буфер' : 'Stop buffering',
-          click: () => clipping.stop() },
-      ] : []),
-      ...(clipping.state.mode === 'manual' ? [{
-        label: languages.value.interface === 'ru' ? '● REC · Остановить и сохранить запись' : '● REC · Stop and save recording',
-        enabled: clipping.state.phase !== 'saving',
-        click: () => void clipping.finishRecording().catch(console.error),
-      }] : []),
+      ...(clipping.state.mode === 'replay'
+        ? [
+            {
+              label:
+                languages.value.interface === 'ru' ? '● REC · Сохранить клип' : '● REC · Save clip',
+              click: () => void clipping.save(),
+            },
+            {
+              label: languages.value.interface === 'ru' ? 'Остановить буфер' : 'Stop buffering',
+              click: () => clipping.stop(),
+            },
+          ]
+        : []),
+      ...(clipping.state.mode === 'manual'
+        ? [
+            {
+              label:
+                languages.value.interface === 'ru'
+                  ? '● REC · Остановить и сохранить запись'
+                  : '● REC · Stop and save recording',
+              enabled: clipping.state.phase !== 'saving',
+              click: () => void clipping.finishRecording().catch(console.error),
+            },
+          ]
+        : []),
       {
         id: 'tray-settings',
         label: 'Settings',
@@ -8353,8 +8769,11 @@ async function initializeDesktop() {
     epoch: () => characterManager.epoch,
     changing: (channel, value, role) =>
       characterChanging &&
-      !(characterPreparation?.draining && role === 'companion' &&
-        (channel === 'capri:draft-state' || (channel === 'capri:playback-state' && value === false))),
+      !(
+        characterPreparation?.draining &&
+        role === 'companion' &&
+        (channel === 'capri:draft-state' || (channel === 'capri:playback-state' && value === false))
+      ),
     revisionReaders: {
       'capri:companion-settings': () => companionPreferences.snapshot(),
       'capri:languages': () => languages.snapshot(),
@@ -8403,8 +8822,12 @@ async function initializeDesktop() {
   let controlBorder = null;
   const nativeEscape = process.platform === 'win32' ? new NativeEscapeStop({ root }) : null;
   const computerControl = new ComputerControl({
-    allowed: () => fullComputerAccess.enabled && applicationAccess.enabled &&
-      skillEnabled('capri.computer') && !sessionLocked && !shuttingDown,
+    allowed: () =>
+      fullComputerAccess.enabled &&
+      applicationAccess.enabled &&
+      skillEnabled('capri.computer') &&
+      !sessionLocked &&
+      !shuttingDown,
     calculateInWindowAllowed: () => skillEnabled('capri.calculator'),
     ...(process.platform === 'win32' && {
       createTaskObserver: (options) => new WindowsObservation({ root, ...options }),
@@ -8490,12 +8913,14 @@ async function initializeDesktop() {
       if (!idleCursor) controlWindowLayer.begin();
       overlay.configure(settingsPreview.computerAppearance ?? computerAppearance.snapshot());
       await overlay.show(
-        realtime ? activityLabel(realtime, voice, liveLanguages().interface) : uiText(
-          idleCursor
-            ? 'Cursor teleport — press Escape to stop'
-            : 'Computer control active — press Escape to stop',
-          languages.value.interface,
-        ),
+        realtime
+          ? activityLabel(realtime, voice, liveLanguages().interface)
+          : uiText(
+              idleCursor
+                ? 'Cursor teleport — press Escape to stop'
+                : 'Computer control active — press Escape to stop',
+              languages.value.interface,
+            ),
       );
     },
     showIdleLightning: (move) =>
@@ -8520,8 +8945,8 @@ async function initializeDesktop() {
   const planComputer = computerPlanner({
     compactLive: rt.remote.enabled,
     retryGateway: (status) => {
-      if(!realtimeControl?.desktop || !realtimeControl.session.planning) return false;
-      realtimeControl.trace('planner_retry',status);
+      if (!realtimeControl?.desktop || !realtimeControl.session.planning) return false;
+      realtimeControl.trace('planner_retry', status);
       return true;
     },
     url: rt.inferenceUrl,
@@ -8532,35 +8957,53 @@ async function initializeDesktop() {
     params: { ...auxiliaryRunnerParams, ...settings.generation },
   });
   instantControl = new InstantControl({
-    control:computerControl,language:()=>languages.value.conversation,
-    capture:(view,signal)=>captureWindow(screenFrames,view,signal),
+    control: computerControl,
+    language: () => languages.value.conversation,
+    capture: (view, signal) => captureWindow(screenFrames, view, signal),
   });
-  const desktopMicrophone=new DesktopMicrophone({
-    mic:microphone,emit,
+  const desktopMicrophone = new DesktopMicrophone({
+    mic: microphone,
+    emit,
     multilingual: () => {
-      const preferred=LANGUAGE_PACKS.find(p=>p.id===liveLanguages().conversation);
+      const preferred = LANGUAGE_PACKS.find((p) => p.id === liveLanguages().conversation);
       const decoder = liveDecoder({
         language: asrConfig.language,
         engine: activeAsrSelection(asrConfig.language).active,
         preferred,
-        supports: (engine,id)=>cohereAsrModel(engine) ? asrModelSupports(engine,id) :
-          engine==='whisper-large-v3-turbo' || id==='en' ||
-          (engine==='parakeet-tdt-0.6b-v3' && preferred?.recognizer==='parakeet-v3'),
+        supports: (engine, id) =>
+          cohereAsrModel(engine)
+            ? asrModelSupports(engine, id)
+            : engine === 'whisper-large-v3-turbo' ||
+              id === 'en' ||
+              (engine === 'parakeet-tdt-0.6b-v3' && preferred?.recognizer === 'parakeet-v3'),
         baseline: baselineRecognitionInstalled,
         installed: recognitionInstalled,
       });
-      return decoder && new ASRWorker({
-        root, language:decoder.language,
-        modelId: decoder.useDefault ? DEFAULT_ASR_MODEL : effectiveAsrModel(decoder.language), deferModel: true,
-      });
+      return (
+        decoder &&
+        new ASRWorker({
+          root,
+          language: decoder.language,
+          modelId: decoder.useDefault ? DEFAULT_ASR_MODEL : effectiveAsrModel(decoder.language),
+          deferModel: true,
+        })
+      );
     },
-    available:()=>skillEnabled('capri.microphone') && !callMicrophoneArmed &&
-      !sessionLocked && !shuttingDown && asrAllowed && asrInstalled && !speechInstaller.busy('recognition'),
+    available: () =>
+      skillEnabled('capri.microphone') &&
+      !callMicrophoneArmed &&
+      !sessionLocked &&
+      !shuttingDown &&
+      asrAllowed &&
+      asrInstalled &&
+      !speechInstaller.busy('recognition'),
   });
-  async function startDesktopControl(){
-    if(realtimeControl.desktop)return {ok:true};
-    const state=await realtimeControl.invoke({op:'desktop'});
-    return state.ready&&state.desktop&&!state.error?{ok:true}:{ok:false,message:state.summary};
+  async function startDesktopControl() {
+    if (realtimeControl.desktop) return { ok: true };
+    const state = await realtimeControl.invoke({ op: 'desktop' });
+    return state.ready && state.desktop && !state.error
+      ? { ok: true }
+      : { ok: false, message: state.summary };
   }
   const openSteamGame = async (uri) => {
     if (!/^steam:\/\/rungameid\/[1-9]\d{0,9}$/u.test(uri)) throw Error('Invalid game ID');
@@ -8574,8 +9017,15 @@ async function initializeDesktop() {
     control: computerControl,
     available: () => skillSettings.supported('capri.computer'),
     allowed: () => computerControl.allowed() && !characterChanging && !maintenance,
-    idle: () => !currentChatTask && !chat.active && !workflowTurn && !visualTurn &&
-      !callMicrophoneArmed && !voiceTraining.busy() && !chess?.watchRun && !computerAgent.running,
+    idle: () =>
+      !currentChatTask &&
+      !chat.active &&
+      !workflowTurn &&
+      !visualTurn &&
+      !callMicrophoneArmed &&
+      !voiceTraining.busy() &&
+      !chess?.watchRun &&
+      !computerAgent.running,
     language: () => liveLanguages().conversation,
     reader: (options) => new WindowsReader({ root, ...options }),
     input: (options) => new WindowsInput({ root, ...options }),
@@ -8584,7 +9034,9 @@ async function initializeDesktop() {
     }),
     capture: (view, signal, options) => captureWindow(screenFrames, view, signal, options),
     media: windowMedia({
-      canSave: () => skillEnabled('capri.screen') && !sessionLocked &&
+      canSave: () =>
+        skillEnabled('capri.screen') &&
+        !sessionLocked &&
         powerMonitor.getSystemIdleState(1) !== 'locked',
       capture: (view, signal, options) => captureWindow(screenFrames, view, signal, options),
       canRecord: clipping.canRecordWindow,
@@ -8592,22 +9044,34 @@ async function initializeDesktop() {
       save: async (png, signal, view) => {
         const saved = await screenshots.save(randomUUID(), png, { signal });
         lastScreenshot = {
-          id: saved.id, name: saved.name, capturedAt: Date.now(),
+          id: saved.id,
+          name: saved.name,
+          capturedAt: Date.now(),
           path: path.relative(root, saved.file).split(path.sep).join('/'),
           source: { kind: 'window', label: view.executable },
         };
-        try { writeJsonAtomic(lastScreenshotFile, lastScreenshot); }
-        catch { console.warn('Could not persist last screenshot metadata'); }
+        try {
+          writeJsonAtomic(lastScreenshotFile, lastScreenshot);
+        } catch {
+          console.warn('Could not persist last screenshot metadata');
+        }
         emit({ type: 'screen.clip-saved', screenshot: lastScreenshot });
         return saved;
       },
     }),
-    microphoneReady: () => microphone.status === 'listening' && Boolean(microphone.capture) &&
-      !microphone.capture.systemAudioReview && skillEnabled('capri.microphone') && !callMicrophoneArmed,
+    microphoneReady: () =>
+      microphone.status === 'listening' &&
+      Boolean(microphone.capture) &&
+      !microphone.capture.systemAudioReview &&
+      skillEnabled('capri.microphone') &&
+      !callMicrophoneArmed,
     bindVoice: (options) => microphone.bindRealtime(options),
     bindDesktopVoice: (options) => desktopMicrophone.bind(options),
     matchFields: formMatcher({ url: rt.inferenceUrl, fetchImpl: inferenceOptions.fetchImpl }),
-    matchCondition: conditionMatcher({ url: rt.inferenceUrl, fetchImpl: inferenceOptions.fetchImpl }),
+    matchCondition: conditionMatcher({
+      url: rt.inferenceUrl,
+      fetchImpl: inferenceOptions.fetchImpl,
+    }),
     interpret: desktopInterpreter({
       url: rt.inferenceUrl,
       fetchImpl: inferenceOptions.fetchImpl,
@@ -8615,19 +9079,42 @@ async function initializeDesktop() {
       characterName: () => profile.name,
     }),
     speak: speakLocalReply,
-    applications:desktopCatalog,
-    task:(goal,capability,signal,previousTask,scope)=>desktopTask(computerControl,capability,goal,signal,{
-      applications:desktopCatalog, plan:planComputer,language:()=>liveLanguages().conversation,
-      openSteamGame,
-      emit:event=>controlBorder?.phase(event.phase),
-    },previousTask,scope),
+    applications: desktopCatalog,
+    task: (goal, capability, signal, previousTask, scope) =>
+      desktopTask(
+        computerControl,
+        capability,
+        goal,
+        signal,
+        {
+          applications: desktopCatalog,
+          plan: planComputer,
+          language: () => liveLanguages().conversation,
+          openSteamGame,
+          emit: (event) => controlBorder?.phase(event.phase),
+        },
+        previousTask,
+        scope,
+      ),
     model: () => {
-      if (backendState.phase !== 'ready' || inferenceApi.config !== rt.remote ||
-          (!rt.remote.enabled && settings.modelSetupRequired && !rt.nativeNpu)) return null;
+      if (
+        backendState.phase !== 'ready' ||
+        inferenceApi.config !== rt.remote ||
+        (!rt.remote.enabled && settings.modelSetupRequired && !rt.nativeNpu)
+      )
+        return null;
       const name = rt.remote.enabled ? rt.remote.model : settings.model;
       return {
-        key: JSON.stringify([name, rt.remote.profileId, rt.remote.baseUrl, rt.remote.accountId, screenVisionAvailable]),
-        name, remote: rt.remote.enabled, vision: screenVisionAvailable,
+        key: JSON.stringify([
+          name,
+          rt.remote.profileId,
+          rt.remote.baseUrl,
+          rt.remote.accountId,
+          screenVisionAvailable,
+        ]),
+        name,
+        remote: rt.remote.enabled,
+        vision: screenVisionAvailable,
       };
     },
     advise: realtimeAdvisor({
@@ -8643,7 +9130,7 @@ async function initializeDesktop() {
   });
   const computerAgent = new ComputerAgent({
     openSteamGame,
-    instant:instantControl,
+    instant: instantControl,
     onPlan: (value) => controlBorder?.plan(value),
     control: computerControl,
     applications: desktopCatalog,
@@ -8657,12 +9144,12 @@ async function initializeDesktop() {
         reason: lastOutcome?.reason,
         phase: lastFailure?.phase ?? lastOutcome?.phase,
         failureCode: lastFailure?.code,
-        schemaIssue: actions.findLast(item => item.schemaIssue)?.schemaIssue,
-        planIssue: actions.findLast(item => item.outcome === 'plan_rejected')?.code,
+        schemaIssue: actions.findLast((item) => item.schemaIssue)?.schemaIssue,
+        planIssue: actions.findLast((item) => item.outcome === 'plan_rejected')?.code,
         nativeReads: timing?.nativeReads,
         visionCalls: timing?.visionCalls,
-        visualFallback: actions.some(item => item.outcome === 'visual_fallback'),
-        frameIssue: actions.findLast(item => item.frameIssue)?.frameIssue,
+        visualFallback: actions.some((item) => item.outcome === 'visual_fallback'),
+        frameIssue: actions.findLast((item) => item.frameIssue)?.frameIssue,
         httpStatus: lastFailure?.httpStatus,
         ...(actions.some(({ outcome }) => outcome === 'incremental_fallback') && {
           outlineFallback: true,
@@ -8867,7 +9354,8 @@ async function initializeDesktop() {
       applications: applications.snapshot(),
       screenObservation: screenObservation.snapshot().active,
       fullComputerAccess: fullComputerAccess.enabled && applicationAccess.enabled,
-      spotify: skillEnabled('capri.spotify') && spotify.snapshot().enabled && applicationAccess.enabled,
+      spotify:
+        skillEnabled('capri.spotify') && spotify.snapshot().enabled && applicationAccess.enabled,
     }),
     setSetting: (key, value) => {
       const settings = companionPreferences.set({
@@ -8943,10 +9431,7 @@ async function initializeDesktop() {
     deliver: async (object) => {
       // Both local and Telegram sinks are queued independently. Never wait for
       // Telegram network delivery before allowing a native toast or speech.
-      await Promise.all([
-        reminders.enqueue(object),
-        telegram.enqueueClockNotification(object),
-      ]);
+      await Promise.all([reminders.enqueue(object), telegram.enqueueClockNotification(object)]);
     },
     formatElapsed: (time) =>
       uiText('Elapsed time: {time}.', languages.value.conversation, { time }),
@@ -9115,7 +9600,9 @@ async function initializeDesktop() {
         },
       ],
       [
-        speechInstaller.busy('recognition') ? 'Installing the speech recognition model…' : 'Installing voice…',
+        speechInstaller.busy('recognition')
+          ? 'Installing the speech recognition model…'
+          : 'Installing voice…',
         () => speechInstaller.task,
         () => speechInstaller.cancel(),
       ],
@@ -9494,10 +9981,13 @@ async function initializeDesktop() {
       const previousSkills = skillSettings.snapshot();
       const previousLoginStartup = startAtLogin.snapshot();
       const changes = [
-        [companionPreferences, {
-          ...COMPANION_DEFAULTS,
-          teleportSound: defaultTeleportSound(profile.characterId),
-        }],
+        [
+          companionPreferences,
+          {
+            ...COMPANION_DEFAULTS,
+            teleportSound: defaultTeleportSound(profile.characterId),
+          },
+        ],
         [inferenceStartup, INFERENCE_STARTUP_DEFAULTS],
         [voiceEffects, VOICE_EFFECT_DEFAULTS],
         [voiceVolume, voiceVolumeDefaults],
@@ -10127,7 +10617,8 @@ async function initializeDesktop() {
       if (value.contextTokens !== undefined) validateContextChoice(value.contextTokens, settings);
       return {
         devices: value.devices,
-        contextTokens: value.contextTokens === settings.contextTokens ? undefined : value.contextTokens,
+        contextTokens:
+          value.contextTokens === settings.contextTokens ? undefined : value.contextTokens,
       };
     }
 
@@ -10273,7 +10764,11 @@ async function initializeDesktop() {
       const current = modelDevices.current();
       const wantsNpu = selected.language.startsWith('npu-');
       if (npuSetup.status) throw Error('NPU setup is already running.');
-      if (Object.hasOwn(value, 'language') && wantsNpu && (selected.language !== current.language || rt.remote.enabled)) {
+      if (
+        Object.hasOwn(value, 'language') &&
+        wantsNpu &&
+        (selected.language !== current.language || rt.remote.enabled)
+      ) {
         const prepared = await npuSetup.prepare(selected.language);
         return restartWithModelDevice(
           { ...selected, language: prepared.deviceId },
@@ -10284,13 +10779,15 @@ async function initializeDesktop() {
       if (
         selected.language === current.language &&
         selected.voice === current.voice &&
-        (selected.breezeVoice === undefined || selected.breezeVoice === modelDevices.currentBreeze(current))
+        (selected.breezeVoice === undefined ||
+          selected.breezeVoice === modelDevices.currentBreeze(current))
       )
         return contextTokens === undefined
           ? !confirmRestart
           : restartWithModelDevice(undefined, undefined, contextTokens);
       if (
-        confirmRestart && !(await confirmations.request({
+        confirmRestart &&
+        !(await confirmations.request({
           title: 'Model devices',
           detail:
             'Capri will restart with the prepared model. Your conversation, memory, voice and personal settings will be kept.',
@@ -10440,9 +10937,11 @@ async function initializeDesktop() {
       assertModelIdle();
       const result = voiceCatalog.install(selection);
       if (voiceCatalog.installingAcceleration())
-        void voiceCatalog.task.then(() => {
-          if (voice.enabled) void connectVoice();
-        }).catch(console.error);
+        void voiceCatalog.task
+          .then(() => {
+            if (voice.enabled) void connectVoice();
+          })
+          .catch(console.error);
       return result;
     });
     handle('capri:voice-model-install-cancel', () => voiceCatalog.cancel());
@@ -10697,7 +11196,8 @@ async function initializeDesktop() {
             ? () => prepare('recognition', () => microphone.worker.send({ type: 'warm-model' }))
             : null,
           sequential: responseTiming.sequentialModels,
-          shouldContinue: () => !shuttingDown && !characterChanging && sleepService.phase === 'awake',
+          shouldContinue: () =>
+            !shuttingDown && !characterChanging && sleepService.phase === 'awake',
         });
         if (results.some(({ status }) => status === 'rejected'))
           throw new Error('Some models could not be loaded. Check model settings.');
@@ -10912,8 +11412,13 @@ async function initializeDesktop() {
       return submitMessage({ id: randomUUID(), text, mode: 'computer' }, 'text');
     });
     const telegramSettings = (command, input, role) => {
-      if (role !== 'settings') throw new Error('Telegram configuration is available only in Settings.');
-      if (verification && !telegramLiveVerification && !['snapshot', 'listCommands', 'saveCommands'].includes(command))
+      if (role !== 'settings')
+        throw new Error('Telegram configuration is available only in Settings.');
+      if (
+        verification &&
+        !telegramLiveVerification &&
+        !['snapshot', 'listCommands', 'saveCommands'].includes(command)
+      )
         throw new Error('Telegram network operations are disabled in desktop verification.');
       return callSkill('capri.telegram', command, input, { source: role });
     };
@@ -10927,9 +11432,17 @@ async function initializeDesktop() {
       ...(await telegramSettings('snapshot', undefined, role)),
       networkDisabled: verification && !telegramLiveVerification,
       ...(role === 'settings' && telegram.activeConfig && !sessionLocked && !shuttingDown
-        ? { dialogueReasons: Object.fromEntries(['owner', 'guest'].map((accountRole) => [
-            accountRole, telegramDialogueReason(accountRole, dialoguePermission(telegram.activeConfig, accountRole)),
-          ])) }
+        ? {
+            dialogueReasons: Object.fromEntries(
+              ['owner', 'guest'].map((accountRole) => [
+                accountRole,
+                telegramDialogueReason(
+                  accountRole,
+                  dialoguePermission(telegram.activeConfig, accountRole),
+                ),
+              ]),
+            ),
+          }
         : {}),
       ...(telegramLiveVerification ? { diagnostics: telegram.diagnostics() } : {}),
     }));
@@ -10953,9 +11466,7 @@ async function initializeDesktop() {
     handle('capri:telegram-disconnect', (_value, { role }) =>
       telegramSettings('disconnect', undefined, role),
     );
-    handle('capri:telegram-test', (_value, { role }) =>
-      telegramSettings('test', undefined, role),
-    );
+    handle('capri:telegram-test', (_value, { role }) => telegramSettings('test', undefined, role));
     handle('capri:discord-status', (_value, { role }) =>
       callSkill('capri.discord-presence', 'snapshot', undefined, { source: role }),
     );
@@ -11122,7 +11633,8 @@ async function initializeDesktop() {
         return false;
       if (managed && (await settingsHost?.resolveDraftsBeforeRestart())) return false;
       // Saving a draft can change update channels and invalidate the confirmed download.
-      if (shuttingDown || quitting || characterChanging || updates.prepared !== prepared) return false;
+      if (shuttingDown || quitting || characterChanging || updates.prepared !== prepared)
+        return false;
       assertUpdateIdle();
       const installed = await updates.install({
         parentPid: process.pid,
@@ -11322,7 +11834,8 @@ async function initializeDesktop() {
       )
         throw new Error('Invalid Brain action.');
       if (value.action === 'save-reference' || value.action === 'remove-reference') {
-        if (maintenance || characterChanging) throw new Error('Try again after the current operation.');
+        if (maintenance || characterChanging)
+          throw new Error('Try again after the current operation.');
         if (value.action === 'save-reference') brain.visual.save(value.reference ?? {});
         else brain.visual.remove(value.id);
         screenObservation.invalidateEvidence();
@@ -11352,14 +11865,26 @@ async function initializeDesktop() {
       if (role !== 'settings' || !settingsHost?.window?.isVisible())
         throw Error('Open Mobile connection in Settings.');
       if (value?.action === 'start')
-        return mobileSettingsState(await callSkill('capri.mobile', 'start', {
-          network: 'relay', grants: value.grants,
-        }, { source: role }));
+        return mobileSettingsState(
+          await callSkill(
+            'capri.mobile',
+            'start',
+            {
+              network: 'relay',
+              grants: value.grants,
+            },
+            { source: role },
+          ),
+        );
       if (value?.action === 'approve' || value?.action === 'reject')
         mobilePairing?.answer(value.challenge, value.action === 'approve');
       else if (value?.action !== 'status' && value?.action !== 'stop')
         throw Error('Invalid mobile action.');
-      return mobileSettingsState(await callSkill('capri.mobile', value.action === 'stop' ? 'stop' : 'snapshot', undefined, { source: role }));
+      return mobileSettingsState(
+        await callSkill('capri.mobile', value.action === 'stop' ? 'stop' : 'snapshot', undefined, {
+          source: role,
+        }),
+      );
     });
     handle('capri:saved-memory', async (value, { role }) => {
       if (role !== 'settings' || !settingsHost?.window?.isVisible())
@@ -11531,7 +12056,7 @@ async function initializeDesktop() {
             .map(({ launch, inspect, text }) => ({ launch, inspect, text })),
         },
         computerTask: callSkill('capri.computer', 'diagnostics'),
-        realtimeComputer:realtimeControl?.diagnostics(),
+        realtimeComputer: realtimeControl?.diagnostics(),
         clipping: clipping.diagnostics(),
         initiative: {
           ...initiative.snapshot(),
@@ -11688,7 +12213,8 @@ async function initializeDesktop() {
         character3dEnabled: !windowGraphics.softwareRendering,
         character3dSoftware: windowGraphics.graphicsMode === 'compatible',
         character3dCompatibilityFailed:
-          windowGraphics.softwareRendering && windowGraphics.lastFallback?.graphicsMode === 'compatible',
+          windowGraphics.softwareRendering &&
+          windowGraphics.lastFallback?.graphicsMode === 'compatible',
         characterGeometry: installedAvatar.geometry ?? null,
         characterEpoch: characterManager.epoch,
         characterFrameAttempt: rendererLifecycle.attempt(window, characterManager.epoch),
@@ -11748,9 +12274,7 @@ async function initializeDesktop() {
         musicArtwork: catalog.publicMusic(),
         musicListening: musicListening.snapshot(),
         audioRouting:
-          role === 'settings'
-            ? audioRoutingState()
-            : { routes: { speaker: liveSpeaker() } },
+          role === 'settings' ? audioRoutingState() : { routes: { speaker: liveSpeaker() } },
         startupIntro: startupIntroGate.pending ? startupIntroSnapshot(startupIntroPack) : null,
         avatar: avatar.snapshot(),
         ...(role === 'companion' && { avatarTapLevel: avatarClickReactions.level }),
@@ -11762,7 +12286,11 @@ async function initializeDesktop() {
         dimming,
         voice:
           role === 'companion'
-            ? { ...voiceSnapshot(), volume: liveVoiceVolume(), breezeDeliveryMode: liveVoiceDelivery() }
+            ? {
+                ...voiceSnapshot(),
+                volume: liveVoiceVolume(),
+                breezeDeliveryMode: liveVoiceDelivery(),
+              }
             : voiceSnapshot(),
         speech: speechPreferences.snapshot(),
         microphone: {
@@ -11885,8 +12413,15 @@ async function initializeDesktop() {
     handle('capri:asr-model-set', (id, { role }) => {
       if (role !== 'settings' || sessionLocked) throw new Error('Settings frame required');
       if (!validAsrModel(id)) throw new Error('Choose a supported recognition model.');
-      if (shuttingDown || updates.busy() || speechInstaller.busy() || models.busy() ||
-          voiceTraining.busy() || voiceCatalog.busy() || huggingface.busy())
+      if (
+        shuttingDown ||
+        updates.busy() ||
+        speechInstaller.busy() ||
+        models.busy() ||
+        voiceTraining.busy() ||
+        voiceCatalog.busy() ||
+        huggingface.busy()
+      )
         throw new Error('Wait for the current reply or operation to finish.');
       const state = asrModelsSnapshot().models.find((model) => model.id === id);
       if (state.installed) useAsrModel(id);
@@ -11918,15 +12453,22 @@ async function initializeDesktop() {
       if (profile.characterId === 'capri' || selection?.speech === 'off')
         return speechInstaller.start(selection);
       const characterId = profile.characterId;
-      const selectedModel = characterId === 'johnny'
-        ? voiceCatalog.models.find((model) =>
-            model.voiceIdentity === 'standard' && model.languages.includes(selection?.speech) &&
-            (selection.modelId ? model.id === selection.modelId :
-              selectedJohnnyVoiceModel(characterRoot, selection.speech)?.id === model.id),
-          )
-        : null;
+      const selectedModel =
+        characterId === 'johnny'
+          ? voiceCatalog.models.find(
+              (model) =>
+                model.voiceIdentity === 'standard' &&
+                model.languages.includes(selection?.speech) &&
+                (selection.modelId
+                  ? model.id === selection.modelId
+                  : selectedJohnnyVoiceModel(characterRoot, selection.speech)?.id === model.id),
+            )
+          : null;
       if (selectedModel)
-        return speechInstaller.start({ ...selection, modelId: selectedModel.id }, { voiceCharacter: characterId });
+        return speechInstaller.start(
+          { ...selection, modelId: selectedModel.id },
+          { voiceCharacter: characterId },
+        );
       const voice = characterManager
         .snapshot()
         .entries.find((entry) => entry.id === characterId)
@@ -12330,7 +12872,9 @@ async function initializeDesktop() {
       }
       return true;
     });
-    handle('capri:microphone-start', (ticket)=>desktopMicrophone.start(ticket,media.microphone.start));
+    handle('capri:microphone-start', (ticket) =>
+      desktopMicrophone.start(ticket, media.microphone.start),
+    );
     handle('capri:microphone-devices', (_value, { role }) => media.microphone.devices(role));
     handle('capri:microphone-monitor', (enabled, { role, frame }) => {
       if (role !== 'settings' || typeof enabled !== 'boolean') return false;
@@ -12662,7 +13206,8 @@ async function initializeDesktop() {
         lastPreviewFailure = { at: new Date().toISOString(), reason };
         throw new Error(message);
       }
-      if (!skillEnabled('capri.voice-output')) rejectPreview('skill_disabled', VOICE_REQUIRED_MESSAGE);
+      if (!skillEnabled('capri.voice-output'))
+        rejectPreview('skill_disabled', VOICE_REQUIRED_MESSAGE);
       if (voice.language === 'off') rejectPreview('language_off', VOICE_REQUIRED_MESSAGE);
       if (!voiceAllowed) rejectPreview('voice_unavailable', VOICE_REQUIRED_MESSAGE);
       if (voiceVolume.value.volume === 0) rejectPreview('muted', VOICE_REQUIRED_MESSAGE);
@@ -12677,7 +13222,8 @@ async function initializeDesktop() {
         if (sleepService.phase !== 'awake') await sleepService.wake();
         await connectVoice();
         if (voicePreviewRequest !== request || shuttingDown || currentChatTask) return false;
-        if (!voice.ready) rejectPreview('engine_not_ready', 'The local voice service could not start.');
+        if (!voice.ready)
+          rejectPreview('engine_not_ready', 'The local voice service could not start.');
         const turnId = randomUUID();
         emit({ type: 'voice.preview-started', turnId, effects });
         voice.preview(turnId, VOICE_PREVIEWS[voice.language] ?? VOICE_PREVIEWS.en);
@@ -12850,7 +13396,10 @@ async function initializeDesktop() {
       if (shuttingDown || quitting) return false;
       if (currentChatTask || chat.active) throw new Error('Wait for the current reply to finish.');
       const previous = readWindowGraphics(graphicsFile);
-      const trial = compatibleGraphicsTrial({ ...previous, graphicsMode: windowGraphics.graphicsMode });
+      const trial = compatibleGraphicsTrial({
+        ...previous,
+        graphicsMode: windowGraphics.graphicsMode,
+      });
       if (!trial) return false;
       try {
         saveWindowGraphics(graphicsFile, trial);
@@ -13027,9 +13576,8 @@ async function initializeDesktop() {
       const content = resizeSurface?.bounds ?? window.getContentBounds();
       const zoom = window.webContents.getZoomFactor();
       const { x, y } = request.origin ?? {};
-      const origin = Number.isFinite(x) && Number.isFinite(y)
-        ? { x: x * zoom, y: y * zoom }
-        : undefined;
+      const origin =
+        Number.isFinite(x) && Number.isFinite(y) ? { x: x * zoom, y: y * zoom } : undefined;
       const pressedAt =
         Number.isFinite(origin?.x) &&
         Number.isFinite(origin.y) &&
@@ -13271,7 +13819,7 @@ async function initializeDesktop() {
           void updateSettingsPreview({}).catch((error) => console.error(error.message));
       },
       onRendererLost: () => {
-        if(!realtimeControl?.desktop)void realtimeControl?.stop();
+        if (!realtimeControl?.desktop) void realtimeControl?.stop();
         emit({ type: 'settings.renderer-lost' });
       },
       onError: (message) => {
@@ -13362,9 +13910,16 @@ async function initializeDesktop() {
     });
     const companionContents = window.webContents;
     companionContents.on('before-input-event', (event, input) => {
-      if (!isLetterPreviewShortcut(updates.current, input) || companionContents.getURL() !== rendererUrl) return;
+      if (
+        !isLetterPreviewShortcut(updates.current, input) ||
+        companionContents.getURL() !== rendererUrl
+      )
+        return;
       event.preventDefault();
-      companionContents.send('capri:event', { type: 'letter.preview', recipient: letterRecipient() });
+      companionContents.send('capri:event', {
+        type: 'letter.preview',
+        recipient: letterRecipient(),
+      });
     });
     window.webContents.on('before-mouse-event', (_event, input) => {
       pointer.orbit.mouse(
@@ -13463,7 +14018,8 @@ async function initializeDesktop() {
     if (resizeSurface) window.webContents.once('did-finish-load', readyToShow);
     else window.once('ready-to-show', readyToShow);
     window.webContents.on('did-stop-loading', restoreMusicListening);
-    void rendererLifecycle.restore(companionView)
+    void rendererLifecycle
+      .restore(companionView)
       .then((loaded) => {
         if (loaded || quitting || shuttingDown || companionView.isDestroyed()) return;
         if (rendererFailed) return recoverCompanion(false);
@@ -13519,7 +14075,11 @@ async function initializeDesktop() {
       syncAvatarDisplayScale();
     });
     screen.on('display-metrics-changed', (_event, _display, metrics) => {
-      if (metrics?.some((key) => ['bounds', 'displayFrequency', 'scaleFactor', 'rotation'].includes(key)))
+      if (
+        metrics?.some((key) =>
+          ['bounds', 'displayFrequency', 'scaleFactor', 'rotation'].includes(key),
+        )
+      )
         clipping.stop();
       if (metrics?.length && metrics.every((metric) => metric === 'displayFrequency')) {
         syncAvatarDisplayScale();
@@ -13738,8 +14298,8 @@ async function initializeDesktop() {
                     micArmed() ||
                     Boolean(
                       enablingCallOutput &&
-                        callAudioAvailable() &&
-                        settingsHost?.window?.isVisible(),
+                      callAudioAvailable() &&
+                      settingsHost?.window?.isVisible(),
                     ),
                   owner: window?.webContents,
                   contents,
@@ -13760,8 +14320,8 @@ async function initializeDesktop() {
                 micArmed() ||
                 Boolean(
                   callAudioAvailable() &&
-                    ((enablingCallOutput && settingsHost?.window?.isVisible()) ||
-                      callMicrophoneArmed),
+                  ((enablingCallOutput && settingsHost?.window?.isVisible()) ||
+                    callMicrophoneArmed),
                 ),
               listingDevices: listingAudioInputs || listingCallOutputs > 0 || enablingCallOutput,
               owner: window?.webContents,
@@ -13790,7 +14350,7 @@ async function initializeDesktop() {
           if (skillSettings.turnMode(id)) callSkill(id, 'setMode', true);
         installIpc();
         graphicsRecoveryReady = true;
-        if (canRecoverGraphics && (await recoverGraphics() || shuttingDown || quitting)) return;
+        if (canRecoverGraphics && ((await recoverGraphics()) || shuttingDown || quitting)) return;
         const preload = consumeFirstLaunchPreload(state);
         createWindow();
         coding.setMonitoring(skillEnabled('capri.coding'));
@@ -13807,7 +14367,8 @@ async function initializeDesktop() {
           window.once('ready-to-show', () => {
             if (!shuttingDown) void settingsHost.open('models', 'hf-query').catch(console.error);
           });
-        if ((!verification || telegramLiveVerification) && skillEnabled('capri.telegram')) void callSkill('capri.telegram', 'start');
+        if ((!verification || telegramLiveVerification) && skillEnabled('capri.telegram'))
+          void callSkill('capri.telegram', 'start');
         if (skillEnabled('capri.discord-presence')) callSkill('capri.discord-presence', 'start');
         window.on('minimize', resetCallAudio);
         powerMonitor.on('unlock-screen', () => {
@@ -13890,10 +14451,10 @@ async function initializeDesktop() {
               !rt.remote.enabled &&
               Boolean(
                 localInferenceTasks ||
-                  chat.active ||
-                  initiative.active ||
-                  avatarClickReactions?.active ||
-                  backendState.phase === 'starting',
+                chat.active ||
+                initiative.active ||
+                avatarClickReactions?.active ||
+                backendState.phase === 'starting',
               ),
           );
           computerControl.supervise({

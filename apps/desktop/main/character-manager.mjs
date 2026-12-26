@@ -140,7 +140,7 @@ export class CharacterManager {
               !this.localArchive(target) && { localArchiveFile }),
             state: this.damaged.has(revisionKey(target))
               ? 'damaged'
-              : entry.state ?? (installed ? 'installed' : 'absent'),
+              : (entry.state ?? (installed ? 'installed' : 'absent')),
             voices: (entry.voices ?? []).map((voice) => ({
               id: voice.id,
               name: voice.name,
@@ -314,8 +314,7 @@ export class CharacterManager {
         const controller = new AbortController();
         this.controller = controller;
         const plan = this.store.prepare(target);
-        const sourceRoot =
-          !voice && this.hasLocalSource(target) ? this.sourceRoot : undefined;
+        const sourceRoot = !voice && this.hasLocalSource(target) ? this.sourceRoot : undefined;
         let archive = this.localArchive(target);
         if (plan.localOnly && !sourceRoot && !archive) {
           archive = await this.pickLocalArchive(plan.localArchiveFile);

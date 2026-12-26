@@ -382,7 +382,11 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  assert.equal((await settings.evaluate(() => window.capri.callAudioCommand({ action: 'state' }))).callVoiceVolume, 50);
+  assert.equal(
+    (await settings.evaluate(() => window.capri.callAudioCommand({ action: 'state' })))
+      .callVoiceVolume,
+    50,
+  );
   await settings.locator('#settings-apply').click();
   await settings.waitForFunction(
     async () => (await window.capri.callAudioCommand({ action: 'state' })).callVoiceVolume === 17,

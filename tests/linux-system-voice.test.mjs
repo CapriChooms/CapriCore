@@ -133,9 +133,15 @@ test('portable voice catalogs ignore copied Windows character voice runtime rece
       characterVoiceReady: (_id, _language, modelId) => modelId !== 'chatterbox-multilingual-v3',
     }).snapshot().models;
   assert.equal(models('win32').filter(({ installed }) => installed).length, 2);
-  assert.equal(models('win32').find(({ voiceIdentity }) => voiceIdentity === 'standard').installed, false);
+  assert.equal(
+    models('win32').find(({ voiceIdentity }) => voiceIdentity === 'standard').installed,
+    false,
+  );
   assert.deepEqual(models('darwin'), []);
-  assert.deepEqual(models('linux').map(({ backend }) => backend), ['espeak-ng']);
+  assert.deepEqual(
+    models('linux').map(({ backend }) => backend),
+    ['espeak-ng'],
+  );
 });
 
 test('the Linux system voice is chosen until another voice is saved, and only on Linux', () => {

@@ -36,7 +36,8 @@ export const controlVerbs = [...states, ...operations]
 
 const description =
   /^(?:the |el |la |le |die )?(?:(?:checkbox|check box|switch|(?<button>button|кнопк[ауе])|флажок|чекбокс|галочк[ау]|переключатель|вкладку|casilla|case|caixa) )?(?:(?:labeled|labelled|called|named|с надписью|с названием|под названием) )?/iu;
-const role = / (?:checkbox|check box|switch|(?<button>button|кнопка)|флажок|чекбокс|переключатель)$/iu;
+const role =
+  / (?:checkbox|check box|switch|(?<button>button|кнопка)|флажок|чекбокс|переключатель)$/iu;
 const enabled =
   /^(?:checked|ticked|on|включ[её]н[аоы]?|отмечен[аоы]?|установлен[аоы]?|marcad[oa]|cochée?|aktiviert)$/iu;
 const disabled =
@@ -120,11 +121,15 @@ export function controlRequest(text) {
   const state = states.find(([, re]) => re.test(instruction));
   const operation = state ?? operations.find(([, re]) => re.test(instruction));
   if (!operation) return null;
-  const operand = instruction.replace(operation[1], '').replace(/^(?:on|на|в поле|у|sobre|sur|auf) /iu, '');
+  const operand = instruction
+    .replace(operation[1], '')
+    .replace(/^(?:on|на|в поле|у|sobre|sur|auf) /iu, '');
   const label = controlLabel(operand);
   if (!label || label.length > 100) return null;
-  if (['select', 'invoke'].includes(operation[0]) &&
-      (description.exec(operand)?.groups.button || role.exec(operand)?.groups.button))
+  if (
+    ['select', 'invoke'].includes(operation[0]) &&
+    (description.exec(operand)?.groups.button || role.exec(operand)?.groups.button)
+  )
     return { kind: 'invoke', label, role: 'Button' };
   return state
     ? changeState(label, state[0], /["«“]/u.test(instruction))

@@ -31,7 +31,12 @@ export function orbitMatrix({ yaw, pitch }) {
   return new Float32Array([cy, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cy, cp * cy]);
 }
 
-export function bindMeshOrbit(host, signal, onChange, { persistent = true, canOrbit = () => true } = {}) {
+export function bindMeshOrbit(
+  host,
+  signal,
+  onChange,
+  { persistent = true, canOrbit = () => true } = {},
+) {
   let view = persistent ? readOrbit() : orientation(0, 0);
   let press, lastTap;
   const update = (next) => {

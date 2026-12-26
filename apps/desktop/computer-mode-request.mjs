@@ -76,7 +76,8 @@ export function youtubeBrowseRequest(text) {
   )
     return false;
   if (ownerYouTubeRequest(command)?.recommendation) return true;
-  const findVideo = /^(?:finde?|search|pick|choose|recommend|suggest|найди|поищи|подбери|выбери|посоветуй|порекомендуй)\s/iu;
+  const findVideo =
+    /^(?:finde?|search|pick|choose|recommend|suggest|найди|поищи|подбери|выбери|посоветуй|порекомендуй)\s/iu;
   const [opening, followUp] = value.split(
     /\s*[,;:]\s*(?:(?:and|then|и|затем|потом)\s+)?|\s+(?:and(?:\s+then)?|then|и|затем|потом)\s+/iu,
     2,
@@ -102,10 +103,10 @@ export function youtubeBrowseFollowUp(text, previous) {
   const task = personalComputerCommand(requestText(text));
   return Boolean(
     previous &&
-      youtubeBrowseRequest(previous) &&
-      /^(?:find|search for|choose|pick)\s+(?:something|anything)(?:\s+(?:interesting|for me|on your own|you (?:like|recommend)).*)?[.!?]*$/iu.test(
-        task ?? '',
-      ),
+    youtubeBrowseRequest(previous) &&
+    /^(?:find|search for|choose|pick)\s+(?:something|anything)(?:\s+(?:interesting|for me|on your own|you (?:like|recommend)).*)?[.!?]*$/iu.test(
+      task ?? '',
+    ),
   );
 }
 const launchPrefix =
@@ -114,9 +115,9 @@ export function browserNavigationAfterLaunch(command) {
   const continuation = chainSeparator.exec(command);
   return Boolean(
     continuation &&
-      /^(?:(?:uh+|um+|erm+|э+|эм)[,\s]+){0,4}(?:google|search|find|go\s+to|перейди|найди|va\s+sur|cherche|recherche)\s/iu.test(
-        command.slice(continuation.index + continuation[0].length),
-      ),
+    /^(?:(?:uh+|um+|erm+|э+|эм)[,\s]+){0,4}(?:google|search|find|go\s+to|перейди|найди|va\s+sur|cherche|recherche)\s/iu.test(
+      command.slice(continuation.index + continuation[0].length),
+    ),
   );
 }
 const section = String.raw`(?:library|settings|preferences|downloads|history|inbox|biblioth[eè]que|param[eè]tres|pr[eé]f[eé]rences|t[eé]l[eé]chargements|historique|библиотек[ау]|настройки|загрузки|истори[яю]|входящие)`;
@@ -170,7 +171,9 @@ function applicationClause(text) {
   const quoted = /^(?:"[^"]+"|«[^»]+»|“[^”]+”)/u.exec(text)?.[0].length ?? 0;
   const rest = text.slice(quoted);
   const known = rest.search(chainSeparator);
-  const boundary = rest.search(/(?:[,;!?，；。！？]\s*|[.:]\s+|\s+(?:and|then|и|потом|затем|et|puis|ensuite)\s+)(?=\S)/iu);
+  const boundary = rest.search(
+    /(?:[,;!?，；。！？]\s*|[.:]\s+|\s+(?:and|then|и|потом|затем|et|puis|ensuite)\s+)(?=\S)/iu,
+  );
   const end = boundary < 0 ? known : known < 0 ? boundary : Math.min(boundary, known);
   if (end < 0) return { name: text, single: true };
   const fullName = text.replace(/[.!?]+$/u, '').trim();
@@ -188,7 +191,10 @@ export function chainedAppDestination(text) {
   const leading = applicationClause(command);
   if (leading.single) return null;
   const clause = leading.name.trim();
-  const match = /^(?:switch to|go (?:back )?to|перейди в|переключись (?:в|на)|вернись в|passe à|va dans|wechsel zu|cambia a)\s+(.+)$/iu.exec(clause);
+  const match =
+    /^(?:switch to|go (?:back )?to|перейди в|переключись (?:в|на)|вернись в|passe à|va dans|wechsel zu|cambia a)\s+(.+)$/iu.exec(
+      clause,
+    );
   if (!match || sectionDestination(match[1])) return null;
   const name = clientName(match[1]);
   return appName.test(name) ? name : null;
@@ -232,7 +238,10 @@ export function ownerAppLaunch(text) {
     };
   // An owner can name both the app and the surface to create. Keep creation
   // in the original goal and use only the app name for identity verification.
-  const newSurface = /^(?:(?:a|an|the)\s+)?(?:new|fresh|blank|empty)\s+(.+?)\s+(?:document|window|tab)$/iu.exec(name);
+  const newSurface =
+    /^(?:(?:a|an|the)\s+)?(?:new|fresh|blank|empty)\s+(.+?)\s+(?:document|window|tab)$/iu.exec(
+      name,
+    );
   if (newSurface && appName.test(newSurface[1]))
     return { name: newSurface[1], single: false, literalName: name };
   const appWithoutType = name.replace(/\s+(?:app(?:lication)?|window)$/iu, '');

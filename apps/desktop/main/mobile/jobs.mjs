@@ -51,7 +51,11 @@ export function mobileJobs({ lifetime, execute, now = Date.now, claim = mobileRe
     lifetime.throwIfAborted();
     expire();
     // Keep only a replay checksum for large conversation profiles.
-    const input = createHash('sha256').update(JSON.stringify([text, providerHistory ?? null, providerProfile ?? null, menu ?? null])).digest('hex');
+    const input = createHash('sha256')
+      .update(
+        JSON.stringify([text, providerHistory ?? null, providerProfile ?? null, menu ?? null]),
+      )
+      .digest('hex');
     if (receipts.has(id)) return receipts.get(id).input === input ? read(id) : null;
     if (active || !claim(id)) return null;
     if (receipts.size >= 24) receipts.delete(receipts.keys().next().value);
@@ -103,9 +107,17 @@ export function mobileJobs({ lifetime, execute, now = Date.now, claim = mobileRe
         const answer = typeof output === 'string' ? output : output?.text;
         if (typeof answer !== 'string' || !answer.trim() || answer.length > 32000) throw Error();
         if (typeof output !== 'string') {
-          if (menu?.target === 'phone' && typeof output.phoneChoice === 'string' && output.phoneChoice.length <= 4096)
+          if (
+            menu?.target === 'phone' &&
+            typeof output.phoneChoice === 'string' &&
+            output.phoneChoice.length <= 4096
+          )
             row.phoneChoice = output.phoneChoice;
-          else if (menu?.target === 'pc' && ['document', 'screen'].includes(output.panel) && menu.names.includes(output.panel))
+          else if (
+            menu?.target === 'pc' &&
+            ['document', 'screen'].includes(output.panel) &&
+            menu.names.includes(output.panel)
+          )
             row.panel = output.panel;
           else throw Error();
         }

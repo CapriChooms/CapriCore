@@ -956,7 +956,7 @@ body[data-character-rig='mesh3d'] #portrait-panel > .portrait-status {
   pointer-events: none;
 }
 body[data-character-rig='mesh3d'][data-crt] #crt-screen,
-#sprite-region.mesh-ready > :is(#sprite,.avatar-mouth-plate,.avatar-headpat-plate) {
+#sprite-region.mesh-ready > :is(#sprite, .avatar-mouth-plate, .avatar-headpat-plate) {
   visibility: hidden;
 }
 #startup-intro {
@@ -2814,7 +2814,9 @@ body:not(.settings-window) #companion-settings[data-tab='support'] {
   color: var(--ui-accent, #8ef5ed);
   background: color-mix(in srgb, var(--ui-surface, #071419) 94%, #071419);
   box-shadow: 0 1px 5px #03161e96;
-  font: bold 13px/1 Consolas, monospace;
+  font:
+    bold 13px/1 Consolas,
+    monospace;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: auto;
@@ -3895,9 +3897,7 @@ body[data-avatar-dock='compact'][data-presence='core']
   ) {
   display: flex;
 }
-body[data-avatar-dock='compact'][data-presence='core']
-  #input-dock
-  > :not(.dock-notifications) {
+body[data-avatar-dock='compact'][data-presence='core'] #input-dock > :not(.dock-notifications) {
   display: none;
 }
 body:not([data-avatar-detach='attached']) #avatar-viewport,
@@ -4558,7 +4558,8 @@ body[data-window-layout='horizontal'] {
     overscroll-behavior: contain;
   }
 
-  #input-dock > .dock-telemetry:has(#process-graphs-hud:not([hidden])):has(#microphone-preview[hidden]) {
+  #input-dock
+    > .dock-telemetry:has(#process-graphs-hud:not([hidden])):has(#microphone-preview[hidden]) {
     grid-template-rows: minmax(38px, 60px);
   }
 
@@ -4573,8 +4574,17 @@ body[data-window-layout='horizontal'] {
 
 /* In a shallow dock put notifications beside the resource monitor. */
 @media (max-height: 360px) {
-  body[data-window-layout='horizontal']:not([data-horizontal-portrait], [data-presence='core'][data-avatar-dock='compact'])
-    #input-dock:has(#reconnect:not([hidden]), .dock-notifications > :not([hidden], #connection-status)):has(.dock-telemetry :is(#process-graphs-hud, #memory-hud, #microphone-preview, #monitor-display):not([hidden])) {
+  body[data-window-layout='horizontal']:not(
+      [data-horizontal-portrait],
+      [data-presence='core'][data-avatar-dock='compact']
+    )
+    #input-dock:has(
+      #reconnect:not([hidden]),
+      .dock-notifications > :not([hidden], #connection-status)
+    ):has(
+      .dock-telemetry
+        :is(#process-graphs-hud, #memory-hud, #microphone-preview, #monitor-display):not([hidden])
+    ) {
     display: grid;
     grid-template:
       'notices telemetry' minmax(0, auto)
@@ -4657,7 +4667,9 @@ body[data-window-layout='horizontal'] {
 }
 
 @media (max-height: 165px) {
-  body[data-horizontal-portrait][data-window-layout='horizontal']:not(:has(#history-panel:not([hidden]))) {
+  body[data-horizontal-portrait][data-window-layout='horizontal']:not(
+      :has(#history-panel:not([hidden]))
+    ) {
     --toolbar-button-size: 15px;
     --toolbar-gap: 2px;
     --horizontal-gap: 4px;
@@ -4730,16 +4742,20 @@ body[data-window-resizable] .window-resize {
 .window-resize > div:is(:hover, [data-resize-active])::before {
   opacity: 1;
 }
-.window-resize > :is([data-resize-edge='n'], [data-resize-edge='nw'], [data-resize-edge='ne'])::before {
+.window-resize
+  > :is([data-resize-edge='n'], [data-resize-edge='nw'], [data-resize-edge='ne'])::before {
   border-top-width: 2px;
 }
-.window-resize > :is([data-resize-edge='s'], [data-resize-edge='sw'], [data-resize-edge='se'])::before {
+.window-resize
+  > :is([data-resize-edge='s'], [data-resize-edge='sw'], [data-resize-edge='se'])::before {
   border-bottom-width: 2px;
 }
-.window-resize > :is([data-resize-edge='w'], [data-resize-edge='nw'], [data-resize-edge='sw'])::before {
+.window-resize
+  > :is([data-resize-edge='w'], [data-resize-edge='nw'], [data-resize-edge='sw'])::before {
   border-left-width: 2px;
 }
-.window-resize > :is([data-resize-edge='e'], [data-resize-edge='ne'], [data-resize-edge='se'])::before {
+.window-resize
+  > :is([data-resize-edge='e'], [data-resize-edge='ne'], [data-resize-edge='se'])::before {
   border-right-width: 2px;
 }
 @media (prefers-reduced-motion: reduce) {

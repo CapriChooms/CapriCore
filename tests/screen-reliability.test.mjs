@@ -180,7 +180,9 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   assert.deepEqual(stopped, [
     { id: 'selected-window', failure: { stage: 'capture', name: 'NotReadableError' } },
   ]);
-  assert.deepEqual(errors.splice(0), ['The selected source could not be observed. Choose it again.']);
+  assert.deepEqual(errors.splice(0), [
+    'The selected source could not be observed. Choose it again.',
+  ]);
 
   unreadable = false;
   await watch.start({ sourceId: 'source' });
@@ -383,10 +385,15 @@ test('transient grabFrame failure waits for a fresh frame and cannot revive a re
 test('local text-only models block observation before picking a source and keep screenshots available', (t) => {
   const controls = {};
   const old = globalThis.document;
-  globalThis.document = { getElementById: (id) => controls[id] ??= { value: 'monitor', dataset: {} } };
+  globalThis.document = {
+    getElementById: (id) => (controls[id] ??= { value: 'monitor', dataset: {} }),
+  };
   t.after(() => (globalThis.document = old));
   const panel = Object.assign(Object.create(ScreenPanel.prototype), {
-    ui: { text: (key) => key }, ready: true, watch: {}, onFormChange() {},
+    ui: { text: (key) => key },
+    ready: true,
+    watch: {},
+    onFormChange() {},
   });
   panel.setVision({ attachmentVision: false, inference: { remote: false } });
   assert.equal(controls['screen-watch-start'].disabled, true);
@@ -405,7 +412,8 @@ test('screen preparation distinguishes a model rejection from a broken source', 
   globalThis.document = { createElement: () => ({}) };
   t.after(() => (globalThis.document = old));
   const warning = 'The active model cannot read images or video frames.';
-  const handlers = new Map(), codes = [];
+  const handlers = new Map(),
+    codes = [];
   registerScreenIpc((name, fn) => handlers.set(name, fn), {
     screenVisionAvailable: false,
     visionRequired: warning,
@@ -418,7 +426,9 @@ test('screen preparation distinguishes a model rejection from a broken source', 
         try {
           return handlers.get('capri:screen-watch-prepare')(options);
         } catch (error) {
-          throw new Error("Error invoking remote method 'capri:screen-watch-prepare': Error: " + error.message);
+          throw new Error(
+            "Error invoking remote method 'capri:screen-watch-prepare': Error: " + error.message,
+          );
         }
       },
     });

@@ -186,10 +186,12 @@ function steamDownloadAction(view, game, drive) {
 
 // The ID comes exclusively from a unique local manifest. The model never
 // supplies a URI, command line or installation path.
-export async function launchInstalledGame(game, { signal, send, gameRunning = steamGameProcessRunning,
-  phase, waitFor, launchTimeout }) {
-  const {name, appId} = game;
-  if (!game.installed || !/^[1-9]\d{0,9}$/u.test(appId)) return {status:'steam_game_not_found'};
+export async function launchInstalledGame(
+  game,
+  { signal, send, gameRunning = steamGameProcessRunning, phase, waitFor, launchTimeout },
+) {
+  const { name, appId } = game;
+  if (!game.installed || !/^[1-9]\d{0,9}$/u.test(appId)) return { status: 'steam_game_not_found' };
   signal.throwIfAborted();
   if (await gameRunning(game, signal)) return { status: 'steam_already_running', name };
   signal.throwIfAborted();
@@ -246,7 +248,14 @@ export function createSteamGameTask({
     };
     const waitFor = (check, timeout) => pollSteam(check, timeout, signal, pollInterval);
     if (local?.installed) {
-      return launchInstalledGame(local, { signal, send, gameRunning, phase, waitFor, launchTimeout });
+      return launchInstalledGame(local, {
+        signal,
+        send,
+        gameRunning,
+        phase,
+        waitFor,
+        launchTimeout,
+      });
     }
     if (!request.installIfMissing) return { status: 'steam_not_installed', name };
 

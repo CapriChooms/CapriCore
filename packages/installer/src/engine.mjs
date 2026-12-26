@@ -552,10 +552,17 @@ export async function install(
     if (await recoverSetup(root)) {
       emit({ type: 'log', step: 'source', message: 'Recovered an interrupted Setup transaction.' });
       // Recovery can restore an older runtime or remove assets left by a failed update.
-      const { requiredBytes, speechPackages } = validateRequest(request, { sourceRoot, version, hardware });
+      const { requiredBytes, speechPackages } = validateRequest(request, {
+        sourceRoot,
+        version,
+        hardware,
+      });
       assertDiskSpace(root, free(root), requiredBytes);
       Object.assign(plan, { requiredBytes, speechPackages });
-      journal.fingerprint = planFingerprint(plan, readFileSync(path.join(sourceRoot, 'package-lock.json')));
+      journal.fingerprint = planFingerprint(
+        plan,
+        readFileSync(path.join(sourceRoot, 'package-lock.json')),
+      );
     }
     try {
       pruneUpdateCache(root);
@@ -847,12 +854,15 @@ export async function install(
             emit: ({ message, progress, recognitionStage }) => {
               if (message) emit({ type: 'log', step: 'recognition', message });
               if (progress)
-                emit({ type: 'download', step: 'recognition',
+                emit({
+                  type: 'download',
+                  step: 'recognition',
                   file: recognitionStage === 'runtime-download' ? 'PyTorch' : plan.asrModel,
                   ...progress,
-                  stageFraction: recognitionStage === 'runtime-download'
-                    ? 0.35 * progress.received / progress.total
-                    : 0.35 + 0.65 * progress.received / progress.total,
+                  stageFraction:
+                    recognitionStage === 'runtime-download'
+                      ? (0.35 * progress.received) / progress.total
+                      : 0.35 + (0.65 * progress.received) / progress.total,
                 });
             },
           });
@@ -862,7 +872,10 @@ export async function install(
       await step('router', async () => {
         try {
           if (!plan.speechPackages.router) recovery.replaceDirectory('.runtime/router-venv');
-          await ps('tools/setup/setup-request-router.ps1', plan.speechPackages.router ? ['-ReusePackages'] : []);
+          await ps(
+            'tools/setup/setup-request-router.ps1',
+            plan.speechPackages.router ? ['-ReusePackages'] : [],
+          );
         } catch (error) {
           signal?.throwIfAborted();
           if (
@@ -907,7 +920,10 @@ export async function install(
               }),
           });
         if (!plan.speechPackages.qwen) recovery.replaceDirectory('.runtime/qwen-tts-venv');
-        await ps('tools/setup/setup-qwen-tts.ps1', ['-DependenciesOnly', ...(plan.speechPackages.qwen ? ['-ReusePackages'] : [])]);
+        await ps('tools/setup/setup-qwen-tts.ps1', [
+          '-DependenciesOnly',
+          ...(plan.speechPackages.qwen ? ['-ReusePackages'] : []),
+        ]);
       });
       await step('voice-pack', () =>
         command(
@@ -925,14 +941,14 @@ export async function install(
       await step('voice-runtime', async () => {
         await runtime('git', path.join(root, '.runtime/git/cmd/git.exe'));
         activity('installDependencies');
-        if (!plan.speechPackages.voiceProfile) recovery.replaceDirectory('.runtime/voice-training-venv');
-        await ps(
-          'tools/setup/setup-voice-training.ps1',
-          [
-            ...(plan.languages.conversation === 'en' ? [] : ['-DependenciesOnly']),
-            ...(plan.speechPackages.voiceProfile ? ['-ReusePackages', '-VoiceRuntime', plan.speechPackages.voiceProfile] : []),
-          ],
-        );
+        if (!plan.speechPackages.voiceProfile)
+          recovery.replaceDirectory('.runtime/voice-training-venv');
+        await ps('tools/setup/setup-voice-training.ps1', [
+          ...(plan.languages.conversation === 'en' ? [] : ['-DependenciesOnly']),
+          ...(plan.speechPackages.voiceProfile
+            ? ['-ReusePackages', '-VoiceRuntime', plan.speechPackages.voiceProfile]
+            : []),
+        ]);
       });
       await step('voice-pack', async () => {
         if (johnnyVoice) {

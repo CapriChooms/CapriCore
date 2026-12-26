@@ -210,52 +210,102 @@ test(
       const [x, y, top] = await listState();
       assert.equal(top, 0);
       const wheel = { ...binding, action: 'computer_scroll', x, y, amount: -2, durationMs: 0 };
-      const { x: left, y: upper, width, height } = await callApplicationBridge(root, request, { signal });
+      const {
+        x: left,
+        y: upper,
+        width,
+        height,
+      } = await callApplicationBridge(root, request, { signal });
       const observedWindowBounds = { x: left, y: upper, width, height };
-      await assert.rejects(callApplicationBridge(root, {
-        ...wheel, observedWindowBounds: { ...observedWindowBounds, width: width + 10 },
-      }, { signal }));
+      await assert.rejects(
+        callApplicationBridge(
+          root,
+          {
+            ...wheel,
+            observedWindowBounds: { ...observedWindowBounds, width: width + 10 },
+          },
+          { signal },
+        ),
+      );
       assert.equal((await listState())[2], 0);
       await callApplicationBridge(root, { ...wheel, observedWindowBounds }, { signal });
       await wait(180);
       assert.ok((await listState())[2] > 0, 'wheel input reached the intended list');
-      const controls = (await callApplicationBridge(root,request,{signal})).untrustedControls;
-      const ordered = [0,1,2].map(n => {
-        const {id:controlId,x,y,untrustedName:label}=controls.find(c=>c.untrustedName==='Point'+n);
-        return {x,y,label,controlId};
+      const controls = (await callApplicationBridge(root, request, { signal })).untrustedControls;
+      const ordered = [0, 1, 2].map((n) => {
+        const {
+          id: controlId,
+          x,
+          y,
+          untrustedName: label,
+        } = controls.find((c) => c.untrustedName === 'Point' + n);
+        return { x, y, label, controlId };
       });
-      const dispatchPath = (action,pointerPath,button='left') => callApplicationBridge(root,{
-        ...binding,action,observedWindowBounds,pointerPath,button,clickCount:1,durationMs:180,
-      },{signal});
-      const all = await dispatchPath('computer_click',ordered);
-      assert.equal(all.completedClicks,3);
-      assert.equal(await ask('path'),'012--None');
+      const dispatchPath = (action, pointerPath, button = 'left') =>
+        callApplicationBridge(
+          root,
+          {
+            ...binding,
+            action,
+            observedWindowBounds,
+            pointerPath,
+            button,
+            clickCount: 1,
+            durationMs: 180,
+          },
+          { signal },
+        );
+      const all = await dispatchPath('computer_click', ordered);
+      assert.equal(all.completedClicks, 3);
+      assert.equal(await ask('path'), '012--None');
       await ask('hideNext');
-      const partial = await dispatchPath('computer_click',ordered);
-      assert.equal(partial.pathInterrupted,true);
-      assert.equal(partial.completedClicks,1);
-      assert.equal(await ask('path'),'0--None');
+      const partial = await dispatchPath('computer_click', ordered);
+      assert.equal(partial.pathInterrupted, true);
+      assert.equal(partial.completedClicks, 1);
+      assert.equal(await ask('path'), '0--None');
       await ask('restore');
-      const filter = controls.find(c=>c.untrustedName==='City');
-      const focusAndType = {...binding,action:'computer_type',mode:'replace',text:'Portal 2',
-        locateFilter:true,x:filter.x,y:filter.y,observedWindowBounds,durationMs:100};
-      await callApplicationBridge(root,focusAndType,{signal});
-      await assert.rejects(callApplicationBridge(root,{...focusAndType,text:'Other title'},{signal}));
-      assert.equal(await ask('filter'),'Portal 2');
-      const [px,py] = (await ask('points')).split(' ').map(Number);
-      const pathPoints = [[15,68],[85,14],[145,68]].map(([x,y])=>({x:px+x,y:py+y}));
-      await dispatchPath('computer_pointer',pathPoints);
-      assert.equal(await ask('path'),'0--None');
-      for(const button of ['left','right']){
-        await dispatchPath('computer_drag',pathPoints,button);
+      const filter = controls.find((c) => c.untrustedName === 'City');
+      const focusAndType = {
+        ...binding,
+        action: 'computer_type',
+        mode: 'replace',
+        text: 'Portal 2',
+        locateFilter: true,
+        x: filter.x,
+        y: filter.y,
+        observedWindowBounds,
+        durationMs: 100,
+      };
+      await callApplicationBridge(root, focusAndType, { signal });
+      await assert.rejects(
+        callApplicationBridge(root, { ...focusAndType, text: 'Other title' }, { signal }),
+      );
+      assert.equal(await ask('filter'), 'Portal 2');
+      const [px, py] = (await ask('points')).split(' ').map(Number);
+      const pathPoints = [
+        [15, 68],
+        [85, 14],
+        [145, 68],
+      ].map(([x, y]) => ({ x: px + x, y: py + y }));
+      await dispatchPath('computer_pointer', pathPoints);
+      assert.equal(await ask('path'), '0--None');
+      for (const button of ['left', 'right']) {
+        await dispatchPath('computer_drag', pathPoints, button);
         await wait(70);
-        assert.equal(await ask('path'),'0-'+(button==='left'?'Left':'Right')+'viaup-None');
+        assert.equal(
+          await ask('path'),
+          '0-' + (button === 'left' ? 'Left' : 'Right') + 'viaup-None',
+        );
       }
-      t.diagnostic('Native click chain, disappearing target, pointer path and both drag buttons passed');
+      t.diagnostic(
+        'Native click chain, disappearing target, pointer path and both drag buttons passed',
+      );
       await time('coldState', () => callApplicationBridge(root, request, { signal }));
       await read();
       await time('residentState', read);
-      await time('windowState', () => observation.readState({ ...request, windowOnly:true }, { signal }));
+      await time('windowState', () =>
+        observation.readState({ ...request, windowOnly: true }, { signal }),
+      );
       const reader = track(new WindowsReader({ ...options, binding, foregroundOnly: true }));
       const view = await reader.read();
       const button = view.controls.find((c) => c.label === 'Save');

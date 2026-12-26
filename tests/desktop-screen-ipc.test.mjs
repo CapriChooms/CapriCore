@@ -21,15 +21,19 @@ test('one unreadable display may retry only the same active selection and deadli
     sources: async () => [{ id: 'screen:7:0', display_id: '7', name: 'private monitor' }],
   });
   registerScreenIpc((name, fn) => handlers.set(name, fn), {
-    capturePolicy, screenPreviews: new Map(),
+    capturePolicy,
+    screenPreviews: new Map(),
   });
   const [source] = await capturePolicy.discover();
   const prepare = handlers.get('capri:screen-watch-prepare');
   const options = { sourceId: source.id, durationMs: 30000 };
   const calls = [];
   const request = {
-    frame, securityOrigin: 'capri://desktop', userGesture: true,
-    videoRequested: true, audioRequested: false,
+    frame,
+    securityOrigin: 'capri://desktop',
+    userGesture: true,
+    videoRequested: true,
+    audioRequested: false,
   };
   const previous = globalThis.document;
   globalThis.document = { createElement: () => ({}) };
@@ -41,34 +45,43 @@ test('one unreadable display may retry only the same active selection and deadli
   let failure = 'NotReadableError';
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
-    value: { async getDisplayMedia(constraints) {
-      calls.push(constraints);
-      let selected;
-      await capturePolicy.consume(request, (result) => { selected = result.video?.id; });
-      assert.equal(selected, 'screen:7:0');
-      if (failure) {
-        now += 80;
-        const name = failure;
-        failure = null;
-        throw new DOMException('private device information', name);
-      }
-      return { getAudioTracks: () => [], getVideoTracks: () => [{}], getTracks: () => [] };
-    } },
+    value: {
+      async getDisplayMedia(constraints) {
+        calls.push(constraints);
+        let selected;
+        await capturePolicy.consume(request, (result) => {
+          selected = result.video?.id;
+        });
+        assert.equal(selected, 'screen:7:0');
+        if (failure) {
+          now += 80;
+          const name = failure;
+          failure = null;
+          throw new DOMException('private device information', name);
+        }
+        return { getAudioTracks: () => [], getVideoTracks: () => [{}], getTracks: () => [] };
+      },
+    },
   });
   const watch = new ScreenWatch({
     api: {
       prepareScreenWatch: prepare,
-      stopScreenWatch: async (id, failure) => handlers.get('capri:screen-watch-stop')({ id, failure }),
+      stopScreenWatch: async (id, failure) =>
+        handlers.get('capri:screen-watch-stop')({ id, failure }),
     },
     video: { pause() {}, play() {}, videoWidth: 100, videoHeight: 100 },
-    onChange() {}, onError() {},
+    onChange() {},
+    onError() {},
   });
   watch.tick = () => {};
   assert.equal(await watch.start(options), true);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1], { audio: false, video: true });
   assert.equal(capturePolicy.capture.expiresAt, 30100);
-  assert.equal(capturePolicy.diagnostics().lastWatchFailure.code, 'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE');
+  assert.equal(
+    capturePolicy.diagnostics().lastWatchFailure.code,
+    'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE',
+  );
   const retry = { ...options, retryId: watch.run.id };
   assert.throws(() => prepare(retry));
   watch.stop();

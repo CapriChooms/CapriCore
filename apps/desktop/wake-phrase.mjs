@@ -103,9 +103,7 @@ export function findWakePhrase(text, relaxed = false, address = capriAddress) {
   for (const count of address.words) {
     if (!parts[count - 1]) continue;
     const match = activeNameMatch(
-      parts
-        .slice(0, count)
-        .map((part) => part.word),
+      parts.slice(0, count).map((part) => part.word),
       false,
       address,
     );
@@ -146,9 +144,7 @@ export function findWakePhrase(text, relaxed = false, address = capriAddress) {
     for (const count of address.words) {
       if (!parts[i + count]) continue;
       const match = activeNameMatch(
-        parts
-          .slice(i + 1, i + count + 1)
-          .map((part) => part.word),
+        parts.slice(i + 1, i + count + 1).map((part) => part.word),
         relaxed,
         address,
       );
@@ -173,7 +169,12 @@ function stripActivatedPrefix(text, address) {
 
 export class WakePhraseGate {
   constructor(
-    { enabled = false, commandWindowMs = 10000, ambiguityHoldMs = 120, address = capriAddress } = {},
+    {
+      enabled = false,
+      commandWindowMs = 10000,
+      ambiguityHoldMs = 120,
+      address = capriAddress,
+    } = {},
     { onWake = () => {}, onReady = () => {}, onSleep = () => {} } = {},
   ) {
     if (
@@ -186,13 +187,24 @@ export class WakePhraseGate {
       ambiguityHoldMs > 500
     )
       throw new Error('Invalid wake phrase settings');
-    Object.assign(this, { enabled, commandWindowMs, ambiguityHoldMs, address, onWake, onReady, onSleep });
+    Object.assign(this, {
+      enabled,
+      commandWindowMs,
+      ambiguityHoldMs,
+      address,
+      onWake,
+      onReady,
+      onSleep,
+    });
     this.state = enabled ? 'waiting' : 'disabled';
     this.floor = 0;
     this.lastUtterance = -1;
   }
   snapshot() {
-    return { wakeState: this.state, wakePhrase: this.enabled ? wakePhraseLabel(this.address) : null };
+    return {
+      wakeState: this.state,
+      wakePhrase: this.enabled ? wakePhraseLabel(this.address) : null,
+    };
   }
   cancelCandidate() {
     clearTimeout(this.candidateTimer);

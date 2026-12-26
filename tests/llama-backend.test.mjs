@@ -255,21 +255,34 @@ test('repair checks same-length cached artifacts and restores only the damaged l
   });
 });
 
-test('local HTTP 400 keeps a bounded diagnostic category without exporting model input', async t => {
+test('local HTTP 400 keeps a bounded diagnostic category without exporting model input', async (t) => {
   let detail = {};
-  const url = await listen(t, createServer((req, res) => {
-    res.writeHead(400, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: { ...detail, message: 'private prompt' } }));
-  }));
-  const bridge = await listen(t, createLlamaBridge({
-    store: { get: () => ({ name: 'fixture:latest' }) }, version: 'test', config: {},
-    workers: { use: async (model, type, input, signal, run) => run({ url, token: 'private' }, signal) },
-  }));
-  for (const [type, reason] of [['exceed_context_size_error', 'context_limit'],
-    ['private-value', 'request_rejected']]) {
+  const url = await listen(
+    t,
+    createServer((req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { ...detail, message: 'private prompt' } }));
+    }),
+  );
+  const bridge = await listen(
+    t,
+    createLlamaBridge({
+      store: { get: () => ({ name: 'fixture:latest' }) },
+      version: 'test',
+      config: {},
+      workers: {
+        use: async (model, type, input, signal, run) => run({ url, token: 'private' }, signal),
+      },
+    }),
+  );
+  for (const [type, reason] of [
+    ['exceed_context_size_error', 'context_limit'],
+    ['private-value', 'request_rejected'],
+  ]) {
     detail = { type };
     const response = await post(bridge + '/api/chat', {
-      model: 'fixture:latest', messages: [{ role: 'user', content: 'hello' }],
+      model: 'fixture:latest',
+      messages: [{ role: 'user', content: 'hello' }],
     });
     assert.equal(response.status, 400);
     assert.equal(response.headers.get('x-capri-rejection'), reason);
@@ -964,17 +977,23 @@ test('saved CUDA and HIP choices migrate only to an unambiguous matching Vulkan 
 test('the local bridge refuses ambiguous or rejected replies before legacy conversion', async (t) => {
   const choice = { finish_reason: 'stop', message: { content: 'nextTab' } };
   let packet;
-  const native = await listen(t, createServer((_req, res) => {
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(packet));
-  }));
-  const bridge = await listen(t, createLlamaBridge({
-    config: {},
-    store: { get: (name) => ({ name }) },
-    workers: {
-      use: (_model, _role, _input, signal, run) => run({ url: native, token: 'fixture' }, signal),
-    },
-  }));
+  const native = await listen(
+    t,
+    createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(packet));
+    }),
+  );
+  const bridge = await listen(
+    t,
+    createLlamaBridge({
+      config: {},
+      store: { get: (name) => ({ name }) },
+      workers: {
+        use: (_model, _role, _input, signal, run) => run({ url: native, token: 'fixture' }, signal),
+      },
+    }),
+  );
   for (packet of [
     { error: 'failed', choices: [choice] },
     { choices: [choice, choice] },
@@ -982,7 +1001,9 @@ test('the local bridge refuses ambiguous or rejected replies before legacy conve
     { choices: [{ ...choice, message: { ...choice.message, tool_calls: [{}] } }] },
   ]) {
     const response = await post(bridge + '/api/chat', {
-      model: 'qwen3.5:2b', messages: [{ role: 'user', content: 'hello' }], stream: false,
+      model: 'qwen3.5:2b',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: false,
     });
     assert.equal(response.headers.get('x-capri-rejection'), 'invalid_response');
     assert.equal(response.status, 502);
@@ -991,10 +1012,15 @@ test('the local bridge refuses ambiguous or rejected replies before legacy conve
 });
 
 test('a completed HTTP response is not a client abort', async (t) => {
-  const native = await listen(t, createServer((_req, res) => {
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ choices: [{ message: { content: 'Done' }, finish_reason: 'stop' }] }));
-  }));
+  const native = await listen(
+    t,
+    createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({ choices: [{ message: { content: 'Done' }, finish_reason: 'stop' }] }),
+      );
+    }),
+  );
   let requestSignal;
   const server = createLlamaBridge({
     config: {},
@@ -1023,7 +1049,9 @@ test('a completed HTTP response is not a client abort', async (t) => {
 test('an abandoned request releases an unverifiable runner while finished and failed requests keep it', async (t) => {
   const stopped = [];
   const workers = new LlamaWorkers({
-    root: tmpdir(), config: { keepAlive: 300 }, onStop: (record) => stopped.push(record),
+    root: tmpdir(),
+    config: { keepAlive: 300 },
+    onStop: (record) => stopped.push(record),
   });
   t.after(() => workers.close());
   let stops = 0;
@@ -1058,18 +1086,24 @@ test('a cancelled stream retains its worker after the native slot becomes idle',
   let probes = 0;
   let starts = 0;
   let stops = 0;
-  const native = await listen(t, createServer((req, res) => {
-    assert.equal(req.url, '/slots?fail_on_no_slot=1');
-    assert.equal(req.headers.authorization, 'Bearer fixture');
-    if (++probes === 1) res.writeHead(503).end();
-    else res.writeHead(200).end('[{"is_processing":false}]');
-  }));
+  const native = await listen(
+    t,
+    createServer((req, res) => {
+      assert.equal(req.url, '/slots?fail_on_no_slot=1');
+      assert.equal(req.headers.authorization, 'Bearer fixture');
+      if (++probes === 1) res.writeHead(503).end();
+      else res.writeHead(200).end('[{"is_processing":false}]');
+    }),
+  );
   const workers = new LlamaWorkers({ root: tmpdir(), config: { keepAlive: -1 } });
   t.after(() => workers.close());
   workers.open = async (model, _role, options) => {
     starts++;
     return {
-      model, ...options, url: native, token: 'fixture',
+      model,
+      ...options,
+      url: native,
+      token: 'fixture',
       process: { alive: () => true, stop: async () => stops++ },
       dispose() {},
     };
@@ -1093,7 +1127,10 @@ test('a cancelled stream retains its worker after the native slot becomes idle',
 });
 
 test('a native slot that remains busy after cancellation can be replaced before queued work', async (t) => {
-  const native = await listen(t, createServer((_req, res) => res.writeHead(503).end()));
+  const native = await listen(
+    t,
+    createServer((_req, res) => res.writeHead(503).end()),
+  );
   let starts = 0;
   let stops = 0;
   const workers = new LlamaWorkers({ root: tmpdir(), config: { keepAlive: -1 } });
@@ -1101,7 +1138,10 @@ test('a native slot that remains busy after cancellation can be replaced before 
   workers.open = async (model, _role, options) => {
     starts++;
     return {
-      model, ...options, url: native, token: 'fixture',
+      model,
+      ...options,
+      url: native,
+      token: 'fixture',
       process: { alive: () => true, stop: async () => stops++ },
       dispose() {},
     };
@@ -1133,9 +1173,12 @@ test('embedding workers fit long memory chunks in one physical batch without cha
   t.after(() => workers.close());
   for (const role of ['embedding', 'chat']) {
     const model = { name: role, files: [{ file: 'fixture' }] };
-    await assert.rejects(workers.use(model, role, {}, AbortSignal.timeout(2000), () => {}), {
-      code: 'CAPRI_LLAMA_CPU_LOAD_FAILED',
-    });
+    await assert.rejects(
+      workers.use(model, role, {}, AbortSignal.timeout(2000), () => {}),
+      {
+        code: 'CAPRI_LLAMA_CPU_LOAD_FAILED',
+      },
+    );
   }
   for (const flag of ['--batch-size', '--ubatch-size']) {
     assert.equal(starts.embedding[starts.embedding.indexOf(flag) + 1], '2048');

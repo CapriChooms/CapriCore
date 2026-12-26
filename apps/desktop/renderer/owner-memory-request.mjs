@@ -20,7 +20,10 @@ export const sensitive =
 export const compound =
   /(?:\b(?:and|then|also)\s+(?:then\s+)?(?:(?:please|kindly)\s+)?(?:open|launch|start|stop|send|save|store|record|write|type|click|download|delete|install|run|turn|tell|show|search|find|set|change|enable|disable|use|play|pause|resume|press|scroll|move|copy|read)\b|(?:\s|^)(?:и|затем|потом|также)\s+(?:пожалуйста\s+)?(?:открой|запусти|закрой|отправь|сохрани|напиши|нажми|скачай|удали|установи|включи|выключи|скажи|покажи|найди|измени)|(?:\s|^)(?:e|depois|ent[aã]o|tamb[eé]m|em seguida)\s+(?:por\s+favor\s+)?(?:abra|inicie|execute|envie|salve|anote|digite|clique|baixe|apague|exclua|instale|ative|desative|diga|mostre|procure|pesquise|altere|use|toque|pause|copie|mova))/iu;
 const prompt = (value, characterId) =>
-  value.trim().replace(characterId === 'johnny' ? optionalJohnny : optionalName, '').trim();
+  value
+    .trim()
+    .replace(characterId === 'johnny' ? optionalJohnny : optionalName, '')
+    .trim();
 const withoutCourtesy = (value) =>
   value
     .replace(/,\s*(?:please|kindly|por favor|пожалуйста)[.!?]*$/iu, '')
@@ -108,8 +111,12 @@ export function ownerNoteRequest(value, characterId) {
   if (name !== undefined) return name;
   const explicit =
     /^(?:remember|save|store)\s+(?:the|this|a)\s+fact(?:\s+that\s+|\s*:\s*)(.+)$/iu.exec(text) ??
-    /^(?:пожалуйста[, ]+)?(?:запомни(?:те)?\s+факт|сохрани(?:те)?\s+(?:факт|в\s+памяти))(?:,?\s+что\s+|\s*:\s*)(.+)$/iu.exec(text) ??
-    /^(?:guarde|guardar|salve|salvar)\s+(?:uma\s+mem[oó]ria(?:\s+permanente)?|na\s+mem[oó]ria|(?:um|este)\s+fato)(?:\s+que\s+|\s*:\s*)(.+)$/iu.exec(text) ??
+    /^(?:пожалуйста[, ]+)?(?:запомни(?:те)?\s+факт|сохрани(?:те)?\s+(?:факт|в\s+памяти))(?:,?\s+что\s+|\s*:\s*)(.+)$/iu.exec(
+      text,
+    ) ??
+    /^(?:guarde|guardar|salve|salvar)\s+(?:uma\s+mem[oó]ria(?:\s+permanente)?|na\s+mem[oó]ria|(?:um|este)\s+fato)(?:\s+que\s+|\s*:\s*)(.+)$/iu.exec(
+      text,
+    ) ??
     /^remember\s*(?:that\s+|:\s*)(.+)$/iu.exec(text) ??
     /^(?:пожалуйста[, ]+)?запомни(?:те)?(?:,?\s+что\s+|\s*:\s*|[, ]+)(.+)$/iu.exec(text) ??
     /^(?:lembre(?:-se)?|lembrar(?:-se)?)(?:\s+de)?(?:\s+que\s+|\s*:\s*)(.+)$/iu.exec(text);

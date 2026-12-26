@@ -87,12 +87,13 @@ const workers = new LlamaWorkers({
   overheadMiB,
   canRetryIllegalInstruction: canIsolate,
   idlePolicy: () => readModelIdlePolicy(desktopState),
-  onStop: (value) => workerLog.write({
-    schemaVersion: 1,
-    event: 'llama-worker-stopped',
-    time: new Date().toISOString(),
-    ...value,
-  }),
+  onStop: (value) =>
+    workerLog.write({
+      schemaVersion: 1,
+      event: 'llama-worker-stopped',
+      time: new Date().toISOString(),
+      ...value,
+    }),
   start: async (role, args, extra, { allowGpu, baseline }) => {
     const name = roleName(role);
     let target = executable;
@@ -150,11 +151,13 @@ const server = createLlamaBridge({
       : settings.llamaVersion,
   configuration: process.env.CAPRI_LLAMA_CONFIGURATION,
 });
-await startupStep('listen', () =>
-  new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
-  }),
+await startupStep(
+  'listen',
+  () =>
+    new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    }),
 );
 
 let closing;
@@ -164,15 +167,18 @@ const close = () => {
   clearInterval(stopTimer);
   server.close();
   server.closeAllConnections();
-  closing = workers.close().finally(() => workerLog.flush()).then(
-    () => {
-      for (const view of views.values()) view.remove();
-      process.exitCode = 0;
-    },
-    () => {
-      process.exitCode = 1;
-    },
-  );
+  closing = workers
+    .close()
+    .finally(() => workerLog.flush())
+    .then(
+      () => {
+        for (const view of views.values()) view.remove();
+        process.exitCode = 0;
+      },
+      () => {
+        process.exitCode = 1;
+      },
+    );
   return closing;
 };
 const stopFile = path.join(paths.data, 'run/llama.stop');

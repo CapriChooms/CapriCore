@@ -476,9 +476,13 @@ export class ChatGPTPlanAuth {
   }
   planAccessGranted(id) {
     const credentials = this.store?.profiles.find((p) => p.id === id)?.credentials;
-    return Boolean(!this.loadError && !this.revoking.has(id) && credentials?.accessToken &&
+    return Boolean(
+      !this.loadError &&
+      !this.revoking.has(id) &&
+      credentials?.accessToken &&
       credentials.scopes?.includes('chatgpt.tokens.use.direct') &&
-      credentials.scopes?.includes('resource.invoke'));
+      credentials.scopes?.includes('resource.invoke'),
+    );
   }
   async accessToken(id) {
     const profile = await this.profile(id),
@@ -514,7 +518,10 @@ export class ChatGPTPlanAuth {
           !credentials.scopes.includes('chatgpt.tokens.use.direct') ||
           !credentials.scopes.includes('resource.invoke')
         )
-          throw problem('Allow ChatGPT plan usage before sending a request.', 'CAPRI_CHATGPT_CONSENT');
+          throw problem(
+            'Allow ChatGPT plan usage before sending a request.',
+            'CAPRI_CHATGPT_CONSENT',
+          );
         return credentials.accessToken;
       })().finally(() => this.refreshing.delete(id));
       this.refreshing.set(id, work);

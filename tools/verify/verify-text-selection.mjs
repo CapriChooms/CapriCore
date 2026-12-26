@@ -177,10 +177,17 @@ try {
   const selectedNotice = await dragText(page, notice);
   assert.match(selectedNotice, /local model|response/i);
   await page.evaluate(() => {
-    document.addEventListener('copy', (event) => {
-      event.preventDefault();
-      window.verifiedNoticeCopy = { text: document.getSelection().toString(), trusted: event.isTrusted };
-    }, { once: true });
+    document.addEventListener(
+      'copy',
+      (event) => {
+        event.preventDefault();
+        window.verifiedNoticeCopy = {
+          text: document.getSelection().toString(),
+          trusted: event.isTrusted,
+        };
+      },
+      { once: true },
+    );
   });
   await page.keyboard.press('Control+c');
   await page.waitForFunction(() => window.verifiedNoticeCopy, undefined, { timeout: 5000 });

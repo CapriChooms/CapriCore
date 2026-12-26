@@ -13,7 +13,13 @@ import { SpriteImages } from './animation-director.mjs';
 import { faceAnimations, faceFrames } from './avatar-face-expressions.mjs';
 import { AvatarHeadpat } from './avatar-headpat.mjs';
 import { AvatarMouthLayer } from './avatar-mouth.mjs';
-import { avatarFaceState, clearAvatarFaceRigs, composeAvatarFace, loadAvatarFaceRig, loadAvatarGestureFaces } from './avatar-face-rig.mjs';
+import {
+  avatarFaceState,
+  clearAvatarFaceRigs,
+  composeAvatarFace,
+  loadAvatarFaceRig,
+  loadAvatarGestureFaces,
+} from './avatar-face-rig.mjs';
 import { layeredBlinkAssets, prepareLayeredBlink } from './avatar-layered-blink.mjs';
 import { artKeyColors, artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import { AvatarSurfacePerformance } from './avatar-surface-performance.mjs';
@@ -80,7 +86,13 @@ function johnnyEntries(clips) {
   };
 }
 
-export function galleryEntries({ frames = [], clips = [], defaultId = 'neutral', intro, characterGeometry } = {}) {
+export function galleryEntries({
+  frames = [],
+  clips = [],
+  defaultId = 'neutral',
+  intro,
+  characterGeometry,
+} = {}) {
   const byId = new Map(frames.map((frame) => [frame.id, frame]));
   const mannequin = Boolean(characterGeometry) || isMannequinArt(byId.get(defaultId)?.url);
   const poses = frames.filter((frame) => frame.id === defaultId || isPose(frame));
@@ -140,8 +152,7 @@ export function galleryEntries({ frames = [], clips = [], defaultId = 'neutral',
   }
   if (intro?.frames?.length)
     add('startup-intro', 'Startup animation', 'intro', defaultId, { intro });
-  else if (mannequin)
-    add('startup-intro', 'Startup animation', 'mannequin-intro', defaultId);
+  else if (mannequin) add('startup-intro', 'Startup animation', 'mannequin-intro', defaultId);
   for (const [id, { label, defaultFrame }] of Object.entries(screenInteractionClips)) {
     add(id, label, 'surface', defaultFrame, { side: 'left' });
     if (id === 'edge-lean') {
@@ -155,9 +166,10 @@ export function galleryEntries({ frames = [], clips = [], defaultId = 'neutral',
     if (avatarPoseSegments(frame.id, mannequin ? 'mannequin' : 'capri', characterGeometry).length)
       add('sway-' + frame.id, 'Sway · ' + frame.label, 'sway', frame.id);
     if ((clips.length || isPose(frame)) && musicRig(frame.id)) {
-      const title = frame.kind === 'reviewed_music'
-        ? musicTitle(frame.id)
-        : 'Music listening · ' + still(frame).title;
+      const title =
+        frame.kind === 'reviewed_music'
+          ? musicTitle(frame.id)
+          : 'Music listening · ' + still(frame).title;
       add('dance-' + frame.id, title, 'music', frame.id);
     }
   }
@@ -189,8 +201,10 @@ export class AvatarGallery {
     this.stage = panel.querySelector('.avatar-gallery-stage');
     this.art = panel.querySelector('.avatar-gallery-art');
     this.poster = panel.querySelector('.avatar-gallery-poster');
-    this.hat = santaPoster(this.poster, () =>
-      this.characterId === 'capri' && !this.mannequin && this.poster.dataset.frame);
+    this.hat = santaPoster(
+      this.poster,
+      () => this.characterId === 'capri' && !this.mannequin && this.poster.dataset.frame,
+    );
     const unwatch = watchSantaHat(() => {
       this.hat();
       for (const card of this.cards ?? []) card.hat?.();
@@ -344,9 +358,13 @@ export class AvatarGallery {
         home,
         viewport,
         viewport.width / 2 - rect.x - rect.width / 2,
-        viewport.height / 2 - rect.y - rect.height * (
-          detail ? (this.mannequin ? mannequinFaceLayout(this.entry.poster.id)?.[1] ?? 400 : 400) / poseSize : 0.5
-        ),
+        viewport.height / 2 -
+          rect.y -
+          rect.height *
+            (detail
+              ? (this.mannequin ? (mannequinFaceLayout(this.entry.poster.id)?.[1] ?? 400) : 400) /
+                poseSize
+              : 0.5),
       );
     }
     const { x, y, width, height } = avatarRect(this.layout, viewport);
@@ -383,7 +401,13 @@ export class AvatarGallery {
   }
 
   syncMesh() {
-    if (!this.johnny || !this.character3dEnabled || !this.active || !this.visible || document.hidden) {
+    if (
+      !this.johnny ||
+      !this.character3dEnabled ||
+      !this.active ||
+      !this.visible ||
+      document.hidden
+    ) {
       this.mesh?.dispose();
       this.mesh = null;
       this.meshFailure = false;
@@ -419,9 +443,12 @@ export class AvatarGallery {
     clearTimeout(run.timer);
     if (this.loop) return;
     const elapsed = Math.max(0, performance.now() - run.started);
-    run.timer = setTimeout(() => {
-      if (this.run === run) this.stop();
-    }, run.duration - (elapsed % run.duration));
+    run.timer = setTimeout(
+      () => {
+        if (this.run === run) this.stop();
+      },
+      run.duration - (elapsed % run.duration),
+    );
   }
 
   setActive(active) {
@@ -455,7 +482,8 @@ export class AvatarGallery {
 
   setArtKey(key) {
     if (this.artKey === key) return;
-    const playing = Boolean(this.run), scroll = this.items.scrollTop;
+    const playing = Boolean(this.run),
+      scroll = this.items.scrollTop;
     this.artKey = key;
     if (!this.entries || this.johnny) return;
     this.browse(this.category);
@@ -524,7 +552,12 @@ export class AvatarGallery {
       if (poster) {
         this.poster.src = this.johnny ? poster.url : withArtKey(poster.url, this.artKey);
         this.poster.dataset.frame = poster.id;
-        if (!this.johnny && !entry.kind && isPose(poster) && this.poster.currentSrc === this.poster.src)
+        if (
+          !this.johnny &&
+          !entry.kind &&
+          isPose(poster) &&
+          this.poster.currentSrc === this.poster.src
+        )
           this.poseFace.update(this.poster, 'closed', poster.id);
       }
     }
@@ -542,7 +575,11 @@ export class AvatarGallery {
 
   title(value) {
     if (value.startsWith('Music listening · '))
-      return this.ui.text('Music listening') + ' · ' + this.ui.text(value.slice('Music listening · '.length));
+      return (
+        this.ui.text('Music listening') +
+        ' · ' +
+        this.ui.text(value.slice('Music listening · '.length))
+      );
     return value.startsWith('Sway · ')
       ? this.ui.text('Sway') + ' · ' + this.ui.text(value.slice(7))
       : this.ui.text(value);
@@ -640,7 +677,9 @@ export class AvatarGallery {
       }
       if (entry.kind === 'wave') {
         this.wave ??= new AvatarWave(this.art, {
-          canPlay: () => this.canPlay(), getArtKey: () => this.artKey, isMannequin: () => this.mannequin,
+          canPlay: () => this.canPlay(),
+          getArtKey: () => this.artKey,
+          isMannequin: () => this.mannequin,
         });
         if (!(await this.wave.play({ shouldLoop: () => Boolean(this.loop) })) && this.run === run)
           this.unavailable();
@@ -708,16 +747,25 @@ export class AvatarGallery {
 
   async timeline(entry, source) {
     const key = artKeyForImage(source);
-    const decorate = (image) => this.mannequin || this.characterId !== 'capri'
-      ? image : new SantaTexture().compose(image, entry.poster.id);
+    const decorate = (image) =>
+      this.mannequin || this.characterId !== 'capri'
+        ? image
+        : new SantaTexture().compose(image, entry.poster.id);
     if (entry.kind === 'layered-face') {
-      if (this.mannequin) return {
-        duration: faceAnimations[entry.id].duration,
-        paint: (ctx, time) => {
-          ctx.drawImage(source, 0, 0, resolution, resolution);
-          paintMannequinFace(ctx, mannequinFaceFeatures(entry.poster.id, null, entry.id, time), 0, 0, resolution / poseSize);
-        },
-      };
+      if (this.mannequin)
+        return {
+          duration: faceAnimations[entry.id].duration,
+          paint: (ctx, time) => {
+            ctx.drawImage(source, 0, 0, resolution, resolution);
+            paintMannequinFace(
+              ctx,
+              mannequinFaceFeatures(entry.poster.id, null, entry.id, time),
+              0,
+              0,
+              resolution / poseSize,
+            );
+          },
+        };
       const [pose, eyes] = await Promise.all([
         loadImage(withArtKey(layeredBlinkAssets.pose, key)),
         loadImage(withArtKey(layeredBlinkAssets.eyes, key)),
@@ -779,21 +827,22 @@ export class AvatarGallery {
         },
       };
     }
-    if (entry.kind === 'mannequin-intro') return {
-      duration: 1300,
-      paint: (ctx, time) => {
-        const opacity = Math.min(1, time / 600);
-        ctx.save();
-        ctx.globalAlpha = opacity;
-        ctx.drawImage(source, 0, 0, resolution, resolution);
-        ctx.restore();
-        const scan = Math.min(1, time / 900) * resolution;
-        if (time < 900) {
-          ctx.fillStyle = '#8bfff1';
-          ctx.fillRect(resolution * .27, scan, resolution * .46, 2);
-        }
-      },
-    };
+    if (entry.kind === 'mannequin-intro')
+      return {
+        duration: 1300,
+        paint: (ctx, time) => {
+          const opacity = Math.min(1, time / 600);
+          ctx.save();
+          ctx.globalAlpha = opacity;
+          ctx.drawImage(source, 0, 0, resolution, resolution);
+          ctx.restore();
+          const scan = Math.min(1, time / 900) * resolution;
+          if (time < 900) {
+            ctx.fillStyle = '#8bfff1';
+            ctx.fillRect(resolution * 0.27, scan, resolution * 0.46, 2);
+          }
+        },
+      };
     if (entry.kind === 'intro') {
       const { frames, durationMs } = entry.intro;
       const [drawFace, ...images] = await Promise.all([
@@ -821,7 +870,7 @@ export class AvatarGallery {
     }
     if (entry.kind === 'music') {
       const animation = new MusicAnimation();
-      const pose = this.musicPose ??= new MusicPoseLayer(resolution);
+      const pose = (this.musicPose ??= new MusicPoseLayer(resolution));
       const notes = await Promise.all(this.notes.map(({ url }) => loadImage(url)));
       if (!this.mannequin) source = await registeredGalleryPose(source, entry.poster.id);
       if (!source.src) source.avatarTextureRevision ??= 1;
@@ -834,9 +883,12 @@ export class AvatarGallery {
             frameId: entry.poster.id,
             wallTime: elapsed,
           });
-          const body = pose.image(source, this.mannequin
-            ? { ...state, mannequin: true, channels: null, anchor: entry.poster.anchor }
-            : state);
+          const body = pose.image(
+            source,
+            this.mannequin
+              ? { ...state, mannequin: true, channels: null, anchor: entry.poster.anchor }
+              : state,
+          );
           ctx.drawImage(body, 0, 0, resolution, resolution);
           drawMusicNotes(ctx, state.notes, notes, { width: resolution });
         },
@@ -846,8 +898,15 @@ export class AvatarGallery {
       if (!this.mannequin) source = decorate(await registeredGalleryPose(source, entry.poster.id));
       return {
         duration: 4000,
-        paint: (ctx, time) => drawAvatarSway(ctx, source, entry.poster.id, time, resolution,
-          this.mannequin ? 'mannequin' : 'capri'),
+        paint: (ctx, time) =>
+          drawAvatarSway(
+            ctx,
+            source,
+            entry.poster.id,
+            time,
+            resolution,
+            this.mannequin ? 'mannequin' : 'capri',
+          ),
       };
     }
     source = decorate(source);

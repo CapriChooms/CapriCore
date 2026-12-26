@@ -305,8 +305,12 @@ export function responseTimingRecord(value) {
     ['tokens', 'transcript_bytes'].includes(value.compactionTrigger)
   )
     result.compactionTrigger = value.compactionTrigger;
-  if (value.source === 'provider' && value.stage === 'provider_headers' && value.status === 400 &&
-      ['context_limit', 'request_rejected', 'bridge_validation'].includes(value.reason))
+  if (
+    value.source === 'provider' &&
+    value.stage === 'provider_headers' &&
+    value.status === 400 &&
+    ['context_limit', 'request_rejected', 'bridge_validation'].includes(value.reason)
+  )
     result.reason = value.reason;
   if (value.stage === 'failed' && value.source === 'desktop') {
     if (submissionReasons.has(value.reason)) result.reason = value.reason;
@@ -334,21 +338,47 @@ export function responseTimingRecord(value) {
       result.fallbackReason = value.fallbackReason;
   }
   if (value.stage === 'voice_control_session') {
-    for (const key of ['command', 'completed', 'empty', 'ignored', 'echo', 'asr_recovered',
-      'asr_retry_empty', 'intent_invalid', 'intent_timeout', 'visionFailed', 'visionEmpty',
-      'planInvalidSchema', 'planInvalidJson', 'voice_interrupt']) {
-      if (Number.isSafeInteger(value[key]) && value[key] > 0) result[key] = Math.min(value[key], 9999);
+    for (const key of [
+      'command',
+      'completed',
+      'empty',
+      'ignored',
+      'echo',
+      'asr_recovered',
+      'asr_retry_empty',
+      'intent_invalid',
+      'intent_timeout',
+      'visionFailed',
+      'visionEmpty',
+      'planInvalidSchema',
+      'planInvalidJson',
+      'voice_interrupt',
+    ]) {
+      if (Number.isSafeInteger(value[key]) && value[key] > 0)
+        result[key] = Math.min(value[key], 9999);
     }
     if (typeof value.ready === 'boolean') result.ready = value.ready;
   }
   if (value.stage === 'computer_outcome') {
-    if (['COMPUTER_PLAN_CONFLICT', 'COMPUTER_PLAN_METADATA', 'COMPUTER_PLAN_CHECKPOINTS',
-      'COMPUTER_PLAN_PROOF_LIST', 'COMPUTER_PLAN_PROOF_ID', 'COMPUTER_PLAN_RESERVED_OUTCOME',
-      'COMPUTER_PLAN_PROOF_MISSING', 'COMPUTER_PLAN_COMPLETED_CHANGED', 'COMPUTER_PLAN_OUTCOME_CHANGED',
-      'COMPUTER_PLAN_CHECKPOINT_LIMIT', 'COMPUTER_PLAN_REVISION_LIMIT'].includes(value.planIssue))
+    if (
+      [
+        'COMPUTER_PLAN_CONFLICT',
+        'COMPUTER_PLAN_METADATA',
+        'COMPUTER_PLAN_CHECKPOINTS',
+        'COMPUTER_PLAN_PROOF_LIST',
+        'COMPUTER_PLAN_PROOF_ID',
+        'COMPUTER_PLAN_RESERVED_OUTCOME',
+        'COMPUTER_PLAN_PROOF_MISSING',
+        'COMPUTER_PLAN_COMPLETED_CHANGED',
+        'COMPUTER_PLAN_OUTCOME_CHANGED',
+        'COMPUTER_PLAN_CHECKPOINT_LIMIT',
+        'COMPUTER_PLAN_REVISION_LIMIT',
+      ].includes(value.planIssue)
+    )
       result.planIssue = value.planIssue;
     for (const key of ['nativeReads', 'visionCalls'])
-      if (Number.isSafeInteger(value[key]) && value[key] > 0) result[key] = Math.min(value[key], 100);
+      if (Number.isSafeInteger(value[key]) && value[key] > 0)
+        result[key] = Math.min(value[key], 100);
     if (value.visualFallback === true) result.visualFallback = true;
     if (['target', 'proof', 'missing', 'argument', 'action', 'extra'].includes(value.schemaIssue))
       result.schemaIssue = value.schemaIssue;

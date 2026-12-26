@@ -92,12 +92,13 @@ export class ApplicationsPanel {
     controlPanel.className = 'preferences-panel';
     controlPanel.hidden = true;
     controlPanel.dataset.panelCut = '12';
-    controlPanel.innerHTML =
-      '<h2>Computer control</h2><div class="preferences-content"></div>';
+    controlPanel.innerHTML = '<h2>Computer control</h2><div class="preferences-content"></div>';
     controlPanel.querySelector('.preferences-content').append(access);
     this.realtime = new RealtimePanel({
       container: controlPanel.querySelector('.preferences-content'),
-      api, ui, onError,
+      api,
+      ui,
+      onError,
       onActive: (active) => {
         if (this.realtimeActive && !active) this.realtimeStopUntil = performance.now() + 300;
         this.realtimeActive = active;
@@ -115,7 +116,10 @@ export class ApplicationsPanel {
       <button id="computer-task-stop" class="danger-action" type="button" hidden>Stop computer control (Esc)</button></div>`;
     controlPanel.querySelector('.preferences-content').append(task);
     this.modes = new ComputerModes({
-      realtime: this.realtime, task, ui, onError,
+      realtime: this.realtime,
+      task,
+      ui,
+      onError,
       stopTask: async () => {
         await api.stopComputerControl();
         this.showComputerTask(await api.computerTaskStatus());
@@ -162,7 +166,14 @@ export class ApplicationsPanel {
     document.getElementById('computer-task-run').onclick = async () => {
       if (this.modes.visible !== 'legacy') return;
       const text = document.getElementById('computer-task-goal').value.trim();
-      if (!text || this.taskPending || this.taskStatus?.active || this.realtimeActive || this.modes.busy) return;
+      if (
+        !text ||
+        this.taskPending ||
+        this.taskStatus?.active ||
+        this.realtimeActive ||
+        this.modes.busy
+      )
+        return;
       this.taskPending = true;
       this.showComputerTask({ active: true, phase: 'planning', steps: 0 });
       try {
@@ -265,7 +276,9 @@ export class ApplicationsPanel {
           : 'Individual application and folder grants are in use.',
     );
     if (this.taskStatus) this.showComputerTask(this.taskStatus);
-    else document.getElementById('computer-task-run').disabled = !value.enabled || value.paused || this.realtimeActive;
+    else
+      document.getElementById('computer-task-run').disabled =
+        !value.enabled || value.paused || this.realtimeActive;
   }
   showComputerTask(value) {
     this.taskStatus = value;
@@ -278,7 +291,8 @@ export class ApplicationsPanel {
       value.active ||
       this.taskPending;
     document.getElementById('computer-task-stop').hidden = !value.active && !this.taskPending;
-    document.getElementById('computer-task-goal').disabled = value.active || this.taskPending || this.realtimeActive;
+    document.getElementById('computer-task-goal').disabled =
+      value.active || this.taskPending || this.realtimeActive;
     const labels = {
       observing: 'Observing the current window',
       planning: 'Thinking',

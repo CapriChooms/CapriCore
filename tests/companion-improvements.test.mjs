@@ -123,8 +123,14 @@ test('drag lightning ranges enforce bounds and preserve valid zero effects', () 
   for (const [key, { min, max }] of Object.entries(DRAG_LIGHTNING_RANGES)) {
     assert.equal(validateCompanionSettings({ [key]: min })[key], min);
     assert.equal(validateCompanionSettings({ [key]: max })[key], max);
-    assert.throws(() => validateCompanionSettings({ [key]: min - 1 }), /Invalid companion settings/);
-    assert.throws(() => validateCompanionSettings({ [key]: max + 1 }), /Invalid companion settings/);
+    assert.throws(
+      () => validateCompanionSettings({ [key]: min - 1 }),
+      /Invalid companion settings/,
+    );
+    assert.throws(
+      () => validateCompanionSettings({ [key]: max + 1 }),
+      /Invalid companion settings/,
+    );
   }
   assert.throws(() => validateCompanionSettings({ avatarDragTetherGlowColor: '#fff' }));
   assert.throws(() => validateCompanionSettings({ avatarDragTetherReducedFlash: 0 }));
@@ -411,11 +417,17 @@ test('only Johnny has a separate desktop avatar scale', () => {
   assert.equal(desktopAvatarSizePercent('capri', legacy), 130);
   assert.equal(desktopAvatarSizePercent('johnny', legacy), 150);
   assert.equal(desktopAvatarSizePercent('johnny', { avatarSizePercent: 75 }), 150);
-  const updated = validateCompanionSettings({ avatarSizePercent: 130, johnnyDesktopSizePercent: 225 });
+  const updated = validateCompanionSettings({
+    avatarSizePercent: 130,
+    johnnyDesktopSizePercent: 225,
+  });
   assert.equal(desktopAvatarSizePercent('johnny', updated), 225);
   assert.equal(desktopAvatarSizePercent('capri', updated), 130);
   for (const johnnyDesktopSizePercent of [59, 251, 150.25, '150', null])
-    assert.throws(() => validateCompanionSettings({ johnnyDesktopSizePercent }), /Invalid companion settings/);
+    assert.throws(
+      () => validateCompanionSettings({ johnnyDesktopSizePercent }),
+      /Invalid companion settings/,
+    );
 });
 test('memory reset uses supported index maintenance and preserves persona and conversation files', async () => {
   const workspace = fixture();

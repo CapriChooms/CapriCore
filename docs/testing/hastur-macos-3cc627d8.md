@@ -4,9 +4,9 @@ Latest tested commit on `testing/macos`: [`3cc627d8a535`](https://github.com/Cap
 
 Each machine runs `npm ci`, the Electron install, `npm test`, the platform package build and a 60-second launch check of the built app.
 
-| Machine | Result | Tests (pass / fail / skip) | Build | Launch | Time |
-|---|---|---|---|---|---|
-| macOS 26 Apple Silicon | fail | 2847 / 58 / 153 | pass | skipped (console session is locked) | 2m 24s |
+| Machine                | Result | Tests (pass / fail / skip) | Build | Launch                              | Time   |
+| ---------------------- | ------ | -------------------------- | ----- | ----------------------------------- | ------ |
+| macOS 26 Apple Silicon | fail   | 2847 / 58 / 153            | pass  | skipped (console session is locked) | 2m 24s |
 
 ## macOS 26 Apple Silicon
 
@@ -15,14 +15,14 @@ Each machine runs `npm ci`, the Electron install, `npm test`, the platform packa
 - Node: v24.22.3
 - Run time: 2m 24s
 
-| Step | Status | Exit code | Duration |
-|---|---|---|---|
-| extract | pass | 0 | 3s |
-| node-setup | pass | 0 | 3s |
-| npm-ci | pass | 0 | 10s |
-| electron-install | pass | 0 | 3s |
-| npm-test | fail | 1 | 37s |
-| build | pass | 0 | 1m 28s |
+| Step             | Status | Exit code | Duration |
+| ---------------- | ------ | --------- | -------- |
+| extract          | pass   | 0         | 3s       |
+| node-setup       | pass   | 0         | 3s       |
+| npm-ci           | pass   | 0         | 10s      |
+| electron-install | pass   | 0         | 3s       |
+| npm-test         | fail   | 1         | 37s      |
+| build            | pass   | 0         | 1m 28s   |
 
 **Tests:** 3058 total, 2847 passed, 58 failed, 0 cancelled, 153 skipped, 0 todo.
 
@@ -96,11 +96,11 @@ test at tests/speech-install.test.mjs:777:1
 ✖ French voice on an unsupported Radeon stops before disk or network work with an actionable error (14.737834ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED'
   - 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED'
            ^
-  
+
       at TestContext.<anonymous> (file://~/capri-watch/runs/3cc627d8a535/src/tests/speech-install.test.mjs:804:10)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {

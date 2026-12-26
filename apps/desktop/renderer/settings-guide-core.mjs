@@ -154,7 +154,10 @@ export const coreGuides = {
         'Настрой вид в предпросмотре',
         'Перетащи аватар, чтобы переместить его. Меняй масштаб колёсиком мыши или кнопками. Кнопка сброса вернёт исходный вид.',
       ],
-      { spotlight: '.avatar-gallery-stage', help: '#avatar-gallery-zoom-in, #avatar-gallery-zoom-out' },
+      {
+        spotlight: '.avatar-gallery-stage',
+        help: '#avatar-gallery-zoom-in, #avatar-gallery-zoom-out',
+      },
     ],
     [
       '#avatar-gallery-loop',

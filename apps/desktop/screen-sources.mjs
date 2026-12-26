@@ -46,13 +46,17 @@ export function boundedScreenSources(
         : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
     onFailure({ code, screenPermission: status });
     return Object.assign(
-      new Error(denied ? SCREEN_PERMISSION_MESSAGE : 'Screen sources could not be listed.', { cause }),
+      new Error(denied ? SCREEN_PERMISSION_MESSAGE : 'Screen sources could not be listed.', {
+        cause,
+      }),
       { code },
     );
   };
   const sourceTimeout = () =>
     Object.assign(
-      new Error(platform === 'linux' ? SCREEN_PORTAL_MESSAGE : 'Screen sources could not be listed.'),
+      new Error(
+        platform === 'linux' ? SCREEN_PORTAL_MESSAGE : 'Screen sources could not be listed.',
+      ),
       { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' },
     );
   return async (options) => {
@@ -101,10 +105,11 @@ export function boundedScreenSources(
       if (platform === 'darwin') throw macFailure(permissionStatus(), error);
       if (wayland)
         onFailure({
-          code: error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
+          code:
+            error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
             error?.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY'
-            ? error.code
-            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED',
+              ? error.code
+              : 'CAPRI_SCREEN_SOURCE_LIST_FAILED',
           wayland: true,
         });
       throw error;

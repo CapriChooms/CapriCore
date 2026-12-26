@@ -70,13 +70,22 @@ export const voiceStartupErrorClasses = new Set([
 // Native faults may terminate Python before it writes a traceback.
 // Windows exposes the same NTSTATUS as either a signed or unsigned integer.
 export function voiceExitKind(exitCode, platform = process.platform) {
-  if (platform !== 'win32' || !Number.isInteger(exitCode) ||
-      exitCode < -2147483648 || exitCode > 4294967295) return;
+  if (
+    platform !== 'win32' ||
+    !Number.isInteger(exitCode) ||
+    exitCode < -2147483648 ||
+    exitCode > 4294967295
+  )
+    return;
   switch (exitCode >>> 0) {
-    case 0xc0000005: return 'access_violation';
-    case 0xc000001d: return 'illegal_instruction';
-    case 0xc0000135: return 'missing_library';
-    case 0xc000012d: return 'commit_limit';
+    case 0xc0000005:
+      return 'access_violation';
+    case 0xc000001d:
+      return 'illegal_instruction';
+    case 0xc0000135:
+      return 'missing_library';
+    case 0xc000012d:
+      return 'commit_limit';
   }
 }
 

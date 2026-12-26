@@ -705,14 +705,21 @@ export class UserTools {
             ? ' (' + result.stage + code + ')'
             : code;
           if (result?.stage === 'network') {
-            const record = privateLogRecord(JSON.stringify({
-              schemaVersion: 1, event: 'tool-network-blocked', time: new Date().toISOString(),
-              networkOperation: result.networkOperation, win32Code: result.code,
-            }));
+            const record = privateLogRecord(
+              JSON.stringify({
+                schemaVersion: 1,
+                event: 'tool-network-blocked',
+                time: new Date().toISOString(),
+                networkOperation: result.networkOperation,
+                win32Code: result.code,
+              }),
+            );
             try {
               // Keep one bounded outcome even if every retry on this host fails.
-              writePrivateBytesAtomic(path.join(this.root, 'logs/user-tool-sandbox.jsonl'),
-                Buffer.from(JSON.stringify(record) + '\n'));
+              writePrivateBytesAtomic(
+                path.join(this.root, 'logs/user-tool-sandbox.jsonl'),
+                Buffer.from(JSON.stringify(record) + '\n'),
+              );
             } catch {}
             reject(toolNetworkBlockError(result));
             return;

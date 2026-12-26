@@ -9,7 +9,8 @@ export function registerAccessIpc(
 ) {
   handle('capri:file-folder-add', async (value, { role }) => {
     const launchOnly = value === 'launch';
-    if (launchOnly && process.platform !== 'win32') throw new Error('This skill is available on Windows.');
+    if (launchOnly && process.platform !== 'win32')
+      throw new Error('This skill is available on Windows.');
     const result = await dialog.showOpenDialog(getWindow(), {
       title: uiText(
         launchOnly ? 'Choose a launch-only location…' : 'Choose a folder Capri may read',
@@ -19,7 +20,10 @@ export function registerAccessIpc(
     });
     const settings =
       !result.canceled && result.filePaths.length === 1
-        ? await files.grant(launchOnly ? { root: result.filePaths[0], launchOnly } : result.filePaths[0], role)
+        ? await files.grant(
+            launchOnly ? { root: result.filePaths[0], launchOnly } : result.filePaths[0],
+            role,
+          )
         : await files.snapshot();
     emit({ type: 'file-access', settings });
     return settings;

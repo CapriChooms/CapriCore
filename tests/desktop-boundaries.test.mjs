@@ -243,7 +243,8 @@ test('a relocated native host never places the companion view outside its own wi
   };
   const surface = new WindowResizeSurface(window, view);
   surface.resize(target, start, {
-    edge: 'nw', workArea: { x: -1920, y: 0, width: 1920, height: 1080 },
+    edge: 'nw',
+    workArea: { x: -1920, y: 0, width: 1920, height: 1080 },
   });
   await surface.gesture.ready;
   assert.ok(view.bounds.x >= 0 && view.bounds.x + view.bounds.width <= bounds.width);
@@ -408,7 +409,12 @@ test('allowlisted renderer modules and locale catalogs serve only shipped resour
   });
   for (const name of ['en', 'ru', 'ar'])
     assert.equal(
-      (await resourceResponse({ url: `capri://desktop/locales/${name}.json`, method: 'GET' }, resources)).status,
+      (
+        await resourceResponse(
+          { url: `capri://desktop/locales/${name}.json`, method: 'GET' },
+          resources,
+        )
+      ).status,
       200,
     );
   for (const name of ['unknown.json', '%2e%2e/locales/ru.json?source=external'])
@@ -632,7 +638,10 @@ test('3D press uses the rendered surface instead of the static portrait silhouet
   const point = { x: 23, y: 62 };
   const reactions = [];
   assert.equal(pointer.beginAvatar(point, sprite, mask, true, 'right-hand'), true);
-  assert.equal(pointer.endAvatar(point, (part) => reactions.push(part)), true);
+  assert.equal(
+    pointer.endAvatar(point, (part) => reactions.push(part)),
+    true,
+  );
   assert.deepEqual(reactions, ['right-hand']);
   assert.equal(pointer.beginAvatar(point, sprite, mask, true, null), false);
   assert.equal(pointer.beginAvatar({ x: 2, y: 3 }, sprite, mask, true, 'head'), false);
@@ -641,7 +650,6 @@ test('3D press uses the rendered surface instead of the static portrait silhouet
   assert.deepEqual(reactions, ['right-hand']);
 });
 
-
 test('redacted Telegram connection details cross the actual Settings preload and IPC allowlist', () => {
   const handlers = new Map();
   const frame = { url: 'capri://desktop/settings.html' };
@@ -649,8 +657,12 @@ test('redacted Telegram connection details cross the actual Settings preload and
   const event = { sender: settingsWindow.webContents, senderFrame: frame };
   const handle = createIpcHandler(
     { handle: (name, callback) => handlers.set(name, callback) },
-    { getWindow: () => null, getSettingsWindow: () => settingsWindow,
-      settingsUrl: frame.url, settingsChannels: SETTINGS_CHANNELS },
+    {
+      getWindow: () => null,
+      getSettingsWindow: () => settingsWindow,
+      settingsUrl: frame.url,
+      settingsChannels: SETTINGS_CHANNELS,
+    },
   );
   const details = { ownerId: '111', guestId: '222', proxy: { mode: 'system', uri: '' } };
   handle('capri:telegram-connection-details', (_value, { role }) => {
@@ -665,27 +677,39 @@ test('redacted Telegram connection details cross the actual Settings preload and
     }),
   });
   assert.deepEqual(preloadApi.telegramConnectionDetails(), details);
-  assert.throws(() => handlers.get('capri:telegram-connection-details')({
-    ...event, senderFrame: { url: frame.url },
-  }), /Untrusted/);
+  assert.throws(
+    () =>
+      handlers.get('capri:telegram-connection-details')({
+        ...event,
+        senderFrame: { url: frame.url },
+      }),
+    /Untrusted/,
+  );
 });
-
 
 test('gateway metadata mutation remains busy until underlying RPC settles after caller cancellation', async () => {
   const { CompanionRpc } = await import('../apps/desktop/gateway-rpc.mjs');
-  const rpc = new CompanionRpc({url:'http://127.0.0.1:18789',token:()=> 'synthetic'});
+  const rpc = new CompanionRpc({ url: 'http://127.0.0.1:18789', token: () => 'synthetic' });
   let finish, started;
-  const began = new Promise(resolve=>{started=resolve;});
-  rpc.connected=true;
-  rpc.client={request:()=>new Promise(resolve=>{finish=resolve;started();})};
-  const controller=new AbortController();
-  const request=rpc.call('chat.inject',{}, {signal:controller.signal});
-  assert.equal(rpc.mutationsPending,true);
+  const began = new Promise((resolve) => {
+    started = resolve;
+  });
+  rpc.connected = true;
+  rpc.client = {
+    request: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+        started();
+      }),
+  };
+  const controller = new AbortController();
+  const request = rpc.call('chat.inject', {}, { signal: controller.signal });
+  assert.equal(rpc.mutationsPending, true);
   await began;
   controller.abort();
   await assert.rejects(request);
-  assert.equal(rpc.mutationsPending,true);
-  finish({ok:true});
+  assert.equal(rpc.mutationsPending, true);
+  finish({ ok: true });
   await Promise.resolve();
-  assert.equal(rpc.mutationsPending,false);
+  assert.equal(rpc.mutationsPending, false);
 });

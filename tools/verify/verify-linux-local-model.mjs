@@ -6,7 +6,13 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { _electron as electron } from './sandboxed-electron.mjs';
 import { settingsView } from './settings-view.mjs';
-import { headers, request, runtime, settings, stopManaged } from '../../packages/runtime/src/index.mjs';
+import {
+  headers,
+  request,
+  runtime,
+  settings,
+  stopManaged,
+} from '../../packages/runtime/src/index.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 assert.equal(process.platform, 'linux');

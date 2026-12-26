@@ -2,12 +2,19 @@
 import { request } from '../http.mjs';
 import { isQwen4Model } from '../config/context-policy.mjs';
 import { localRunnerOptions, residentLanguageMatches } from './runner-policy.mjs';
-import { QWEN4_STARTUP_TIMEOUT_MS, AUTO_GPU_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS } from './llama-workers.mjs';
+import {
+  QWEN4_STARTUP_TIMEOUT_MS,
+  AUTO_GPU_TIMEOUT_MS,
+  DEFAULT_STARTUP_TIMEOUT_MS,
+} from './llama-workers.mjs';
 
 // In automatic mode one cold request may cover both GPU and CPU attempts.
 export function modelLoadBudget(model) {
-  return (isQwen4Model(model) ? 2 * QWEN4_STARTUP_TIMEOUT_MS :
-    AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS) + 30000;
+  return (
+    (isQwen4Model(model)
+      ? 2 * QWEN4_STARTUP_TIMEOUT_MS
+      : AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS) + 30000
+  );
 }
 
 export const IMPORTED_CHAT_ERROR =

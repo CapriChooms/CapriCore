@@ -104,9 +104,11 @@ export async function connectAudio(devices, native, { signal, failed }) {
       if (signal.aborted) return;
       const elapsed = performance.now() - clock;
       if (elapsed - next > 1800 || input.writableLength > bytes * 16)
-        return failed(Object.assign(Error('slow'), {
-          code: elapsed - next > 1800 ? 'CAPRI_CLIP_AUDIO_CLOCK' : 'CAPRI_CLIP_AUDIO_PIPE',
-        }));
+        return failed(
+          Object.assign(Error('slow'), {
+            code: elapsed - next > 1800 ? 'CAPRI_CLIP_AUDIO_CLOCK' : 'CAPRI_CLIP_AUDIO_PIPE',
+          }),
+        );
       // Allow the slower device one packet of jitter, and pad missing intervals with silence.
       while (next + 115 <= elapsed) {
         const [a, b] = queues.map((q) => stereoBlock(q, start + next));

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { browserSearchUrl } from '../browser-search-state.mjs';
-import { applicationAliases, applicationNameKey, desktopTarget, namedDestination } from './desktop.mjs';
+import {
+  applicationAliases,
+  applicationNameKey,
+  desktopTarget,
+  namedDestination,
+} from './desktop.mjs';
 import { romanizeSteamTitle } from '../steam-library.mjs';
 import { addressLabel, equivalentLabels } from './targets.mjs';
 import { controlLabel } from './control-request.mjs';
@@ -86,8 +91,9 @@ export function appQueries(name, applications) {
   if (!/^[а-яё]{5,32}$/iu.test(name)) {
     if (!/^[\p{L}\d ]{3,80}$/u.test(name)) return [name];
     const key = applicationNameKey(name);
-    const same = known.filter(app => app.launch && app.name &&
-      applicationNameKey(app.name) === key);
+    const same = known.filter(
+      (app) => app.launch && app.name && applicationNameKey(app.name) === key,
+    );
     return same.length === 1 ? [name, same[0].name] : [name];
   }
   const candidates = [
@@ -123,7 +129,8 @@ const sites = {
   google: /google|гугл\p{L}*/giu,
 };
 
-const searchServices = (text) => text ? Object.keys(sites).filter((key) => wholeMatch(text, sites[key])) : [];
+const searchServices = (text) =>
+  text ? Object.keys(sites).filter((key) => wholeMatch(text, sites[key])) : [];
 export function searchService(text) {
   const found = searchServices(text);
   return found.length === 1 ? found[0] : null;
@@ -158,11 +165,18 @@ export function modelAction(goal, { intent, target, reply }) {
       return { kind: intent };
     case 'launch': {
       const translated = spokenApp(goal, target);
-      const name = literal(goal, target) ?? (translated && target) ?? joinedName(goal, target) ?? spokenAlias(goal, target);
+      const name =
+        literal(goal, target) ??
+        (translated && target) ??
+        joinedName(goal, target) ??
+        spokenAlias(goal, target);
       // When the model supplies an unrelated app, only the owner's
       // complete, single noun can be used for a catalog-only lookup.
       if (!name) {
-        const label = /^(?:open|launch|start|запусти|открой) (?:the |my |мне )?([\p{L}\d]{3,48})[.!]?$/iu.exec(goal.trim())?.[1];
+        const label =
+          /^(?:open|launch|start|запусти|открой) (?:the |my |мне )?([\p{L}\d]{3,48})[.!]?$/iu.exec(
+            goal.trim(),
+          )?.[1];
         return label ? { kind: 'destination', destination: { queries: [label] } } : unsupported;
       }
       if (
@@ -174,9 +188,14 @@ export function modelAction(goal, { intent, target, reply }) {
       // destination is available. Preserve any section, edition or extra
       // qualifier for the task agent, which sees the original request.
       const label = desktopTarget(goal)?.label;
-      if (label && ![name, translated, ...applicationAliases(name)].some(
-        (candidate) => candidate && applicationNameKey(candidate) === applicationNameKey(unquote(label)),
-      )) return fallback;
+      if (
+        label &&
+        ![name, translated, ...applicationAliases(name)].some(
+          (candidate) =>
+            candidate && applicationNameKey(candidate) === applicationNameKey(unquote(label)),
+        )
+      )
+        return fallback;
       const destination = namedDestination(name);
       return destination
         ? { kind: 'destination', destination }
@@ -185,19 +204,23 @@ export function modelAction(goal, { intent, target, reply }) {
     case 'search': {
       const query = spokenEntry(goal, { intent, target, reply });
       if (!query?.site || !query.value) return fallback;
-      return { kind: 'destination', destination: { url: browserSearchUrl(query.value, query.site) } };
+      return {
+        kind: 'destination',
+        destination: { url: browserSearchUrl(query.value, query.site) },
+      };
     }
     case 'activate': {
       // Ground translated captions in the owner's own words, even if the
       // interpreter returned the UI language instead of the speech language.
       const label = spokenLabel(goal, target);
-      return label
-        ? { kind: 'invoke', label, review: true, semantic: true }
-        : unsupported;
+      return label ? { kind: 'invoke', label, review: true, semantic: true } : unsupported;
     }
     case 'write':
     case 'draft': {
-      const entry = intent === 'draft' ? { value: reply, field: spokenLabel(goal, target) } : spokenEntry(goal, { intent, target, reply });
+      const entry =
+        intent === 'draft'
+          ? { value: reply, field: spokenLabel(goal, target) }
+          : spokenEntry(goal, { intent, target, reply });
       // A generated draft is only a preview. The exact field, page and
       // value must be confirmed. No Enter, submission or follow-up step.
       if (!entry?.value || entry.value === goal || /[\p{Cc}\p{Cf}]/u.test(entry.value))
@@ -206,7 +229,14 @@ export function modelAction(goal, { intent, target, reply }) {
       if (!field) return unsupported;
       const label = addressLabel(field) ? 'address bar' : field;
       const text = entry.value;
-      return { kind: 'set', label, text, review: true, semantic: true, ...(intent === 'draft' && { draft: true }) };
+      return {
+        kind: 'set',
+        label,
+        text,
+        review: true,
+        semantic: true,
+        ...(intent === 'draft' && { draft: true }),
+      };
     }
   }
 }

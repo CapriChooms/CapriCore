@@ -87,10 +87,9 @@ test('portable hosts gate Windows-only skills without erasing their saved prefer
       assert.equal(portable.publicSnapshot()[id].enabled, false);
       assert.throws(() => portable.set({ id, enabled: true }), { code: 'skill_unsupported' });
     }
-    assert.throws(
-      () => portable.operationSignal({ skillId: 'capri.workflows', command: 'run' }),
-      { code: 'skill_unsupported' },
-    );
+    assert.throws(() => portable.operationSignal({ skillId: 'capri.workflows', command: 'run' }), {
+      code: 'skill_unsupported',
+    });
     portable.set({ id: 'capri.timers', enabled: true });
     assert.equal(portable.enabled('capri.timers'), true);
     assert.equal(portable.enabled('capri.attachment-viewer'), true);

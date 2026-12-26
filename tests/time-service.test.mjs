@@ -302,7 +302,10 @@ test('timer chat reads the local clock in Russian and English and sets a colloqu
     assert.equal(chat.read(remaining), 'Осталось времени: 00:05:00.');
     f.advance(1000);
     assert.equal(chat.read('А сейчас?'), 'Осталось времени: 00:04:59.');
-    assert.match(chat.read('Покажи список активных таймеров'), /Активные таймеры:\n- .+ · 00:04:59/u);
+    assert.match(
+      chat.read('Покажи список активных таймеров'),
+      /Активные таймеры:\n- .+ · 00:04:59/u,
+    );
     language = 'en';
     assert.equal(chat.read('How much time is left on the timer?'), 'Time remaining: 00:04:59.');
     await service.execute('pause-example', { action: 'pause', id: timer.id });

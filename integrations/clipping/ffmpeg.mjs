@@ -181,7 +181,11 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
     ...(channels.length ? ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000'] : []),
     // On Windows both live sources run until we stop at a complete fragment.
     // FFmpeg's -shortest sync queue can block PCM reads before that first fragment.
-    ...(livePCM ? ['-bsf:a', 'setts=ts=TS-' + pcmLeadSamples] : channels.length ? ['-shortest'] : []),
+    ...(livePCM
+      ? ['-bsf:a', 'setts=ts=TS-' + pcmLeadSamples]
+      : channels.length
+        ? ['-shortest']
+        : []),
     ...(recording ? audioTags(cfg) : []),
     '-video_track_timescale',
     '90000',
@@ -195,7 +199,13 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
   ];
 }
 
-export async function publishVideo(partial, cfg, { tools, folder }, signal, { duration, recording, window = false }) {
+export async function publishVideo(
+  partial,
+  cfg,
+  { tools, folder },
+  signal,
+  { duration, recording, window = false },
+) {
   const type = recording ? 'Recording' : 'Clip';
   const date = new Date().toISOString().replaceAll(':', '-');
   const base = 'CapriCore-' + type + '-' + date + '-' + randomUUID();
@@ -252,7 +262,11 @@ export async function publishVideo(partial, cfg, { tools, folder }, signal, { du
     await rm(target, { force: true });
     signal.throwIfAborted();
   }
-  return { seconds: Math.round(seconds * 10) / 10, bytes, ...(window && { name: path.basename(target) }) };
+  return {
+    seconds: Math.round(seconds * 10) / 10,
+    bytes,
+    ...(window && { name: path.basename(target) }),
+  };
 }
 
 export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, seconds) {
@@ -441,8 +455,12 @@ export async function record(
       last = performance.now();
       watchdog = setInterval(() => {
         if (performance.now() - last > 8000) {
-          const code = first !== undefined ? 'CAPRI_CLIP_STALLED'
-            : epoch === undefined ? 'CAPRI_CLIP_FIRST_FRAME' : 'CAPRI_CLIP_FIRST_FRAGMENT';
+          const code =
+            first !== undefined
+              ? 'CAPRI_CLIP_STALLED'
+              : epoch === undefined
+                ? 'CAPRI_CLIP_FIRST_FRAME'
+                : 'CAPRI_CLIP_FIRST_FRAGMENT';
           fail(Object.assign(Error('slow'), { code }));
         }
       }, 1000);

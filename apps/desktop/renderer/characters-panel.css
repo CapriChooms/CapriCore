@@ -49,8 +49,17 @@
 .character-stage::before {
   inset: 16% 0 18%;
   background:
-    linear-gradient(90deg, transparent 16%, #71878a30 16%, #71878a30 calc(16% + 1px), transparent calc(16% + 1px),
-                    transparent 84%, #71878a30 84%, #71878a30 calc(84% + 1px), transparent calc(84% + 1px)),
+    linear-gradient(
+      90deg,
+      transparent 16%,
+      #71878a30 16%,
+      #71878a30 calc(16% + 1px),
+      transparent calc(16% + 1px),
+      transparent 84%,
+      #71878a30 84%,
+      #71878a30 calc(84% + 1px),
+      transparent calc(84% + 1px)
+    ),
     linear-gradient(0deg, #8fc5c519 1px, transparent 1px) 0 60% / 100% 24%;
   mask-image: radial-gradient(ellipse, transparent 21%, #000 72%, transparent);
 }
@@ -85,10 +94,10 @@
   min-width: 0;
   font: inherit;
   cursor: pointer;
-  transform: translateX(calc(-50% + var(--character-position, 0) * 73%)) scale(.62);
-  opacity: .88;
+  transform: translateX(calc(-50% + var(--character-position, 0) * 73%)) scale(0.62);
+  opacity: 0.88;
   transition:
-    transform 340ms cubic-bezier(.22,.8,.2,1),
+    transform 340ms cubic-bezier(0.22, 0.8, 0.2, 1),
     opacity 260ms ease-out,
     filter 260ms ease-out;
 }
@@ -129,7 +138,7 @@
 }
 
 .character-slide:not([data-position='center']) .character-slide-image {
-  filter: grayscale(1) brightness(.70) contrast(.78);
+  filter: grayscale(1) brightness(0.7) contrast(0.78);
 }
 .character-slide[data-position='center'] .character-slide-image {
   filter: drop-shadow(0 3px 7px #030a0e75);
@@ -187,8 +196,12 @@
   color: var(--scene-ink);
   background: #14242a;
 }
-.characters-carousel [data-characters='previous'] { inset-inline-start: 12px; }
-.characters-carousel [data-characters='next'] { inset-inline-end: 12px; }
+.characters-carousel [data-characters='previous'] {
+  inset-inline-start: 12px;
+}
+.characters-carousel [data-characters='next'] {
+  inset-inline-end: 12px;
+}
 #characters-panel .characters-carousel > button:enabled:hover {
   background: #233c42;
   border-color: var(--scene-ink);
@@ -314,7 +327,7 @@
 @container (max-width: 288px) {
   .character-slide {
     width: 54%;
-    transform: translateX(calc(-50% + var(--character-position, 0) * 62%)) scale(.53);
+    transform: translateX(calc(-50% + var(--character-position, 0) * 62%)) scale(0.53);
   }
   .character-stage {
     block-size: clamp(222px, 38vh, 282px);
@@ -494,7 +507,9 @@
 }
 #characters-panel .character-light-pin[aria-pressed='true'] {
   z-index: 2;
-  box-shadow: 0 0 0 2px var(--settings-panel-surface), 0 0 0 3px var(--settings-control-ink);
+  box-shadow:
+    0 0 0 2px var(--settings-panel-surface),
+    0 0 0 3px var(--settings-control-ink);
 }
 #characters-panel .character-light-pin:focus-visible {
   z-index: 3;
@@ -526,7 +541,8 @@
 .character-light-stage .character-light-map-surface {
   block-size: var(--character-light-map-height);
 }
-.character-lighting:has(> .character-light-stage) :is(.character-light-setup, .character-light-controls)
+.character-lighting:has(> .character-light-stage)
+  :is(.character-light-setup, .character-light-controls)
   :is(input, select, button) {
   scroll-margin-block-start: calc(var(--character-light-map-height) + 120px);
 }

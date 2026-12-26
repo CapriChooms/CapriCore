@@ -525,7 +525,9 @@ try {
     });
     assert.equal(missing.status, 'collection_unavailable', JSON.stringify(missing));
     assert.equal(new URL(music.url()).pathname, '/library/playlists');
-    console.log('PASS named album and playlist selection, duplicate titles and missing collections');
+    console.log(
+      'PASS named album and playlist selection, duplicate titles and missing collections',
+    );
     assert.equal(await music.evaluate(() => document.body.dataset.wrong), undefined);
   } finally {
     collections.close();

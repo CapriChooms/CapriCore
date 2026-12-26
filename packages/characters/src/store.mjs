@@ -542,7 +542,10 @@ export function openCharacterStore(
           }
           if (!verified) {
             if (target.artifact.localOnly)
-              throw characterError('CHARACTER_LOCAL_REQUIRED', 'Local character files are missing.');
+              throw characterError(
+                'CHARACTER_LOCAL_REQUIRED',
+                'Local character files are missing.',
+              );
             report('downloading', { received: 0, total: plan.bytes });
             const downloaded = await downloadCharacterArchive(target.artifact, downloads, {
               signal,
@@ -560,8 +563,10 @@ export function openCharacterStore(
             // The same signed inventory safely repairs a missing inventory file or
             // manifest, provided nothing foreign has been added to the directory.
             if (!prior) {
-              if (!isDirectory(destination) ||
-                  (readdirSync(destination).length && !(repairingPartial && incomplete())))
+              if (
+                !isDirectory(destination) ||
+                (readdirSync(destination).length && !(repairingPartial && incomplete()))
+              )
                 throw unknownRevision();
             } else if (prior.inventorySha256 === item.inventorySha256) {
               ensureExactTree(destination, verified.files);

@@ -15,17 +15,25 @@ test('Phone delta preserves replacements, deletions and order, recovers lost rea
   let facts = { items: [{ id: 'one', text: 'first' }] };
   let turn = 0;
   let character = 'Capri';
-  const read = phoneSnapshots({snapshot: () => ({
-    capabilities, character, cursor: hash(String(++turn)),
-    ...(capabilities.includes('history') && { history: { value: rows, revision: hash(JSON.stringify(rows)) } }),
-    ...(capabilities.includes('memory') && { memory: { value: facts, revision: hash(JSON.stringify(facts)) } }),
-  })});
+  const read = phoneSnapshots({
+    snapshot: () => ({
+      capabilities,
+      character,
+      cursor: hash(String(++turn)),
+      ...(capabilities.includes('history') && {
+        history: { value: rows, revision: hash(JSON.stringify(rows)) },
+      }),
+      ...(capabilities.includes('memory') && {
+        memory: { value: facts, revision: hash(JSON.stringify(facts)) },
+      }),
+    }),
+  });
   const first = read('');
   assert.deepEqual(first.history.value, rows);
   assert.deepEqual(first.memory.value, facts);
-  rows = [row('C'), row('B','edited'), row('D'), row('A')];
+  rows = [row('C'), row('B', 'edited'), row('D'), row('A')];
   const next = read(first.cursor);
-  assert.deepEqual(next.history.value, [2, row('B','edited'), row('D'), 0]);
+  assert.deepEqual(next.history.value, [2, row('B', 'edited'), row('D'), 0]);
   assert.equal(next.history.base, first.cursor);
   assert.equal(next.memory.base, first.cursor);
   assert.equal(next.memory.value, undefined);
@@ -60,28 +68,43 @@ test('Busy conversations use a compact projection while legacy clients retain th
   let allowed = true;
   const append = () => {
     const turnId = randomUUID();
-    for (const role of ['user','assistant']) history.push({
-      role, text: role === 'user' ? 'Question ' + history.length : 'Пример '.repeat(180),
-      turnId, status: 'complete', source: 'desktop', mobileText: true, createdAt: new Date().toISOString(),
-    });
+    for (const role of ['user', 'assistant'])
+      history.push({
+        role,
+        text: role === 'user' ? 'Question ' + history.length : 'Пример '.repeat(180),
+        turnId,
+        status: 'complete',
+        source: 'desktop',
+        mobileText: true,
+        createdAt: new Date().toISOString(),
+      });
   };
-  for (let i=0; i<99; i++) append();
-  const sync = desktopSync({grants: ['settings', 'history'], name: 'Capri', allowed: () => allowed,
-    history: () => history, preferences: {snapshot: () => ({teleportTravelMs:650})},
-    status: () => ({version:'1.5.0-experimental.2'})});
+  for (let i = 0; i < 99; i++) append();
+  const sync = desktopSync({
+    grants: ['settings', 'history'],
+    name: 'Capri',
+    allowed: () => allowed,
+    history: () => history,
+    preferences: { snapshot: () => ({ teleportTravelMs: 650 }) },
+    status: () => ({ version: '1.5.0-experimental.2' }),
+  });
   const read = phoneSnapshots(sync);
   const initial = read('');
   assert.equal(initial.settings, undefined);
   assert.equal(initial.hostStatus.version, '1.5.0E2');
   assert.equal(initial.history.value.length, 99);
-  assert.deepEqual(read(initial.cursor), {cursor:initial.cursor});
+  assert.deepEqual(read(initial.cursor), { cursor: initial.cursor });
   append();
   const update = read(initial.cursor);
   const legacy = sync.snapshot('');
   assert.equal(legacy.settings.value.teleportTravelMs, 650);
   assert.equal(legacy.history.value.length, 100);
-  assert.deepEqual(update.history.value.map((entry) => Number.isInteger(entry) ? initial.history.value[entry] : entry),
-    legacy.history.value);
+  assert.deepEqual(
+    update.history.value.map((entry) =>
+      Number.isInteger(entry) ? initial.history.value[entry] : entry,
+    ),
+    legacy.history.value,
+  );
   assert.ok(bytes(update) < bytes(legacy) / 30);
   append();
   const shifted = read(update.cursor);
@@ -93,16 +116,21 @@ test('Busy conversations use a compact projection while legacy clients retain th
 
 test('Continuation is accepted only for an identical prefix, including UTF-16 and rewritten replies', () => {
   const text = 'Привет 🌙';
-  const progress = {id: 'id', status: 'running', partial: text+' test'};
-  const previous = {prefix: hash(text), offset: text.length};
-  assert.deepEqual(progressSince(progress, previous), {id:'id',status:'running',offset:text.length,suffix:' test'});
-  assert.equal(progressSince({...progress, partial:text}, previous).suffix,'');
+  const progress = { id: 'id', status: 'running', partial: text + ' test' };
+  const previous = { prefix: hash(text), offset: text.length };
+  assert.deepEqual(progressSince(progress, previous), {
+    id: 'id',
+    status: 'running',
+    offset: text.length,
+    suffix: ' test',
+  });
+  assert.equal(progressSince({ ...progress, partial: text }, previous).suffix, '');
   for (const partial of ['replacement', 'Привет', 'Привет 🌞 test', '']) {
     const other = { ...progress, partial };
-    assert.deepEqual(progressSince(other, previous),other);
+    assert.deepEqual(progressSince(other, previous), other);
   }
-  for (const status of ['done','failed','canceled']) {
-    const end = { id:'id', status };
+  for (const status of ['done', 'failed', 'canceled']) {
+    const end = { id: 'id', status };
     assert.deepEqual(progressSince(end, previous), end);
   }
 });

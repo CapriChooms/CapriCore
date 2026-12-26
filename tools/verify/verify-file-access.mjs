@@ -3,7 +3,13 @@ import { saveSettings, settingsView } from './settings-view.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, mkdtempDisposableSync, writeFileSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  mkdtempDisposableSync,
+  writeFileSync,
+  readFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from './sandboxed-electron.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
@@ -86,12 +92,16 @@ try {
     false,
   );
   if (process.platform === 'win32') {
-    using launchLocation = mkdtempDisposableSync(path.join(path.dirname(root), 'capri-test-launch-'));
+    using launchLocation = mkdtempDisposableSync(
+      path.join(path.dirname(root), 'capri-test-launch-'),
+    );
     await application.evaluate(({ dialog }, selected) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
     }, launchLocation.path);
     await page.locator('#file-access-launch').click({ force: true });
-    const launchScope = page.locator('.file-scope').filter({ hasText: 'Application launches only' });
+    const launchScope = page
+      .locator('.file-scope')
+      .filter({ hasText: 'Application launches only' });
     await launchScope.waitFor();
     assert.equal(await launchScope.locator('input').count(), 0);
     const scopes = (await page.evaluate(() => window.capri.bootstrap())).fileAccess.scopes;

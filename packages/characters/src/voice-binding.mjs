@@ -14,7 +14,10 @@ export const JOHNNY_STOCK_VOICE = {
 
 export function installedCharacterVoice(root, voiceId, { verifyBytes = true } = {}) {
   if (!/^(capri|johnny)-(en|ru)-v1$/.test(voiceId)) return null;
-  return openCharacterStore(root).resolve({ characterId: voiceId.split('-')[0], voiceId }, { verifyBytes });
+  return openCharacterStore(root).resolve(
+    { characterId: voiceId.split('-')[0], voiceId },
+    { verifyBytes },
+  );
 }
 
 export function johnnyVoiceModel(language, modelId) {
@@ -62,7 +65,9 @@ export function characterVoiceBinding(
     const pack = installedCharacterVoice(root, `johnny-${language}-v1`, { verifyBytes });
     if (!pack) throw new Error('Install the Johnny voice in Characters first.');
     const descriptor = `${pack.revision}:${pack.inventorySha256}`;
-    const key = createHash('sha256').update(JSON.stringify(['johnny', active.revision, language, model.id, device, descriptor])).digest('hex');
+    const key = createHash('sha256')
+      .update(JSON.stringify(['johnny', active.revision, language, model.id, device, descriptor]))
+      .digest('hex');
     return {
       model,
       key,

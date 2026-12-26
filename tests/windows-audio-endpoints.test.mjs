@@ -127,10 +127,18 @@ test('native music packet end times survive a delayed burst and an invalid times
   child.stdout.write(Buffer.concat([Buffer.from('CAPRI-AUDIO-2\n'), frames[0].subarray(0, 3)]));
   const capture = await ready;
   child.stdout.write(Buffer.concat([frames[0].subarray(3), ...frames.slice(1)]));
-  assert.deepEqual(received.map(({ sequence, capturedAt }) => [sequence, capturedAt]), [
-    [0, start + 500], [1, start + 1000], [2, undefined],
-  ]);
-  assert.deepEqual(received[1].pcm, Buffer.concat(frames.slice(5, 10).map((frame) => frame.subarray(8))));
+  assert.deepEqual(
+    received.map(({ sequence, capturedAt }) => [sequence, capturedAt]),
+    [
+      [0, start + 500],
+      [1, start + 1000],
+      [2, undefined],
+    ],
+  );
+  assert.deepEqual(
+    received[1].pcm,
+    Buffer.concat(frames.slice(5, 10).map((frame) => frame.subarray(8))),
+  );
   capture.stop();
 });
 

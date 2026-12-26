@@ -38,9 +38,20 @@ export function openMobileSession(session, ports, present = openPairing) {
     signal,
     onClose,
     onChange,
-    async chat({ id, text, scope, signal, progress, providerHistory, providerProfile, menu, approving }) {
+    async chat({
+      id,
+      text,
+      scope,
+      signal,
+      progress,
+      providerHistory,
+      providerProfile,
+      menu,
+      approving,
+    }) {
       if (!current() || (providerHistory && !grants.includes('inference'))) throw Error();
-      if (menu && (providerHistory ? menu.target !== 'phone' : menu.target !== 'pc' || !actions)) throw Error();
+      if (menu && (providerHistory ? menu.target !== 'phone' : menu.target !== 'pc' || !actions))
+        throw Error();
       const route = menu && mobileSkillRoute({ menu, id, actions, current, ru, approving });
       const shared = owner && !providerHistory;
       const result = await dialogue(

@@ -71,9 +71,12 @@ export function clippingMessage({ problem, last, reaction }, ui) {
     return ui.language === 'ru' ? russian : ui.text(english);
   }
   if (last) {
-    const text = last.mode === 'manual' ? ui.text('Recording saved') : reaction ?? ui.text('Clip saved');
+    const text =
+      last.mode === 'manual' ? ui.text('Recording saved') : (reaction ?? ui.text('Clip saved'));
     const duration = new Intl.NumberFormat(ui.language, {
-      style: 'unit', unit: 'second', unitDisplay: 'short',
+      style: 'unit',
+      unit: 'second',
+      unitDisplay: 'short',
     }).format(last.seconds);
     return text + ' · ' + duration;
   }

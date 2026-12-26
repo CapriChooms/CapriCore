@@ -189,9 +189,24 @@ void main(){
 
 // Body surfaces carry the baked rig label in material.w. Glasses retain their
 // specular coefficient and use their own material ID instead.
-const hitParts = [null, 'head', 'hair', null, 'torso', 'left-arm', 'right-arm',
-  'left-hand', 'right-hand', 'left-leg', 'right-leg', 'left-foot', 'right-foot',
-  'pelvis', 'glasses', 'guitar'];
+const hitParts = [
+  null,
+  'head',
+  'hair',
+  null,
+  'torso',
+  'left-arm',
+  'right-arm',
+  'left-hand',
+  'right-hand',
+  'left-leg',
+  'right-leg',
+  'left-foot',
+  'right-foot',
+  'pelvis',
+  'glasses',
+  'guitar',
+];
 async function loadMesh(quality, signal) {
   const response = await fetch(`/model/${quality}/character.meshbin`, { signal });
   if (!response.ok || !response.body) throw Error('3D mesh unavailable');
@@ -287,8 +302,11 @@ function upload(
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   if (anisotropy)
-    gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
-      Math.min(2, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.texParameterf(
+      gl.TEXTURE_2D,
+      anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
+      Math.min(2, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)),
+    );
   gl.enable(gl.DEPTH_TEST);
   gl.disable(gl.DITHER);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -304,7 +322,9 @@ function upload(
   gl.uniform3fv(gl.getUniformLocation(program, 'camera'), h.camera);
   const orbitUniform = gl.getUniformLocation(program, 'orbitView');
   let nextOrbit;
-  function setOrbit(matrix) { nextOrbit = matrix; }
+  function setOrbit(matrix) {
+    nextOrbit = matrix;
+  }
   const mix = gl.getUniformLocation(program, 'blend'),
     state = gl.getUniformLocation(program, 'performanceState'),
     tapTurnUniform = gl.getUniformLocation(program, 'tapTurn'),
@@ -321,25 +341,35 @@ function upload(
   }
   function setLighting(options) {
     const lighting = normalizeLighting(options);
-    const xyz = new Float32Array(12), rgb = new Float32Array(12);
+    const xyz = new Float32Array(12),
+      rgb = new Float32Array(12);
     for (const [i, light] of lighting.lights.entries()) {
       xyz.set([light.x, light.y, light.z], 3 * i);
       rgb.set(lightRgb(light.color, light.brightness), 3 * i);
     }
     gl.useProgram(program);
-    gl.uniform3fv(ambient, lightRgb(lighting.ambientColor, lighting.ambientEnabled ? lighting.ambient : 0));
+    gl.uniform3fv(
+      ambient,
+      lightRgb(lighting.ambientColor, lighting.ambientEnabled ? lighting.ambient : 0),
+    );
     gl.uniform1i(lightCount, lighting.lights.length);
     gl.uniform3fv(positions, xyz);
     gl.uniform3fv(colors, rgb);
   }
   function bindPose(sample, clip, attribute) {
     gl.bindBuffer(gl.ARRAY_BUFFER, clip.seat ?? animationBuffer);
-    for (const [slot, frame] of [sample.before, sample.lower, sample.upper, sample.after].entries()) {
+    for (const [slot, frame] of [
+      sample.before,
+      sample.lower,
+      sample.upper,
+      sample.after,
+    ].entries()) {
       const offset = (clip.offset + frame) * bytesPerFrame;
       gl.vertexAttribPointer(attribute + slot, 3, gl.SHORT, false, 0, offset);
     }
   }
-  let drawGlasses = false, drawGuitar = false;
+  let drawGlasses = false,
+    drawGuitar = false;
   function drawSurface(guitarOnly = false) {
     // Keep the hands and body in the depth buffer for the isolated prop capture.
     if (guitarOnly) gl.colorMask(false, false, false, false);
@@ -359,7 +389,17 @@ function upload(
       );
   }
   function draw(
-    current, last, elapsed, oldElapsed, transition, mouth, glasses, now, smoothing, tapTurn, idleAccent,
+    current,
+    last,
+    elapsed,
+    oldElapsed,
+    transition,
+    mouth,
+    glasses,
+    now,
+    smoothing,
+    tapTurn,
+    idleAccent,
     { hideGuitar = false, guitarOnly = false } = {},
   ) {
     const filtered = sampling.begin(smoothing);
@@ -381,7 +421,12 @@ function upload(
     gl.uniform3f(mix, activeSample.fraction, oldSample.fraction, transition);
     gl.uniform2f(state, mouth, now / 1000);
     gl.uniform1f(tapTurnUniform, tapTurn);
-    gl.uniform3f(idleAccentUniform, idleAccent?.[0] ?? 0, idleAccent?.[1] ?? 0, idleAccent?.[2] ?? 0);
+    gl.uniform3f(
+      idleAccentUniform,
+      idleAccent?.[0] ?? 0,
+      idleAccent?.[1] ?? 0,
+      idleAccent?.[2] ?? 0,
+    );
     drawGlasses = glasses;
     const opacity = guitarOnly ? 1 : hideGuitar ? 0 : meshGuitarOpacity(current, last, transition);
     gl.uniform1f(guitarOpacity, opacity);
@@ -412,7 +457,8 @@ function upload(
       pickDepth = attachment(gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
     } else gl.bindFramebuffer(gl.FRAMEBUFFER, pickTarget);
-    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const w = gl.drawingBufferWidth,
+      h = gl.drawingBufferHeight;
     gl.viewport(-x, -y, w, h);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DITHER);
@@ -422,10 +468,17 @@ function upload(
     gl.uniform1i(picking, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
-    return pixel[3] ? hitParts[pixel[0]] ?? null : null;
+    return pixel[3] ? (hitParts[pixel[0]] ?? null) : null;
   }
   return {
-    clips, draw, pick, setLighting, setOrbit, triangles: h.indices / 3, atlasWidth: bitmap.width, atlasHeight: bitmap.height,
+    clips,
+    draw,
+    pick,
+    setLighting,
+    setOrbit,
+    triangles: h.indices / 3,
+    atlasWidth: bitmap.width,
+    atlasHeight: bitmap.height,
     dispose() {
       sampling.release();
       gl.deleteFramebuffer(pickTarget ?? null);
@@ -444,7 +497,13 @@ export class CharacterMesh {
     host,
     scene,
     onFailure,
-    { independentOrbit = false, suspended = false, floorGuitar = false, software = false, onFirstFrame } = {},
+    {
+      independentOrbit = false,
+      suspended = false,
+      floorGuitar = false,
+      software = false,
+      onFirstFrame,
+    } = {},
   ) {
     this.host = host;
     this.scene = scene;
@@ -480,9 +539,13 @@ export class CharacterMesh {
       this.model?.setLighting(this.options.lighting);
       if (this.options.quality !== oldQuality) this.startRendering();
     };
-    window.addEventListener('storage', (event) => {
-      if (event.key === meshOptionsKey || event.key === null) refresh();
-    }, { signal });
+    window.addEventListener(
+      'storage',
+      (event) => {
+        if (event.key === meshOptionsKey || event.key === null) refresh();
+      },
+      { signal },
+    );
     window.addEventListener('character-mesh-options-changed', refresh, { signal });
     window.addEventListener('pagehide', () => this.dispose(), { signal, once: true });
     this.canvas.addEventListener(
@@ -524,14 +587,15 @@ export class CharacterMesh {
       if (!gl) throw Error('Hardware WebGL 2 unavailable');
       const [data, image, seating, wideStrum, floorStrum] = await Promise.all([
         loadMesh(quality, signal),
-        fetch(`/model/${quality}/materials.webp`, { signal })
-          .then((r) => {
-            if (!r.ok) throw Error('Missing materials');
-            return r.blob();
-          }),
+        fetch(`/model/${quality}/materials.webp`, { signal }).then((r) => {
+          if (!r.ok) throw Error('Missing materials');
+          return r.blob();
+        }),
         fetch(`/model/${quality}/seated.meshbin`, { signal }).catch(() => null),
         fetch(`/model/${quality}/wide-strum.meshbin`, { signal }).catch(() => null),
-        this.floorGuitar ? fetch(`/model/${quality}/floor-guitar.meshbin`, { signal }).catch(() => null) : null,
+        this.floorGuitar
+          ? fetch(`/model/${quality}/floor-guitar.meshbin`, { signal }).catch(() => null)
+          : null,
       ]);
       if (signal.aborted) return;
       const bitmap = await createImageBitmap(image, { premultiplyAlpha: 'premultiply' });
@@ -544,7 +608,11 @@ export class CharacterMesh {
         ]);
         if (signal.aborted || gl.isContextLost()) return;
         alignStandingGuitarNods(data, wideClip);
-        const model = upload(gl, data, bitmap, [...seats, ...floorClips, ...(wideClip ? [wideClip] : [])]);
+        const model = upload(gl, data, bitmap, [
+          ...seats,
+          ...floorClips,
+          ...(wideClip ? [wideClip] : []),
+        ]);
         model.setLighting(this.options.lighting);
         model.setOrbit(this.seatedOrbit ? seatedOrbit : this.orbitMatrix);
         this.poseTeleport?.stop();
@@ -583,9 +651,13 @@ export class CharacterMesh {
     if (!this.model || this.canvas.hidden || this.gl.isContextLost()) return undefined;
     if (this.poseTeleport?.run) return null;
     const rect = this.canvas.getBoundingClientRect();
-    const u = (point.x - rect.left) / rect.width, v = (point.y - rect.top) / rect.height;
+    const u = (point.x - rect.left) / rect.width,
+      v = (point.y - rect.top) / rect.height;
     if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
-    return this.model.pick(Math.floor(u * this.canvas.width), this.canvas.height - 1 - Math.floor(v * this.canvas.height));
+    return this.model.pick(
+      Math.floor(u * this.canvas.width),
+      this.canvas.height - 1 - Math.floor(v * this.canvas.height),
+    );
   }
   cameraImage() {
     // Camera timers run independently of the compositor, which can clear the
@@ -624,9 +696,20 @@ export class CharacterMesh {
     }
     const clip = this.model?.clips[name];
     const timedGuitar = name === 'guitarWide' || isFloorGuitar(name);
-    if ((!clip?.oneShot && !(timedGuitar && clip?.repeat)) || this.cancel.signal.aborted ||
-        this.gl.isContextLost() || document.hidden || !scene.visible) return false;
-    this.gesture = { name, started: null, manual: true, duration: clip.duration * (clip.repeat ? 3 : 1) };
+    if (
+      (!clip?.oneShot && !(timedGuitar && clip?.repeat)) ||
+      this.cancel.signal.aborted ||
+      this.gl.isContextLost() ||
+      document.hidden ||
+      !scene.visible
+    )
+      return false;
+    this.gesture = {
+      name,
+      started: null,
+      manual: true,
+      duration: clip.duration * (clip.repeat ? 3 : 1),
+    };
     this.drawNow();
     return true;
   }
@@ -650,8 +733,12 @@ export class CharacterMesh {
         guitar,
         () => !document.hidden && this.scene().visible && !this.reduceMotion.matches,
         () => {
-          if (heldPose && this.guitarArrivalPose === heldPose &&
-              !this.scene().preview && this.playback.current?.name === drawArgs[0]) {
+          if (
+            heldPose &&
+            this.guitarArrivalPose === heldPose &&
+            !this.scene().preview &&
+            this.playback.current?.name === drawArgs[0]
+          ) {
             const delay = performance.now() - captureTime;
             this.playback.shift(delay);
             if (this.gesture?.name === drawArgs[0] && this.gesture.started !== null)
@@ -722,7 +809,14 @@ export class CharacterMesh {
     const density = { low: 1, medium: 1.15, high: 1.5 }[this.loadedQuality];
     const size = Math.min(
       resolutions[this.loadedQuality],
-      Math.max(96, Math.ceil(Math.max(this.host.clientWidth, this.host.clientHeight) * (devicePixelRatio || 1) * density)),
+      Math.max(
+        96,
+        Math.ceil(
+          Math.max(this.host.clientWidth, this.host.clientHeight) *
+            (devicePixelRatio || 1) *
+            density,
+        ),
+      ),
     );
     if (this.canvas.width !== size || this.canvas.height !== size) {
       this.canvas.width = this.canvas.height = size;
@@ -747,28 +841,43 @@ export class CharacterMesh {
       this.seatedOrbit = lockedSeat;
       this.model.setOrbit(lockedSeat ? seatedOrbit : this.orbitMatrix);
     }
-    if (this.gesture && (isFloorGuitar(this.gesture.name) ? scene.seated !== 'sit-floor' : Boolean(scene.seated)))
+    if (
+      this.gesture &&
+      (isFloorGuitar(this.gesture.name) ? scene.seated !== 'sit-floor' : Boolean(scene.seated))
+    )
       this.gesture = null;
     const base = requestedMeshMotion(scene, this.options, this.model.clips, reduced);
     if (base !== 'idle') this.nextIdleGesture = now + 45000;
-    if (this.gesture && (
-      (this.gesture.started !== null &&
-        now - this.gesture.started >= this.gesture.duration) ||
-      (!this.gesture.manual && (base !== 'idle' || reduced))
-    )) this.gesture = null;
-    if (scene.ambient && !preview && !reduced && base === 'idle' && !this.gesture &&
-        this.model.clips.fingerSnap && now >= this.nextIdleGesture) {
+    if (
+      this.gesture &&
+      ((this.gesture.started !== null && now - this.gesture.started >= this.gesture.duration) ||
+        (!this.gesture.manual && (base !== 'idle' || reduced)))
+    )
+      this.gesture = null;
+    if (
+      scene.ambient &&
+      !preview &&
+      !reduced &&
+      base === 'idle' &&
+      !this.gesture &&
+      this.model.clips.fingerSnap &&
+      now >= this.nextIdleGesture
+    ) {
       this.gesture = {
-        name: 'fingerSnap', started: null, manual: false, duration: this.model.clips.fingerSnap.duration,
+        name: 'fingerSnap',
+        started: null,
+        manual: false,
+        duration: this.model.clips.fingerSnap.duration,
       };
     }
     if (this.gesture) this.nextIdleGesture = now + 45000;
     const restart = this.gesture?.started === null;
     const holdPose = reduced && !this.gesture && (seated || !this.options.guitar);
     const clip = this.gesture?.name ?? base;
-    const poseEffect = !reduced && !this.teleportFrame && Object.hasOwn(johnnyPoses, clip)
-      ? scene.poseEffects
-      : null;
+    const poseEffect =
+      !reduced && !this.teleportFrame && Object.hasOwn(johnnyPoses, clip)
+        ? scene.poseEffects
+        : null;
     if (!poseEffect) this.poseTeleport?.stop();
     const pendingPose = poseEffect && this.lastPoseFrame && this.lastPoseFrame.name !== clip;
     const activePose = pendingPose && this.poseTeleport?.run;
@@ -782,11 +891,12 @@ export class CharacterMesh {
     const previousClip = this.playback.current?.name;
     // The crossed legs share the same keys, so only the arms blend while
     // Johnny reaches for the instrument or returns it.
-    const staysOnFloor = scene.seated === 'sit-floor' &&
-      (previousClip === 'sit-floor' || isFloorGuitar(previousClip));
+    const staysOnFloor =
+      scene.seated === 'sit-floor' && (previousClip === 'sit-floor' || isFloorGuitar(previousClip));
     const motion = this.playback.sample(clip, now, {
       restart,
-      snap: Boolean(preview || (scene.seated && !staysOnFloor) || departure || activePose) || reduced,
+      snap:
+        Boolean(preview || (scene.seated && !staysOnFloor) || departure || activePose) || reduced,
       sampleAt: preview?.elapsed ?? (holdPose ? 0 : undefined),
       music: !preview && !reduced ? scene.music : null,
       clips: this.model.clips,
@@ -801,11 +911,13 @@ export class CharacterMesh {
       gl.beginQuery(ext.TIME_ELAPSED_EXT, this.query);
     }
     const started = performance.now();
-    const idleAccent = !preview && !reduced && scene.ambient && (
-      motion.current === 'idle'
+    const idleAccent =
+      !preview &&
+      !reduced &&
+      scene.ambient &&
+      (motion.current === 'idle'
         ? meshIdleAccent(motion.elapsed, motion.blend)
-        : motion.previous === 'idle' && meshIdleAccent(motion.oldElapsed, 1 - motion.blend)
-    );
+        : motion.previous === 'idle' && meshIdleAccent(motion.oldElapsed, 1 - motion.blend));
     const activePoseSample = [
       motion.current,
       motion.previous,
@@ -816,9 +928,10 @@ export class CharacterMesh {
     // Keep beat-driven strokes moving while the captured prop assembles.
     // A manually started pose can wait for the prop before playing.
     if (motion.beatSynced) this.guitarArrivalPose = null;
-    const poseSample = this.guitarArrival?.run && this.guitarArrivalPose && isGuitar(motion.current)
-      ? this.guitarArrivalPose
-      : activePoseSample;
+    const poseSample =
+      this.guitarArrival?.run && this.guitarArrivalPose && isGuitar(motion.current)
+        ? this.guitarArrivalPose
+        : activePoseSample;
     const drawArgs = [
       ...poseSample,
       scene.mouth || 0,
@@ -835,9 +948,10 @@ export class CharacterMesh {
       reduced || Boolean(this.teleportFrame),
     );
     const filtered = this.model.draw(...drawArgs, { hideGuitar });
-    this.lastPoseFrame = poseEffect && Object.hasOwn(johnnyPoses, motion.current)
-      ? { name: motion.current, args: drawArgs }
-      : null;
+    this.lastPoseFrame =
+      poseEffect && Object.hasOwn(johnnyPoses, motion.current)
+        ? { name: motion.current, args: drawArgs }
+        : null;
     if (departure || activePose) {
       const arrival = this.capturePose(poseEffect);
       if (arrival?.bands.length) {
@@ -849,7 +963,8 @@ export class CharacterMesh {
           this.poseTeleport.start(
             departure,
             arrival,
-            () => !document.hidden && !this.reduceMotion.matches && Boolean(this.scene().poseEffects),
+            () =>
+              !document.hidden && !this.reduceMotion.matches && Boolean(this.scene().poseEffects),
           );
         }
       }

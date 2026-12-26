@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { browserKeys, commandBody, joinedShortcuts, sessionCommand, explicitNavigation } from './commands.mjs';
+import {
+  browserKeys,
+  commandBody,
+  joinedShortcuts,
+  sessionCommand,
+  explicitNavigation,
+} from './commands.mjs';
 import { requestText } from '../renderer/computer-command.mjs';
 import { number, last, clauses, connectors, maskLiterals, actionSeparator } from './sequence.mjs';
 import { conditional, guardClause } from './conditions.mjs';
@@ -100,9 +106,14 @@ function tabCommand(text) {
     return [{ kind: 'tab', name: token }];
   // The title can precede the role. Only explicit navigation may use
   // this form. tabTarget still requires a unique native title match.
-  if (position && tabVerb.test(text) &&
-      !/^(?:new|another|current|this|that|active|other|last closed|closed|новую|текущую|эту|другую|закрытую)(?: |$)/u.test(token) &&
-      !actionSeparator.test(token))
+  if (
+    position &&
+    tabVerb.test(text) &&
+    !/^(?:new|another|current|this|that|active|other|last closed|closed|новую|текущую|эту|другую|закрытую)(?: |$)/u.test(
+      token,
+    ) &&
+    !actionSeparator.test(token)
+  )
     return [{ kind: 'tab', name: token }];
   return null;
 }
@@ -273,8 +284,12 @@ export function readingFollowUp(goal, previous, now) {
 }
 
 const scrollDirection = new Map([
-  ...'up top вверх выше повыше верх наверх arriba cima haut oben'.split(' ').map((key) => [key, 'up']),
-  ...'down bottom вниз ниже пониже низ abajo baixo bas unten'.split(' ').map((key) => [key, 'down']),
+  ...'up top вверх выше повыше верх наверх arriba cima haut oben'
+    .split(' ')
+    .map((key) => [key, 'up']),
+  ...'down bottom вниз ниже пониже низ abajo baixo bas unten'
+    .split(' ')
+    .map((key) => [key, 'down']),
 ]);
 
 // A classifier only chooses a tool. Resolve a single explicit direction

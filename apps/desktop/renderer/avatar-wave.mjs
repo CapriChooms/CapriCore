@@ -13,7 +13,10 @@ function recolorFrame(worker, frame, key, signal) {
       worker.onmessage = worker.onerror = null;
       signal.removeEventListener('abort', abort);
     };
-    const abort = () => { cleanup(); reject(signal.reason); };
+    const abort = () => {
+      cleanup();
+      reject(signal.reason);
+    };
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = ({ data }) => {
@@ -21,14 +24,24 @@ function recolorFrame(worker, frame, key, signal) {
       if (data) resolve(data);
       else reject(new Error('Wave frame could not be recolored'));
     };
-    worker.onerror = () => { cleanup(); reject(new Error('Wave color worker stopped')); };
-    try { worker.postMessage({ frame, key, size: canvasSize }, [frame]); }
-    catch (error) { cleanup(); reject(error); }
+    worker.onerror = () => {
+      cleanup();
+      reject(new Error('Wave color worker stopped'));
+    };
+    try {
+      worker.postMessage({ frame, key, size: canvasSize }, [frame]);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }
 
 export class AvatarWave {
-  constructor(parent, { canPlay, getArtKey = () => '', isMannequin = () => false, onChange = () => {} }) {
+  constructor(
+    parent,
+    { canPlay, getArtKey = () => '', isMannequin = () => false, onChange = () => {} },
+  ) {
     Object.assign(this, { parent, canPlay, getArtKey, isMannequin, onChange });
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.canvas = document.createElement('canvas');
@@ -105,9 +118,12 @@ export class AvatarWave {
               if (frameIndex < count - 1 && performance.now() >= end) continue;
             }
             if (key) {
-              run.worker ??= new Worker(new URL('./avatar-wave-color-worker.mjs', import.meta.url), {
-                type: 'module',
-              });
+              run.worker ??= new Worker(
+                new URL('./avatar-wave-color-worker.mjs', import.meta.url),
+                {
+                  type: 'module',
+                },
+              );
               bitmap = await recolorFrame(run.worker, image, key, run.controller.signal);
             } else bitmap = image;
             started ??= performance.now();

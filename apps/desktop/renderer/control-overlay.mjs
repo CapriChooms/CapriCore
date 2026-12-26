@@ -261,7 +261,8 @@ function status(value) {
     waiting: ['confirm', 'paused', 'guiding', 'review', 'queued'],
     ready: ['ready', 'listening', 'idle', 'spoken', 'halted'],
   };
-  document.body.dataset.status = Object.keys(tones).find(key => tones[key].includes(value)) ?? 'error';
+  document.body.dataset.status =
+    Object.keys(tones).find((key) => tones[key].includes(value)) ?? 'error';
 }
 const limit = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
 function position(node, x, y) {
@@ -270,7 +271,7 @@ function position(node, x, y) {
 }
 function showGuide(value) {
   highlight.hidden = arrow.hidden = true;
-  document.querySelectorAll('.guide-extra').forEach(node=>node.remove());
+  document.querySelectorAll('.guide-extra').forEach((node) => node.remove());
   delete highlight.dataset.number;
   if (!value) {
     guide.hidden = true;
@@ -293,26 +294,27 @@ function showGuide(value) {
   highlight.style.width = endX - x + 'px';
   highlight.style.height = endY - y + 'px';
   highlight.hidden = false;
-  if(value.others?.length){
-    highlight.dataset.number='1';
-    value.others.forEach((rect,index)=>{
-      if(!rect)return;
-      const extra=document.createElement('div');
-      extra.setAttribute('aria-hidden','true');
-      extra.className='guide-extra';
-      extra.dataset.number=String(index+2);
-      const left=limit(rect.x-4,4,innerWidth-8);
-      const top=limit(rect.y-4,4,innerHeight-8);
-      position(extra,left,top);
-      extra.style.width=limit(rect.x+rect.width+4-left,4,innerWidth-left-4)+'px';
-      extra.style.height=limit(rect.y+rect.height+4-top,4,innerHeight-top-4)+'px';
+  if (value.others?.length) {
+    highlight.dataset.number = '1';
+    value.others.forEach((rect, index) => {
+      if (!rect) return;
+      const extra = document.createElement('div');
+      extra.setAttribute('aria-hidden', 'true');
+      extra.className = 'guide-extra';
+      extra.dataset.number = String(index + 2);
+      const left = limit(rect.x - 4, 4, innerWidth - 8);
+      const top = limit(rect.y - 4, 4, innerHeight - 8);
+      position(extra, left, top);
+      extra.style.width = limit(rect.x + rect.width + 4 - left, 4, innerWidth - left - 4) + 'px';
+      extra.style.height = limit(rect.y + rect.height + 4 - top, 4, innerHeight - top - 4) + 'px';
       highlight.after(extra);
     });
   }
-  const cx = (x + endX) / 2, cy = (y + endY) / 2;
-  const [ax,ay,angle] = endX + 40 < innerWidth ? [endX + 22, cy, 180]
-    : x > 40 ? [x - 22, cy, 0] : [cx, endY + 22, -90];
-  position(arrow,limit(ax,17,innerWidth-17),limit(ay,17,innerHeight-17));
+  const cx = (x + endX) / 2,
+    cy = (y + endY) / 2;
+  const [ax, ay, angle] =
+    endX + 40 < innerWidth ? [endX + 22, cy, 180] : x > 40 ? [x - 22, cy, 0] : [cx, endY + 22, -90];
+  position(arrow, limit(ax, 17, innerWidth - 17), limit(ay, 17, innerHeight - 17));
   arrow.style.rotate = angle + 'deg';
   arrow.hidden = false;
 }

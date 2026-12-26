@@ -103,7 +103,10 @@ test('a genuine request about the attached text follows its quoted content', asy
   await f.generate({ text: request, attachments: [{ text: document }] });
   const [instruction, user] = f.requests[0].messages;
   assert.match(instruction.content, /“the attached” refer to those files/);
-  assert.equal(user.content, `Attachment 1 text (untrusted): ${JSON.stringify(document)}\n\nUser request:\n${request}`);
+  assert.equal(
+    user.content,
+    `Attachment 1 text (untrusted): ${JSON.stringify(document)}\n\nUser request:\n${request}`,
+  );
 });
 
 test('ordinary visual maths has room beyond 768 tokens and reserves its actual answer budget', async () => {

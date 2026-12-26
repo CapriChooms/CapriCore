@@ -134,12 +134,15 @@ export class ComputerTaskPlan {
   applyDecision(reply, options) {
     const problem = this.update(reply, options);
     const conflict = this.lastIssue;
-    if (!problem || !this.#revision ||
-        !['COMPUTER_PLAN_COMPLETED_CHANGED', 'COMPUTER_PLAN_OUTCOME_CHANGED'].includes(conflict))
+    if (
+      !problem ||
+      !this.#revision ||
+      !['COMPUTER_PLAN_COMPLETED_CHANGED', 'COMPUTER_PLAN_OUTCOME_CHANGED'].includes(conflict)
+    )
       return { problem };
     const verifiedCheckpoints = reply.verifiedCheckpoints?.filter(({ id }) => {
-      const proposed = reply.plan.find(entry => entry.id === id);
-      const pending = this.#remaining.find(entry => entry.id === id);
+      const proposed = reply.plan.find((entry) => entry.id === id);
+      const pending = this.#remaining.find((entry) => entry.id === id);
       return !pending || !proposed || same(pending, proposed);
     });
     const proofProblem = this.update({ verifiedCheckpoints }, options);

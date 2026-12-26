@@ -254,9 +254,12 @@ async function withTimeout(task, timeoutMs, cancelled) {
       ...(cancelled ? [cancelled] : []),
       new Promise((_, reject) => {
         timer = setTimeout(
-          () => reject(Object.assign(new Error('The teleport renderer timed out.'), {
-            code: 'CAPRI_TELEPORT_TIMEOUT',
-          })),
+          () =>
+            reject(
+              Object.assign(new Error('The teleport renderer timed out.'), {
+                code: 'CAPRI_TELEPORT_TIMEOUT',
+              }),
+            ),
           timeoutMs,
         );
       }),
@@ -441,13 +444,15 @@ export class AvatarDetach {
 
   sendStatus(value) {
     const effects = this.meshOnDesktop() ? this.getEffects() : null;
-    this.status = effects ? {
-      ...value,
-      poseEffects: {
-        teleportTravelMs: effects.teleportTravelMs,
-        teleportReducedFlash: effects.teleportReducedFlash,
-      },
-    } : value;
+    this.status = effects
+      ? {
+          ...value,
+          poseEffects: {
+            teleportTravelMs: effects.teleportTravelMs,
+            teleportReducedFlash: effects.teleportReducedFlash,
+          },
+        }
+      : value;
     if (this.available) this.updateParked('setStatus', this.status).catch(() => {});
   }
 
@@ -462,7 +467,9 @@ export class AvatarDetach {
           .executeJavaScript(`globalThis.capriAvatarDetach.setTheme(${JSON.stringify(theme)})`)
           .catch(() => {});
       void overlay.webContents
-        .executeJavaScript('globalThis.capriAvatarDetach.setSantaHat(' + (this.getSantaHat() === true) + ')')
+        .executeJavaScript(
+          'globalThis.capriAvatarDetach.setSantaHat(' + (this.getSantaHat() === true) + ')',
+        )
         .catch(() => {});
       if (key || this.artKey)
         void overlay.webContents
@@ -491,9 +498,10 @@ export class AvatarDetach {
     const scale = detachedAvatarScale(area, this.getSizePercent());
     if (point.scale === scale) return false;
     const canvas = mask?.imageSize ?? { width: 1, height: 1 };
-    const visible = mask?.poseId === 'pose-sit-floor' && johnnyTeleportSprite(session.spriteUrl)
-      ? johnnyFloorGuitarBounds
-      : mask?.visibleBounds ?? { x: 0, y: 0, ...canvas };
+    const visible =
+      mask?.poseId === 'pose-sit-floor' && johnnyTeleportSprite(session.spriteUrl)
+        ? johnnyFloorGuitarBounds
+        : (mask?.visibleBounds ?? { x: 0, y: 0, ...canvas });
     const seat = { x: area.x + point.x, y: area.y + point.y };
     const resized = anchoredPoint(seat, area, scale, anchor, visible, canvas);
     session.point = point.focus ? focusPose(resized, anchor, visible, canvas) : resized;
@@ -625,7 +633,12 @@ export class AvatarDetach {
             control.y + control.height <= area.height,
         )
           ? controls.map(({ action, replyId, x, y, width, height }) => ({
-              action, x, y, width, height, ...(action === 'replay' && { replyId }),
+              action,
+              x,
+              y,
+              width,
+              height,
+              ...(action === 'replay' && { replyId }),
             }))
           : [];
       if (method === 'toggleReply') {
@@ -889,13 +902,19 @@ export class AvatarDetach {
       point = focusPose(point, anchor, frame.visibleBounds, canvas);
     const target = (this.nextOverlay = this.createOverlay(area));
     try {
-      await withTimeout(target.loadURL(overlayUrl), Math.max(this.timeoutMs, coldRendererTimeoutMs));
+      await withTimeout(
+        target.loadURL(overlayUrl),
+        Math.max(this.timeoutMs, coldRendererTimeoutMs),
+      );
       if (this.relocation !== token || target.webContents.getURL() !== overlayUrl) return false;
       const rendered = await withTimeout(
         target.webContents.executeJavaScript(
           'globalThis.capriAvatarDetach.park(' +
             JSON.stringify({
-              point, anchor, url: frame.url, dock: frame.anchor.name,
+              point,
+              anchor,
+              url: frame.url,
+              dock: frame.anchor.name,
               character3dEnabled: this.character3dEnabled,
               character3dSoftware: this.character3dSoftware,
               characterGeometry: this.characterGeometry(),
@@ -1036,28 +1055,44 @@ export class AvatarDetach {
   }
 
   meshOnDesktop() {
-    return this.character3dEnabled &&
+    return (
+      this.character3dEnabled &&
       this.session?.spriteUrl?.startsWith('capri://desktop/characters/johnny/') &&
-      this.getPresentation() !== 'dialogue';
+      this.getPresentation() !== 'dialogue'
+    );
   }
 
   sampleMeshPointer(point) {
-    if (!this.meshOnDesktop() || !this.session.mask || this.press || this.replyPress ||
-        !pointInRect(point, this.spriteRect()) ||
-        spriteDragHit(point, this.spriteRect(), this.session.mask))
+    if (
+      !this.meshOnDesktop() ||
+      !this.session.mask ||
+      this.press ||
+      this.replyPress ||
+      !pointInRect(point, this.spriteRect()) ||
+      spriteDragHit(point, this.spriteRect(), this.session.mask)
+    )
       return;
     const { overlay, session } = this;
     const previous = this.meshHover;
     if (previous?.overlay === overlay && previous.session === session && previous.pending) return;
-    if (previous?.overlay === overlay && previous.session === session &&
-        previous.point.x === point.x && previous.point.y === point.y && Date.now() - previous.at < 125)
+    if (
+      previous?.overlay === overlay &&
+      previous.session === session &&
+      previous.point.x === point.x &&
+      previous.point.y === point.y &&
+      Date.now() - previous.at < 125
+    )
       return;
     const sample = { point, overlay, session, at: Date.now(), pending: true, hit: false };
     this.meshHover = sample;
     void withTimeout(this.sendOverlay(overlay, 'pickPart', point), meshPickTimeout)
-      .then((value) => { sample.hit = Boolean(meshClickPart(value?.part)); })
+      .then((value) => {
+        sample.hit = Boolean(meshClickPart(value?.part));
+      })
       .catch(() => {})
-      .finally(() => { sample.pending = false; });
+      .finally(() => {
+        sample.pending = false;
+      });
   }
 
   canGrab(point) {
@@ -1069,10 +1104,14 @@ export class AvatarDetach {
     const box = this.spriteRect();
     if (spriteDragHit(point, box, this.session.mask)) return true;
     const sample = this.meshHover;
-    return Boolean(this.meshOnDesktop() && sample?.hit &&
-      sample.overlay === this.overlay && sample.session === this.session &&
+    return Boolean(
+      this.meshOnDesktop() &&
+      sample?.hit &&
+      sample.overlay === this.overlay &&
+      sample.session === this.session &&
       pointInRect(point, box) &&
-      Math.hypot(point.x - sample.point.x, point.y - sample.point.y) < 3);
+      Math.hypot(point.x - sample.point.x, point.y - sample.point.y) < 3,
+    );
   }
 
   replyHit(point) {
@@ -1109,8 +1148,10 @@ export class AvatarDetach {
 
   mouse(mouse) {
     if (!this.available || !this.overlay?.isVisible()) return;
-    this.orbit.mouse(mouse, (point) => this.meshOnDesktop() &&
-      !this.replyTarget(point) && this.canGrab(point));
+    this.orbit.mouse(
+      mouse,
+      (point) => this.meshOnDesktop() && !this.replyTarget(point) && this.canGrab(point),
+    );
     if (this.orbit.active) return;
     if (mouse.type === 'mouseMove') {
       this.trackPress(mouse);
@@ -1120,13 +1161,15 @@ export class AvatarDetach {
     if (mouse.type === 'mouseDown') {
       this.press = null;
       const action = this.replyTarget(mouse);
-      this.replyPress = action ? {
-        action,
-        turnId: this.reply?.turnId,
-        ...(action === 'replay' && {
-          replyId: this.replyControls.find((control) => control.action === 'replay')?.replyId,
-        }),
-      } : null;
+      this.replyPress = action
+        ? {
+            action,
+            turnId: this.reply?.turnId,
+            ...(action === 'replay' && {
+              replyId: this.replyControls.find((control) => control.action === 'replay')?.replyId,
+            }),
+          }
+        : null;
       if (this.replyPress) return;
       if (this.canGrab(mouse)) {
         // Arrival is already interactive; a grab can dismiss its remaining FX.
@@ -1154,8 +1197,12 @@ export class AvatarDetach {
       this.replyPress = null;
       if (press.turnId !== this.reply?.turnId || this.replyTarget(mouse) !== press.action) return;
       if (press.action === 'replay') {
-        if (press.replyId && this.replyControls.some(({ action, replyId }) =>
-          action === 'replay' && replyId === press.replyId))
+        if (
+          press.replyId &&
+          this.replyControls.some(
+            ({ action, replyId }) => action === 'replay' && replyId === press.replyId,
+          )
+        )
           this.onReplyReplay(press.replyId);
         return;
       }
@@ -1189,7 +1236,12 @@ export class AvatarDetach {
       if (press.meshPick) {
         const { overlay, session } = this;
         void press.meshPick.then((value) => {
-          if (this.overlay !== overlay || this.session !== session || !this.available || !this.meshOnDesktop())
+          if (
+            this.overlay !== overlay ||
+            this.session !== session ||
+            !this.available ||
+            !this.meshOnDesktop()
+          )
             return;
           const part = value?.fallback
             ? this.spriteTarget(point) === press.kind && press.kind
@@ -1218,7 +1270,11 @@ export class AvatarDetach {
     press.moved ||= distance >= dragDistance;
     if (press.moved) this.onDragSample(press);
     const settings = this.getEffects() ?? {};
-    if (!tetherEnabled(settings) || !press.moved || !avatarDragCanTeleport(press, { x, y }, settings)) {
+    if (
+      !tetherEnabled(settings) ||
+      !press.moved ||
+      !avatarDragCanTeleport(press, { x, y }, settings)
+    ) {
       if (press.tetherAt) this.clearTether(true);
       press.tetherAt = press.lastX = press.lastY = undefined;
       return;
@@ -1528,7 +1584,11 @@ export class AvatarDetach {
     }
     // Keep native capture through the release even after the cursor leaves the sprite.
     const interactive = Boolean(
-      this.orbit.active || this.press || this.replyPress || this.canGrab(point) || this.replyHit(point),
+      this.orbit.active ||
+      this.press ||
+      this.replyPress ||
+      this.canGrab(point) ||
+      this.replyHit(point),
     );
     if (!interactive) this.sampleMeshPointer(point);
     if ((forceNative || this.acceptsPointer !== interactive) && !this.overlay.isDestroyed()) {
@@ -1782,16 +1842,22 @@ export class AvatarDetach {
       const johnny = johnnyTeleportSprite(session.spriteUrl);
       const teleportStyle = resolveTeleportStyle(settings?.teleportStyle, johnny);
       const digital = presentation === 'character' && teleportStyle === 'digital';
-      const capture = digital && johnny
-        ? withTimeout(
-            Promise.resolve().then(() => phase === 'leaving' ? this.getPortraitSnapshot() :
-              this.sendOverlay(overlay, 'captureTeleportFrame')),
-            190,
-            token.promise,
-          ).catch(() => null)
-        : null;
+      const capture =
+        digital && johnny
+          ? withTimeout(
+              Promise.resolve().then(() =>
+                phase === 'leaving'
+                  ? this.getPortraitSnapshot()
+                  : this.sendOverlay(overlay, 'captureTeleportFrame'),
+              ),
+              190,
+              token.promise,
+            ).catch(() => null)
+          : null;
       stage = 'LOAD';
-      const needsRenderer = views.some(({ overlay }) => overlay.webContents.getURL() !== overlayUrl);
+      const needsRenderer = views.some(
+        ({ overlay }) => overlay.webContents.getURL() !== overlayUrl,
+      );
       await withTimeout(
         Promise.all(
           views.map(({ overlay }) =>
@@ -1858,9 +1924,10 @@ export class AvatarDetach {
       stage = 'PLAY';
       const startAt = Date.now() + (crossing ? 48 : 0);
       this.setPhase(phase, digital ? { startAt } : undefined);
-      const playback = crossing || digital
-        ? `globalThis.capriAvatarDetach.play(${startAt})`
-        : 'globalThis.capriAvatarDetach.play()';
+      const playback =
+        crossing || digital
+          ? `globalThis.capriAvatarDetach.play(${startAt})`
+          : 'globalThis.capriAvatarDetach.play()';
       let played;
       try {
         played = await withTimeout(
@@ -1873,9 +1940,15 @@ export class AvatarDetach {
         // A responsive renderer may stop producing animation frames under load.
         // Complete the already prepared handoff without waiting for another frame.
         played = await withTimeout(
-          Promise.all(views.map(({ overlay }) =>
-            this.sendOverlay(overlay, 'settleFlight', overlay === target && phase !== 'returning'),
-          )),
+          Promise.all(
+            views.map(({ overlay }) =>
+              this.sendOverlay(
+                overlay,
+                'settleFlight',
+                overlay === target && phase !== 'returning',
+              ),
+            ),
+          ),
           settleRendererTimeoutMs,
           token.promise,
         );

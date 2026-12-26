@@ -81,18 +81,23 @@ test('phone activity expires without a heartbeat and cannot outlive one 15-minut
 
 test('Discord phone action needs a live approved session, accepts no text and can only clear its own status', async () => {
   const { presence, sockets } = fixture();
-  let enabled = false, response = 0, approved = 0;
-  const create = () => mobileActions({
-    current: () => true,
-    enabled: (id) => enabled && id === 'capri.discord-presence',
-    presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
-    dialog: { async showMessageBox(opts) {
-      assert.match(opts.message, /15 minutes/);
-      assert.equal(opts.defaultId, 0);
-      approved++;
-      return { response };
-    } },
-  });
+  let enabled = false,
+    response = 0,
+    approved = 0;
+  const create = () =>
+    mobileActions({
+      current: () => true,
+      enabled: (id) => enabled && id === 'capri.discord-presence',
+      presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
+      dialog: {
+        async showMessageBox(opts) {
+          assert.match(opts.message, /15 minutes/);
+          assert.equal(opts.defaultId, 0);
+          approved++;
+          return { response };
+        },
+      },
+    });
   const actions = create();
   const request = { id: 'phone', signal: new AbortController().signal, action: 'discordShow' };
   assert.deepEqual(actions.available(), []);

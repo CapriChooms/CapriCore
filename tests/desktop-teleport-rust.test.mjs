@@ -2,7 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -40,24 +48,34 @@ test('the menu uses a runtime helper only after its protocol is confirmed', asyn
   }
 });
 
-test('an incompatible Rust build falls back to the versioned Windows helper without global input hooks', { skip: process.platform !== 'win32' }, async () => {
-  const empty = scratch();
-  try {
-    const directory = path.join(empty, 'packages/installer/windows');
-    mkdirSync(directory, { recursive: true });
-    copyFileSync(path.join(root, 'packages/installer/windows/desktop-teleport.cs'), path.join(directory, 'desktop-teleport.cs'));
-    const folder = path.join(empty, '.runtime/desktop-teleport');
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(path.join(folder, TELEPORT_HELPER), 'incompatible');
-    const fallback = await prepareDesktopTeleport(empty, { probe: () => false });
-    const binary = readFileSync(fallback).toString('latin1');
-    assert.ok(binary.includes('GetAsyncKeyState'));
-    assert.ok(!binary.includes('SetWindowsHookEx'));
-    assert.equal(execFileSync(fallback, ['--protocol-version'], { encoding: 'utf8' }).trim(), 'capri-teleport/1');
-  } finally {
-    rmSync(empty, { recursive: true, force: true });
-  }
-});
+test(
+  'an incompatible Rust build falls back to the versioned Windows helper without global input hooks',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const empty = scratch();
+    try {
+      const directory = path.join(empty, 'packages/installer/windows');
+      mkdirSync(directory, { recursive: true });
+      copyFileSync(
+        path.join(root, 'packages/installer/windows/desktop-teleport.cs'),
+        path.join(directory, 'desktop-teleport.cs'),
+      );
+      const folder = path.join(empty, '.runtime/desktop-teleport');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, TELEPORT_HELPER), 'incompatible');
+      const fallback = await prepareDesktopTeleport(empty, { probe: () => false });
+      const binary = readFileSync(fallback).toString('latin1');
+      assert.ok(binary.includes('GetAsyncKeyState'));
+      assert.ok(!binary.includes('SetWindowsHookEx'));
+      assert.equal(
+        execFileSync(fallback, ['--protocol-version'], { encoding: 'utf8' }).trim(),
+        'capri-teleport/1',
+      );
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  },
+);
 
 test('the built helper is the one the menu uses', windows, async () => {
   assert.equal(await prepareDesktopTeleport(root), helper);

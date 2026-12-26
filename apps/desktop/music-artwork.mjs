@@ -49,7 +49,11 @@ function png(folder, item, width, height) {
 /** This pack contains only reviewed runtime PNGs; previews and generation prompts never ship. */
 export function loadMusicArtwork(
   root,
-  { optional = true, characterId = 'capri', spriteUrl = (id) => `capri://desktop/sprites/${id}.png` } = {},
+  {
+    optional = true,
+    characterId = 'capri',
+    spriteUrl = (id) => `capri://desktop/sprites/${id}.png`,
+  } = {},
 ) {
   if (!/^[a-z][a-z0-9-]{0,39}$/.test(characterId)) throw Error('Invalid music artwork identity');
   const artistFolder = characterId === 'capri' ? folderName : `assets/${characterId}/music`;

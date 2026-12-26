@@ -78,7 +78,7 @@ function fixture(t, options = {}) {
     bridge: async (cmd) => {
       requests.push(cmd);
       if (cmd.action === 'computer_realtime_list' && cmd.scope === 'lifecycle')
-        return {ok:true, windows:[{...window, foregroundId:window.windowId}]};
+        return { ok: true, windows: [{ ...window, foregroundId: window.windowId }] };
       assert.equal(cmd.action, 'computer_realtime_view');
       return structuredClone(window);
     },
@@ -147,16 +147,17 @@ test('only an actual launch spends the last live input, even with multiple catal
   const f = fixture(t, {
     applications: {
       availableApps: () => [],
-      findApplications: async (name) =>
-        name === 'Steam' ? [{ id: 's', name, launch: true }] : [],
+      findApplications: async (name) => (name === 'Steam' ? [{ id: 's', name, launch: true }] : []),
       execute: async (_, action, approvals, signal) => {
         await approvals.beforeInput(signal);
-        return approvals.propose({ execute: async () => {
-          const commit = await approvals.beforeInput(signal);
-          writes.push(action.appId);
-          commit?.();
-          return { ok: true, launched: true, windowVerified: true };
-        } });
+        return approvals.propose({
+          execute: async () => {
+            const commit = await approvals.beforeInput(signal);
+            writes.push(action.appId);
+            commit?.();
+            return { ok: true, launched: true, windowVerified: true };
+          },
+        });
       },
     },
   });
@@ -178,7 +179,12 @@ test('a short native strip is refreshed before choosing a tab, without replay or
     const w = f.window;
     w.executable = 'editor.exe';
     w.controls = ['a', 'b', 'c'].map((id) => ({
-      role: 'TabItem', tabGroup: 'editor', id, label: id, selected: id === 'b', actions: ['select'],
+      role: 'TabItem',
+      tabGroup: 'editor',
+      id,
+      label: id,
+      selected: id === 'b',
+      actions: ['select'],
     }));
     const { bridge } = f.control;
     f.control.bridge = async (command) => {
@@ -214,21 +220,30 @@ for (const change of ['none', 'title', 'tab', 'document', 'observer', 'missing']
     let verified = false;
     const writes = [];
     const switchBack = () => {
-      for (const item of f.window.controls) if (item.role === 'TabItem') item.selected = item.id === '1';
+      for (const item of f.window.controls)
+        if (item.role === 'TabItem') item.selected = item.id === '1';
     };
     const f = fixture(t, {
       reader: () => ({
         async read() {
           if (change === 'observer' && verified) switchBack();
           const sample = structuredClone(f.window);
-          if (change === 'missing' && verified) sample.controls = sample.controls.filter((c) => c.role !== 'TabItem');
+          if (change === 'missing' && verified)
+            sample.controls = sample.controls.filter((c) => c.role !== 'TabItem');
           return sample;
         },
         close() {},
       }),
     });
     const w = f.window;
-    w.controls.push({ role: 'Edit', label: 'City', id: 'City', empty: true, version: '1', actions: ['set'] });
+    w.controls.push({
+      role: 'Edit',
+      label: 'City',
+      id: 'City',
+      empty: true,
+      version: '1',
+      actions: ['set'],
+    });
     w.documentKey = '1'.repeat(64);
     const { bridge, execute } = f.control;
     f.control.bridge = async (request) => {
@@ -251,7 +266,8 @@ for (const change of ['none', 'title', 'tab', 'document', 'observer', 'missing']
       }
       writes.push(w.controls.find((item) => item.selected).id);
       Object.assign(w.controls.at(-1), {
-        empty: false, version: createHash('sha256').update('Seattle').digest('hex'),
+        empty: false,
+        version: createHash('sha256').update('Seattle').digest('hex'),
       });
       return { ok: true, undisturbed: true, windowId: '10' };
     };
@@ -321,11 +337,21 @@ test('spoken selection resolves one decorated native tab without a planner and v
   let requests = 0;
   const f = fixture(t, {
     model: () => selected,
-    interpret: async () => { requests++; return { intent: 'task' }; },
-    task: async () => { requests++; return { ok: false }; },
+    interpret: async () => {
+      requests++;
+      return { intent: 'task' };
+    },
+    task: async () => {
+      requests++;
+      return { ok: false };
+    },
   });
   for (const [i, row] of f.window.controls.entries())
-    Object.assign(row, { browserTab: true, actions: ['select'], label: i ? 'Live set – YouTube Music' : 'Home' });
+    Object.assign(row, {
+      browserTab: true,
+      actions: ['select'],
+      label: i ? 'Live set – YouTube Music' : 'Home',
+    });
   await f.rt.invoke({ op: 'desktop' });
   const result = await f.say('Select YouTube music.');
   assert.equal(requests, 0);
@@ -338,8 +364,14 @@ test('duplicate title components cannot be disambiguated by an unrelated planner
   let requests = 0;
   const f = fixture(t, {
     model: () => selected,
-    interpret: async () => { requests++; return { intent: 'task' }; },
-    task: async () => { requests++; return { ok: false }; },
+    interpret: async () => {
+      requests++;
+      return { intent: 'task' };
+    },
+    task: async () => {
+      requests++;
+      return { ok: false };
+    },
   });
   for (const row of f.window.controls)
     Object.assign(row, { browserTab: true, actions: ['select'], label: row.id + ' | Studio' });
@@ -820,7 +852,7 @@ test('a slow page probe cannot delay a spoken reply or outlive the interpreter',
   try {
     const state = await Promise.race([
       f.say('Which months have 31 days?'),
-      new Promise(resolve => setTimeout(resolve, 750).unref()),
+      new Promise((resolve) => setTimeout(resolve, 750).unref()),
     ]);
     assert.equal(state?.phase, 'answered');
     assert.equal(reading?.aborted, true);
@@ -833,7 +865,7 @@ test('a semantic command cannot silently move to a new tab during interpretation
   for (const change of [true, false]) {
     const f = trackedDesktop(t, {
       interpret: async () => {
-        await new Promise(resolve => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
         if (change) for (const row of f.window.controls) row.selected = !row.selected;
         return { intent: 'nextTab', reply: '' };
       },
@@ -941,7 +973,9 @@ test('guidance never falls through to a desktop action when observation is unava
       return { intent: 'task', reply: '' };
     },
   });
-  f.control.bridge = async () => { throw Error('Window disappeared.'); };
+  f.control.bridge = async () => {
+    throw Error('Window disappeared.');
+  };
   await f.rt.invoke({ op: 'desktop' });
   await f.say('Point to the Save button.');
   assert.equal(interpreted, 0);
@@ -1299,9 +1333,18 @@ test('auto detection cannot provide languages missing from the active ASR model'
   });
 });
 test('a matching explicit speech language stays fixed for short spoken commands', () => {
-  for (const [language, engine] of [['en', 'parakeet-tdt-0.6b-v2'], ['fr', 'cohere-transcribe-2.0-nano']]) {
-    const config = { language, engine, preferred: { id: language }, supports: () => true,
-      baseline: () => true, installed: () => true };
+  for (const [language, engine] of [
+    ['en', 'parakeet-tdt-0.6b-v2'],
+    ['fr', 'cohere-transcribe-2.0-nano'],
+  ]) {
+    const config = {
+      language,
+      engine,
+      preferred: { id: language },
+      supports: () => true,
+      baseline: () => true,
+      installed: () => true,
+    };
     assert.equal(liveDecoder(config), null);
     assert.ok(liveDecoder({ ...config, preferred: { id: 'de' } }));
   }
@@ -1432,9 +1475,15 @@ test('a later command can supersede an unresolved screen read before the first s
   const f = fixture(t, {
     now: () => 10,
     model: () => selected,
-    advise: async () => { answered++; return { text: 'old' }; },
+    advise: async () => {
+      answered++;
+      return { text: 'old' };
+    },
     reader: () => ({
-      read: () => { started.resolve(); return release.promise; },
+      read: () => {
+        started.resolve();
+        return release.promise;
+      },
       close() {},
     }),
   });
@@ -1444,7 +1493,7 @@ test('a later command can supersede an unresolved screen read before the first s
   const next = f.say('Next tab');
   try {
     // Let the new command drain. The previous native reader is still busy.
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(f.inputs, [['10', ['CTRL', 'TAB']]]);
   } finally {
     release.resolve(structuredClone(f.window));
@@ -1921,9 +1970,12 @@ test('spoken Steam names tolerate word breaks without guessing editions', async 
     assert.equal(matchSteamTitle(title, [game, other]), null);
   }
   assert.equal(matchSteamTitle('Half Life two', [other], spoken), null);
-  assert.equal(matchSteamTitle('Half Life 12', [{...game, name:'Half-Life 1.2'}], spoken), null);
+  assert.equal(matchSteamTitle('Half Life 12', [{ ...game, name: 'Half-Life 1.2' }], spoken), null);
   assert.equal(matchSteamTitle('Half Life', [game, other], spoken), null);
-  assert.equal(matchSteamTitle('Half Life 2', [game, { ...other, name: 'Halflife 2' }], spoken), null);
+  assert.equal(
+    matchSteamTitle('Half Life 2', [game, { ...other, name: 'Halflife 2' }], spoken),
+    null,
+  );
   const sequel = { appId: '25', name: 'HELLDIVERS 2' };
   assert.equal(matchSteamTitle('Хеллдайверс два', [sequel], spoken), sequel);
   assert.equal(matchSteamTitle('Хеллдайверс три', [sequel], spoken), null);
@@ -1955,91 +2007,117 @@ test('retrying a generated draft cannot turn a link into a launch or change the 
   }
 });
 
-test('a fresh Play command takes over a long task, reads the new launcher and does not wait for another plan', {timeout:5000}, async t=>{
-  const seen = [], phases = [];
-  const started = Promise.withResolvers();
-  const f = fixture(t, {
-    model:()=>selected,
-    indicate:value=>phases.push(value?.phase),
-    interpret:async ({goal})=> /play|плей/iu.test(goal) ? { intent:'activate',target:goal.includes('button')?'play button':'Play',reply:'' } : {intent:'task',reply:''},
-    task:async (goal,cap,signal,prev,scope)=>{
-      if (!scope?.visible) {
-        started.resolve();
-        return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
-      }
-      seen.push(scope.visible);
-      return {ok:true,steps:1,verified:true,summary:'Button clicked.'};
-    },
-  });
-  await f.rt.invoke({op:'desktop'});
-  const first = f.say('Prepare a complicated report');
-  await started.promise;
-  Object.assign(f.window,{executable:'REDlauncher.exe',windowId:'51',controls:[]});
-  f.speech(42);
-  assert.equal(phases.at(-1),'listening');
-  await f.final(42,'Press Play');
-  await first;
-  await f.say('Нажми плей');
-  await f.say('All right, now I want you to hit the play button.');
-  assert.equal(seen.length,3,JSON.stringify(f.rt.snapshot()));
-  assert.ok(seen.every(v=>v.launcher && v.binding.windowId==='51'));
-});
+test(
+  'a fresh Play command takes over a long task, reads the new launcher and does not wait for another plan',
+  { timeout: 5000 },
+  async (t) => {
+    const seen = [],
+      phases = [];
+    const started = Promise.withResolvers();
+    const f = fixture(t, {
+      model: () => selected,
+      indicate: (value) => phases.push(value?.phase),
+      interpret: async ({ goal }) =>
+        /play|плей/iu.test(goal)
+          ? {
+              intent: 'activate',
+              target: goal.includes('button') ? 'play button' : 'Play',
+              reply: '',
+            }
+          : { intent: 'task', reply: '' },
+      task: async (goal, cap, signal, prev, scope) => {
+        if (!scope?.visible) {
+          started.resolve();
+          return new Promise((_, reject) =>
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+          );
+        }
+        seen.push(scope.visible);
+        return { ok: true, steps: 1, verified: true, summary: 'Button clicked.' };
+      },
+    });
+    await f.rt.invoke({ op: 'desktop' });
+    const first = f.say('Prepare a complicated report');
+    await started.promise;
+    Object.assign(f.window, { executable: 'REDlauncher.exe', windowId: '51', controls: [] });
+    f.speech(42);
+    assert.equal(phases.at(-1), 'listening');
+    await f.final(42, 'Press Play');
+    await first;
+    await f.say('Нажми плей');
+    await f.say('All right, now I want you to hit the play button.');
+    assert.equal(seen.length, 3, JSON.stringify(f.rt.snapshot()));
+    assert.ok(seen.every((v) => v.launcher && v.binding.windowId === '51'));
+  },
+);
 
-test('unexposed named controls can use vision after confirmation, without granting a second window',async t=>{
-  const scopes=[];
-  const f=fixture(t,{
-    model:()=>({...selected,vision:true}),
-    interpret:async()=>({intent:'activate',target:'Preview',reply:''}),
-    task:async (_goal,_cap,_signal,_prev,scope)=>{
+test('unexposed named controls can use vision after confirmation, without granting a second window', async (t) => {
+  const scopes = [];
+  const f = fixture(t, {
+    model: () => ({ ...selected, vision: true }),
+    interpret: async () => ({ intent: 'activate', target: 'Preview', reply: '' }),
+    task: async (_goal, _cap, _signal, _prev, scope) => {
       scopes.push(scope);
-      return {ok:true,verified:true,summary:'Clicked.'};
+      return { ok: true, verified: true, summary: 'Clicked.' };
     },
   });
-  const {sessionId} = await f.rt.invoke({op:'desktop'});
-  const typed = text=>f.rt.invoke({op:'command',sessionId,text});
+  const { sessionId } = await f.rt.invoke({ op: 'desktop' });
+  const typed = (text) => f.rt.invoke({ op: 'command', sessionId, text });
   const request = await typed('Press Preview');
-  assert.equal(request.confirmation?.label,'Preview', JSON.stringify(request));
-  assert.equal(scopes.length,0);
-  await f.rt.invoke({op:'confirm',sessionId:request.sessionId,id:request.confirmation.id});
-  assert.equal(scopes.length,1);
-  assert.equal(scopes[0].visible.approved,true);
-  assert.equal(scopes[0].visible.binding.windowId,'10');
+  assert.equal(request.confirmation?.label, 'Preview', JSON.stringify(request));
+  assert.equal(scopes.length, 0);
+  await f.rt.invoke({ op: 'confirm', sessionId: request.sessionId, id: request.confirmation.id });
+  assert.equal(scopes.length, 1);
+  assert.equal(scopes[0].visible.approved, true);
+  assert.equal(scopes[0].visible.binding.windowId, '10');
   const second = await typed('Click Preview');
-  f.window.stamp='b'.repeat(64);
-  await f.rt.invoke({op:'confirm',sessionId:second.sessionId,id:second.confirmation.id});
-  assert.equal(scopes.length,1);
+  f.window.stamp = 'b'.repeat(64);
+  await f.rt.invoke({ op: 'confirm', sessionId: second.sessionId, id: second.confirmation.id });
+  assert.equal(scopes.length, 1);
   await f.say('Press Preview');
-  assert.equal(scopes.length,2);
-  assert.equal(scopes[1].visible.spoken,true);
+  assert.equal(scopes.length, 2);
+  assert.equal(scopes[1].visible.spoken, true);
 });
 
 test('local Steam dispatch uses one numeric URI, never replays input on cancellation and rejects non-numeric IDs', async () => {
-  const {launchInstalledGame,pollSteam} = await import('../apps/desktop/steam-game-task.mjs');
+  const { launchInstalledGame, pollSteam } = await import('../apps/desktop/steam-game-task.mjs');
   const controller = new AbortController();
-  const game = {installed:true,appId:'1091500',name:'Cyberpunk 2077'};
-  const sent=[];
-  const options={
-    signal:controller.signal,gameRunning:async()=>false,phase:()=>{},
-    send:async uri=>{sent.push(uri);return true;},
-    waitFor:(fn,ms)=>pollSteam(fn,ms,controller.signal),launchTimeout:12000,
+  const game = { installed: true, appId: '1091500', name: 'Cyberpunk 2077' };
+  const sent = [];
+  const options = {
+    signal: controller.signal,
+    gameRunning: async () => false,
+    phase: () => {},
+    send: async (uri) => {
+      sent.push(uri);
+      return true;
+    },
+    waitFor: (fn, ms) => pollSteam(fn, ms, controller.signal),
+    launchTimeout: 12000,
   };
-  const invalid=await launchInstalledGame({...game,appId:'1091500/-args'},options);
-  assert.equal(invalid.status,'steam_game_not_found');
-  const task = launchInstalledGame(game,options);
-  await new Promise(resolve=>setImmediate(resolve));
+  const invalid = await launchInstalledGame({ ...game, appId: '1091500/-args' }, options);
+  assert.equal(invalid.status, 'steam_game_not_found');
+  const task = launchInstalledGame(game, options);
+  await new Promise((resolve) => setImmediate(resolve));
   controller.abort();
-  await assert.rejects(task,{name:'AbortError'});
-  assert.deepEqual(sent,['steam://rungameid/1091500']);
+  await assert.rejects(task, { name: 'AbortError' });
+  assert.deepEqual(sent, ['steam://rungameid/1091500']);
 });
 
-test('repeating a pending free-form voice request keeps the original classification, with an isolated trace per delivery', async t => {
+test('repeating a pending free-form voice request keeps the original classification, with an isolated trace per delivery', async (t) => {
   const { CommandTrace } = await import('../apps/desktop/diagnostics/command-trace.mjs');
   const commandTrace = new CommandTrace();
-  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const gate = Promise.withResolvers(),
+    started = Promise.withResolvers();
   let calls = 0;
   const f = fixture(t, {
-    model: () => selected, commandTrace,
-    interpret: async () => { calls++; started.resolve(); return gate.promise; },
+    model: () => selected,
+    commandTrace,
+    interpret: async () => {
+      calls++;
+      started.resolve();
+      return gate.promise;
+    },
   });
   await f.rt.invoke({ op: 'desktop' });
   commandTrace.setEnabled(true);
@@ -2050,7 +2128,7 @@ test('repeating a pending free-form voice request keeps the original classificat
   gate.resolve({ intent: 'clarify', reply: 'Какой документ?' });
   await Promise.all([first, duplicate]);
   assert.equal(calls, 1);
-  const [a,b] = commandTrace.snapshot().entries;
+  const [a, b] = commandTrace.snapshot().entries;
   assert.equal(a.recognized, phrase);
   assert.equal(a.intent, 'clarify');
   assert.equal(a.clarification, 'Какой документ?');
@@ -2061,58 +2139,69 @@ test('repeating a pending free-form voice request keeps the original classificat
   assert.equal(f.inputs.length, 0);
 });
 
-test('semantic button suggestions show the exact translated label and require a fresh confirmed target', async t => {
+test('semantic button suggestions show the exact translated label and require a fresh confirmed target', async (t) => {
   const f = fixture(t, {
     model: () => selected,
-    interpret: async () => ({ intent:'activate', target:'предпросмотра', reply:'' }),
+    interpret: async () => ({ intent: 'activate', target: 'предпросмотра', reply: '' }),
     matchFields: async ({ labels, choices }) => {
       assert.deepEqual(labels, ['предпросмотра']);
       assert.deepEqual(choices, ['Preview']);
       return [0];
     },
   });
-  await f.rt.invoke({op:'desktop'});
-  const button = {role:'Button', label:'Preview', id:'3', actions:['invoke'], value:'private value'};
+  await f.rt.invoke({ op: 'desktop' });
+  const button = {
+    role: 'Button',
+    label: 'Preview',
+    id: '3',
+    actions: ['invoke'],
+    value: 'private value',
+  };
   f.window.controls.push(button);
   const state = await f.say('Мне нужна кнопка предпросмотра');
   assert.equal(state.confirmation?.label, 'Preview', JSON.stringify(state));
-  assert.equal(f.inputs.length,0);
+  assert.equal(f.inputs.length, 0);
   button.label = 'Different';
-  await f.rt.invoke({op:'confirm', sessionId:state.sessionId, id:state.confirmation.id});
-  assert.equal(f.inputs.length,0);
+  await f.rt.invoke({ op: 'confirm', sessionId: state.sessionId, id: state.confirmation.id });
+  assert.equal(f.inputs.length, 0);
 });
 
-test('diagnostic decisions stay attached to the right turn when a slow classifier is interrupted', async t => {
+test('diagnostic decisions stay attached to the right turn when a slow classifier is interrupted', async (t) => {
   const { CommandTrace } = await import('../apps/desktop/diagnostics/command-trace.mjs');
   const commandTrace = new CommandTrace();
-  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const gate = Promise.withResolvers(),
+    started = Promise.withResolvers();
   commandTrace.setEnabled(true);
   const f = fixture(t, {
-    commandTrace, model: () => selected,
-    interpret: async ({goal}) => {
-      if (goal.includes('playlist')) { started.resolve(); return gate.promise; }
-      return {intent:'windowTask',reply:''};
+    commandTrace,
+    model: () => selected,
+    interpret: async ({ goal }) => {
+      if (goal.includes('playlist')) {
+        started.resolve();
+        return gate.promise;
+      }
+      return { intent: 'windowTask', reply: '' };
     },
-    task:async (goal,cap,signal,previous,scope) => {
-      scope.traceActions([{ action:'observe',outcome:'observed',label:'sensitive title' }]);
-      return {ok:false,steps:0,reason:'ambiguous',summary:'private summary'};
+    task: async (goal, cap, signal, previous, scope) => {
+      scope.traceActions([{ action: 'observe', outcome: 'observed', label: 'sensitive title' }]);
+      return { ok: false, steps: 0, reason: 'ambiguous', summary: 'private summary' };
     },
   });
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   const first = f.say('Organise my test playlist');
   await started.promise;
   await f.say('Увеличь масштаб документа немного');
   await first;
-  gate.resolve({intent:'launch', target:'Late',reply:''});
-  await new Promise(resolve=>setImmediate(resolve));
-  const [a,b] = commandTrace.snapshot().entries;
-  assert.equal(a.phase,'interrupted');
-  assert.equal(a.intent,undefined);
-  assert.equal(b.intent,'windowTask');
-  assert.equal(b.phase,'review');
-  assert.equal(b.resultCode,'ambiguous');
-  assert.deepEqual(b.actions,[{action:'observe',outcome:'observed'}]);
-  assert.doesNotMatch(JSON.stringify([a,b]), /sensitive title|private summary|Late/);
+  gate.resolve({ intent: 'launch', target: 'Late', reply: '' });
+  await new Promise((resolve) => setImmediate(resolve));
+  const [a, b] = commandTrace.snapshot().entries;
+  assert.equal(a.phase, 'interrupted');
+  assert.equal(a.intent, undefined);
+  assert.equal(b.intent, 'windowTask');
+  assert.equal(b.phase, 'review');
+  assert.equal(b.resultCode, 'ambiguous');
+  assert.deepEqual(b.actions, [{ action: 'observe', outcome: 'observed' }]);
+  assert.doesNotMatch(JSON.stringify([a, b]), /sensitive title|private summary|Late/);
 });
 
 test('spoken app names tolerate wake punctuation and word breaks but not substitutions', async () => {
@@ -2126,132 +2215,156 @@ test('spoken app names tolerate wake punctuation and word breaks but not substit
     ['Open Chat, GPT', 'ChatGPT', false],
   ]) {
     const route = await modelRoute({
-      goal, interpret:async()=>({intent:'launch', target, reply:''}),
-      valid:()=>true, signal:signal(), onEvent(){},
+      goal,
+      interpret: async () => ({ intent: 'launch', target, reply: '' }),
+      valid: () => true,
+      signal: signal(),
+      onEvent() {},
     });
-    assert.equal(route.applicationName ?? route.destination?.queries?.[0], allowed ? target : undefined, JSON.stringify(route));
+    assert.equal(
+      route.applicationName ?? route.destination?.queries?.[0],
+      allowed ? target : undefined,
+      JSON.stringify(route),
+    );
   }
 });
 
-test('one spoken button needs no settings, sensitive clicks require a current, single-use voice decision',async t=>{
-  let now=0;
-  const f=fixture(t,{now:()=>now});
+test('one spoken button needs no settings, sensitive clicks require a current, single-use voice decision', async (t) => {
+  let now = 0;
+  const f = fixture(t, { now: () => now });
   f.window.controls.push(
-    {id:'3',role:'Button',label:'Preview',actions:['invoke']},
-    {id:'4',role:'Button',label:'Delete',actions:['invoke']},
+    { id: '3', role: 'Button', label: 'Preview', actions: ['invoke'] },
+    { id: '4', role: 'Button', label: 'Delete', actions: ['invoke'] },
   );
-  await f.rt.invoke({op:'desktop'});
-  const preview=await f.say('Press Preview');
-  assert.equal(f.inputs.length,1,JSON.stringify(preview));
-  const pending=await f.say('Press Delete');
-  assert.equal(pending.confirmation?.label,'Delete',JSON.stringify(pending));
-  assert.equal(f.inputs.length,1);
-  const approved=await f.say('Confirm action.');
-  assert.equal(f.inputs.length,2,JSON.stringify(approved));
+  await f.rt.invoke({ op: 'desktop' });
+  const preview = await f.say('Press Preview');
+  assert.equal(f.inputs.length, 1, JSON.stringify(preview));
+  const pending = await f.say('Press Delete');
+  assert.equal(pending.confirmation?.label, 'Delete', JSON.stringify(pending));
+  assert.equal(f.inputs.length, 1);
+  const approved = await f.say('Confirm action.');
+  assert.equal(f.inputs.length, 2, JSON.stringify(approved));
   await f.say('Confirm action.');
   await f.say('Press Delete');
-  now+=21000;
+  now += 21000;
   await f.say('подтверждаю действие');
-  assert.equal(f.inputs.length,2);
+  assert.equal(f.inputs.length, 2);
   await f.say('Press Delete');
-  f.window.windowId='51';
+  f.window.windowId = '51';
   await f.say('подтверждаю действие');
-  assert.equal(f.inputs.length,2);
+  assert.equal(f.inputs.length, 2);
 });
 
-test('repeating a command during the first analysis does not restart vision and a different command interrupts',async t=>{
-  const started=Promise.withResolvers();
-  let calls=0,clock=100;
-  const f=fixture(t,{
-    now:()=>clock,model:()=>selected,
-    interpret:async()=>({intent:'task',reply:''}),
-    task:async(_goal,_cap,signal,_previous,scope)=>{
+test('repeating a command during the first analysis does not restart vision and a different command interrupts', async (t) => {
+  const started = Promise.withResolvers();
+  let calls = 0,
+    clock = 100;
+  const f = fixture(t, {
+    now: () => clock,
+    model: () => selected,
+    interpret: async () => ({ intent: 'task', reply: '' }),
+    task: async (_goal, _cap, signal, _previous, scope) => {
       calls++;
       scope.trace('visionStart');
-      clock+=500;
+      clock += 500;
       scope.trace('visionReady');
       started.resolve();
-      return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
     },
   });
-  await f.rt.invoke({op:'desktop'});
-  const first=f.say('Organise my test playlist');
+  await f.rt.invoke({ op: 'desktop' });
+  const first = f.say('Organise my test playlist');
   await started.promise;
   await f.say('Organise my test playlist');
   await f.say('Next tab');
   await first;
-  assert.equal(calls,1);
-  assert.equal(f.inputs.length,1);
-  assert.deepEqual(f.rt.diagnostics().visionTimings,{samples:1,totalMs:500,maxMs:500});
-  assert.doesNotMatch(JSON.stringify(f.rt.diagnostics()),/playlist/);
+  assert.equal(calls, 1);
+  assert.equal(f.inputs.length, 1);
+  assert.deepEqual(f.rt.diagnostics().visionTimings, { samples: 1, totalMs: 500, maxMs: 500 });
+  assert.doesNotMatch(JSON.stringify(f.rt.diagnostics()), /playlist/);
 });
-test('local structured intent prevents extra narration but keeps remote schema and host validation',async()=>{
-  const formats=[];
-  const interpret=desktopInterpreter({
-    url:'http://127.0.0.1:8080',fetchImpl:async(_,opts)=>{
+test('local structured intent prevents extra narration but keeps remote schema and host validation', async () => {
+  const formats = [];
+  const interpret = desktopInterpreter({
+    url: 'http://127.0.0.1:8080',
+    fetchImpl: async (_, opts) => {
       formats.push(JSON.parse(opts.body).format);
       return response('task');
     },
   });
-  for (const remote of [false,true,undefined])
-    await interpret({model:{name:'model',remote},goal:'Move the document',signal:signal()});
-  const branch=intent=>formats[0].anyOf.find(b=>b.properties.intent.enum.includes(intent));
-  assert.equal(branch('task').properties.reply.const,'');
-  assert.equal(branch('nextTab').properties.target.const,'');
-  assert.equal(branch('write').properties.reply.type,'string');
-  assert.equal(branch('activate').properties.reply.const,'');
+  for (const remote of [false, true, undefined])
+    await interpret({
+      model: { name: 'model', remote },
+      goal: 'Move the document',
+      signal: signal(),
+    });
+  const branch = (intent) =>
+    formats[0].anyOf.find((b) => b.properties.intent.enum.includes(intent));
+  assert.equal(branch('task').properties.reply.const, '');
+  assert.equal(branch('nextTab').properties.target.const, '');
+  assert.equal(branch('write').properties.reply.type, 'string');
+  assert.equal(branch('activate').properties.reply.const, '');
   assert.ok(formats[1].properties.intent.enum.includes('task'));
-  assert.deepEqual(formats[2],formats[1]);
+  assert.deepEqual(formats[2], formats[1]);
 });
 
-test('state requests without a native switch can describe a task, explicit fields stay local',async t=>{
-  const tasks=[];
-  const f=fixture(t,{
-    model:()=>selected,
-    interpret:async()=>({intent:'task',reply:''}),
-    task:async goal=>{tasks.push(goal);return {ok:true,verified:true,summary:'done'}},
+test('state requests without a native switch can describe a task, explicit fields stay local', async (t) => {
+  const tasks = [];
+  const f = fixture(t, {
+    model: () => selected,
+    interpret: async () => ({ intent: 'task', reply: '' }),
+    task: async (goal) => {
+      tasks.push(goal);
+      return { ok: true, verified: true, summary: 'done' };
+    },
   });
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Включи музыку');
   await f.say('Turn on night mode');
   await f.say('Enable "Export"');
   await f.say('Включи флажок Архив');
-  assert.deepEqual(tasks,['Включи музыку','Turn on night mode']);
+  assert.deepEqual(tasks, ['Включи музыку', 'Turn on night mode']);
 });
-test('reading a web document skips a detailed screenshot when native text supplies evidence',async t=>{
-  const evidence='The shuttle leaves tomorrow at eight.';
-  let reads=0;
-  const f=fixture(t,{
-    model:()=>({...selected,vision:true}),
-    capture:async (_view,_signal,options)=>{if(options?.format==='png')reads++;return null},
-    advise:async({view})=>({text:evidence,evidence}),
+test('reading a web document skips a detailed screenshot when native text supplies evidence', async (t) => {
+  const evidence = 'The shuttle leaves tomorrow at eight.';
+  let reads = 0;
+  const f = fixture(t, {
+    model: () => ({ ...selected, vision: true }),
+    capture: async (_view, _signal, options) => {
+      if (options?.format === 'png') reads++;
+      return null;
+    },
+    advise: async ({ view }) => ({ text: evidence, evidence }),
   });
-  f.window.controls.push({id:'3',role:'Text',label:evidence,webContent:true,actions:[]});
-  await f.rt.invoke({op:'desktop'});
-  const result=await f.say('Summarize this document');
-  assert.equal(result.summary,evidence,JSON.stringify(result));
-  assert.equal(f.rt.diagnostics().counts.document_text,1);
-  assert.equal(reads,0);
+  f.window.controls.push({ id: '3', role: 'Text', label: evidence, webContent: true, actions: [] });
+  await f.rt.invoke({ op: 'desktop' });
+  const result = await f.say('Summarize this document');
+  assert.equal(result.summary, evidence, JSON.stringify(result));
+  assert.equal(f.rt.diagnostics().counts.document_text, 1);
+  assert.equal(reads, 0);
 });
 
-test('full desktop voice grants only this turn and rechecks the exact target without a pending ticket', async t => {
+test('full desktop voice grants only this turn and rechecks the exact target without a pending ticket', async (t) => {
   let full = true;
   const f = fixture(t, { fullAccess: () => full });
-  f.window.controls.push({id:'3',role:'Button',label:'Save',actions:['invoke']});
-  const {sessionId} = await f.rt.invoke({op:'desktop'});
+  f.window.controls.push({ id: '3', role: 'Button', label: 'Save', actions: ['invoke'] });
+  const { sessionId } = await f.rt.invoke({ op: 'desktop' });
   const spoken = await f.say('Press Save');
-  assert.equal(f.inputs.length,1,JSON.stringify(spoken));
+  assert.equal(f.inputs.length, 1, JSON.stringify(spoken));
   assert.equal(spoken.confirmation, undefined);
-  const typed = await f.rt.invoke({op:'command',sessionId,text:'Press Save'});
-  assert.equal(typed.confirmation?.label,'Save');
-  assert.equal(f.inputs.length,1);
-  full=false;
-  assert.equal((await f.say('Press Save')).confirmation?.label,'Save');
-  assert.equal(f.inputs.length,1);
+  const typed = await f.rt.invoke({ op: 'command', sessionId, text: 'Press Save' });
+  assert.equal(typed.confirmation?.label, 'Save');
+  assert.equal(f.inputs.length, 1);
+  full = false;
+  assert.equal((await f.say('Press Save')).confirmation?.label, 'Save');
+  assert.equal(f.inputs.length, 1);
 });
 
-test('voice rejects an identical tree after switching away and back, then rebinds on the next turn', async t => {
-  let epoch = 0, targets = 0;
+test('voice rejects an identical tree after switching away and back, then rebinds on the next turn', async (t) => {
+  let epoch = 0,
+    targets = 0;
   const f = fixture(t, {
     fullAccess: () => true,
     input: () => ({ close() {} }),
@@ -2260,7 +2373,8 @@ test('voice rejects an identical tree after switching away and back, then rebind
       pin: async () => {
         const before = epoch;
         return async () => {
-          if (before !== epoch) throw Object.assign(Error('Changed'), { code: 'COMPUTER_FOREGROUND_CHANGED' });
+          if (before !== epoch)
+            throw Object.assign(Error('Changed'), { code: 'COMPUTER_FOREGROUND_CHANGED' });
         };
       },
     }),
@@ -2274,7 +2388,9 @@ test('voice rejects an identical tree after switching away and back, then rebind
     }),
   });
   f.window.executable = 'Example.exe';
-  f.window.controls = [{ id: '3', role: 'Button', label: 'Save', actions: ['invoke'], probe: true }];
+  f.window.controls = [
+    { id: '3', role: 'Button', label: 'Save', actions: ['invoke'], probe: true },
+  ];
   await f.rt.invoke({ op: 'desktop' });
   assert.equal((await f.say('Press Save')).phase, 'changed');
   assert.equal(f.inputs.length, 0);
@@ -2283,34 +2399,44 @@ test('voice rejects an identical tree after switching away and back, then rebind
   assert.equal(f.inputs.length, 1);
 });
 
-test('a different control after speech cannot inherit the original target', async t => {
-  let reads=0;
-  const f=fixture(t,{fullAccess:()=>true,reader:()=>({
-    read:async()=>({...structuredClone(f.window), controls:[
-      ...structuredClone(f.window.controls),
-      {id:++reads===1?'3':'7',role:'Button',label:'Save',actions:['invoke']},
-    ]}),close(){},
-  })});
-  await f.rt.invoke({op:'desktop'});
+test('a different control after speech cannot inherit the original target', async (t) => {
+  let reads = 0;
+  const f = fixture(t, {
+    fullAccess: () => true,
+    reader: () => ({
+      read: async () => ({
+        ...structuredClone(f.window),
+        controls: [
+          ...structuredClone(f.window.controls),
+          { id: ++reads === 1 ? '3' : '7', role: 'Button', label: 'Save', actions: ['invoke'] },
+        ],
+      }),
+      close() {},
+    }),
+  });
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Press Save');
-  assert.equal(f.inputs.length,0);
-  assert.ok(reads>1);
+  assert.equal(f.inputs.length, 0);
+  assert.ok(reads > 1);
 });
 
-test('neither an acknowledgement nor an invented session action suspends the microphone',async t=>{
-  const f=fixture(t,{model:()=>selected,interpret:async()=>({intent:'pause',reply:''})});
-  await f.rt.invoke({op:'desktop'});
-  for(const text of ['Yeah.', 'Maybe later.', 'Ага.', 'Capri?', 'Джонни!']) {
+test('neither an acknowledgement nor an invented session action suspends the microphone', async (t) => {
+  const f = fixture(t, {
+    model: () => selected,
+    interpret: async () => ({ intent: 'pause', reply: '' }),
+  });
+  await f.rt.invoke({ op: 'desktop' });
+  for (const text of ['Yeah.', 'Maybe later.', 'Ага.', 'Capri?', 'Джонни!']) {
     await f.say(text);
-    assert.equal(f.rt.snapshot().paused,false);
-    assert.equal(f.rt.snapshot().phase,'ready');
+    assert.equal(f.rt.snapshot().paused, false);
+    assert.equal(f.rt.snapshot().phase, 'ready');
   }
   await f.say('Pause.');
-  assert.equal(f.rt.snapshot().paused,true);
+  assert.equal(f.rt.snapshot().paused, true);
 });
 
 test('a descriptive link cannot substitute a different number for a spoken identifier', async () => {
-  const {matchesSpokenNumbers} = await import('../apps/desktop/realtime/sequence.mjs');
+  const { matchesSpokenNumbers } = await import('../apps/desktop/realtime/sequence.mjs');
   assert.equal(matchesSpokenNumbers('C five hundred video', 'C500 review'), true);
   assert.equal(matchesSpokenNumbers('C five hundred video', 'C1500 review'), false);
   assert.equal(matchesSpokenNumbers('C пятьсот', 'обзор C600'), false);
@@ -2324,89 +2450,125 @@ test('a launch classification cannot discard the rest of a compound voice task',
     ['Open Editor and format the document', 'Editor'],
     ['Открой Редактор и отформатируй документ', 'Редактор'],
   ]) {
-    const result = await modelRoute({goal, interpret:async()=>({intent:'launch', target, reply:''}),
-      valid:()=>true, signal:signal(), onEvent(){}});
-    assert.deepEqual(result, {kind:'task'});
+    const result = await modelRoute({
+      goal,
+      interpret: async () => ({ intent: 'launch', target, reply: '' }),
+      valid: () => true,
+      signal: signal(),
+      onEvent() {},
+    });
+    assert.deepEqual(result, { kind: 'task' });
   }
 });
 
-test('dismissing an app panel stays inside the foreground window', async t => {
+test('dismissing an app panel stays inside the foreground window', async (t) => {
   const tasks = [];
-  const f = fixture(t, {fullAccess:()=>true, model:()=>selected,
-    task:async (goal, cap, signal, previous, options) => {
+  const f = fixture(t, {
+    fullAccess: () => true,
+    model: () => selected,
+    task: async (goal, cap, signal, previous, options) => {
       tasks.push(options.withinWindow);
-      return {ok:true, steps:1};
-    }});
-  await f.rt.invoke({op:'desktop'});
+      return { ok: true, steps: 1 };
+    },
+  });
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Close the settings.');
   await f.say('Закрой меню.');
-  assert.deepEqual(tasks, [true,true]);
+  assert.deepEqual(tasks, [true, true]);
   assert.equal(f.inputs.length, 0);
 });
 
-test('only the matching foreground window or selected browser tab receives a lifecycle command',async t=>{
-  const f=fixture(t,{fullAccess:()=>true,model:()=>selected,interpret:async()=>({intent:'previousTab',reply:''})});
-  const calls=[];
-  const base=f.control.bridge;
-  f.control.bridge=async cmd=>{
-    if(cmd.action!=='computer_realtime_window')return base(cmd);
+test('only the matching foreground window or selected browser tab receives a lifecycle command', async (t) => {
+  const f = fixture(t, {
+    fullAccess: () => true,
+    model: () => selected,
+    interpret: async () => ({ intent: 'previousTab', reply: '' }),
+  });
+  const calls = [];
+  const base = f.control.bridge;
+  f.control.bridge = async (cmd) => {
+    if (cmd.action !== 'computer_realtime_window') return base(cmd);
     calls.push(cmd);
-    return {ok:true,verified:true};
+    return { ok: true, verified: true };
   };
-  Object.assign(f.window.controls[0],{browserTab:true,label:'News - Example'});
-  Object.assign(f.window.controls[1],{browserTab:true,label:'Other'});
-  await f.rt.invoke({op:'desktop'});
+  Object.assign(f.window.controls[0], { browserTab: true, label: 'News - Example' });
+  Object.assign(f.window.controls[1], { browserTab: true, label: 'Other' });
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Close Other tab.');
   await f.say('Close Team.');
-  assert.equal(calls.length,0);
-  assert.equal(f.rt.snapshot().paused,false);
+  assert.equal(calls.length, 0);
+  assert.equal(f.rt.snapshot().paused, false);
   await f.say('Close Example tab.');
   await f.say('Сверни окно.');
-  assert.deepEqual(calls.map(c=>c.operation),['closeTab','minimize']);
-  assert.equal(calls[0].controlId,'1');
-  assert.equal(calls[0].realtimeStamp,f.window.stamp);
-  assert.equal(f.inputs.length,0);
+  assert.deepEqual(
+    calls.map((c) => c.operation),
+    ['closeTab', 'minimize'],
+  );
+  assert.equal(calls[0].controlId, '1');
+  assert.equal(calls[0].realtimeStamp, f.window.stamp);
+  assert.equal(f.inputs.length, 0);
 });
 
-test('current-window requests use verified identity without reading app content', async t => {
+test('current-window requests use verified identity without reading app content', async (t) => {
   const f = fixture(t, { fullAccess: () => true, reader: undefined });
   const calls = [];
   let active = true;
-  f.control.bridge = async cmd => {
+  f.control.bridge = async (cmd) => {
     calls.push(cmd);
     if (cmd.action === 'computer_realtime_list') {
       assert.equal(cmd.scope, 'lifecycle');
-      return { ok: true, windows: [{...f.window, executable:'Discord.exe',
-        foregroundId: active ? f.window.windowId : '991'}] };
+      return {
+        ok: true,
+        windows: [
+          {
+            ...f.window,
+            executable: 'Discord.exe',
+            foregroundId: active ? f.window.windowId : '991',
+          },
+        ],
+      };
     }
     assert.equal(cmd.action, 'computer_realtime_window');
-    return {ok:true, verified:true};
+    return { ok: true, verified: true };
   };
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Uh, close this window.');
   active = false;
   await f.say('Close this window.');
-  const writes = calls.filter(cmd => cmd.operation);
-  assert.deepEqual(writes.map(cmd => cmd.operation), ['close']);
+  const writes = calls.filter((cmd) => cmd.operation);
+  assert.deepEqual(
+    writes.map((cmd) => cmd.operation),
+    ['close'],
+  );
   assert.equal(writes[0].windowId, f.window.windowId);
   assert.equal(writes[0].realtimeStamp, f.window.stamp);
   assert.equal(writes[0].foregroundId, undefined);
 });
 
-test('a follow-up can close only the recent foreground app with the same hosted process', async t => {
-  const f = fixture(t, { fullAccess: () => true, applications: {
-    findApplications: async () => [{ id: 'editor', name: 'Notepad', launch: true }],
-    execute: async () => ({ ok: true, focused: true, windowVerified: true, windowId: '10',
-      processId: 23, startedAtTicks: '345', provider: '31:120' }),
-  } });
+test('a follow-up can close only the recent foreground app with the same hosted process', async (t) => {
+  const f = fixture(t, {
+    fullAccess: () => true,
+    applications: {
+      findApplications: async () => [{ id: 'editor', name: 'Notepad', launch: true }],
+      execute: async () => ({
+        ok: true,
+        focused: true,
+        windowVerified: true,
+        windowId: '10',
+        processId: 23,
+        startedAtTicks: '345',
+        provider: '31:120',
+      }),
+    },
+  });
   const writes = [];
   const base = f.control.bridge;
-  f.control.bridge = async cmd => {
+  f.control.bridge = async (cmd) => {
     if (cmd.action !== 'computer_realtime_window') return base(cmd);
     writes.push(cmd);
     return { ok: true, verified: true };
   };
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Open Notepad');
   f.window.provider = '31:121';
   await f.say('Close it');
@@ -2416,205 +2578,305 @@ test('a follow-up can close only the recent foreground app with the same hosted 
   assert.equal(writes.length, 0);
   f.window.foreground = true;
   await f.say('Close it');
-  assert.deepEqual(writes.map(w => [w.operation, w.provider]), [['close','31:120']]);
+  assert.deepEqual(
+    writes.map((w) => [w.operation, w.provider]),
+    [['close', '31:120']],
+  );
 });
 
-test('spoken app names resolve before a cold catalog has been populated', async t => {
+test('spoken app names resolve before a cold catalog has been populated', async (t) => {
   const targets = [];
-  const f = fixture(t, {fullAccess:()=>true, applications:{
-    availableApps:()=>[],
-    findApplications:async (name, signal, options) => {
-      assert.equal(options.exact, true);
-      return [{id:name, name, launch:true}];
+  const f = fixture(t, {
+    fullAccess: () => true,
+    applications: {
+      availableApps: () => [],
+      findApplications: async (name, signal, options) => {
+        assert.equal(options.exact, true);
+        return [{ id: name, name, launch: true }];
+      },
+      execute: async (_, a) => {
+        targets.push(a.appId);
+        return { ok: true, windowVerified: true, focused: true };
+      },
     },
-    execute:async (_, a) => {
-      targets.push(a.appId);
-      return {ok:true, windowVerified:true, focused:true};
-    },
-  }});
-  await f.rt.invoke({op:'desktop'});
-  for (const phrase of ['Uh, open Discord.', 'Открой Дискорд.', 'Open up Discord.', 'Could you please open the calculator app?',
-    'Открой, пожалуйста, блокнот.', 'Open the Notepad application.', 'Open up the calculator.'])
+  });
+  await f.rt.invoke({ op: 'desktop' });
+  for (const phrase of [
+    'Uh, open Discord.',
+    'Открой Дискорд.',
+    'Open up Discord.',
+    'Could you please open the calculator app?',
+    'Открой, пожалуйста, блокнот.',
+    'Open the Notepad application.',
+    'Open up the calculator.',
+  ])
     await f.say(phrase);
-  assert.deepEqual(targets, ['Discord', 'Discord', 'Discord', 'Calculator', 'Notepad', 'Notepad', 'Calculator']);
+  assert.deepEqual(targets, [
+    'Discord',
+    'Discord',
+    'Discord',
+    'Calculator',
+    'Notepad',
+    'Notepad',
+    'Calculator',
+  ]);
   assert.equal(desktopDestination('Open Discord and send a message'), undefined);
   assert.equal(desktopDestination('Open Notepad++ settings'), undefined);
 });
 
-test('explicit spoken searches preserve the whole query and never submit ambiguous tasks', async t => {
-  const {spokenSearch} = await import('../apps/desktop/realtime/routing.mjs');
+test('explicit spoken searches preserve the whole query and never submit ambiguous tasks', async (t) => {
+  const { spokenSearch } = await import('../apps/desktop/realtime/routing.mjs');
   const urls = [];
-  const f = fixture(t, {fullAccess:()=>true, applications:{execute:async (_, action) => {
-    urls.push(new URL(action.url));
-    return {ok:true, navigationRequested:true};
-  }}});
-  await f.rt.invoke({op:'desktop'});
-  for (const phrase of ['Search Google for solar eclipses.', 'Could you look up Red Pandas on Google?',
-    'Поищи в Гугле космические телескопы.', 'Find "jazz and blues" on YouTube.',
-    'Google the highest mountain in Europe.'])
-    await f.say(phrase);
-  assert.deepEqual(urls.map(url => [url.hostname, [...url.searchParams.values()][0]]), [
-    ['www.google.com','solar eclipses'], ['www.google.com','Red Pandas'],
-    ['www.google.com','космические телескопы'], ['www.youtube.com','jazz and blues'],
-    ['www.google.com','the highest mountain in Europe'],
-  ]);
-  for (const phrase of ['Find Google Chrome', 'Search Google for cats and open the first result',
-    'Find "Google" in this page', 'Search YouTube for Google', 'Do not search Google for cats',
-    'Look up planets', 'Find cats on Google if the window is open', 'Type "Search Google for examples"'])
-    assert.equal(spokenSearch(phrase), undefined, phrase);
-});
-
-test('spoken self corrections retain denials and a fabricated launch target cannot replace the spoken name',async()=>{
-  const {modelRoute}=await import('../apps/desktop/realtime/routing.mjs');
-  const route=goal=>modelRoute({goal,interpret:async()=>({intent:'launch',target:'Editor',reply:''}),
-    valid:()=>true,signal:signal(),onEvent(){}});
-  assert.equal((await route('Never mind, now I want you to open the Editor.')).applicationName,'Editor');
-  assert.equal((await route('Never mind, do not open Editor.')).key,'noAction');
-  assert.equal((await route('Never open Editor.')).key,'noAction');
-  assert.deepEqual((await route('Open the Writer.')).destination.queries,['Writer']);
-});
-
-test('a known, unambiguous spoken app skips classification and failed foreground delivery is not approval', async t=>{
-  const launches=[];
-  const f=fixture(t,{
-    fullAccess:()=>true,
-    model:()=>selected,
-    interpret:async()=>assert.fail('expected a catalog hit'),
-    applications:{
-      availableApps:()=>[{id:'editor',name:'DraftEditor',launch:true}],
-      findApplications:async query=>query==='DraftEditor'?[{id:'editor'}]:[],
-      execute:async (_id,action,options)=>{
-        launches.push([action.appId, options.realtime]);
-        return {ok:true,windowVerified:true,focused:false};
+  const f = fixture(t, {
+    fullAccess: () => true,
+    applications: {
+      execute: async (_, action) => {
+        urls.push(new URL(action.url));
+        return { ok: true, navigationRequested: true };
       },
     },
   });
-  await f.rt.invoke({op:'desktop'});
-  const state=await f.say('Open uh Draft Editor.');
-  assert.deepEqual(launches,[['editor',true]]);
-  assert.equal(state.phase,'answered');
-  assert.equal(state.result.verified,false);
-  assert.equal(state.confirmation,undefined);
+  await f.rt.invoke({ op: 'desktop' });
+  for (const phrase of [
+    'Search Google for solar eclipses.',
+    'Could you look up Red Pandas on Google?',
+    'Поищи в Гугле космические телескопы.',
+    'Find "jazz and blues" on YouTube.',
+    'Google the highest mountain in Europe.',
+  ])
+    await f.say(phrase);
+  assert.deepEqual(
+    urls.map((url) => [url.hostname, [...url.searchParams.values()][0]]),
+    [
+      ['www.google.com', 'solar eclipses'],
+      ['www.google.com', 'Red Pandas'],
+      ['www.google.com', 'космические телескопы'],
+      ['www.youtube.com', 'jazz and blues'],
+      ['www.google.com', 'the highest mountain in Europe'],
+    ],
+  );
+  for (const phrase of [
+    'Find Google Chrome',
+    'Search Google for cats and open the first result',
+    'Find "Google" in this page',
+    'Search YouTube for Google',
+    'Do not search Google for cats',
+    'Look up planets',
+    'Find cats on Google if the window is open',
+    'Type "Search Google for examples"',
+  ])
+    assert.equal(spokenSearch(phrase), undefined, phrase);
 });
 
-test('full voice authority expires when an active task ends or the owner revokes access',async t=>{
-  let full=true, check;
-  const f=fixture(t,{fullAccess:()=>full,model:()=>selected,
-    interpret:async()=>({intent:'task',reply:''}),
-    task:async(_goal,_session,_signal,_previous,options)=>{
-      check=options.voiceAuthority;
+test('spoken self corrections retain denials and a fabricated launch target cannot replace the spoken name', async () => {
+  const { modelRoute } = await import('../apps/desktop/realtime/routing.mjs');
+  const route = (goal) =>
+    modelRoute({
+      goal,
+      interpret: async () => ({ intent: 'launch', target: 'Editor', reply: '' }),
+      valid: () => true,
+      signal: signal(),
+      onEvent() {},
+    });
+  assert.equal(
+    (await route('Never mind, now I want you to open the Editor.')).applicationName,
+    'Editor',
+  );
+  assert.equal((await route('Never mind, do not open Editor.')).key, 'noAction');
+  assert.equal((await route('Never open Editor.')).key, 'noAction');
+  assert.deepEqual((await route('Open the Writer.')).destination.queries, ['Writer']);
+});
+
+test('a known, unambiguous spoken app skips classification and failed foreground delivery is not approval', async (t) => {
+  const launches = [];
+  const f = fixture(t, {
+    fullAccess: () => true,
+    model: () => selected,
+    interpret: async () => assert.fail('expected a catalog hit'),
+    applications: {
+      availableApps: () => [{ id: 'editor', name: 'DraftEditor', launch: true }],
+      findApplications: async (query) => (query === 'DraftEditor' ? [{ id: 'editor' }] : []),
+      execute: async (_id, action, options) => {
+        launches.push([action.appId, options.realtime]);
+        return { ok: true, windowVerified: true, focused: false };
+      },
+    },
+  });
+  await f.rt.invoke({ op: 'desktop' });
+  const state = await f.say('Open uh Draft Editor.');
+  assert.deepEqual(launches, [['editor', true]]);
+  assert.equal(state.phase, 'answered');
+  assert.equal(state.result.verified, false);
+  assert.equal(state.confirmation, undefined);
+});
+
+test('full voice authority expires when an active task ends or the owner revokes access', async (t) => {
+  let full = true,
+    check;
+  const f = fixture(t, {
+    fullAccess: () => full,
+    model: () => selected,
+    interpret: async () => ({ intent: 'task', reply: '' }),
+    task: async (_goal, _session, _signal, _previous, options) => {
+      check = options.voiceAuthority;
       assert.ok(check());
-      full=false;
-      assert.equal(check(),false);
-      full=true;
-      return {ok:true,verified:true,summary:'done',steps:1};
-    }});
-  await f.rt.invoke({op:'desktop'});
+      full = false;
+      assert.equal(check(), false);
+      full = true;
+      return { ok: true, verified: true, summary: 'done', steps: 1 };
+    },
+  });
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Organize the views by date');
-  assert.equal(check(),false);
+  assert.equal(check(), false);
 });
 
-test('spoken system app names bind the real process even without an app label', async t => {
+test('spoken system app names bind the real process even without an app label', async (t) => {
   const { windowRequest } = await import('../apps/desktop/realtime/window-command.mjs');
   assert.equal(windowRequest('Task Manager.'), undefined);
   for (const phrase of ['Close Task Manager.', 'Закрой диспетчер задач.']) {
-    const f = fixture(t, {fullAccess:()=>true});
+    const f = fixture(t, { fullAccess: () => true });
     const windows = [
-      {...f.window, executable:'editor.exe', untrustedTitle:'Task Manager', foregroundId:'10'},
-      {...f.window, executable:'Taskmgr.exe', windowId:'14', foreground:false, foregroundId:'10'},
+      { ...f.window, executable: 'editor.exe', untrustedTitle: 'Task Manager', foregroundId: '10' },
+      {
+        ...f.window,
+        executable: 'Taskmgr.exe',
+        windowId: '14',
+        foreground: false,
+        foregroundId: '10',
+      },
     ];
     const calls = [];
-    f.control.bridge = async cmd => {
-      if (cmd.action === 'computer_realtime_list') return {ok:true, windows};
+    f.control.bridge = async (cmd) => {
+      if (cmd.action === 'computer_realtime_list') return { ok: true, windows };
       calls.push(cmd);
-      return {ok:true, verified:true};
+      return { ok: true, verified: true };
     };
-    await f.rt.invoke({op:'desktop'});
+    await f.rt.invoke({ op: 'desktop' });
     await f.say(phrase);
-    assert.deepEqual(calls.map(c=>[c.operation,c.windowId]), [['close','14']]);
+    assert.deepEqual(
+      calls.map((c) => [c.operation, c.windowId]),
+      [['close', '14']],
+    );
   }
 });
 
-test('spoken app names bind the correct background window without trusting document titles', async t => {
-  const f = fixture(t, {fullAccess:()=>true});
+test('spoken app names bind the correct background window without trusting document titles', async (t) => {
+  const f = fixture(t, { fullAccess: () => true });
   const list = [
-    {...f.window, executable:'editor.exe', untrustedTitle:'Google Chrome', foregroundId:'10'},
-    {...f.window, windowId:'14', foreground:false, foregroundId:'10'},
+    { ...f.window, executable: 'editor.exe', untrustedTitle: 'Google Chrome', foregroundId: '10' },
+    { ...f.window, windowId: '14', foreground: false, foregroundId: '10' },
   ];
   const calls = [];
-  f.control.bridge = async cmd => {
-    if (cmd.action === 'computer_realtime_list') return {ok:true, windows:list};
+  f.control.bridge = async (cmd) => {
+    if (cmd.action === 'computer_realtime_list') return { ok: true, windows: list };
     calls.push(cmd);
-    return {ok:true, verified:true};
+    return { ok: true, verified: true };
   };
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Close Google Chrome.');
-  assert.deepEqual(calls.map(c=>[c.action,c.operation,c.windowId,c.foregroundId]),
-    [['computer_realtime_window','close','14','10']]);
-  list.push({...list[1], windowId:'16'});
+  assert.deepEqual(
+    calls.map((c) => [c.action, c.operation, c.windowId, c.foregroundId]),
+    [['computer_realtime_window', 'close', '14', '10']],
+  );
+  list.push({ ...list[1], windowId: '16' });
   await f.say('Close Google Chrome.');
   list.splice(1);
   await f.say('Close Google Chrome.');
-  assert.equal(calls.length,1);
+  assert.equal(calls.length, 1);
 });
 
-test('restore and maximize follow a verified launch binding, including missed focus, only while fresh', async t=>{
-  let now=100;
-  const launched = {windowId:'66',processId:121,startedAtTicks:'345',ok:true,windowVerified:true,focused:false};
-  const f=fixture(t,{now:()=>now,fullAccess:()=>true,applications:{
-    availableApps:()=>[{id:'editor',name:'Editor',launch:true}],
-    findApplications:async()=>[{id:'editor'}],
-    execute:async()=>launched,
-  }});
-  const target={...f.window,...launched,processId:'121',foreground:false,foregroundId:'10',executable:'Editor.exe'};
-  const calls=[];
-  f.control.bridge=async cmd=>{
-    if(cmd.action==='computer_realtime_list')return {ok:true,windows:[target,f.window]};
-    calls.push(cmd);
-    return {ok:true,verified:true};
+test('restore and maximize follow a verified launch binding, including missed focus, only while fresh', async (t) => {
+  let now = 100;
+  const launched = {
+    windowId: '66',
+    processId: 121,
+    startedAtTicks: '345',
+    ok: true,
+    windowVerified: true,
+    focused: false,
   };
-  await f.rt.invoke({op:'desktop'});
+  const f = fixture(t, {
+    now: () => now,
+    fullAccess: () => true,
+    applications: {
+      availableApps: () => [{ id: 'editor', name: 'Editor', launch: true }],
+      findApplications: async () => [{ id: 'editor' }],
+      execute: async () => launched,
+    },
+  });
+  const target = {
+    ...f.window,
+    ...launched,
+    processId: '121',
+    foreground: false,
+    foregroundId: '10',
+    executable: 'Editor.exe',
+  };
+  const calls = [];
+  f.control.bridge = async (cmd) => {
+    if (cmd.action === 'computer_realtime_list') return { ok: true, windows: [target, f.window] };
+    calls.push(cmd);
+    return { ok: true, verified: true };
+  };
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('Open Editor.');
   await f.say('Maximize it.');
   await f.say('Разверни его.');
   await f.say('Restore Editor.');
-  assert.deepEqual(calls.map(c=>[c.operation,c.windowId]),[['maximize','66'],['maximize','66'],['restore','66']]);
-  target.startedAtTicks='346';
+  assert.deepEqual(
+    calls.map((c) => [c.operation, c.windowId]),
+    [
+      ['maximize', '66'],
+      ['maximize', '66'],
+      ['restore', '66'],
+    ],
+  );
+  target.startedAtTicks = '346';
   await f.say('Maximize it.');
-  target.startedAtTicks='345';
-  now+=46000;
+  target.startedAtTicks = '345';
+  now += 46000;
   await f.say('Maximize it.');
-  assert.equal(calls.length,3);
+  assert.equal(calls.length, 3);
 });
 
-test('active voice mode is idempotent and a spoken account button uses native verification',async t=>{
-  let interpreted=0, plans=0;
-  const f=trackedDesktop(t,{
-    interpret:async()=>{interpreted++;return {intent:'activate',target:'login',reply:''}},
-    task:async()=>{plans++;return {ok:false}},
+test('active voice mode is idempotent and a spoken account button uses native verification', async (t) => {
+  let interpreted = 0,
+    plans = 0;
+  const f = trackedDesktop(t, {
+    interpret: async () => {
+      interpreted++;
+      return { intent: 'activate', target: 'login', reply: '' };
+    },
+    task: async () => {
+      plans++;
+      return { ok: false };
+    },
   });
-  f.window.controls.push({id:'login',role:'Button',label:'Log in',actions:['invoke']});
+  f.window.controls.push({ id: 'login', role: 'Button', label: 'Log in', actions: ['invoke'] });
   const execute = f.control.execute;
   const dispatched = [];
-  f.control.execute = async (op,...args) => {
+  f.control.execute = async (op, ...args) => {
     dispatched.push(op.controlId);
-    return execute(op,...args);
+    return execute(op, ...args);
   };
-  await f.rt.invoke({op:'desktop'});
+  await f.rt.invoke({ op: 'desktop' });
   await f.say('I want you to activate voice control.');
-  assert.equal(interpreted,0);
-  const outcome=await f.say('Click login.');
-  assert.equal(plans,0);
-  assert.equal(f.inputs.length,1,JSON.stringify(outcome));
-  assert.deepEqual(dispatched,['login']);
+  assert.equal(interpreted, 0);
+  const outcome = await f.say('Click login.');
+  assert.equal(plans, 0);
+  assert.equal(f.inputs.length, 1, JSON.stringify(outcome));
+  assert.deepEqual(dispatched, ['login']);
 });
 
 test('voice scroll recovers both interpreter and direct reads without replaying input', async (t) => {
   for (const app of ['reader.exe', 'chrome.exe']) {
-    let interpreted = 0, scroll = 65;
+    let interpreted = 0,
+      scroll = 65;
     const f = trackedDesktop(t, {
       observation: () => ({
-        close() {}, pin: async () => async () => {},
+        close() {},
+        pin: async () => async () => {},
         readState: async () => ({ ...f.window, executable: app }),
       }),
       interpret: async () => {
@@ -2623,7 +2885,11 @@ test('voice scroll recovers both interpreter and direct reads without replaying 
       },
     });
     const sample = () => ({
-      ...f.window, executable: app, pointerX: 4, pointerY: 6, underPointer: true,
+      ...f.window,
+      executable: app,
+      pointerX: 4,
+      pointerY: 6,
+      underPointer: true,
       wheelOnly: app === 'reader.exe',
       controls: [{ id: 'list', x: 1, y: 1, width: 40, height: 50, scroll }],
     });
@@ -2652,22 +2918,42 @@ test('voice scroll recovers both interpreter and direct reads without replaying 
 });
 
 test('a failed scroll read never authorizes other windows, sensitive surfaces or an input retry', async (t) => {
-  for (const mode of ['epoch', 'background', 'private', 'modal', 'restart', 'covered', 'uncertain']) {
-    let drift = false, writes = 0;
+  for (const mode of [
+    'epoch',
+    'background',
+    'private',
+    'modal',
+    'restart',
+    'covered',
+    'uncertain',
+  ]) {
+    let drift = false,
+      writes = 0;
     const f = trackedDesktop(t, {
       observation: () => ({
-        close() {}, pin: async () => async () => {
+        close() {},
+        pin: async () => async () => {
           if (drift) throw Object.assign(Error(), { code: 'COMPUTER_FOREGROUND_CHANGED' });
         },
-        readState: async () => ({ ...f.window, executable: 'reader.exe', sensitive: mode === 'private' }),
+        readState: async () => ({
+          ...f.window,
+          executable: 'reader.exe',
+          sensitive: mode === 'private',
+        }),
       }),
     });
     f.control.bridge = async (cmd) => {
       if (!cmd.windowId) throw Object.assign(Error(), { code: 'COMPUTER_APPLICATION_UNAVAILABLE' });
       drift = mode === 'epoch';
-      return { ...f.window, controls: [], wheelOnly: true, modal: mode === 'modal',
-        foreground: mode !== 'background', underPointer: mode !== 'covered',
-        startedAtTicks: mode === 'restart' ? '789' : f.window.startedAtTicks };
+      return {
+        ...f.window,
+        controls: [],
+        wheelOnly: true,
+        modal: mode === 'modal',
+        foreground: mode !== 'background',
+        underPointer: mode !== 'covered',
+        startedAtTicks: mode === 'restart' ? '789' : f.window.startedAtTicks,
+      };
     };
     f.control.execute = async () => {
       writes++;

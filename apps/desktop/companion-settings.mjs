@@ -174,7 +174,11 @@ export function validateCompanionSettings(value) {
     !Number.isInteger(next.avatarSizePercent) ||
     next.avatarSizePercent < AVATAR_SIZE_PERCENT.min ||
     next.avatarSizePercent > AVATAR_SIZE_PERCENT.max ||
-    !integerBetween(next.johnnyDesktopSizePercent, JOHNNY_DESKTOP_SIZE_PERCENT.min, JOHNNY_DESKTOP_SIZE_PERCENT.max) ||
+    !integerBetween(
+      next.johnnyDesktopSizePercent,
+      JOHNNY_DESKTOP_SIZE_PERCENT.min,
+      JOHNNY_DESKTOP_SIZE_PERCENT.max,
+    ) ||
     !Number.isInteger(next.avatarTapGapSeconds) ||
     next.avatarTapGapSeconds < 1 ||
     next.avatarTapGapSeconds > 15 ||

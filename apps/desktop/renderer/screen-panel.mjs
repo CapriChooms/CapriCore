@@ -17,9 +17,10 @@ export function screenSourceLabel(ui, kind, label) {
 }
 
 export function screenObservationText(ui, status = {}) {
-  if (status.warning) return status.blocked
-    ? ui.text(IMAGE_WARNING) + ' · ' + ui.text('Settings') + ' → ' + ui.text('Language model')
-    : ui.text(IMAGE_WARNING);
+  if (status.warning)
+    return status.blocked
+      ? ui.text(IMAGE_WARNING) + ' · ' + ui.text('Settings') + ' → ' + ui.text('Language model')
+      : ui.text(IMAGE_WARNING);
   if (status.blocked)
     return (
       ui.text('Screen observation is off.') +

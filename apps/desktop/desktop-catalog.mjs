@@ -252,17 +252,19 @@ export class DesktopCatalog {
     if (!this.fullAccess()) return known;
     // Versioned install directories can disappear between voice commands.
     // Only rediscover missing paths. Never transfer an owner's stored grant.
-    const current = exact ? known.filter((app) => {
-      if (app.packageId) return true;
-      try {
-        lstatSync(app.executable);
-        return true;
-      } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-        this.discovered.delete(app.id);
-        return false;
-      }
-    }) : known;
+    const current = exact
+      ? known.filter((app) => {
+          if (app.packageId) return true;
+          try {
+            lstatSync(app.executable);
+            return true;
+          } catch (error) {
+            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+            this.discovered.delete(app.id);
+            return false;
+          }
+        })
+      : known;
     if (current.length) return current;
     const found = await this.bridge(
       this.root,
@@ -404,14 +406,19 @@ export class DesktopCatalog {
         }
         // A new utterance may have started while an older operation owned
         // the queue. Cancellation here cannot leave an uncertain receipt.
-        const commit = beforeInput && await beforeInput(signal);
+        const commit = beforeInput && (await beforeInput(signal));
         signal?.throwIfAborted();
         this.db
           .prepare("INSERT INTO operations VALUES(?,?,'started',NULL,?)")
           .run(id, fingerprint, this.now());
         try {
           const result = await run();
-          if (result?.ok === true && !result.needsWindow && !result.needsApproval && result.inputPerformed !== false)
+          if (
+            result?.ok === true &&
+            !result.needsWindow &&
+            !result.needsApproval &&
+            result.inputPerformed !== false
+          )
             commit?.();
           this.db
             .prepare("UPDATE operations SET state='complete',result=? WHERE id=?")
@@ -452,18 +459,27 @@ export class DesktopCatalog {
     };
     const command = { action: 'file_launch', executable: target.file, scopeRoot: target.scopeRoot };
     try {
-      return await this.operation(id, command, async () => {
-        if (!stillAllowed()) return { status: 'denied' };
-        const result = await this.bridge(this.root, command, { signal, stillAllowed });
-        signal.throwIfAborted();
-        if (!stillAllowed()) return { status: 'denied' };
-        const launched = result?.ok === true && result.launched === true;
-        const verified = launched && !result.needsWindow && result.windowVerified === true &&
-          /^[1-9]\d{0,18}$/u.test(result.windowId ?? '') &&
-          Number.isSafeInteger(result.processId) && result.processId > 0 &&
-          /^[1-9]\d{0,19}$/u.test(result.startedAtTicks ?? '');
-        return { status: verified ? 'opened' : launched ? 'unverified' : 'failed' };
-      }, signal);
+      return await this.operation(
+        id,
+        command,
+        async () => {
+          if (!stillAllowed()) return { status: 'denied' };
+          const result = await this.bridge(this.root, command, { signal, stillAllowed });
+          signal.throwIfAborted();
+          if (!stillAllowed()) return { status: 'denied' };
+          const launched = result?.ok === true && result.launched === true;
+          const verified =
+            launched &&
+            !result.needsWindow &&
+            result.windowVerified === true &&
+            /^[1-9]\d{0,18}$/u.test(result.windowId ?? '') &&
+            Number.isSafeInteger(result.processId) &&
+            result.processId > 0 &&
+            /^[1-9]\d{0,19}$/u.test(result.startedAtTicks ?? '');
+          return { status: verified ? 'opened' : launched ? 'unverified' : 'failed' };
+        },
+        signal,
+      );
     } catch {
       signal.throwIfAborted();
       return { status: stillAllowed() ? 'failed' : 'denied' };
@@ -561,7 +577,11 @@ export class DesktopCatalog {
         () =>
           this.bridge(
             this.root,
-            { action: 'catalog_launch', executable: file, ...(approvals?.realtime === true && { liveLaunch: true }) },
+            {
+              action: 'catalog_launch',
+              executable: file,
+              ...(approvals?.realtime === true && { liveLaunch: true }),
+            },
             { signal, stillAllowed: () => this.fullAccess() },
           ),
         signal,

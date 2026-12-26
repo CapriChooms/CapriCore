@@ -20,8 +20,11 @@ export class AvatarTapReaction {
   }
 
   set(level, now = performance.now()) {
-    if (![0, 2, 3].includes(level) ||
-        (level === this.level && (level !== 2 || this.face(now, false)))) return false;
+    if (
+      ![0, 2, 3].includes(level) ||
+      (level === this.level && (level !== 2 || this.face(now, false)))
+    )
+      return false;
     if (this.level === 3 && level !== 0) return false;
     if (level === 0 && this.level !== 3) {
       this.restore(0);
@@ -55,7 +58,8 @@ export class AvatarTapReaction {
   turn(now, reduced) {
     if (reduced) return this.level === 3 ? 1 : 0;
     const elapsed = now - this.start;
-    if (this.level === 3) return this.previousTurn + (1 - this.previousTurn) * ease(elapsed / turnAwayMs);
+    if (this.level === 3)
+      return this.previousTurn + (1 - this.previousTurn) * ease(elapsed / turnAwayMs);
     if (this.level === 0) return this.previousTurn * (1 - ease(elapsed / turnAwayMs));
     if (this.level === 2 && elapsed > 0 && elapsed < 720)
       return -0.75 * ease(elapsed / 140) * (1 - ease((elapsed - 200) / 520));

@@ -197,7 +197,9 @@ export function registerCompanionIpc(handle, deps) {
   handle('capri:reset-context', () => deps.resetContext());
   handle('capri:reset-memory', () => deps.resetMemory());
   const captureCommands = (input, role) =>
-    role === 'settings' && input.includeCommands ? deps.commandTrace?.captureForReport() : undefined;
+    role === 'settings' && input.includeCommands
+      ? deps.commandTrace?.captureForReport()
+      : undefined;
   const createReport = async (input, commandTrace) => {
     if (input.includeLogs) await deps.prepareDiagnosticLogs?.();
     return (deps.createReport ?? createDiagnosticReport)({

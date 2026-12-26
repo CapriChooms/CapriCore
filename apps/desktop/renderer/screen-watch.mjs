@@ -89,7 +89,10 @@ export class ScreenWatch {
       }
       if (this.run === run) {
         this.stop(false);
-        this.onError(screenImageWarning(error) ?? 'The selected source could not be observed. Choose it again.');
+        this.onError(
+          screenImageWarning(error) ??
+            'The selected source could not be observed. Choose it again.',
+        );
         return false;
       }
     } finally {

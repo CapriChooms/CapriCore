@@ -4,10 +4,10 @@ Latest tested commit on `testing/linux`: [`3cc627d8a535`](https://github.com/Cap
 
 Each machine runs `npm ci`, the Electron install, `npm test`, the platform package build and a 60-second launch check of the built app.
 
-| Machine | Result | Tests (pass / fail / skip) | Build | Launch | Time |
-|---|---|---|---|---|---|
-| Ubuntu 26.04 x86-64 | fail | 2844 / 57 / 157 | pass | pass | 2m 42s |
-| Debian 12 arm64 (RK3588S2) | fail | 2844 / 57 / 157 | skipped (the platform build needs a native linux:x64 host) | skipped (no package was built: the platform build needs a native linux:x64 host) | 3m 32s |
+| Machine                    | Result | Tests (pass / fail / skip) | Build                                                      | Launch                                                                           | Time   |
+| -------------------------- | ------ | -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- | ------ |
+| Ubuntu 26.04 x86-64        | fail   | 2844 / 57 / 157            | pass                                                       | pass                                                                             | 2m 42s |
+| Debian 12 arm64 (RK3588S2) | fail   | 2844 / 57 / 157            | skipped (the platform build needs a native linux:x64 host) | skipped (no package was built: the platform build needs a native linux:x64 host) | 3m 32s |
 
 ## Ubuntu 26.04 x86-64
 
@@ -16,14 +16,14 @@ Each machine runs `npm ci`, the Electron install, `npm test`, the platform packa
 - Node: v24.22.3
 - Run time: 2m 42s
 
-| Step | Status | Exit code | Duration |
-|---|---|---|---|
-| extract | pass | 0 | 3s |
-| node-setup | pass | 0 | 3s |
-| npm-ci | pass | 0 | 12s |
-| electron-install | pass | 0 | 3s |
-| npm-test | fail | 1 | 54s |
-| build | pass | 0 | 6s |
+| Step             | Status | Exit code | Duration |
+| ---------------- | ------ | --------- | -------- |
+| extract          | pass   | 0         | 3s       |
+| node-setup       | pass   | 0         | 3s       |
+| npm-ci           | pass   | 0         | 12s      |
+| electron-install | pass   | 0         | 3s       |
+| npm-test         | fail   | 1         | 54s      |
+| build            | pass   | 0         | 6s       |
 
 **Tests:** 3058 total, 2844 passed, 57 failed, 0 cancelled, 157 skipped, 0 todo.
 
@@ -97,11 +97,11 @@ test at tests/speech-install.test.mjs:777:1
 ✖ French voice on an unsupported Radeon stops before disk or network work with an actionable error (18.191163ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED'
   - 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED'
            ^
-  
+
       at TestContext.<anonymous> (file://~/capri-watch/runs/3cc627d8a535/src/tests/speech-install.test.mjs:804:10)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
@@ -296,14 +296,14 @@ test at tests/v036-features.test.mjs:109:1
 - Node: v24.22.3
 - Run time: 3m 32s
 
-| Step | Status | Exit code | Duration |
-|---|---|---|---|
-| extract | pass | 0 | 3s |
-| node-setup | pass | 0 | 3s |
-| npm-ci | pass | 0 | 40s |
-| electron-install | pass | 0 | 3s |
-| npm-test | fail | 1 | 2m 38s |
-| build | skipped (the platform build needs a native linux:x64 host) | 1 | 4s |
+| Step             | Status                                                     | Exit code | Duration |
+| ---------------- | ---------------------------------------------------------- | --------- | -------- |
+| extract          | pass                                                       | 0         | 3s       |
+| node-setup       | pass                                                       | 0         | 3s       |
+| npm-ci           | pass                                                       | 0         | 40s      |
+| electron-install | pass                                                       | 0         | 3s       |
+| npm-test         | fail                                                       | 1         | 2m 38s   |
+| build            | skipped (the platform build needs a native linux:x64 host) | 1         | 4s       |
 
 **Tests:** 3058 total, 2844 passed, 57 failed, 0 cancelled, 157 skipped, 0 todo.
 
@@ -377,11 +377,11 @@ test at tests/speech-install.test.mjs:777:1
 ✖ French voice on an unsupported Radeon stops before disk or network work with an actionable error (27.25093ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + 'CAPRI_SPEECH_INSTALL_PLATFORM_UNSUPPORTED'
   - 'CAPRI_VOICE_ROCM_GPU_UNSUPPORTED'
            ^
-  
+
       at TestContext.<anonymous> (file://~/capri-watch/runs/3cc627d8a535/src/tests/speech-install.test.mjs:804:10)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {

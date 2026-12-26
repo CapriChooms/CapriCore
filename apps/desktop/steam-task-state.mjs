@@ -116,14 +116,20 @@ function steamSelection(goal, search) {
   if (!name) return null;
   // Only an instruction referring back to this selection authorizes Play.
   // Keep the text after launch for the ordinary in-app planner.
-  const clauses = goal.slice(search.index + search[0].length)
+  const clauses = goal
+    .slice(search.index + search[0].length)
     .split(/\s*[,.;!?]+\s*|\s+(?:and(?: then)?|then|и|затем|потом)\s+/iu)
     .map((part) => part.trim().replace(/^(?:and(?: then)?|then|и|затем|потом)\s+/iu, ''))
     .filter(Boolean);
   if (/^(?:open it|открой (?:его|её|ее))$/iu.test(clauses[0])) clauses.shift();
-  const play = /^(?:(?:uh|um|please)\s+)*(?:(?:click|press)\s+(?:the\s+)?[“"]?(?:play|launch)[”"]?(?:\s+button)?|(?:play|launch|start)\s+(?:it|(?:the|this) game)|нажми\s+[«"]?(?:играть|запустить)[»"]?|запусти\s+(?:игру|его|её|ее))$/iu.test(clauses[0]);
+  const play =
+    /^(?:(?:uh|um|please)\s+)*(?:(?:click|press)\s+(?:the\s+)?[“"]?(?:play|launch)[”"]?(?:\s+button)?|(?:play|launch|start)\s+(?:it|(?:the|this) game)|нажми\s+[«"]?(?:играть|запустить)[»"]?|запусти\s+(?:игру|его|её|ее))$/iu.test(
+      clauses[0],
+    );
   // Don't skip intervening work (or a condition) by dispatching a direct launch.
-  const direct = play && clauses.length > 1 &&
+  const direct =
+    play &&
+    clauses.length > 1 &&
     /^(?:open|launch|start|открой|запусти)\s+(?:steam|стим)\s*[,.;]?\s*(?:and(?: then)?|then|и|затем|потом)?$/iu.test(
       goal.slice(0, search.index).trim(),
     );
@@ -184,10 +190,18 @@ export function steamMilestones(goal, view, history) {
       : null;
   // A list may span many pages. Revisit a position in the other direction,
   // but do not spend another input on the same position and direction.
-  const scrollAmounts = inLibrary && !gamePage && !gameTarget && !playPressed && view.steamListKey
-    ? [-3, -2, -1, 1, 2, 3].filter(amount => !history.some(entry =>
-        entry.ok && entry.steamListKey === view.steamListKey && Math.sign(entry.amount) === Math.sign(amount)))
-    : [];
+  const scrollAmounts =
+    inLibrary && !gamePage && !gameTarget && !playPressed && view.steamListKey
+      ? [-3, -2, -1, 1, 2, 3].filter(
+          (amount) =>
+            !history.some(
+              (entry) =>
+                entry.ok &&
+                entry.steamListKey === view.steamListKey &&
+                Math.sign(entry.amount) === Math.sign(amount),
+            ),
+        )
+      : [];
   const playTarget =
     goal.play && launchState === 'ready' && !playPressed
       ? target(
@@ -257,6 +271,7 @@ export function steamActionAllowed(state, step, view) {
     target.targetId === state.searchTarget &&
     (step.mode ?? 'replace') === 'replace' &&
     typeof step.text === 'string' &&
-    step.text.trim().normalize('NFC').toLowerCase() === state.name.trim().normalize('NFC').toLowerCase()
+    step.text.trim().normalize('NFC').toLowerCase() ===
+      state.name.trim().normalize('NFC').toLowerCase()
   );
 }

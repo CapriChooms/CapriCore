@@ -117,7 +117,8 @@ test('the transcript retains only canonical display metadata and opaque re-encod
     'capri://desktop/attachments/../../data/secrets/key',
   ])
     assert.equal(
-      (await resourceResponse({ url, method: 'GET' }, new Map(), { attachments: f.history })).status,
+      (await resourceResponse({ url, method: 'GET' }, new Map(), { attachments: f.history }))
+        .status,
       404,
       url,
     );

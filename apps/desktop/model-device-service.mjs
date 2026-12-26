@@ -84,7 +84,8 @@ export class ModelDeviceService {
     try {
       if (characterId === 'johnny') model = selectedJohnnyVoiceModel(this.root, language);
       else if (characterId === 'capri') model = selectedVoiceModel(this.root, language);
-      if (model) runtimes = voiceRuntimes(this.root, model).filter(({ backend }) => backend !== 'cpu');
+      if (model)
+        runtimes = voiceRuntimes(this.root, model).filter(({ backend }) => backend !== 'cpu');
     } catch {
       /* CPU/Automatic remain selectable; unsupported voice GPUs stay marked. */
     }
@@ -155,7 +156,9 @@ export class ModelDeviceService {
       current: breeze ? { ...current, voice: this.currentBreeze(current) } : current,
       voiceModel: model?.id ?? null,
       voiceBackend: model?.backend ?? null,
-      voiceFallback: Boolean(model && compatibleVoiceDevice(this.root, model, current.voice) !== current.voice),
+      voiceFallback: Boolean(
+        model && compatibleVoiceDevice(this.root, model, current.voice) !== current.voice,
+      ),
       options: {
         language: [...complete(migrateLanguageDevice(current.language, llm), 'language'), ...npu],
         voice: complete(voice, 'voice'),

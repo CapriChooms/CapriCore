@@ -17,7 +17,14 @@ const valid = (value) => {
 
 /** UI and chat may request access; only the current host confirmation can grant it. */
 export class FullComputerAccess {
-  constructor({ file, discover, confirm, onChange = () => {}, supported = true, windowsOnly = false }) {
+  constructor({
+    file,
+    discover,
+    confirm,
+    onChange = () => {},
+    supported = true,
+    windowsOnly = false,
+  }) {
     this.windowsOnly = windowsOnly;
     Object.assign(this, { discover, confirm, onChange, supported });
     this.preferences = new Preferences(file, { enabled: false, drives: [] }, valid);
@@ -61,9 +68,12 @@ export class FullComputerAccess {
     try {
       if (
         !(await this.confirm({
-          title: this.windowsOnly ? 'Allow voice control of windows?' : 'Give access to the whole computer?',
-          detail: this.windowsOnly ? 'During voice sessions Capri can open, resize and close application windows. Closing windows may discard work. No file access is granted.' :
-            'Capri will be able to use supported file, application, keyboard and mouse actions on your local drives without repeated confirmation. Requested actions can change your files and applications. You can revoke this access here at any time. Windows permissions and separate remote-provider settings still apply.',
+          title: this.windowsOnly
+            ? 'Allow voice control of windows?'
+            : 'Give access to the whole computer?',
+          detail: this.windowsOnly
+            ? 'During voice sessions Capri can open, resize and close application windows. Closing windows may discard work. No file access is granted.'
+            : 'Capri will be able to use supported file, application, keyboard and mouse actions on your local drives without repeated confirmation. Requested actions can change your files and applications. You can revoke this access here at any time. Windows permissions and separate remote-provider settings still apply.',
           confirmLabel: 'Give full computer access',
           danger: true,
           delayMs: 3000,

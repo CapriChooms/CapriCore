@@ -104,7 +104,9 @@ export class ControlOverlay {
     const box = value?.marker;
     const dip = ({ x, y }) => this.screen.screenToDipPoint({ x: Math.round(x), y: Math.round(y) });
     const point = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : value?.anchor;
-    const display = this.screen.getDisplayNearestPoint(point ? dip(point) : this.screen.getCursorScreenPoint());
+    const display = this.screen.getDisplayNearestPoint(
+      point ? dip(point) : this.screen.getCursorScreenPoint(),
+    );
     const border = display && this.displayWindows.get(display.id);
     if (this.guideWindow && border !== this.guideWindow)
       this.script('guide', null, [this.guideWindow]);
@@ -113,16 +115,30 @@ export class ControlOverlay {
     const localBox = (rect) => {
       if (!rect) return null;
       // Use the target monitor's scale even if a large control spans monitors.
-      const { x, y } = dip({x:rect.x+rect.width/2,y:rect.y+rect.height/2});
-      if(this.screen.getDisplayNearestPoint({x,y}).id!==display.id)return null;
+      const { x, y } = dip({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+      if (this.screen.getDisplayNearestPoint({ x, y }).id !== display.id) return null;
       const scale = display.scaleFactor || 1;
       const bounds = border.getBounds();
       const width = Math.round(rect.width / scale);
       const height = Math.round(rect.height / scale);
-      return { x: Math.round(x - bounds.x - width / 2), y: Math.round(y - bounds.y - height / 2), width, height };
+      return {
+        x: Math.round(x - bounds.x - width / 2),
+        y: Math.round(y - bounds.y - height / 2),
+        width,
+        height,
+      };
     };
-    this.script('guide', { text: value.text, name: value.name, phase: value.phase, target:localBox(box),
-      others:(value.others??[]).slice(0,4).map(localBox) }, [border]);
+    this.script(
+      'guide',
+      {
+        text: value.text,
+        name: value.name,
+        phase: value.phase,
+        target: localBox(box),
+        others: (value.others ?? []).slice(0, 4).map(localBox),
+      },
+      [border],
+    );
   }
   async idleLightning({ from, to, effects }) {
     const start = this.screen.screenToDipPoint(from);

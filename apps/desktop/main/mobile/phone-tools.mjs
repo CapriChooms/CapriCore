@@ -34,62 +34,178 @@ export const phoneSections = {
 };
 
 export const phoneApps = {
-  clock: '', calendar: '', camera: '', settings: 'Android system settings only',
-  spotify: '', music: 'YouTube Music', youtube: '',
+  clock: '',
+  calendar: '',
+  camera: '',
+  settings: 'Android system settings only',
+  spotify: '',
+  music: 'YouTube Music',
+  youtube: '',
 };
 export const watchCommands = ['start', 'pause', 'read', 'reset'];
 export const musicPlayers = ['music', 'spotify'];
 
-const text = length => ({ length });
-const count = max => ({ min: 1, max });
+const text = (length) => ({ length });
+const count = (max) => ({ min: 1, max });
 const select = (options, hints = {}) => ({ options, hints });
 const tool = (description, fields = {}, since = 1) => ({ description, fields, since });
 
 // since = 0 for direct requests only. A paired PC never receives a model web search grant.
 export const phoneTools = {
-  calculate: tool('Evaluate math or convert units, e.g. sqrt(49)+3 or 2 km to m. For date arithmetic use date(2024-02-28; +2d) or date(2024-02-28; 2024-03-01); for bit operations use bits8(0xff & 15), bits16, bits32 or bits64.', { expression: text(128) }),
-  search_web: tool('Look up current public information. Omit private data, names from memory and credentials.', { query: text(350) }, 0),
-  start_timer: tool('Countdown for a specified duration up to 24 h. Use the same unit. If there is no duration, ask the user instead.',
-    { seconds: count(86400) }),
-  remind_after: tool("Remind after an explicit delay up to 30 days such as 'in 15 minutes'. For a clock time use remind_at. Title in the user's language.",
-    { title: text(160), seconds: count(30 * 24 * 3600) }),
-  remind_at: tool("Remind at a clock time such as 'tomorrow at noon'. Use local YYYY-MM-DDTHH:mm. Title in the user's language.",
-    { at: text(16), title: text(160) }),
-  stopwatch: tool('Only if asked to operate the stopwatch to track elapsed time. Never use for a fixed duration.',
-    { action: select(watchCommands) }),
-  check_timer: tool('Check whether a phone timer is active or show the actual time left. Never guess from chat history.', {}, 2),
-  pause_timer: tool('Pause a running phone countdown without losing the remaining time. The user picks which one.', {}, 3),
-  resume_timer: tool('Continue a paused phone countdown from the time left. The user picks which one.', {}, 3),
-  cancel_timer: tool('Ask the user which phone countdown to stop. Only on a request to cancel.', {}, 2),
-  cancel_reminder: tool('Ask the user which phone reminder to cancel. Only on a request to cancel.', {}, 2),
-  calendar_draft: tool('Prepare an event in Calendar starting this many minutes from now. The user saves it.',
-    { title: text(160), minutes: count(43200) }),
-  save_fact: tool('Propose saving a short fact on this phone only when asked to remember it.', { fact: text(512) }),
-  open_app: tool('Launch an allowed external app.', { app: select(Object.keys(phoneApps), phoneApps) }),
-  avatar_action: tool('Move the visible avatar on the phone or wave only when directly asked. Never for a greeting, a question about abilities, device sleep or instructions to another person.',
-    { action: { values: ['wave', 'center', 'stand', 'sit', 'sleep', 'crouch', 'left', 'right', 'ceiling', 'upside_down'] } }, 3),
-  android_settings: tool('Show a specific Android settings screen on request. Only the user changes settings.',
-    { panel: { values: ['wifi', 'bluetooth', 'sound', 'display', 'storage', 'language', 'keyboard', 'battery', 'notifications'] } }, 3),
-  open_shortcut: tool('Open an installed Android app or saved shortcut by its name copied from the user message. Never guess a package or URL.', { label: text(80) }),
-  find_music: tool('Search for a song, artist, album or playlist without autoplay.',
-    { app: select(musicPlayers, phoneApps), query: text(200) }),
-  play_music: tool('Request playback of a named song, artist, album or playlist. Use the title and artist or a music link supplied by the user.',
-    { app: select(musicPlayers, phoneApps), query: text(200) }, 3),
-  media_volume: tool('Change Android media volume for all players, in percent. Only on explicit request. Use raise/lower for relative changes.',
-    { mode: { values: ['set', 'raise', 'lower'] }, percent: { min: 0, max: 100 } }, 3),
-  media_key: tool('Control the current Android media player.', { command: { values: ['play', 'pause', 'next', 'previous'] } }),
-  open_search: tool('Open Android search only on request to search online. No results return to you.', { query: text(350) }),
-  telegram_draft: tool('Prepare a text to share in Telegram when the user supplies a message or topic. Body only, in their language. The user chooses recipients and sends.', { text: text(1200) }, 2),
-  discord_draft: tool('Prepare a text to share in Discord when the user supplies a message or topic. Body only, in their language. The user chooses recipients and sends.', { text: text(1200) }, 2),
-  review_workflow: tool('Let the user choose and review a saved multi-step routine before running it. No steps are generated by you.', {}, 2),
-  review_shortcut: tool('Let the user choose a saved custom command and enter its value on the phone. For user tools, not installed apps.', {}, 2),
-  open_skill: tool('Open a CapriCore skill or its settings on request. The user completes the task. Prefer a specific tool for direct actions.',
-    { section: select(Object.keys(phoneSections), phoneSections) }),
+  calculate: tool(
+    'Evaluate math or convert units, e.g. sqrt(49)+3 or 2 km to m. For date arithmetic use date(2024-02-28; +2d) or date(2024-02-28; 2024-03-01); for bit operations use bits8(0xff & 15), bits16, bits32 or bits64.',
+    { expression: text(128) },
+  ),
+  search_web: tool(
+    'Look up current public information. Omit private data, names from memory and credentials.',
+    { query: text(350) },
+    0,
+  ),
+  start_timer: tool(
+    'Countdown for a specified duration up to 24 h. Use the same unit. If there is no duration, ask the user instead.',
+    { seconds: count(86400) },
+  ),
+  remind_after: tool(
+    "Remind after an explicit delay up to 30 days such as 'in 15 minutes'. For a clock time use remind_at. Title in the user's language.",
+    { title: text(160), seconds: count(30 * 24 * 3600) },
+  ),
+  remind_at: tool(
+    "Remind at a clock time such as 'tomorrow at noon'. Use local YYYY-MM-DDTHH:mm. Title in the user's language.",
+    { at: text(16), title: text(160) },
+  ),
+  stopwatch: tool(
+    'Only if asked to operate the stopwatch to track elapsed time. Never use for a fixed duration.',
+    { action: select(watchCommands) },
+  ),
+  check_timer: tool(
+    'Check whether a phone timer is active or show the actual time left. Never guess from chat history.',
+    {},
+    2,
+  ),
+  pause_timer: tool(
+    'Pause a running phone countdown without losing the remaining time. The user picks which one.',
+    {},
+    3,
+  ),
+  resume_timer: tool(
+    'Continue a paused phone countdown from the time left. The user picks which one.',
+    {},
+    3,
+  ),
+  cancel_timer: tool(
+    'Ask the user which phone countdown to stop. Only on a request to cancel.',
+    {},
+    2,
+  ),
+  cancel_reminder: tool(
+    'Ask the user which phone reminder to cancel. Only on a request to cancel.',
+    {},
+    2,
+  ),
+  calendar_draft: tool(
+    'Prepare an event in Calendar starting this many minutes from now. The user saves it.',
+    { title: text(160), minutes: count(43200) },
+  ),
+  save_fact: tool('Propose saving a short fact on this phone only when asked to remember it.', {
+    fact: text(512),
+  }),
+  open_app: tool('Launch an allowed external app.', {
+    app: select(Object.keys(phoneApps), phoneApps),
+  }),
+  avatar_action: tool(
+    'Move the visible avatar on the phone or wave only when directly asked. Never for a greeting, a question about abilities, device sleep or instructions to another person.',
+    {
+      action: {
+        values: [
+          'wave',
+          'center',
+          'stand',
+          'sit',
+          'sleep',
+          'crouch',
+          'left',
+          'right',
+          'ceiling',
+          'upside_down',
+        ],
+      },
+    },
+    3,
+  ),
+  android_settings: tool(
+    'Show a specific Android settings screen on request. Only the user changes settings.',
+    {
+      panel: {
+        values: [
+          'wifi',
+          'bluetooth',
+          'sound',
+          'display',
+          'storage',
+          'language',
+          'keyboard',
+          'battery',
+          'notifications',
+        ],
+      },
+    },
+    3,
+  ),
+  open_shortcut: tool(
+    'Open an installed Android app or saved shortcut by its name copied from the user message. Never guess a package or URL.',
+    { label: text(80) },
+  ),
+  find_music: tool('Search for a song, artist, album or playlist without autoplay.', {
+    app: select(musicPlayers, phoneApps),
+    query: text(200),
+  }),
+  play_music: tool(
+    'Request playback of a named song, artist, album or playlist. Use the title and artist or a music link supplied by the user.',
+    { app: select(musicPlayers, phoneApps), query: text(200) },
+    3,
+  ),
+  media_volume: tool(
+    'Change Android media volume for all players, in percent. Only on explicit request. Use raise/lower for relative changes.',
+    { mode: { values: ['set', 'raise', 'lower'] }, percent: { min: 0, max: 100 } },
+    3,
+  ),
+  media_key: tool('Control the current Android media player.', {
+    command: { values: ['play', 'pause', 'next', 'previous'] },
+  }),
+  open_search: tool(
+    'Open Android search only on request to search online. No results return to you.',
+    { query: text(350) },
+  ),
+  telegram_draft: tool(
+    'Prepare a text to share in Telegram when the user supplies a message or topic. Body only, in their language. The user chooses recipients and sends.',
+    { text: text(1200) },
+    2,
+  ),
+  discord_draft: tool(
+    'Prepare a text to share in Discord when the user supplies a message or topic. Body only, in their language. The user chooses recipients and sends.',
+    { text: text(1200) },
+    2,
+  ),
+  review_workflow: tool(
+    'Let the user choose and review a saved multi-step routine before running it. No steps are generated by you.',
+    {},
+    2,
+  ),
+  review_shortcut: tool(
+    'Let the user choose a saved custom command and enter its value on the phone. For user tools, not installed apps.',
+    {},
+    2,
+  ),
+  open_skill: tool(
+    'Open a CapriCore skill or its settings on request. The user completes the task. Prefer a specific tool for direct actions.',
+    { section: select(Object.keys(phoneSections), phoneSections) },
+  ),
 };
 
 export function phoneSignature(name, menu) {
   const { fields, description } = phoneTools[name];
-  const hints = [], signature = [];
+  const hints = [],
+    signature = [];
   for (const [key, spec] of Object.entries(fields)) {
     if (spec.options) {
       const options = menu[name];
@@ -102,5 +218,12 @@ export function phoneSignature(name, menu) {
       else signature.push(key + range);
     } else signature.push(key + ':string');
   }
-  return name + '(' + signature.join(', ') + ') ' + description + (hints.length ? ' ' + hints.join(', ') + '.' : '');
+  return (
+    name +
+    '(' +
+    signature.join(', ') +
+    ') ' +
+    description +
+    (hints.length ? ' ' + hints.join(', ') + '.' : '')
+  );
 }

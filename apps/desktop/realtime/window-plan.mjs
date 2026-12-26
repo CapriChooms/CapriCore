@@ -115,14 +115,17 @@ function inputLimitReached(state) {
   if (namedStepsExhausted(state.originalOwnerGoal, state.actualSteps)) return true;
   const { requestedSection: section, currentObservation: view } = state;
   if (!section || !view || view.window?.modal || view.observationUnavailable) return false;
-  const targets = (view.targets ?? []).filter((t) => windowTarget(t, view.window?.browserExecutable));
+  const targets = (view.targets ?? []).filter((t) =>
+    windowTarget(t, view.window?.browserExecutable),
+  );
   if (observedSection({ window: view.window, targets }, section).verified) return true;
   const click = state.actualSteps?.findLast((step) => step.ok && step.action === 'click');
   if (!click || !matchesSection(section, click.target)) return false;
-  return targets.some((t) =>
-    t.role === 'ControlType.Text' &&
-    state.observedChanges?.includes(t.untrustedLabel) &&
-    matchesSection(section, t.untrustedLabel),
+  return targets.some(
+    (t) =>
+      t.role === 'ControlType.Text' &&
+      state.observedChanges?.includes(t.untrustedLabel) &&
+      matchesSection(section, t.untrustedLabel),
   );
 }
 
@@ -190,7 +193,7 @@ export function windowMessages({ state, view, history, schema, reviewing }) {
     ...(!reviewing &&
       actions.has(t.targetId) && { targetId: t.targetId, allowed: actions.get(t.targetId) }),
     role: t.actionRole || t.role,
-    ...(t.position && {position:t.position}),
+    ...(t.position && { position: t.position }),
     label: t.untrustedLabel,
     value: t.untrustedValue,
     checked: t.checked,

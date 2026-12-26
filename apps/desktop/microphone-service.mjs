@@ -63,7 +63,9 @@ export class EchoGuard {
     return [
       ...this.history.filter((item) => item.until > this.now()).map((item) => item.text),
       this.current,
-    ].filter(Boolean).join(' ');
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
   matches(text, address, atOnset) {
     if (stopSpeaking(text, address) || /^(wait|no|stop listening)$/i.test(commandText(text)))
@@ -93,8 +95,8 @@ export class MicrophoneService {
     now = () => performance.now(),
   }) {
     Object.assign(this, { worker, config, emit, interrupt, submit, conversationMode, now });
-    this.localControl=localControl;
-    this.routes=[];
+    this.localControl = localControl;
+    this.routes = [];
     this.echoOptions = {
       now,
       tailMs: Math.max(
@@ -110,15 +112,22 @@ export class MicrophoneService {
     this.echo = new EchoGuard(this.echoOptions);
     this.tail = Promise.resolve();
     worker.on('transcript', (event) => this.transcript(event));
-    worker.on('endpoint', ({sessionId, utterance, revision, text}) => {
+    worker.on('endpoint', ({ sessionId, utterance, revision, text }) => {
       const capture = this.capture;
       const live = capture?.realtime;
-      if (!live?.ready || capture.id !== sessionId || !live.onsets.has(utterance) ||
-          capture.finalized.has(utterance) || utterance <= capture.discardedThrough ||
-          this.status !== 'listening' || !live.shortEndpoint?.(text)) return;
+      if (
+        !live?.ready ||
+        capture.id !== sessionId ||
+        !live.onsets.has(utterance) ||
+        capture.finalized.has(utterance) ||
+        utterance <= capture.discardedThrough ||
+        this.status !== 'listening' ||
+        !live.shortEndpoint?.(text)
+      )
+        return;
       // Only a hint about the pause. The worker must still finalize this
       // exact revision, and all normal transcript and echo checks still run.
-      worker.send({type:'short-endpoint',sessionId,utterance,revision}).catch(() => {});
+      worker.send({ type: 'short-endpoint', sessionId, utterance, revision }).catch(() => {});
     });
     worker.on('reset', (event) => this.recognitionReset(event));
     worker.on('activity', (event) => {
@@ -133,8 +142,13 @@ export class MicrophoneService {
       capture.latestUtterance = Math.max(capture.latestUtterance, event.utterance);
       capture.recognitionPhase = event.phase;
       const live = capture.realtime;
-      if (live?.ready && event.phase === 'speech' && event.utterance > live.floor &&
-          !live.onsets.has(event.utterance) && !capture.finalized.has(event.utterance)) {
+      if (
+        live?.ready &&
+        event.phase === 'speech' &&
+        event.utterance > live.floor &&
+        !live.onsets.has(event.utterance) &&
+        !capture.finalized.has(event.utterance)
+      ) {
         // Decoding may outlast playback and its echo tail. Match the sound
         // playing when speech started, not an unrelated later reply. Store
         // only our own playback reference, never a partial transcript.
@@ -171,7 +185,8 @@ export class MicrophoneService {
       systemAudioReview: Boolean(this.capture?.systemAudioReview),
       systemAudioWake: Boolean(this.capture?.systemAudioWake),
       ...(this.config.wakeWord?.address && { wakeName: this.config.wakeWord.address.name }),
-      ...(this.capture?.realtime || this.capture?.conversationMode ||
+      ...(this.capture?.realtime ||
+      this.capture?.conversationMode ||
       (this.capture?.systemAudioReview && !this.capture.systemAudioWake)
         ? { wakeState: 'disabled', wakePhrase: null }
         : (this.capture?.wake.snapshot() ?? {
@@ -183,8 +198,10 @@ export class MicrophoneService {
     };
   }
   setWakeAddress(address) {
-    if (this.config.wakeWord?.address?.id === address.id &&
-        this.config.wakeWord?.address?.name === address.name)
+    if (
+      this.config.wakeWord?.address?.id === address.id &&
+      this.config.wakeWord?.address?.name === address.name
+    )
       return;
     this.stop();
     this.echo = new EchoGuard(this.echoOptions);
@@ -223,8 +240,8 @@ export class MicrophoneService {
     const rows = this.recognitionTimings;
     return {
       language: this.capture?.realtime?.decoder?.language ?? this.config.language,
-      wakeState: this.capture?.realtime?'realtime':this.capture?.wake.state ?? 'off',
-      routes:this.routes.slice(),
+      wakeState: this.capture?.realtime ? 'realtime' : (this.capture?.wake.state ?? 'off'),
+      routes: this.routes.slice(),
       recognitionPhase: this.capture?.recognitionPhase ?? 'idle',
       samples: rows.length,
       lastRecognitionMs: rows.at(-1)?.recognitionMs ?? null,
@@ -232,7 +249,9 @@ export class MicrophoneService {
         ? Math.round(rows.reduce((sum, row) => sum + row.recognitionMs, 0) / rows.length)
         : null,
       lastAudioSeconds: rows.at(-1)?.audioSeconds ?? null,
-      trailingSilenceSeconds: this.capture?.realtime ? realtimePauseSeconds : this.config.trailingSilenceSeconds,
+      trailingSilenceSeconds: this.capture?.realtime
+        ? realtimePauseSeconds
+        : this.config.trailingSilenceSeconds,
       lastFailure: this.lastFailure,
     };
   }
@@ -240,8 +259,8 @@ export class MicrophoneService {
     this.emit({ type: 'microphone.settings', ...this.snapshot(), ...extra });
   }
   route(stage) {
-    this.routes.push({at:Date.now(),code:'ASR_ROUTE_'+stage.toUpperCase()});
-    if(this.routes.length>16)this.routes.shift();
+    this.routes.push({ at: Date.now(), code: 'ASR_ROUTE_' + stage.toUpperCase() });
+    if (this.routes.length > 16) this.routes.shift();
   }
   recognitionReset(event) {
     const capture = this.capture;
@@ -266,7 +285,11 @@ export class MicrophoneService {
       capture.realtime.held.length = 0;
       capture.realtime.onEvent?.('utterance_limit', event.utterance);
     }
-    if (capture.realtime || capture.conversationMode || (capture.systemAudioReview && !capture.systemAudioWake))
+    if (
+      capture.realtime ||
+      capture.conversationMode ||
+      (capture.systemAudioReview && !capture.systemAudioWake)
+    )
       this.worker
         .send({ type: 'attention', sessionId: capture.id, active: true })
         .catch((error) => {
@@ -402,7 +425,8 @@ export class MicrophoneService {
   }
   enableSystemAudioReview(id, wake = false) {
     const capture = this.capture;
-    if (!capture || capture.id !== id || this.status !== 'listening' || capture.realtime) return false;
+    if (!capture || capture.id !== id || this.status !== 'listening' || capture.realtime)
+      return false;
     // Keep the mixed-input policy for its late recognition tail. Changing
     // that policy also revokes submissions queued under the previous mode.
     capture.inputGeneration++;
@@ -441,73 +465,108 @@ export class MicrophoneService {
   }
   // A local, explicit handoff of the existing microphone. No system mix,
   // provisional text, wake probes or pre-session audio can become commands.
-  async bindRealtime({onSpeech,onText,onLost,signal,onEvent,prepareDecoder,shortEndpoint,onDecode}) {
+  async bindRealtime({
+    onSpeech,
+    onText,
+    onLost,
+    signal,
+    onEvent,
+    prepareDecoder,
+    shortEndpoint,
+    onDecode,
+  }) {
     signal.throwIfAborted();
-    const capture=this.capture;
-    if (!capture || this.status!=='listening' || capture.systemAudioReview || capture.realtime)
+    const capture = this.capture;
+    if (!capture || this.status !== 'listening' || capture.systemAudioReview || capture.realtime)
       throw new Error('Enable a microphone first.');
-    const live={onSpeech,onText,onLost,onEvent,shortEndpoint,onDecode,ready:false,onsets:new Map(),held:[]};
-    capture.realtime=live;
+    const live = {
+      onSpeech,
+      onText,
+      onLost,
+      onEvent,
+      shortEndpoint,
+      onDecode,
+      ready: false,
+      onsets: new Map(),
+      held: [],
+    };
+    capture.realtime = live;
     capture.inputGeneration++;
-    capture.followUps=0;
+    capture.followUps = 0;
     capture.wake.close();
-    const sessionId=capture.id;
-    const release=()=>{
-      signal.removeEventListener('abort',release);
+    const sessionId = capture.id;
+    const release = () => {
+      signal.removeEventListener('abort', release);
       clearTimeout(live.audioDeadline);
       live.decoder?.close();
-      live.decoder=null;
-      live.held.length=0;
-      if(this.capture!==capture || capture.realtime!==live)return;
+      live.decoder = null;
+      live.held.length = 0;
+      if (this.capture !== capture || capture.realtime !== live) return;
       delete capture.realtime;
       capture.inputGeneration++;
-      capture.discardedThrough=Math.max(capture.discardedThrough,capture.latestUtterance);
-      capture.recognitionPhase='idle';
-      if(capture.wake.enabled)capture.wake.rearm(capture.latestUtterance,'realtime-ended');
-      this.worker.send({type:'configure',sessionId,resetTurn:true,trailingSilenceSeconds:
-        this.config.trailingSilenceSeconds??SPEECH_DEFAULTS.trailingSilenceSeconds}).catch(()=>{
-          if(this.capture===capture)this.fail('Restart the microphone to resume voice input.');
+      capture.discardedThrough = Math.max(capture.discardedThrough, capture.latestUtterance);
+      capture.recognitionPhase = 'idle';
+      if (capture.wake.enabled) capture.wake.rearm(capture.latestUtterance, 'realtime-ended');
+      this.worker
+        .send({
+          type: 'configure',
+          sessionId,
+          resetTurn: true,
+          trailingSilenceSeconds:
+            this.config.trailingSilenceSeconds ?? SPEECH_DEFAULTS.trailingSilenceSeconds,
+        })
+        .catch(() => {
+          if (this.capture === capture) this.fail('Restart the microphone to resume voice input.');
         });
       this.publish();
     };
-    signal.addEventListener('abort',release,{once:true});
+    signal.addEventListener('abort', release, { once: true });
     try {
       if (prepareDecoder) {
-        live.arming=true;
-        const decoder=await prepareDecoder();
-        if (signal.aborted || this.capture!==capture || capture.realtime!==live) {
+        live.arming = true;
+        const decoder = await prepareDecoder();
+        if (signal.aborted || this.capture !== capture || capture.realtime !== live) {
           decoder?.close();
           throw new Error('Microphone changed.');
         }
-        live.decoder=decoder;
-        live.arming=false;
+        live.decoder = decoder;
+        live.arming = false;
         if (decoder) {
           this.publish();
           return release;
         }
       }
-      await this.worker.send({type:'configure',sessionId,trailingSilenceSeconds:realtimePauseSeconds,
-        realtime:true,...(shortEndpoint && {adaptiveEndpoint:true})});
+      await this.worker.send({
+        type: 'configure',
+        sessionId,
+        trailingSilenceSeconds: realtimePauseSeconds,
+        realtime: true,
+        ...(shortEndpoint && { adaptiveEndpoint: true }),
+      });
       signal.throwIfAborted();
-      await this.worker.send({type:'attention',sessionId,active:true});
+      await this.worker.send({ type: 'attention', sessionId, active: true });
       signal.throwIfAborted();
-      if (this.capture!==capture || capture.realtime!==live)throw new Error('Microphone changed.');
-      live.floor=capture.latestUtterance;
-      live.ready=true;
+      if (this.capture !== capture || capture.realtime !== live)
+        throw new Error('Microphone changed.');
+      live.floor = capture.latestUtterance;
+      live.ready = true;
       // Valid PCM, even a packet of silence, proves the input stream is alive.
       // With a separate decoder only that decoder monitors the delivered PCM.
-      live.lastAudio=this.now();
-      const checkAudio=()=>{
-        if(this.capture!==capture || capture.realtime!==live || signal.aborted)return;
-        const remaining=8000-(this.now()-live.lastAudio);
-        if(remaining<=0)return onLost('micStalled');
-        live.audioDeadline=setTimeout(checkAudio,Math.ceil(remaining));
+      live.lastAudio = this.now();
+      const checkAudio = () => {
+        if (this.capture !== capture || capture.realtime !== live || signal.aborted) return;
+        const remaining = 8000 - (this.now() - live.lastAudio);
+        if (remaining <= 0) return onLost('micStalled');
+        live.audioDeadline = setTimeout(checkAudio, Math.ceil(remaining));
         live.audioDeadline.unref?.();
       };
       checkAudio();
       this.publish();
       return release;
-    }catch(error){release();throw error;}
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
   recognizerFailed(error, startup) {
     const code = /^ASR_(?:START|WORKER)_[A-Z_]{1,40}$/.test(error?.code ?? '')
@@ -550,13 +609,13 @@ export class MicrophoneService {
     }
     capture.sequence++;
     capture.waiting++;
-    const live=capture.realtime;
+    const live = capture.realtime;
     try {
-      if (live?.arming) return { accepted:true };
-      if(live?.ready)live.lastAudio=this.now();
+      if (live?.arming) return { accepted: true };
+      if (live?.ready) live.lastAudio = this.now();
       if (live?.decoder) {
         await live.decoder.audio(value.pcm);
-        return { accepted:this.capture===capture };
+        return { accepted: this.capture === capture };
       }
       await this.worker.send({
         type: 'pcm',
@@ -606,7 +665,11 @@ export class MicrophoneService {
     // No provisional words may enter either the UI or the conversation.
     if (!event.final && !event.wakeOnly) return;
     let text = event.text.trim();
-    const echo = this.echo.matches(text, capture.wake.address, capture.realtime?.onsets.get(event.utterance));
+    const echo = this.echo.matches(
+      text,
+      capture.wake.address,
+      capture.realtime?.onsets.get(event.utterance),
+    );
     if (echo) capture.wake.cancelCandidate();
     if (capture.finalized.has(event.utterance)) return;
     if (event.final) {
@@ -650,19 +713,32 @@ export class MicrophoneService {
       return;
     }
     const live = capture.realtime;
-    const currentVoice = !live || (live.ready && event.utterance > live.floor && live.onsets.has(event.utterance));
+    const currentVoice =
+      !live || (live.ready && event.utterance > live.floor && live.onsets.has(event.utterance));
     if (!capture.systemAudioReview && event.final && !echo && currentVoice && microphoneOff(text)) {
       this.stop(capture.id);
       this.emit({ type: 'microphone.stop-request' });
       return;
     }
     if (live) {
-      if(!event.final || event.wakeOnly)return;
+      if (!event.final || event.wakeOnly) return;
       capture.finalized.add(event.utterance);
-      while(capture.finalized.size>64)capture.finalized.delete(capture.finalized.values().next().value);
+      while (capture.finalized.size > 64)
+        capture.finalized.delete(capture.finalized.values().next().value);
       const began = live.onsets.delete(event.utterance);
-      const stage=!live.ready?'arming':event.liveBacklog?'backlog':echo?'echo':!text?'empty':
-        event.utterance<=live.floor?'stale':!began?'no_onset':'command';
+      const stage = !live.ready
+        ? 'arming'
+        : event.liveBacklog
+          ? 'backlog'
+          : echo
+            ? 'echo'
+            : !text
+              ? 'empty'
+              : event.utterance <= live.floor
+                ? 'stale'
+                : !began
+                  ? 'no_onset'
+                  : 'command';
       this.route(stage);
       if (event.liveRetry === true) live.onEvent?.(text ? 'asr_recovered' : 'asr_retry_empty');
       // Keep timing attached to this final even when another utterance
@@ -673,11 +749,11 @@ export class MicrophoneService {
         retry: event.liveRetry === true,
       };
       live.onEvent?.(stage, event.utterance, recognition);
-      if(stage==='command'){
+      if (stage === 'command') {
         // A late final must not replay an action after a newer command.
-        live.floor=event.utterance;
-        for(const id of live.onsets.keys())if(id<=live.floor)live.onsets.delete(id);
-        this.emit({type:'microphone.activity'});
+        live.floor = event.utterance;
+        for (const id of live.onsets.keys()) if (id <= live.floor) live.onsets.delete(id);
+        this.emit({ type: 'microphone.activity' });
         live.held.push({ text, recognition });
         if (live.held.length > 12) {
           live.held.shift();
@@ -687,12 +763,13 @@ export class MicrophoneService {
       // A late A may arrive during B even before a controller turn exists.
       // Allow B to resolve (including echo, cancellation or empty speech)
       // before releasing any input. Keep the original order in one tick.
-      if (!live.onsets.size) for (const command of live.held.splice(0)) {
-        if (this.capture !== capture || capture.realtime !== live) break;
-        void Promise.resolve(live.onText(command.text, command.recognition)).catch(() => {
-          if (this.capture === capture && capture.realtime === live) live.onLost();
-        });
-      }
+      if (!live.onsets.size)
+        for (const command of live.held.splice(0)) {
+          if (this.capture !== capture || capture.realtime !== live) break;
+          void Promise.resolve(live.onText(command.text, command.recognition)).catch(() => {
+            if (this.capture === capture && capture.realtime === live) live.onLost();
+          });
+        }
       return;
     }
     if (!echo && text) this.emit({ type: 'microphone.activity' });
@@ -702,7 +779,7 @@ export class MicrophoneService {
         ? capture.wake.observe(event)
         : { accepted: false };
     if (!attention.accepted) {
-      if(event.final)this.route(echo?'echo':'wake_wait');
+      if (event.final) this.route(echo ? 'echo' : 'wake_wait');
       if (event.final && !attention.pending) capture.finalized.add(event.utterance);
       while (capture.finalized.size > 64)
         capture.finalized.delete(capture.finalized.values().next().value);
@@ -734,13 +811,21 @@ export class MicrophoneService {
     while (capture.interrupted.size > 64)
       capture.interrupted.delete(capture.interrupted.values().next().value);
     if (echo) return;
-    if(!capture.systemAudioReview && text && this.localControl?.(text)){
+    if (!capture.systemAudioReview && text && this.localControl?.(text)) {
       this.route('desktop_start');
       capture.wake.rearm(event.utterance);
-      this.emit({type:'microphone.sent',localCommand:true,utterance:event.utterance});
+      this.emit({ type: 'microphone.sent', localCommand: true, utterance: event.utterance });
       return;
     }
-    this.route(!text?'empty':!canAutoSend(this.config,capture)?'preview':handsFree?'conversation':'chat');
+    this.route(
+      !text
+        ? 'empty'
+        : !canAutoSend(this.config, capture)
+          ? 'preview'
+          : handsFree
+            ? 'conversation'
+            : 'chat',
+    );
     if (!handsFree || !canAutoSend(this.config, capture))
       this.emit({
         type: 'microphone.partial',
@@ -790,7 +875,7 @@ export class MicrophoneService {
       });
   }
   close() {
-    const live=this.capture?.realtime;
+    const live = this.capture?.realtime;
     this.capture?.wake.close();
     this.capture = null;
     live?.onLost();
@@ -825,7 +910,8 @@ export class MicrophoneService {
   }
   listenNow() {
     const capture = this.capture;
-    if (!capture || this.status !== 'listening' || capture.systemAudioReview || capture.realtime) return false;
+    if (!capture || this.status !== 'listening' || capture.systemAudioReview || capture.realtime)
+      return false;
     if (capture.wake.enabled && capture.wake.state === 'command') {
       capture.wake.rearm(capture.latestUtterance, 'manual');
       return true;

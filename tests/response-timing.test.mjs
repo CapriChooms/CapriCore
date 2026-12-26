@@ -32,9 +32,15 @@ const record = (extra = {}) => ({
 });
 
 test('provider rejection codes stay in the header event and never contain arbitrary data', () => {
-  const headers = reason => responseTimingRecord(record({
-    source: 'provider', stage: 'provider_headers', status: 400, reason,
-  }));
+  const headers = (reason) =>
+    responseTimingRecord(
+      record({
+        source: 'provider',
+        stage: 'provider_headers',
+        status: 400,
+        reason,
+      }),
+    );
   assert.equal(headers('context_limit').reason, 'context_limit');
   assert.equal(headers('private').reason, undefined);
 });
@@ -62,8 +68,15 @@ test('timing records retain only bounded numeric metadata and validated technica
 });
 
 test('voice diagnostics retain only known counters and session readiness', () => {
-  const event = record({stage: 'voice_control_session', command: 4, empty: -1, ready: true,
-    recognized: 'private command', visionFailed: 2, ignored: 'private detail'});
+  const event = record({
+    stage: 'voice_control_session',
+    command: 4,
+    empty: -1,
+    ready: true,
+    recognized: 'private command',
+    visionFailed: 2,
+    ignored: 'private detail',
+  });
   const { empty, recognized, ignored, ...expected } = event;
   assert.deepEqual(privateLogRecord(JSON.stringify(event)), { schemaVersion: 1, ...expected });
 });
@@ -124,9 +137,10 @@ test('computer input diagnostics distinguish confinement, movement and busy inpu
     ['COMPUTER_POINTER_MOVED', 'pointer_unavailable'],
     ['COMPUTER_INPUT_BUSY', 'input_busy'],
   ]) {
-    const event = record({stage: 'computer_outcome', failureCode, reason});
-    assert.deepEqual(privateLogRecord(JSON.stringify({...event, x: 931, y: 501})), {
-      schemaVersion: 1, ...event,
+    const event = record({ stage: 'computer_outcome', failureCode, reason });
+    assert.deepEqual(privateLogRecord(JSON.stringify({ ...event, x: 931, y: 501 })), {
+      schemaVersion: 1,
+      ...event,
     });
   }
 });
@@ -190,7 +204,11 @@ test('compaction diagnostics record native trigger and thresholds without conver
 });
 
 test('YouTube Music diagnostics report the action and player outcome without the query or track', () => {
-  const start = record({ stage: 'youtube_music_start', action: 'play', collection: 'library_playlist' });
+  const start = record({
+    stage: 'youtube_music_start',
+    action: 'play',
+    collection: 'library_playlist',
+  });
   assert.equal(responseTimingRecord({ ...start, collection: 'private' }).collection, undefined);
   const result = record({
     stage: 'youtube_music_result',

@@ -25,10 +25,15 @@ const roamingActions = [
   'window-perch',
   'present',
 ];
-const legacyCelGeometry = new URL('../../../assets/default/hanging-cels/geometry.json', import.meta.url);
+const legacyCelGeometry = new URL(
+  '../../../assets/default/hanging-cels/geometry.json',
+  import.meta.url,
+);
 let cachedCelFile, cachedCelBounds;
 function artBounds(artRoot) {
-  const file = artRoot ? path.join(artRoot, 'assets/default/hanging-cels/geometry.json') : legacyCelGeometry;
+  const file = artRoot
+    ? path.join(artRoot, 'assets/default/hanging-cels/geometry.json')
+    : legacyCelGeometry;
   if (file !== cachedCelFile) {
     cachedCelFile = file;
     try {
@@ -59,7 +64,11 @@ export function ambientSurfaceClip(frameId, previous, random = Math.random) {
   return choices[Math.floor(random() * choices.length)];
 }
 
-export function surfaceLanding(target, action, { area, scale, canvas, frames, artRoot, characterRig = 'capri' }) {
+export function surfaceLanding(
+  target,
+  action,
+  { area, scale, canvas, frames, artRoot, characterRig = 'capri' },
+) {
   const { kind } = target;
   if (action === 'present') {
     const frame = frames.get('focused');

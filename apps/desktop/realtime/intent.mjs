@@ -67,7 +67,11 @@ function localContract(position) {
       branch(named, text, empty),
       branch(writing, text, text),
       branch(speaking, empty, text),
-      branch(choices.filter(name => !data.has(name)), empty, empty),
+      branch(
+        choices.filter((name) => !data.has(name)),
+        empty,
+        empty,
+      ),
     ],
   };
 }
@@ -179,9 +183,25 @@ export function desktopInterpreter({
     endpoint.password
   )
     throw Error('Live control requires the local inference boundary.');
-  return async ({ model, goal, language, previous, signal, position, trace, onEvent = () => {} }) => {
+  return async ({
+    model,
+    goal,
+    language,
+    previous,
+    signal,
+    position,
+    trace,
+    onEvent = () => {},
+  }) => {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(35000)]);
-    const contract = model.remote === false ? (position ? localPositioned : local) : (position ? positioned : schema);
+    const contract =
+      model.remote === false
+        ? position
+          ? localPositioned
+          : local
+        : position
+          ? positioned
+          : schema;
     const messages = [
       { role: 'system', content: position ? instruction + positionRule : instruction },
       {
@@ -223,7 +243,8 @@ export function desktopInterpreter({
         const packet = await readResponseJson(response, 65536);
         const result = parseIntent(packet, position ? goal : undefined, repair);
         timeout.throwIfAborted();
-        if (repair && (result?.intent !== repair.intent || result.target !== repair.target)) return null;
+        if (repair && (result?.intent !== repair.intent || result.target !== repair.target))
+          return null;
         const invalidDraft =
           result?.intent === 'draft' &&
           (goal.toLowerCase().includes(result.reply.toLowerCase()) ||

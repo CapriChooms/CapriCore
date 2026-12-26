@@ -98,7 +98,15 @@ export class MusicAnimation {
     }
     const strengthValue = Number.isFinite(strength) ? clamp(strength) : 0.5;
     const clock = this.clock;
-    const beat = clock.sample(now, { active, autoBpm, tempo, tempoConfidence, beatAt, wallTime, reduced });
+    const beat = clock.sample(now, {
+      active,
+      autoBpm,
+      tempo,
+      tempoConfidence,
+      beatAt,
+      wallTime,
+      reduced,
+    });
     const { legacy, phase: beatPhase, beatLocked } = beat;
     const { position, previous, rhythmAmount } = clock;
     const age = Math.max(0, now - (this.startedAt ?? now));
@@ -173,12 +181,20 @@ export function musicNoteParticles(
   { amount = 1, strength = 0.5, birthsUntil = time, births } = {},
 ) {
   const poseId = musicRig(frameId);
-  if (!poseId || poseId === 'sleep' || !Number.isFinite(time) || time < 0 || !Number.isFinite(amount) || amount <= 0)
+  if (
+    !poseId ||
+    poseId === 'sleep' ||
+    !Number.isFinite(time) ||
+    time < 0 ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  )
     return [];
   const [headX, headY] = POSE_RIGS[poseId].neck;
   const above = POSE_RIGS[poseId].inverted ? 1 : -1;
   const emitters = MUSIC_POSES[frameId]?.emitters ?? [
-    [headX - 104, headY + above * 67], [headX + 108, headY + above * 101],
+    [headX - 104, headY + above * 67],
+    [headX + 108, headY + above * 101],
   ];
   const interval = 0.48,
     last = Math.floor(Math.min(time, birthsUntil) / interval),
@@ -289,8 +305,9 @@ export class MusicPoseLayer {
         const body = this.record(this.meshCanvas, identity);
         if (!santaHat() || state.mannequin) return body;
         this.hat ??= new SantaTexture();
-        this.output = this.hat.compose(body, state.frameId,
-          (x, y) => deformPoint(x, y, this.mesh.channels ?? state.channels));
+        this.output = this.hat.compose(body, state.frameId, (x, y) =>
+          deformPoint(x, y, this.mesh.channels ?? state.channels),
+        );
         return this.output;
       }
     }
@@ -303,9 +320,10 @@ export class MusicPoseLayer {
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.save();
     if (this.size !== extent) ctx.scale(this.size / extent, this.size / extent);
-    const [x, y] = state.mannequin && state.anchor
-      ? [state.anchor.x, state.anchor.y]
-      : MUSIC_POSES[state.frameId]?.anchor ?? pose.anchor;
+    const [x, y] =
+      state.mannequin && state.anchor
+        ? [state.anchor.x, state.anchor.y]
+        : (MUSIC_POSES[state.frameId]?.anchor ?? pose.anchor);
     ctx.translate(x, y + (state.dy ?? 0));
     if (state.channels) {
       // Software fallback anchors an entire floor/ceiling/wall contact line.

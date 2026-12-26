@@ -5,7 +5,10 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { MusicDecision, MusicListeningService } from '../apps/desktop/music-listening-service.mjs';
 import { MusicAnimation } from '../apps/desktop/renderer/music-animation.mjs';
-import { guitarMusicActive, musicAnimationReady } from '../apps/desktop/music-listening-settings.mjs';
+import {
+  guitarMusicActive,
+  musicAnimationReady,
+} from '../apps/desktop/music-listening-settings.mjs';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const score = (music = 0.85, speech = 0.02, rms = 0.1) => ({ music, speech, rms });
@@ -44,12 +47,22 @@ test('music mood follows audio tags over tempo, holds through brief changes and 
   for (let i = 0; i < 3; i++) decision.update(score(0, 0, 0));
   assert.equal(decision.musicMood, null);
   for (let i = 0; i < 3; i++) decision.update(fast);
-  assert.equal(decision.musicMood, 'active', 'A reliable tempo can classify music with unclear tags');
+  assert.equal(
+    decision.musicMood,
+    'active',
+    'A reliable tempo can classify music with unclear tags',
+  );
   assert.throws(() => decision.update({ ...fast, activityScore: 1.1 }), /Invalid music activity/);
 });
 
 test('beatless calm music starts Johnny guitar without changing Capri beat readiness', () => {
-  const music = { enabled: true, hearingMusic: true, musicMood: 'calm', tempo: 0, tempoConfidence: 0 };
+  const music = {
+    enabled: true,
+    hearingMusic: true,
+    musicMood: 'calm',
+    tempo: 0,
+    tempoConfidence: 0,
+  };
   assert.equal(guitarMusicActive(music), true);
   assert.equal(musicAnimationReady(music), false);
   assert.equal(guitarMusicActive({ ...music, hearingMusic: false }), false);

@@ -57,13 +57,19 @@ function fakeObservation(t) {
 
 test('one observation pipe scopes each read independently and never carries over desktop surfaces', async (t) => {
   const { state, read } = fakeObservation(t);
-  await read({ windowOnly:true, deferVisualTree:true });
-  await read({ windowOnly:true });
-  await read({ windowOnly:true, liveObservation:'identity' });
-  await read({ deferVisualTree:true });
+  await read({ windowOnly: true, deferVisualTree: true });
+  await read({ windowOnly: true });
+  await read({ windowOnly: true, liveObservation: 'identity' });
+  await read({ deferVisualTree: true });
   await read();
-  assert.equal(state.workers.length,1);
-  assert.deepEqual(state.workers[0].requests, ['windowPreview','window','identity','preview','controls']);
+  assert.equal(state.workers.length, 1);
+  assert.deepEqual(state.workers[0].requests, [
+    'windowPreview',
+    'window',
+    'identity',
+    'preview',
+    'controls',
+  ]);
 });
 
 test('a planner reuses only the current reader’s surface proof and falls back after rotation', async (t) => {
@@ -75,7 +81,13 @@ test('a planner reuses only the current reader’s surface proof and falls back 
   await read(verify);
   await read({ liveObservation: 'identity' });
   await read(verify);
-  assert.deepEqual(state.workers[0].requests, ['window', 'controls', 'surface', 'identity', 'window']);
+  assert.deepEqual(state.workers[0].requests, [
+    'window',
+    'controls',
+    'surface',
+    'identity',
+    'window',
+  ]);
 });
 
 test('a stalled UIA provider never blocks focus checks or reauthorizes an earlier reader', async (t) => {
@@ -118,7 +130,7 @@ test('aborting a stuck foreground sample retires its generation without delaying
     state.holdFocus = true;
     const stale = observation.monitor;
     const result = check ? check() : observation.pin(turn.signal);
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     const cancelled = assert.rejects(result, { name: 'AbortError' });
     turn.abort();
     assert.equal(stale.closed, true);
@@ -363,14 +375,18 @@ test('interrupting a stuck foreground sample releases the next command immediate
       return pending.promise;
     };
     if (when === 'decode') helper.prepareRead();
-    const read = when === 'verify'
-      ? helper.read('instant', undefined, current.signal)
-      : helper.acquire(() => assert.fail('abandoned discovery'), current.signal);
+    const read =
+      when === 'verify'
+        ? helper.read('instant', undefined, current.signal)
+        : helper.acquire(() => assert.fail('abandoned discovery'), current.signal);
     try {
       await started.promise;
       current.abort();
       const stopped = await Promise.race([
-        read.then(() => false, (err) => err === current.signal.reason),
+        read.then(
+          () => false,
+          (err) => err === current.signal.reason,
+        ),
         new Promise((resolve) => setImmediate(resolve, false)),
       ]);
       assert.equal(stopped, true, when);

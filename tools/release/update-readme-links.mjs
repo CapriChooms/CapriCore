@@ -239,8 +239,7 @@ if (values.private) {
   desktop = published;
   const versions = published.assets.filter(
     (asset) =>
-      /^CapriCore-Android-\d+\.\d+\.\d+\.apk$/.test(asset.name) &&
-      has(published, asset.name),
+      /^CapriCore-Android-\d+\.\d+\.\d+\.apk$/.test(asset.name) && has(published, asset.name),
   );
   if (
     versions.length !== 1 ||

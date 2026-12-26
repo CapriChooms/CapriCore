@@ -145,7 +145,8 @@ export class ChessCapture {
     const limit = { width: Math.round(width * scale), height: Math.round(height * scale) };
     // Once a board is bound, capture its browser surface in display coordinates.
     // Capri's click-through overlay stays visible and is outside that surface.
-    let bitmap, fallback = false;
+    let bitmap,
+      fallback = false;
     if (this.regionBitmap) {
       try {
         bitmap = await this.regionBitmap(

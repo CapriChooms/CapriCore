@@ -58,7 +58,9 @@ const reminders = [
   request(`remind me (?:to |about )(?<title>.+?) at ${absolute}`),
   request(`напомни(?: мне)? через ${duration}[, ]+(?<title>.+)`),
   request(`напомни(?: мне)?[, ]+(?<title>.+?) через ${duration}`),
-  request(`(?:поставь|создай|установи)(?: мне)? (?:${russianReminder}) через ${duration}[,: ]+(?<title>.+)`),
+  request(
+    `(?:поставь|создай|установи)(?: мне)? (?:${russianReminder}) через ${duration}[,: ]+(?<title>.+)`,
+  ),
 ];
 const timers = [
   request(`(?:set|start|run) (?:me )?(?:(?:a|the) )?(?:countdown|timer)(?: for)? ${duration}`),

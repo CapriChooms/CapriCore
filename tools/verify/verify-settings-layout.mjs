@@ -227,7 +227,8 @@ verifyLayout: try {
         button: element.parentElement.getBoundingClientRect().toJSON(),
       }));
       assert.ok(
-        bounds.badge.left >= bounds.button.left - 1 && bounds.badge.right <= bounds.button.right + 1,
+        bounds.badge.left >= bounds.button.left - 1 &&
+          bounds.badge.right <= bounds.button.right + 1,
         JSON.stringify(bounds),
       );
     }
@@ -313,13 +314,14 @@ verifyLayout: try {
       await settings.waitForFunction(
         () => document.getElementById('companion').getAttribute('aria-busy') === 'false',
       );
-      const content = section === 'avatar-gallery'
-        ? settings.locator('#avatar-gallery-items .avatar-gallery-card:visible')
-        : section === 'resources'
-          ? settings.locator('#resource-monitor-panel .resource-card:visible')
-          : settings.locator(
-              `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
-            );
+      const content =
+        section === 'avatar-gallery'
+          ? settings.locator('#avatar-gallery-items .avatar-gallery-card:visible')
+          : section === 'resources'
+            ? settings.locator('#resource-monitor-panel .resource-card:visible')
+            : settings.locator(
+                `#${panel} :is(.settings-card, .settings-disclosure):not(.skill-settings-header *):visible`,
+              );
       await content.first().waitFor({ timeout: 8000 });
       if (narrow)
         assert.ok(
@@ -786,10 +788,12 @@ verifyLayout: try {
     await settings.locator('#settings-draft-actions').waitFor();
     const actionsFit = await settings.locator('#settings-header').evaluate((header) => {
       const bounds = header.getBoundingClientRect();
-      return [...header.querySelectorAll('button')].filter((button) => button.checkVisibility()).every((button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.left >= bounds.left && rect.right <= bounds.right;
-      });
+      return [...header.querySelectorAll('button')]
+        .filter((button) => button.checkVisibility())
+        .every((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= bounds.left && rect.right <= bounds.right;
+        });
     });
     assert.equal(actionsFit, true, 'Apply, Discard, Help and Close fit the header');
     await settings.screenshot({
@@ -841,13 +845,15 @@ verifyLayout: try {
           rect.right <= bounds.right + 1 &&
           rect.top >= bounds.top - 1 &&
           rect.bottom <= bounds.bottom + 1 &&
-          buttons.slice(index + 1).every(
-            (other) =>
-              rect.right <= other.left + 1 ||
-              other.right <= rect.left + 1 ||
-              rect.bottom <= other.top + 1 ||
-              other.bottom <= rect.top + 1,
-          ),
+          buttons
+            .slice(index + 1)
+            .every(
+              (other) =>
+                rect.right <= other.left + 1 ||
+                other.right <= rect.left + 1 ||
+                rect.bottom <= other.top + 1 ||
+                other.bottom <= rect.top + 1,
+            ),
       );
     });
     assert.equal(toolbarFits, true, 'Stopwatch and quick actions fit the compact second row');

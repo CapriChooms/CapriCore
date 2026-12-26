@@ -11,10 +11,22 @@ const sharing = {
     'PC timer and reminder alerts, including their text',
     'Timer und Erinnerungen vom PC mit ihrem Text',
   ],
-  memory: ['Чтение и изменение фактов', 'View and edit saved facts', 'Gespeicherte Fakten lesen und bearbeiten'],
-  settings: ['Настройки и состояние ПК', 'PC preferences and status', 'Einstellungen und Status des PCs'],
+  memory: [
+    'Чтение и изменение фактов',
+    'View and edit saved facts',
+    'Gespeicherte Fakten lesen und bearbeiten',
+  ],
+  settings: [
+    'Настройки и состояние ПК',
+    'PC preferences and status',
+    'Einstellungen und Status des PCs',
+  ],
   voice: ['Озвучка ответов на ПК', 'Generate voice on PC', 'Sprachausgabe auf dem PC'],
-  inference: ['Модель ПК для отдельного чата телефона', 'PC model for an isolated phone chat', 'PC-Modell für einen separaten Chat auf dem Smartphone'],
+  inference: [
+    'Модель ПК для отдельного чата телефона',
+    'PC model for an isolated phone chat',
+    'PC-Modell für einen separaten Chat auf dem Smartphone',
+  ],
 };
 
 export function createMobilePanel({ host, ui, request }) {
@@ -54,7 +66,8 @@ export function createMobilePanel({ host, ui, request }) {
     </div>`;
   host.append(panel);
   const get = (id) => panel.querySelector('#' + id);
-  const t = (ru, en, de) => ui.language === 'ru' ? ru : ui.language === 'de' && de ? de : ui.text(en);
+  const t = (ru, en, de) =>
+    ui.language === 'ru' ? ru : ui.language === 'de' && de ? de : ui.text(en);
   const pair = get('mobile-pair');
   const qr = get('mobile-qr');
   const confirm = get('mobile-confirm');
@@ -87,7 +100,8 @@ export function createMobilePanel({ host, ui, request }) {
 
   function showTime() {
     clearTimeout(tick);
-    timing.hidden = !state.active || !Number.isSafeInteger(state.deadline) || panel.hidden || document.hidden;
+    timing.hidden =
+      !state.active || !Number.isSafeInteger(state.deadline) || panel.hidden || document.hidden;
     if (timing.hidden) return;
     const seconds = Math.max(0, Math.ceil((state.deadline - Date.now()) / 1000));
     const paired = state.paired;
@@ -95,8 +109,11 @@ export function createMobilePanel({ host, ui, request }) {
       ? t('До конца сеанса', 'Session remaining', 'Verbleibende Sitzung')
       : t('Код действует ещё', 'Code expires in', 'Code gültig für');
     const digits = (n) => String(n).padStart(2, '0');
-    get('mobile-time').textContent = (paired ? Math.floor(seconds / 3600) + ':' : '') +
-      digits(Math.floor(seconds / 60) % 60) + ':' + digits(seconds % 60);
+    get('mobile-time').textContent =
+      (paired ? Math.floor(seconds / 3600) + ':' : '') +
+      digits(Math.floor(seconds / 60) % 60) +
+      ':' +
+      digits(seconds % 60);
     const bar = get('mobile-validity');
     bar.hidden = paired;
     bar.value = seconds;
@@ -134,7 +151,11 @@ export function createMobilePanel({ host, ui, request }) {
       if (previous) URL.revokeObjectURL(previous);
       qrImageId = image?.id;
     }
-    qr.alt = t('QR-код для подключения телефона', 'Phone pairing QR code', 'QR-Code für die Kopplung');
+    qr.alt = t(
+      'QR-код для подключения телефона',
+      'Phone pairing QR code',
+      'QR-Code für die Kopplung',
+    );
     confirm.hidden = !pending;
     get('mobile-code').textContent = pending ? state.code : '';
     get('mobile-compare').textContent = t(
@@ -146,7 +167,11 @@ export function createMobilePanel({ host, ui, request }) {
     reject.textContent = t('Отклонить', 'Reject', 'Ablehnen');
     approve.disabled = reject.disabled =
       disabled || !pending || stopping || answering === state.challenge;
-    get('mobile-permissions').textContent = t('Доступ на время сеанса', 'Session permissions', 'Sitzungsberechtigungen');
+    get('mobile-permissions').textContent = t(
+      'Доступ на время сеанса',
+      'Session permissions',
+      'Sitzungsberechtigungen',
+    );
     get('mobile-presets').hidden = Boolean(busy());
     minimal.textContent = t('Только отдельный чат', 'Isolated chat only', 'Nur separater Chat');
     all.textContent = t('Все разрешения', 'All permissions', 'Alle Berechtigungen');
@@ -200,18 +225,26 @@ export function createMobilePanel({ host, ui, request }) {
           : state.opening
             ? t('Подготовка подключения…', 'Preparing connection…', 'Verbindung wird vorbereitet…')
             : state.reconnecting
-              ? t('Восстанавливаем связь с capri-core.com…', 'Reconnecting to capri-core.com…', 'Verbinde erneut mit capri-core.com…')
+              ? t(
+                  'Восстанавливаем связь с capri-core.com…',
+                  'Reconnecting to capri-core.com…',
+                  'Verbinde erneut mit capri-core.com…',
+                )
               : state.paired
                 ? t('Телефон подключён', 'Phone connected', 'Smartphone verbunden')
                 : pending
                   ? ''
                   : scanning
-                    ? t('В приложении откройте «Устройства» и отсканируйте код.', 'Open Devices on your phone and scan the code.', 'Öffne „Geräte“ auf dem Smartphone und scanne den Code.')
-          : t(
-              'capri-core.com · Выберите доступ перед созданием QR-кода. Сеанс действует до отключения или выхода из CapriCore на ПК.',
-              'capri-core.com · Choose permissions before showing the QR code. Access lasts until you disconnect or quit CapriCore on the PC.',
-              'capri-core.com · Wähle die Berechtigungen, bevor du den QR-Code anzeigst. Der Zugriff endet beim Trennen oder Beenden von CapriCore auf dem PC.',
-            );
+                    ? t(
+                        'В приложении откройте «Устройства» и отсканируйте код.',
+                        'Open Devices on your phone and scan the code.',
+                        'Öffne „Geräte“ auf dem Smartphone und scanne den Code.',
+                      )
+                    : t(
+                        'capri-core.com · Выберите доступ перед созданием QR-кода. Сеанс действует до отключения или выхода из CapriCore на ПК.',
+                        'capri-core.com · Choose permissions before showing the QR code. Access lasts until you disconnect or quit CapriCore on the PC.',
+                        'capri-core.com · Wähle die Berechtigungen, bevor du den QR-Code anzeigst. Der Zugriff endet beim Trennen oder Beenden von CapriCore auf dem PC.',
+                      );
     status.hidden = !status.textContent;
     showTime();
   }

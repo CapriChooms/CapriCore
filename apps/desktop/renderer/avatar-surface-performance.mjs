@@ -3,11 +3,7 @@ import { prepareRegisteredCel, registeredCelClip } from './hanging-cels.mjs';
 import { loadAvatarFaceRig, loadAvatarGestureFaces } from './avatar-face-rig.mjs';
 import { artKeyFromUrl } from './avatar-colors.mjs';
 import { mannequinAnchor } from '../avatar-mannequin-geometry.mjs';
-import {
-  isMannequinArt,
-  mannequinFaceFeatures,
-  paintMannequinFace,
-} from './mannequin-face.mjs';
+import { isMannequinArt, mannequinFaceFeatures, paintMannequinFace } from './mannequin-face.mjs';
 import {
   createScreenInteractionRenderer,
   getScreenInteraction,
@@ -24,23 +20,54 @@ export function mannequinSurfacePose(id, progress, channels = {}) {
   const pose = {
     x: (channels.bodyX ?? 0) * 1.7,
     y: (channels.bodyY ?? 0) * 1.2,
-    tilt: (channels.lean ?? 0) * Math.PI / 360,
+    tilt: ((channels.lean ?? 0) * Math.PI) / 360,
     expression: 'attentive',
   };
   switch (id) {
     case 'edge-hang':
     case 'hang-catch':
-      return { ...pose, y: -76 * (1 - hold(progress / .28)) ** 2 + 22 * sway, x: -17 * sway, expression: 'surprised' };
+      return {
+        ...pose,
+        y: -76 * (1 - hold(progress / 0.28)) ** 2 + 22 * sway,
+        x: -17 * sway,
+        expression: 'surprised',
+      };
     case 'ledge-peek-below':
-      return { ...pose, y: -62 * riseAndFall(progress, .1, .2, .64, .22), x: 17 * sway, expression: 'idle-look_up' };
+      return {
+        ...pose,
+        y: -62 * riseAndFall(progress, 0.1, 0.2, 0.64, 0.22),
+        x: 17 * sway,
+        expression: 'idle-look_up',
+      };
     case 'hang-pullup':
-      return { ...pose, y: -181 * riseAndFall(progress, .1, .28, .57, .32), tilt: .075 * wave, expression: 'focused' };
+      return {
+        ...pose,
+        y: -181 * riseAndFall(progress, 0.1, 0.28, 0.57, 0.32),
+        tilt: 0.075 * wave,
+        expression: 'focused',
+      };
     case 'hang-wrist-scan':
-      return { ...pose, x: -61 * riseAndFall(progress, .15, .2, .7, .2), tilt: -.11 * wave, expression: 'idle-look_left' };
+      return {
+        ...pose,
+        x: -61 * riseAndFall(progress, 0.15, 0.2, 0.7, 0.2),
+        tilt: -0.11 * wave,
+        expression: 'idle-look_left',
+      };
     case 'ledge-keytar':
-      return { ...pose, x: 26 * sway, y: -16 * Math.abs(sway), tilt: .085 * sway, expression: 'happy' };
+      return {
+        ...pose,
+        x: 26 * sway,
+        y: -16 * Math.abs(sway),
+        tilt: 0.085 * sway,
+        expression: 'happy',
+      };
     default:
-      return { ...pose, y: pose.y + 9 * wave, x: pose.x + 17 * sway, tilt: pose.tilt + .055 * sway };
+      return {
+        ...pose,
+        y: pose.y + 9 * wave,
+        x: pose.x + 17 * sway,
+        tilt: pose.tilt + 0.055 * sway,
+      };
   }
 }
 
@@ -55,7 +82,7 @@ function drawMannequinPerformance(canvas, image, entry, time, channels) {
   const [anchorX, anchorY] = mannequinAnchor(entry.frameId);
   ctx.clearRect(0, 0, size, size);
   ctx.save();
-  ctx.scale(.5, .5);
+  ctx.scale(0.5, 0.5);
   ctx.translate(anchorX + x * direction, anchorY + y);
   ctx.rotate(tilt * direction);
   ctx.translate(-anchorX, -anchorY);
@@ -107,11 +134,13 @@ export class AvatarSurfacePerformance {
     const mannequin = isMannequinArt(image.currentSrc || image.src);
     try {
       this.onChange();
-      const [ready, faceRig, gestures] = mannequin ? [true, null, null] : await Promise.all([
-        prepareRegisteredCel(action, key),
-        loadAvatarFaceRig(key).catch(() => null),
-        registeredCelClip(action) ? loadAvatarGestureFaces(key).catch(() => null) : null,
-      ]);
+      const [ready, faceRig, gestures] = mannequin
+        ? [true, null, null]
+        : await Promise.all([
+            prepareRegisteredCel(action, key),
+            loadAvatarFaceRig(key).catch(() => null),
+            registeredCelClip(action) ? loadAvatarGestureFaces(key).catch(() => null) : null,
+          ]);
       if (!ready || this.run !== run || !this.canPlay()) {
         if (this.run === run) this.stop();
         return false;
@@ -146,7 +175,8 @@ export class AvatarSurfacePerformance {
             const time = elapsed % entry.clip.durationMs;
             const channels = sampleScreenInteraction(action, time, options);
             let drawn;
-            if (mannequin) drawn = drawMannequinPerformance(this.canvas, image, entry, time, channels);
+            if (mannequin)
+              drawn = drawMannequinPerformance(this.canvas, image, entry, time, channels);
             else {
               this.renderer.setAction(action, time, options);
               drawn = this.renderer.draw(image, channels, { bounds: entry.bounds });

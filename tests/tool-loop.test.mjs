@@ -25,7 +25,11 @@ test('unchanged discovery is bounded but real progress, changed results and a fr
   read();
   read();
   read([{ name: 'New app' }]);
-  assert.throws(() => read(), { code: 'CAPRI_TOOL_LOOP', loopKind:'unchanged_read', loopTool:'desktop_control' });
+  assert.throws(() => read(), {
+    code: 'CAPRI_TOOL_LOOP',
+    loopKind: 'unchanged_read',
+    loopTool: 'desktop_control',
+  });
   assert.doesNotThrow(() =>
     new ToolProgressGuard().record('desktop_control', { action: 'apps' }, { ok: true, apps: [] }),
   );
@@ -34,19 +38,19 @@ test('unchanged discovery is bounded but real progress, changed results and a fr
 test('failed action diagnostics exclude tool parameters and arbitrary tool names', async () => {
   const { diagnosticState } = await import('../apps/desktop/diagnostics/state.mjs');
   const guard = new ToolProgressGuard();
-  const fail = () => guard.record('private-name', {action:'private-argument'}, {ok:false});
+  const fail = () => guard.record('private-name', { action: 'private-argument' }, { ok: false });
   fail();
   fail();
-  assert.throws(fail, error => {
+  assert.throws(fail, (error) => {
     assert.equal(error.loopKind, 'failed_action');
     assert.equal(error.loopTool, undefined);
     assert.doesNotMatch(JSON.stringify(error), /private/);
     return true;
   });
-  const info = diagnosticState({loopKind:'failed_action',loopTool:'desktop_control'});
-  assert.equal(info.loopKind,'failed_action');
-  assert.equal(info.loopTool,'desktop_control');
-  assert.notEqual(diagnosticState('private-name','loopTool'),'private-name');
+  const info = diagnosticState({ loopKind: 'failed_action', loopTool: 'desktop_control' });
+  assert.equal(info.loopKind, 'failed_action');
+  assert.equal(info.loopTool, 'desktop_control');
+  assert.notEqual(diagnosticState('private-name', 'loopTool'), 'private-name');
 });
 
 test('generated Spotify tool syntax never leaks through text, even in one-character deltas', () => {

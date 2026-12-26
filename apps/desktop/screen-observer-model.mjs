@@ -37,12 +37,16 @@ async function readBackgroundSummary(response, signal) {
     const calls = packet?.message?.tool_calls;
     const fragment = packet?.message?.content ?? '';
     if (
-      !packet || typeof packet !== 'object' || finished || 'error' in packet ||
+      !packet ||
+      typeof packet !== 'object' ||
+      finished ||
+      'error' in packet ||
       typeof packet.done !== 'boolean' ||
       (calls !== undefined && (!Array.isArray(calls) || calls.length)) ||
       typeof fragment !== 'string' ||
       (packet.done && packet.done_reason !== 'stop')
-    ) throw invalid();
+    )
+      throw invalid();
     content += fragment;
     if (content.length > screenReplyLimit) throw new Error('Screen analysis exceeded limits');
     finished = packet.done;
@@ -171,11 +175,12 @@ export function screenObserverModel({
           },
           {
             role: 'user',
-            content: (question
-              ? 'Extract the relevant evidence from this fresh frame for the owner question: ' +
-                JSON.stringify(question) +
-                '\n'
-              : 'Summarise this selected frame. ') + references,
+            content:
+              (question
+                ? 'Extract the relevant evidence from this fresh frame for the owner question: ' +
+                  JSON.stringify(question) +
+                  '\n'
+                : 'Summarise this selected frame. ') + references,
             images: [png.toString('base64')],
           },
         ],

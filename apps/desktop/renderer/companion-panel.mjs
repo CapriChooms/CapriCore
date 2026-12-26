@@ -60,34 +60,62 @@ import { HOLIDAY_LIGHT_EFFECT_DEFAULTS } from './holiday-decor.mjs';
 
 const holidayLightSliders = [
   {
-    id: 'holiday-light-brightness', key: 'holidayLightBrightness',
-    label: 'Brightness', min: 0, max: 100, initial: 70,
+    id: 'holiday-light-brightness',
+    key: 'holidayLightBrightness',
+    label: 'Brightness',
+    min: 0,
+    max: 100,
+    initial: 70,
   },
   {
-    id: 'holiday-light-bloom', key: 'holidayLightBloom',
-    label: 'Light bloom', min: 0, max: 100, initial: HOLIDAY_LIGHT_EFFECT_DEFAULTS.holidayLightBloom,
+    id: 'holiday-light-bloom',
+    key: 'holidayLightBloom',
+    label: 'Light bloom',
+    min: 0,
+    max: 100,
+    initial: HOLIDAY_LIGHT_EFFECT_DEFAULTS.holidayLightBloom,
   },
   {
-    id: 'holiday-light-glare', key: 'holidayLightGlare',
-    label: 'Light glare', min: 0, max: 100, initial: HOLIDAY_LIGHT_EFFECT_DEFAULTS.holidayLightGlare,
+    id: 'holiday-light-glare',
+    key: 'holidayLightGlare',
+    label: 'Light glare',
+    min: 0,
+    max: 100,
+    initial: HOLIDAY_LIGHT_EFFECT_DEFAULTS.holidayLightGlare,
   },
   {
-    id: 'holiday-light-speed', key: 'holidayLightSpeed',
-    label: 'Effect speed', min: 25, max: 200, initial: 100,
+    id: 'holiday-light-speed',
+    key: 'holidayLightSpeed',
+    label: 'Effect speed',
+    min: 25,
+    max: 200,
+    initial: 100,
   },
 ];
 const holidaySnowSliders = [
   {
-    id: 'holiday-snow-intensity', key: 'holidaySnowIntensity',
-    label: 'Intensity', min: 0, max: 100, initial: 45,
+    id: 'holiday-snow-intensity',
+    key: 'holidaySnowIntensity',
+    label: 'Intensity',
+    min: 0,
+    max: 100,
+    initial: 45,
   },
   {
-    id: 'holiday-snow-speed', key: 'holidaySnowSpeed',
-    label: 'Fall speed', min: 25, max: 200, initial: 100,
+    id: 'holiday-snow-speed',
+    key: 'holidaySnowSpeed',
+    label: 'Fall speed',
+    min: 25,
+    max: 200,
+    initial: 100,
   },
   {
-    id: 'holiday-snow-size', key: 'holidaySnowSize',
-    label: 'Flake size', min: 50, max: 150, initial: 100,
+    id: 'holiday-snow-size',
+    key: 'holidaySnowSize',
+    label: 'Flake size',
+    min: 50,
+    max: 150,
+    initial: 100,
   },
 ];
 const holidaySliders = [...holidayLightSliders, ...holidaySnowSliders];
@@ -776,7 +804,10 @@ export class CompanionPanel {
     }
     this.avatarEffectControls = () => {
       const tetherEnabled = this.get('avatar-drag-tether').checked;
-      const style = resolveDragTetherStyle(this.get('avatar-drag-tether-style').value, this.characterId === 'johnny');
+      const style = resolveDragTetherStyle(
+        this.get('avatar-drag-tether-style').value,
+        this.characterId === 'johnny',
+      );
       const realistic = style === 'realistic';
       this.get('avatar-drag-tether-classic-controls').hidden = realistic;
       this.get('avatar-drag-tether-realistic-controls').hidden = !realistic;
@@ -1030,9 +1061,10 @@ export class CompanionPanel {
       const style = resolveTeleportStyle(effects.teleportStyle, this.characterId === 'johnny');
       const reducedFlash = matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (style === 'sandevistan' || style === 'digital') {
-        const source = this.characterId === 'johnny'
-          ? '/character-previews/johnny.webp'
-          : withArtKey('/sprite.png', avatarArtKey(this.avatarColorsDraft()));
+        const source =
+          this.characterId === 'johnny'
+            ? '/character-previews/johnny.webp'
+            : withArtKey('/sprite.png', avatarArtKey(this.avatarColorsDraft()));
         if (previewSource !== source) {
           previewSource = source;
           const image = (previewSprite = new Image());
@@ -1051,7 +1083,13 @@ export class CompanionPanel {
             context.clearRect(0, 0, width, height);
             const stage = johnnyTeleportStage(motion, elapsed);
             if (stage)
-              drawJohnnyTeleport(context, motion, { ...(stage.arrival ? to : from), scale }, anchor, stage);
+              drawJohnnyTeleport(
+                context,
+                motion,
+                { ...(stage.arrival ? to : from), scale },
+                anchor,
+                stage,
+              );
           };
           if (!animate || reducedFlash) {
             paint(reducedFlash ? motion.travelMs : motion.travelMs * 0.29);
@@ -1216,9 +1254,7 @@ export class CompanionPanel {
       holidaySantaHat: this.get('holiday-santa-hat').checked,
       holidayLightMode: this.get('holiday-light-mode').value,
       holidaySnow: this.get('holiday-snow').checked,
-      ...Object.fromEntries(
-        holidaySliders.map(({ id, key }) => [key, this.get(id).valueAsNumber]),
-      ),
+      ...Object.fromEntries(holidaySliders.map(({ id, key }) => [key, this.get(id).valueAsNumber])),
       restoreFromTrayOnWake: this.get('wake-restore-from-tray').checked,
       wakeSound: this.get('wake-sound').value,
       wakePhrase: this.get('wake-phrase').value,
@@ -1364,8 +1400,12 @@ export class CompanionPanel {
       )
         return;
       const result = await api.savePersonality('', epoch);
-      if (typeof result === 'string' && epoch === this.personalityEpoch &&
-        await this.loadPersonality()) this.result('Original character restored.');
+      if (
+        typeof result === 'string' &&
+        epoch === this.personalityEpoch &&
+        (await this.loadPersonality())
+      )
+        this.result('Original character restored.');
     });
     action('context-clear', () => api.resetContext());
     action('memory-clear', async () => {
@@ -1436,7 +1476,10 @@ export class CompanionPanel {
     this.get(id + '-value').textContent = this.get(id).value + unit;
   }
   showTeleportStyle() {
-    const style = resolveTeleportStyle(this.get('teleport-style').value, this.characterId === 'johnny');
+    const style = resolveTeleportStyle(
+      this.get('teleport-style').value,
+      this.characterId === 'johnny',
+    );
     this.get('teleport-lightning-controls').hidden = style !== 'lightning';
     this.get('teleport-sandevistan-controls').hidden = style !== 'sandevistan';
   }
@@ -1445,10 +1488,13 @@ export class CompanionPanel {
       this.get(id).value = value[key] ?? defaultValue;
       this.showTeleportLevel(id);
     }
-    this.get('teleport-color').value = value.teleportColor ?? TELEPORT_EFFECT_DEFAULTS.teleportColor;
-    this.get('teleport-style').value = value.teleportStyle ?? TELEPORT_EFFECT_DEFAULTS.teleportStyle;
+    this.get('teleport-color').value =
+      value.teleportColor ?? TELEPORT_EFFECT_DEFAULTS.teleportColor;
+    this.get('teleport-style').value =
+      value.teleportStyle ?? TELEPORT_EFFECT_DEFAULTS.teleportStyle;
     this.get('teleport-reduced-flash').checked = value.teleportReducedFlash === true;
-    this.get('teleport-sound').value = value.teleportSound ?? defaultTeleportSound(this.characterId);
+    this.get('teleport-sound').value =
+      value.teleportSound ?? defaultTeleportSound(this.characterId);
     this.showTeleportStyle();
   }
   showDragLightningSettings(value) {
@@ -1498,7 +1544,10 @@ export class CompanionPanel {
       preview.draw({
         from,
         to,
-        style: resolveDragTetherStyle(settings.avatarDragTetherStyle, this.characterId === 'johnny'),
+        style: resolveDragTetherStyle(
+          settings.avatarDragTetherStyle,
+          this.characterId === 'johnny',
+        ),
         intensity: settings.avatarDragTetherIntensity,
         chaos: settings.avatarDragTetherChaos,
         effects: { ...settings, teleportColor: settings.avatarDragTetherColor },
@@ -1604,9 +1653,8 @@ export class CompanionPanel {
       const { teleportStyle, teleportTravelMs } = this.teleportDraft();
       const style = resolveTeleportStyle(teleportStyle, this.characterId === 'johnny');
       const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const delay = style === 'digital' && !reducedMotion
-        ? teleportTravelMs * johnnyAssemblyStart / 1000
-        : 0;
+      const delay =
+        style === 'digital' && !reducedMotion ? (teleportTravelMs * johnnyAssemblyStart) / 1000 : 0;
       playTeleportSound(context, preset, delay, () => {
         if (this.teleportPreviewAudioContext === context) this.stopTeleportPreviewSound();
       });
@@ -1728,7 +1776,8 @@ export class CompanionPanel {
     this.get('avatar-tap-gap').value = value.avatarTapGapSeconds ?? 10;
     this.showDragLightningSettings(value);
     this.get('avatar-size').value = value.avatarSizePercent ?? AVATAR_SIZE_PERCENT.default;
-    this.get('johnny-desktop-size').value = value.johnnyDesktopSizePercent ?? JOHNNY_DESKTOP_SIZE_PERCENT.default;
+    this.get('johnny-desktop-size').value =
+      value.johnnyDesktopSizePercent ?? JOHNNY_DESKTOP_SIZE_PERCENT.default;
     this.showAvatarSize('avatar-size');
     this.showAvatarSize('johnny-desktop-size');
     const avatarColors = validateAvatarColors(value.avatarColors);

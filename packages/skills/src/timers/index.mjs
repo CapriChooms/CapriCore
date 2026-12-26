@@ -40,11 +40,18 @@ export const timerSkill = {
     return {
       invoke(command, input, { requestId, source }) {
         if (source === 'mobile' && command === 'execute') {
-          const allowed = input.action === 'timer' ? ['action', 'seconds'] : ['action', 'seconds', 'title'];
-          if (!['timer','remind'].includes(input.action) || !requestId.startsWith('mobile-') ||
-              !Number.isInteger(input.seconds) || input.seconds < 1 || input.seconds > 86400 ||
-              Object.keys(input).some((key) => !allowed.includes(key)) ||
-              (input.action === 'remind' && (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 180)))
+          const allowed =
+            input.action === 'timer' ? ['action', 'seconds'] : ['action', 'seconds', 'title'];
+          if (
+            !['timer', 'remind'].includes(input.action) ||
+            !requestId.startsWith('mobile-') ||
+            !Number.isInteger(input.seconds) ||
+            input.seconds < 1 ||
+            input.seconds > 86400 ||
+            Object.keys(input).some((key) => !allowed.includes(key)) ||
+            (input.action === 'remind' &&
+              (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 180))
+          )
             throw new Error('Unsupported phone clock action.');
         }
         if (

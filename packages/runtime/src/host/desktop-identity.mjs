@@ -27,7 +27,7 @@ function ensureWindowsActivation(directory) {
   const manifest = path.join(app, 'package.json');
   const entry = path.join(app, main);
   const metadata = JSON.stringify({ name: 'capri-windows-activation', main });
-  const read = file => existsSync(file) ? readFileSync(file, 'utf8') : null;
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
   const existing = read(manifest);
   if (existing !== null && existing !== metadata) return;
   const script = readFileSync(path.join(root, 'packages/runtime/src/host', main), 'utf8');

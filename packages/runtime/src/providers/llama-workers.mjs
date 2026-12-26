@@ -130,7 +130,10 @@ export class LlamaWorkers {
   }
   async idleAfterCancellation(worker) {
     if (!worker.url || !worker.process.alive()) return false;
-    const deadline = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(cancellationDrainMs)]);
+    const deadline = AbortSignal.any([
+      this.shutdown.signal,
+      AbortSignal.timeout(cancellationDrainMs),
+    ]);
     // The local worker runs a single slot. Keep it only after the cancel has
     // propagated and the slot remains idle while this role's queue is held.
     let idle = false;
@@ -149,7 +152,11 @@ export class LlamaWorkers {
           continue;
         }
         const slots = await readResponseJson(response, 16 * 1024);
-        if (!Array.isArray(slots) || slots.length !== 1 || typeof slots[0]?.is_processing !== 'boolean')
+        if (
+          !Array.isArray(slots) ||
+          slots.length !== 1 ||
+          typeof slots[0]?.is_processing !== 'boolean'
+        )
           return false;
         const settled = !slots[0].is_processing;
         if (idle && settled) return true;
@@ -206,8 +213,8 @@ export class LlamaWorkers {
       ...(modelFiles.projector ? ['--mmproj', modelFiles.projector] : []),
       ...(model.templateFile ? ['--chat-template-file', model.templateFile] : []),
       ...(role === 'embedding'
-        // Non-causal BGE inputs must fit in one physical batch, even with an 8K context.
-        ? ['--embeddings', '--pooling', 'cls', '--batch-size', '2048', '--ubatch-size', '2048']
+        ? // Non-causal BGE inputs must fit in one physical batch, even with an 8K context.
+          ['--embeddings', '--pooling', 'cls', '--batch-size', '2048', '--ubatch-size', '2048']
         : [
             '--flash-attn',
             'on',
@@ -317,7 +324,9 @@ export class LlamaWorkers {
         if (worker) {
           const reason = !worker.process.alive()
             ? 'worker-exited'
-            : worker.model.name !== model.name ? 'model-changed' : 'configuration-changed';
+            : worker.model.name !== model.name
+              ? 'model-changed'
+              : 'configuration-changed';
           await this.stopSlot(slot, reason);
         }
         const allowGpu =
@@ -433,7 +442,9 @@ export class LlamaWorkers {
   async close() {
     this.shutdown.abort();
     await Promise.all(
-      Object.keys(this.slots).map((role) => this.enqueue(role, (slot) => this.stopSlot(slot, 'shutdown'))),
+      Object.keys(this.slots).map((role) =>
+        this.enqueue(role, (slot) => this.stopSlot(slot, 'shutdown')),
+      ),
     );
   }
 }

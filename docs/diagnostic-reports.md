@@ -44,13 +44,13 @@ after confirmation. All platforms use the same pair of strings in `problem.json`
 }
 ```
 
-| Section ID | Example item IDs |
-| --- | --- |
-| `models` | `api-connections`, `providers`, `generation` |
-| `skills` | `computer`, `voice-control`, `timers` |
-| `chat` | `messages`, `history`, `attachments` |
-| `media` | `microphone`, `voice-output`, `clipping` |
-| `system` | `mobile`, `installation`, `updates` |
+| Section ID | Example item IDs                             |
+| ---------- | -------------------------------------------- |
+| `models`   | `api-connections`, `providers`, `generation` |
+| `skills`   | `computer`, `voice-control`, `timers`        |
+| `chat`     | `messages`, `history`, `attachments`         |
+| `media`    | `microphone`, `voice-output`, `clipping`     |
+| `system`   | `mobile`, `installation`, `updates`          |
 
 Catalog version 1 uses the existing ZIP endpoint. Both IDs are required on new
 submissions. Validate the pair against one section, including its own `other`

@@ -168,7 +168,10 @@ test('capture never schedules video in the graph waiting for audio packets', () 
         assert.equal(args[args.indexOf('-r') + 1], String(fps));
         assert.equal(args.filter((arg) => arg === '-map').length, 1 + resolved.tracks);
         if (resolved.tracks) {
-          assert.ok(!args.includes('-shortest'), 'live PCM cannot wait for the other stream to end');
+          assert.ok(
+            !args.includes('-shortest'),
+            'live PCM cannot wait for the other stream to end',
+          );
           const leads = [...graphs[1].matchAll(/asettb=1\/48000,asetpts=PTS\+(\d+)/g)];
           assert.equal(leads.length, resolved.tracks);
           for (const [, samples] of leads)
@@ -191,7 +194,9 @@ test('capture audio volume is bounded and older saved settings use unity gain', 
   assert.doesNotMatch(captureArgs(resolved, 'win32').join(' '), /volume=/);
   for (const field of ['systemVolume', 'microphoneVolume']) {
     for (const value of [-1, 101, 50.5, '50', null, NaN, Infinity])
-      assert.throws(() => resolveClip({ ...legacy, [field]: value }, devices), { message: 'options' });
+      assert.throws(() => resolveClip({ ...legacy, [field]: value }, devices), {
+        message: 'options',
+      });
   }
 });
 test('Clipping applies each source level before mapping separate tracks or mixing', () => {
@@ -374,45 +379,63 @@ test('timestamped PCM lines up stereo frames, pads late input with silence and t
     Buffer.concat([Buffer.alloc(19200, 2), Buffer.alloc(19200)]),
   );
 });
-test('WASAPI jitter cannot insert holes or cut samples in a mixed or split capture', { timeout: 5000 }, async t => {
-  const controller = new AbortController();
-  t.after(() => controller.abort());
-  const push = [];
-  const native = {async capture(route, {onPacket}) { push[route] = onPacket; }};
-  const done = Promise.withResolvers();
-  const feed = await connectAudio([{route: 0}, {route: 1}], native, {
-    signal: controller.signal, failed: done.reject,
-  });
-  const start = Date.now() - 800;
-  for (const [i, jitter] of [0, 1, -2, 3, 0, -1, 1, 0].entries()) {
-    for (const device of [0, 1]) {
-      const data = new Float32Array(9600);
-      for (let j = 0; j < data.length; j++)
-        data[j] = (1 + device * 100000 + i * 9600 + j) / 262144;
-      push[device](Buffer.from(data.buffer),
-        start + (i + 1) * 100 + (device ? -jitter : jitter) / 48);
+test(
+  'WASAPI jitter cannot insert holes or cut samples in a mixed or split capture',
+  { timeout: 5000 },
+  async (t) => {
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    const push = [];
+    const native = {
+      async capture(route, { onPacket }) {
+        push[route] = onPacket;
+      },
+    };
+    const done = Promise.withResolvers();
+    const feed = await connectAudio([{ route: 0 }, { route: 1 }], native, {
+      signal: controller.signal,
+      failed: done.reject,
+    });
+    const start = Date.now() - 800;
+    for (const [i, jitter] of [0, 1, -2, 3, 0, -1, 1, 0].entries()) {
+      for (const device of [0, 1]) {
+        const data = new Float32Array(9600);
+        for (let j = 0; j < data.length; j++)
+          data[j] = (1 + device * 100000 + i * 9600 + j) / 262144;
+        push[device](
+          Buffer.from(data.buffer),
+          start + (i + 1) * 100 + (device ? -jitter : jitter) / 48,
+        );
+      }
     }
-  }
-  const blocks = [];
-  feed({writableLength: 0, write(block) {
-    blocks.push(block);
-    if (blocks.length === 6) done.resolve();
-  }}, start);
-  await done.promise;
-  controller.abort();
-  const expected = new Float32Array(6 * 4800 * 4);
-  for (let i = 0; i < expected.length; i++) {
-    const channel = i % 4;
-    expected[i] = (1 + (channel >= 2 ? 100000 : 0) + Math.floor(i / 4) * 2 + channel % 2) / 262144;
-  }
-  assert.ok(Buffer.concat(blocks.slice(0, 6)).equals(Buffer.from(expected.buffer)));
-});
+    const blocks = [];
+    feed(
+      {
+        writableLength: 0,
+        write(block) {
+          blocks.push(block);
+          if (blocks.length === 6) done.resolve();
+        },
+      },
+      start,
+    );
+    await done.promise;
+    controller.abort();
+    const expected = new Float32Array(6 * 4800 * 4);
+    for (let i = 0; i < expected.length; i++) {
+      const channel = i % 4;
+      expected[i] =
+        (1 + (channel >= 2 ? 100000 : 0) + Math.floor(i / 4) * 2 + (channel % 2)) / 262144;
+    }
+    assert.ok(Buffer.concat(blocks.slice(0, 6)).equals(Buffer.from(expected.buffer)));
+  },
+);
 
 test('opposing hardware clock drifts stay synchronized without abrupt sample splices', () => {
   const start = 1798220000000.375;
   const tone = new Float32Array(9600);
   for (let i = 0; i < 4800; i++) {
-    tone[2 * i] = 0.6 + 0.3 * Math.cos(2 * Math.PI * i / 120);
+    tone[2 * i] = 0.6 + 0.3 * Math.cos((2 * Math.PI * i) / 120);
     tone[2 * i + 1] = -tone[2 * i];
   }
   const data = Buffer.from(tone.buffer);
@@ -422,7 +445,7 @@ test('opposing hardware clock drifts stay synchronized without abrupt sample spl
     let last = tone.at(-2);
     for (let n = 1; n <= 1201; n++) {
       // Start on the video boundary, then let the two clocks diverge.
-      const time = start + n * 100 + (n - 1) * 100 * ppm / 1e6;
+      const time = start + n * 100 + ((n - 1) * 100 * ppm) / 1e6;
       const entry = stamp(data, time);
       queue.push(entry);
       assert.ok(Math.abs(entry.time - time) < 3);
@@ -430,7 +453,7 @@ test('opposing hardware clock drifts stay synchronized without abrupt sample spl
       const block = stereoBlock(queue, start + (n - 1) * 100);
       const samples = new Float32Array(block.buffer, block.byteOffset, 9600);
       for (let i = 0; i < samples.length; i += 2) {
-        if (Math.abs(last - samples[i]) > 0.016 || samples[i] !== -samples[i+1])
+        if (Math.abs(last - samples[i]) > 0.016 || samples[i] !== -samples[i + 1])
           assert.fail('discontinuity or channel skew at packet ' + n);
         last = samples[i];
       }
@@ -532,7 +555,11 @@ test('audio warmup drops obsolete pre-roll but still detects a stalled live feed
   t.after(() => controller.abort());
   const failures = [];
   let push;
-  const native = { async capture(_, { onPacket }) { push = onPacket; } };
+  const native = {
+    async capture(_, { onPacket }) {
+      push = onPacket;
+    },
+  };
   const feed = await connectAudio([{ route: 'test' }], native, {
     signal: controller.signal,
     failed: (error) => failures.push(error.code),

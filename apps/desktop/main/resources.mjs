@@ -278,7 +278,17 @@ export function createDesktopResources({
       { file: path.join(directory, 'renderer', name), type: types[path.extname(name)] },
     ]),
   );
-  for (const name of ['closed', 'opened', 'back', 'front', 'lid', 'lining', 'wax', 'paper', 'sky']) {
+  for (const name of [
+    'closed',
+    'opened',
+    'back',
+    'front',
+    'lid',
+    'lining',
+    'wax',
+    'paper',
+    'sky',
+  ]) {
     resources.set('/new-year/' + name + '.webp', {
       file: path.join(directory, 'renderer/new-year', name + '.webp'),
       type: 'image/webp',
@@ -366,7 +376,9 @@ export function createDesktopResources({
       asyncRead: true,
     });
   resources.set('/character-previews/johnny.webp', {
-    file: path.join(root, 'packages/characters/previews/johnny.webp'), type: 'image/webp', asyncRead: true,
+    file: path.join(root, 'packages/characters/previews/johnny.webp'),
+    type: 'image/webp',
+    asyncRead: true,
   });
   resources.set('/character-previews/johnny-guide.webp', {
     file: path.join(root, 'packages/characters/previews/johnny-guide.webp'),
@@ -384,7 +396,11 @@ export function createDesktopResources({
         stream: true,
         maximumBytes: 48 * 1024 ** 2,
       });
-      resources.set(`/model/${quality}/materials.webp`, { file: files.atlas, type: 'image/webp', asyncRead: true });
+      resources.set(`/model/${quality}/materials.webp`, {
+        file: files.atlas,
+        type: 'image/webp',
+        asyncRead: true,
+      });
       if (johnny) {
         resources.set(`/model/${quality}/seated.meshbin`, {
           file: path.join(root, 'assets/default/johnny-seated', quality + '.meshbin'),

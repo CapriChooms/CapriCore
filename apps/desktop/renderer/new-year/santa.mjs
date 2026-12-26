@@ -3,7 +3,10 @@ import { letterSeason } from './season.mjs';
 import { hatSocket, loadSantaHat, paintSanta } from './santa-skin.mjs';
 
 // Each renderer owns one decoded accessory. Closing the letter does not affect it.
-let enabled = false, image, loading, timer;
+let enabled = false,
+  image,
+  loading,
+  timer;
 const listeners = new Set();
 export const santaHat = () => image;
 export function watchSantaHat(refresh) {
@@ -29,7 +32,9 @@ function refreshSeason() {
     .catch(() => {
       // Missing optional artwork must not block startup or the base sprite.
     })
-    .finally(() => { loading = null; });
+    .finally(() => {
+      loading = null;
+    });
 }
 export function configureSantaHat(show) {
   if (enabled === show) return;
@@ -82,7 +87,7 @@ export class SantaTexture {
     if (!size) return source;
     const key = [source, source.currentSrc, source.avatarTextureRevision, id, size];
     if (this.key?.every((item, index) => item === key[index])) return this.canvas;
-    const canvas = this.canvas ??= document.createElement('canvas');
+    const canvas = (this.canvas ??= document.createElement('canvas'));
     if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, size, size);

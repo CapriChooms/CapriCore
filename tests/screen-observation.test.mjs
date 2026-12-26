@@ -471,33 +471,47 @@ test('only opted-in background analyses stream and securely assemble a complete 
     fetchImpl: async (_url, options) => {
       const request = JSON.parse(options.body);
       requests.push(request);
-      if (!request.stream) return Response.json({
-        done: true,
-        message: { content: '{"summary":"Current view"}' },
-      });
-      const bytes = Buffer.from(screenLines(
-        screenPacket('{"summary":"Visible Caf'),
-        screenPacket('é screen","kind":"video"}'),
-        stopScreenStream,
-      ));
+      if (!request.stream)
+        return Response.json({
+          done: true,
+          message: { content: '{"summary":"Current view"}' },
+        });
+      const bytes = Buffer.from(
+        screenLines(
+          screenPacket('{"summary":"Visible Caf'),
+          screenPacket('é screen","kind":"video"}'),
+          stopScreenStream,
+        ),
+      );
       const splitMultibyte = bytes.indexOf(Buffer.from('é')) + 1;
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(bytes.subarray(0, 9));
-          controller.enqueue(bytes.subarray(9, splitMultibyte));
-          controller.enqueue(bytes.subarray(splitMultibyte));
-          controller.close();
-        },
-      }));
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.subarray(0, 9));
+            controller.enqueue(bytes.subarray(9, splitMultibyte));
+            controller.enqueue(bytes.subarray(splitMultibyte));
+            controller.close();
+          },
+        }),
+      );
     },
   });
   const input = { png: Buffer.alloc(1), signal: new AbortController().signal };
-  assert.deepEqual(await model({ ...input, follow: true }), { summary: 'Visible Café screen', kind: 'video' });
-  assert.equal(await model({ ...input, follow: true, question: 'What is visible now?' }), 'Current view');
-  assert.deepEqual(requests.map(({ stream, tools }) => ({ stream, tools })), [
-    { stream: true, tools: [] },
-    { stream: false, tools: [] },
-  ]);
+  assert.deepEqual(await model({ ...input, follow: true }), {
+    summary: 'Visible Café screen',
+    kind: 'video',
+  });
+  assert.equal(
+    await model({ ...input, follow: true, question: 'What is visible now?' }),
+    'Current view',
+  );
+  assert.deepEqual(
+    requests.map(({ stream, tools }) => ({ stream, tools })),
+    [
+      { stream: true, tools: [] },
+      { stream: false, tools: [] },
+    ],
+  );
 });
 
 test('streamed background analyses reject unfinished, malformed, oversized and action packets', async (t) => {
@@ -506,25 +520,47 @@ test('streamed background analyses reject unfinished, malformed, oversized and a
     ['early EOF', screenLines(partial)],
     ['token limit', screenLines(partial, { done: true, done_reason: 'length' })],
     ['provider error', screenLines(partial, { error: 'Leaked provider text' })],
-    ['tool call', screenLines({ ...partial, message: { ...partial.message, tool_calls: [{}] } }, stopScreenStream)],
+    [
+      'tool call',
+      screenLines(
+        { ...partial, message: { ...partial.message, tool_calls: [{}] } },
+        stopScreenStream,
+      ),
+    ],
     ['data after stop', screenLines(partial, stopScreenStream, partial)],
     ['invalid JSON', screenLines(partial) + '\n{bad packet'],
     ['packet cap', screenLines({ ...partial, thinking: 'a'.repeat(32768) }, stopScreenStream)],
-    ['content cap', screenLines(...Array.from({ length: 40 }, () => screenPacket('a'.repeat(1024))), stopScreenStream)],
-    ['wire cap', screenLines(...Array.from({ length: 300 }, () => ({ ...partial, message: { thinking: 'a'.repeat(1024) } })), stopScreenStream)],
+    [
+      'content cap',
+      screenLines(
+        ...Array.from({ length: 40 }, () => screenPacket('a'.repeat(1024))),
+        stopScreenStream,
+      ),
+    ],
+    [
+      'wire cap',
+      screenLines(
+        ...Array.from({ length: 300 }, () => ({
+          ...partial,
+          message: { thinking: 'a'.repeat(1024) },
+        })),
+        stopScreenStream,
+      ),
+    ],
   ];
-  for (const [label, body] of invalidCases) await t.test(label, async () => {
-    const model = screenObserverModel({
-      url: 'http://127.0.0.1:11434',
-      model: 'test',
-      streamBackground: true,
-      fetchImpl: async () => new Response(body),
+  for (const [label, body] of invalidCases)
+    await t.test(label, async () => {
+      const model = screenObserverModel({
+        url: 'http://127.0.0.1:11434',
+        model: 'test',
+        streamBackground: true,
+        fetchImpl: async () => new Response(body),
+      });
+      await assert.rejects(
+        model({ png: Buffer.alloc(1), signal: new AbortController().signal }),
+        /Invalid screen analysis response|Screen analysis exceeded limits/u,
+      );
     });
-    await assert.rejects(
-      model({ png: Buffer.alloc(1), signal: new AbortController().signal }),
-      /Invalid screen analysis response|Screen analysis exceeded limits/u,
-    );
-  });
 });
 
 test('pre-empting a streaming background analysis cancels its pending body read', async () => {
@@ -535,13 +571,20 @@ test('pre-empting a streaming background analysis cancels its pending body read'
     url: 'http://127.0.0.1:11434',
     model: 'test',
     streamBackground: true,
-    fetchImpl: async () => new Response(new ReadableStream({
-      start(stream) {
-        stream.enqueue(Buffer.from(screenLines(screenPacket('{"summary":')) + '\n'));
-      },
-      pull() { onRead(); },
-      cancel(reason) { cancelReason = reason; },
-    })),
+    fetchImpl: async () =>
+      new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(Buffer.from(screenLines(screenPacket('{"summary":')) + '\n'));
+          },
+          pull() {
+            onRead();
+          },
+          cancel(reason) {
+            cancelReason = reason;
+          },
+        }),
+      ),
   });
   const pending = model({ png: Buffer.alloc(1), signal: controller.signal });
   await reading;
@@ -764,15 +807,20 @@ test('only screen questions receive current scene facts, with metadata on reques
     avatarSprites: [],
     defaultAvatarId: 'neutral',
     interfaceState: () => ({ screenObservation: f.observer.context() }),
-    prepareContext: (input, { screen, signal }) => screen
-      ? prepareScreenObservationContext({
-          enabled: true,
-          capturePolicy,
-          clipFrames: { request: async () => Buffer.from('local frame') },
-          validImage: () => true,
-          observer: f.observer,
-        }, input, signal)
-      : {},
+    prepareContext: (input, { screen, signal }) =>
+      screen
+        ? prepareScreenObservationContext(
+            {
+              enabled: true,
+              capturePolicy,
+              clipFrames: { request: async () => Buffer.from('local frame') },
+              validImage: () => true,
+              observer: f.observer,
+            },
+            input,
+            signal,
+          )
+        : {},
     store: {
       snapshot: () => [...messages.values()],
       put: (m) => messages.set(m.id, structuredClone(m)),

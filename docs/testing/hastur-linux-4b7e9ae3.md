@@ -4,10 +4,10 @@ Latest tested commit on `testing/linux`: [`4b7e9ae34e89`](https://github.com/Cap
 
 Each machine runs `npm ci`, the Electron install, `npm test`, the platform package build and a 60-second launch check of the built app.
 
-| Machine | Result | Tests (pass / fail / skip) | Build | Launch | Time |
-|---|---|---|---|---|---|
-| Ubuntu 26.04 x86-64 | pass | 2924 / 0 / 201 | pass | pass | 2m 27s |
-| Debian 12 arm64 (RK3588S2) | pass | 2924 / 0 / 201 | skipped (the platform build needs a native linux:x64 host) | skipped (no package was built: the platform build needs a native linux:x64 host) | 3m 46s |
+| Machine                    | Result | Tests (pass / fail / skip) | Build                                                      | Launch                                                                           | Time   |
+| -------------------------- | ------ | -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- | ------ |
+| Ubuntu 26.04 x86-64        | pass   | 2924 / 0 / 201             | pass                                                       | pass                                                                             | 2m 27s |
+| Debian 12 arm64 (RK3588S2) | pass   | 2924 / 0 / 201             | skipped (the platform build needs a native linux:x64 host) | skipped (no package was built: the platform build needs a native linux:x64 host) | 3m 46s |
 
 ## Ubuntu 26.04 x86-64
 
@@ -16,14 +16,14 @@ Each machine runs `npm ci`, the Electron install, `npm test`, the platform packa
 - Node: v24.22.3
 - Run time: 2m 27s
 
-| Step | Status | Exit code | Duration |
-|---|---|---|---|
-| extract | pass | 0 | 3s |
-| node-setup | pass | 0 | 3s |
-| npm-ci | pass | 0 | 12s |
-| electron-install | pass | 0 | 3s |
-| npm-test | pass | 0 | 44s |
-| build | pass | 0 | 3s |
+| Step             | Status | Exit code | Duration |
+| ---------------- | ------ | --------- | -------- |
+| extract          | pass   | 0         | 3s       |
+| node-setup       | pass   | 0         | 3s       |
+| npm-ci           | pass   | 0         | 12s      |
+| electron-install | pass   | 0         | 3s       |
+| npm-test         | pass   | 0         | 44s      |
+| build            | pass   | 0         | 3s       |
 
 **Tests:** 3125 total, 2924 passed, 0 failed, 0 cancelled, 201 skipped, 0 todo.
 
@@ -36,14 +36,14 @@ Each machine runs `npm ci`, the Electron install, `npm test`, the platform packa
 - Node: v24.22.3
 - Run time: 3m 46s
 
-| Step | Status | Exit code | Duration |
-|---|---|---|---|
-| extract | pass | 0 | 3s |
-| node-setup | pass | 0 | 3s |
-| npm-ci | pass | 0 | 37s |
-| electron-install | pass | 0 | 4s |
-| npm-test | pass | 0 | 2m 56s |
-| build | skipped (the platform build needs a native linux:x64 host) | 1 | 3s |
+| Step             | Status                                                     | Exit code | Duration |
+| ---------------- | ---------------------------------------------------------- | --------- | -------- |
+| extract          | pass                                                       | 0         | 3s       |
+| node-setup       | pass                                                       | 0         | 3s       |
+| npm-ci           | pass                                                       | 0         | 37s      |
+| electron-install | pass                                                       | 0         | 4s       |
+| npm-test         | pass                                                       | 0         | 2m 56s   |
+| build            | skipped (the platform build needs a native linux:x64 host) | 1         | 3s       |
 
 **Tests:** 3125 total, 2924 passed, 0 failed, 0 cancelled, 201 skipped, 0 todo.
 

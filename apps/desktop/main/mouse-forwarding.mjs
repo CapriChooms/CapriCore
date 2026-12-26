@@ -13,8 +13,7 @@ export const FORWARD_MOUSE = false;
 
 export function companionClickThrough(platform = process.platform, env = process.env) {
   // XWayland may not report the global cursor while its window ignores input.
-  return platform !== 'linux' ||
-    (env.XDG_SESSION_TYPE !== 'wayland' && !env.WAYLAND_DISPLAY);
+  return platform !== 'linux' || (env.XDG_SESSION_TYPE !== 'wayland' && !env.WAYLAND_DISPLAY);
 }
 
 /** Options for setIgnoreMouseEvents on every click-through Capri window. */

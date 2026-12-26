@@ -48,12 +48,24 @@ body {
 body[data-capture-suspended] {
   opacity: 0;
 }
-body { --status: #66e4ed; }
-body[data-status='busy'] { --status: #c19aff; }
-body[data-status='acting'] { --status: #50baff; }
-body[data-status='done'] { --status: #4af2a5; }
-body[data-status='waiting'] { --status: #ffe060; }
-body[data-status='error'] { --status: #ff6688; }
+body {
+  --status: #66e4ed;
+}
+body[data-status='busy'] {
+  --status: #c19aff;
+}
+body[data-status='acting'] {
+  --status: #50baff;
+}
+body[data-status='done'] {
+  --status: #4af2a5;
+}
+body[data-status='waiting'] {
+  --status: #ffe060;
+}
+body[data-status='error'] {
+  --status: #ff6688;
+}
 .control-label::before {
   content: '';
   display: inline-block;
@@ -82,7 +94,10 @@ body[data-status='error'] { --status: #ff6688; }
   letter-spacing: 1px;
   white-space: normal;
 }
-#control-guide, #guide-highlight, #guide-arrow, .guide-extra {
+#control-guide,
+#guide-highlight,
+#guide-arrow,
+.guide-extra {
   pointer-events: none;
   position: fixed;
   box-sizing: border-box;
@@ -99,7 +114,9 @@ body[data-status='error'] { --status: #ff6688; }
   background: #07151efa;
   border-bottom: 2px solid var(--status);
   box-shadow: 0 3px 12px #0006;
-  font: 500 13px/1.35 'Segoe UI', sans-serif;
+  font:
+    500 13px/1.35 'Segoe UI',
+    sans-serif;
 }
 .guide-content {
   box-sizing: border-box;
@@ -117,7 +134,7 @@ body[data-status='error'] { --status: #ff6688; }
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--status);
-  letter-spacing: .6px;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
   font-size: 10px;
 }
@@ -131,15 +148,27 @@ body[data-status='error'] { --status: #ff6688; }
   overflow: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #control-guide { transition: width 180ms ease, height 180ms ease, border-color 150ms ease; }
-  .control-label { transition: border-color 150ms ease; }
+  #control-guide {
+    transition:
+      width 180ms ease,
+      height 180ms ease,
+      border-color 150ms ease;
+  }
+  .control-label {
+    transition: border-color 150ms ease;
+  }
 }
-#guide-highlight, .guide-extra {
+#guide-highlight,
+.guide-extra {
   border: 3px solid var(--guide-color);
   border-radius: 6px;
-  box-shadow: 0 0 0 2px #06252b, inset 0 0 0 1px #06252b, 0 0 12px #00ffeaaa;
+  box-shadow:
+    0 0 0 2px #06252b,
+    inset 0 0 0 1px #06252b,
+    0 0 12px #00ffeaaa;
 }
-#guide-highlight[data-number]::after, .guide-extra::after {
+#guide-highlight[data-number]::after,
+.guide-extra::after {
   content: attr(data-number);
   position: absolute;
   top: -4px;
@@ -148,7 +177,9 @@ body[data-status='error'] { --status: #ff6688; }
   color: #031f2a;
   padding: 2px 6px;
   border-radius: 4px;
-  font: bold 13px/1.2 'Segoe UI', sans-serif;
+  font:
+    bold 13px/1.2 'Segoe UI',
+    sans-serif;
 }
 #guide-arrow {
   width: 30px;
@@ -158,8 +189,11 @@ body[data-status='error'] { --status: #ff6688; }
   translate: -50% -50%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #guide-highlight, #guide-arrow {
-    transition: left 120ms ease-out, top 120ms ease-out;
+  #guide-highlight,
+  #guide-arrow {
+    transition:
+      left 120ms ease-out,
+      top 120ms ease-out;
   }
 }
 /* Task progress lives above the effect canvas. Desktop input always passes through. */

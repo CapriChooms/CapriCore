@@ -116,7 +116,8 @@ test('source export includes its own tooling and every Node command, excluding i
   );
   assert.equal(validateSource(files).length, files.length);
   assert.throws(
-    () => validateSource(files.filter((file) => file !== 'apps/desktop/renderer/computer-modes.mjs')),
+    () =>
+      validateSource(files.filter((file) => file !== 'apps/desktop/renderer/computer-modes.mjs')),
     /Missing desktop resource: apps\/desktop\/renderer\/computer-modes\.mjs/,
   );
   assert.throws(

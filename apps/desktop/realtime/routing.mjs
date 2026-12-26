@@ -8,7 +8,15 @@ import { sectionDestination } from '../computer-mode-request.mjs';
 import { desktopDestination, desktopTarget, namedDestination, spokenRequest } from './desktop.mjs';
 import { actionSeparator, clauses, connectors, maskLiterals } from './sequence.mjs';
 import { action, requestText } from '../renderer/computer-command.mjs';
-import { commandBody, commandStructure, guidanceRequest, isRealtimeStop, isTaskCancel, isTextUndo, sessionCommand } from './commands.mjs';
+import {
+  commandBody,
+  commandStructure,
+  guidanceRequest,
+  isRealtimeStop,
+  isTaskCancel,
+  isTextUndo,
+  sessionCommand,
+} from './commands.mjs';
 import {
   maxNavigationSteps,
   navigationPlan,
@@ -156,7 +164,12 @@ export function needsWholeTask(goal) {
 // route, including the route chosen by an imperfect small local model.
 export function readOnlyRequest(goal) {
   const text = routingText(goal);
-  return negative.test(text) || denial.test(text) || explanation.test(text) || limitFurtherAction.test(text);
+  return (
+    negative.test(text) ||
+    denial.test(text) ||
+    explanation.test(text) ||
+    limitFurtherAction.test(text)
+  );
 }
 
 // Fast paths may take the whole request only when there is no condition
@@ -169,14 +182,15 @@ export function guardedRequest(goal) {
 // through the same provider/operand checks used for model decisions.
 export function spokenSearch(goal) {
   const text = commandBody(spokenRequest(goal));
-  if (text.length > 512 || guardedRequest(text) || needsWholeTask(text) || tabRestricted(text)) return;
+  if (text.length > 512 || guardedRequest(text) || needsWholeTask(text) || tabRestricted(text))
+    return;
   if (/[;!?]|\.\s/u.test(maskLiterals(text))) return;
   // Require a preposition or an unambiguous search verb. A product name
   // such as "Google Chrome" by itself is not a query.
   const request = /^(?:search(?: for)?|find|look up|найди|поищи|ищи)\s+(.+)$/iu.exec(text)?.[1];
   const prefix = request
-    ? /^(?:on|in|via|using|на|в)\s+(\p{L}+)\s+(?:for\s+)?(.+)$/iu.exec(request) ??
-      /^(\p{L}+)\s+for\s+(.+)$/iu.exec(request)
+    ? (/^(?:on|in|via|using|на|в)\s+(\p{L}+)\s+(?:for\s+)?(.+)$/iu.exec(request) ??
+      /^(\p{L}+)\s+for\s+(.+)$/iu.exec(request))
     : /^(google)\s+((?:the|a|an|how|what|when|where|why)\s+.+)$/iu.exec(text);
   const suffix = request && /^(.+?)\s+(?:on|in|via|using|на|в)\s+(\p{L}+)$/iu.exec(request);
   const target = prefix?.[1] ?? suffix?.[2];
@@ -204,7 +218,13 @@ export function liveSectionRequest(goal, withinWindow) {
     // An ambiguous prefix can describe a page. An exact application
     // match in the desktop catalog still takes precedence.
     local: !name || (withinWindow && suffix && !namedDestination(name)),
-    opening: name && { name, literalName: first.operand, section, sectionOnly: only, single: false },
+    opening: name && {
+      name,
+      literalName: first.operand,
+      section,
+      sectionOnly: only,
+      single: false,
+    },
   };
 }
 
@@ -243,7 +263,15 @@ function explicitTask(goal) {
 // The only bridge from a model classification to a desktop command. A model
 // can select a route, never invent the operand, shortcut, URL or next task.
 // No OS action has happened when this function returns.
-export async function modelRoute({ goal, previous, interpret, valid, onEvent, onDecision, ...options }) {
+export async function modelRoute({
+  goal,
+  previous,
+  interpret,
+  valid,
+  onEvent,
+  onDecision,
+  ...options
+}) {
   const { signal } = options;
   signal.throwIfAborted();
   const display = displayScope(goal);
@@ -263,11 +291,13 @@ export async function modelRoute({ goal, previous, interpret, valid, onEvent, on
   onEvent(intent === 'ignore' ? 'ignored' : 'intent_' + intent);
   if (intent === 'recall') return { kind: 'recall' };
   if (['answer', 'clarify', 'ignore'].includes(intent)) return { kind: intent, reply };
-  const compound = actionSeparator.test(routingText(goal)) ||
+  const compound =
+    actionSeparator.test(routingText(goal)) ||
     needsWholeTask(instructionOutsideOperands(spokenRequest(goal), decision));
   if (display) {
     if (intent === 'screen') return { kind: 'screen' };
-    const search = intent === 'search' && !compound && !guardedRequest(goal) && modelAction(goal, decision);
+    const search =
+      intent === 'search' && !compound && !guardedRequest(goal) && modelAction(goal, decision);
     return search?.kind === 'destination' ? search : { kind: 'notice', key: 'noAction' };
   }
   if (tabRestricted(goal)) {
@@ -292,7 +322,8 @@ export async function modelRoute({ goal, previous, interpret, valid, onEvent, on
     if (windowRequest(spokenRequest(goal))) return { kind: 'task', withinWindow: true };
     return { kind: 'ignore' };
   }
-  if (intent !== 'screen' && windowRequest(spokenRequest(goal))) return { kind: 'task', withinWindow: true };
+  if (intent !== 'screen' && windowRequest(spokenRequest(goal)))
+    return { kind: 'task', withinWindow: true };
   if (!position && !compound) {
     if (['nextTab', 'previousTab', 'newTab', 'reload', 'back', 'forward'].includes(intent)) {
       const label = pressedLabel(commandBody(spokenRequest(goal)));

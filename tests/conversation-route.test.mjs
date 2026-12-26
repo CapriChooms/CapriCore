@@ -162,5 +162,6 @@ test('F1LIVE conversation recall is not standalone small talk or durable-memory/
     'What did I say and then open Chrome?',
     'What did I tell you to do?',
     'What is my current timer?',
-  ]) assert.equal(conversationHistoryRecall(text), false, text);
+  ])
+    assert.equal(conversationHistoryRecall(text), false, text);
 });

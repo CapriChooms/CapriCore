@@ -42,12 +42,7 @@ function playJohnnyArrival(context, start, onEnd) {
 }
 
 export function playTeleportSound(context, preset, delay = 0, onEnd) {
-  if (
-    !context ||
-    context.state === 'closed' ||
-    !TELEPORT_SOUND_PRESETS.includes(preset)
-  )
-    return;
+  if (!context || context.state === 'closed' || !TELEPORT_SOUND_PRESETS.includes(preset)) return;
   if (context.state === 'suspended') void context.resume().catch(() => {});
   const start = context.currentTime + 0.007 + delay;
   if (preset === 'johnny') return playJohnnyArrival(context, start, onEnd);

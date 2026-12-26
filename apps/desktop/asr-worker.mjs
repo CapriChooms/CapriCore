@@ -264,9 +264,15 @@ export class ASRWorker extends EventEmitter {
           startupStage = undefined;
           readyResolve(event);
         } else if (event.type === 'endpoint') {
-          if (typeof event.sessionId !== 'string' || typeof event.text !== 'string' ||
-              event.text.length > 4096 || !Number.isSafeInteger(event.utterance) ||
-              event.utterance < 0 || !Number.isSafeInteger(event.revision) || event.revision < 1) {
+          if (
+            typeof event.sessionId !== 'string' ||
+            typeof event.text !== 'string' ||
+            event.text.length > 4096 ||
+            !Number.isSafeInteger(event.utterance) ||
+            event.utterance < 0 ||
+            !Number.isSafeInteger(event.revision) ||
+            event.revision < 1
+          ) {
             fail();
             child.kill();
             return;

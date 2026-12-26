@@ -198,7 +198,9 @@ export class PointerController {
     this.setInteractive(
       this.avatarPress !== null ||
         regions.controls.some((rect) => pointInRect(point, rect)) ||
-        (mask.characterRig === 'mesh3d' && regions.sprite.enabled && pointInRect(point, regions.sprite)) ||
+        (mask.characterRig === 'mesh3d' &&
+          regions.sprite.enabled &&
+          pointInRect(point, regions.sprite)) ||
         spriteDragHit(point, regions.sprite, mask),
       forceNative,
     );

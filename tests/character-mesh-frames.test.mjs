@@ -3,12 +3,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { prepareCharacterMesh } from '../apps/desktop/renderer/character-mesh-payload.mjs';
-import { decodeFloorGuitar, decodeSeatedPoses } from '../apps/desktop/renderer/character-seated-poses.mjs';
-import { alignStandingGuitarNods, loadWideStrum } from '../apps/desktop/renderer/character-wide-strum.mjs';
+import {
+  decodeFloorGuitar,
+  decodeSeatedPoses,
+} from '../apps/desktop/renderer/character-seated-poses.mjs';
+import {
+  alignStandingGuitarNods,
+  loadWideStrum,
+} from '../apps/desktop/renderer/character-wide-strum.mjs';
 import { CharacterMesh } from '../apps/desktop/renderer/character-mesh.mjs';
 import { meshOptions, resolutions } from '../apps/desktop/renderer/character-mesh-options.mjs';
-import { lightingPresets, normalizeLighting } from '../apps/desktop/renderer/character-mesh-lighting.mjs';
-import { createNamedPreset, normalizeNamedPresets } from '../apps/desktop/renderer/named-presets.mjs';
+import {
+  lightingPresets,
+  normalizeLighting,
+} from '../apps/desktop/renderer/character-mesh-lighting.mjs';
+import {
+  createNamedPreset,
+  normalizeNamedPresets,
+} from '../apps/desktop/renderer/named-presets.mjs';
 import { resolvePlateVisibility } from '../apps/desktop/renderer/character-mesh-projection.mjs';
 import {
   decodeMeshFrames,
@@ -51,12 +63,22 @@ test('packed mesh reads a bounded declared extent and rejects truncation and tra
   assert.equal(result.frames, 10);
   assert.deepEqual(Buffer.from(result.data), data);
   await assert.rejects(prepareCharacterMesh(stream(data.subarray(0, -1))), /Incomplete/);
-  await assert.rejects(prepareCharacterMesh(stream(Buffer.concat([data, Buffer.of(0)]))), /declared size/);
-  await assert.rejects(prepareCharacterMesh(stream(prefix({
-    ...header,
-    vertices: 65535,
-    clips: Object.fromEntries(loops.map((name) => [name, { ...clip, frames: 120 }])),
-  }))), /exceeds budget/);
+  await assert.rejects(
+    prepareCharacterMesh(stream(Buffer.concat([data, Buffer.of(0)]))),
+    /declared size/,
+  );
+  await assert.rejects(
+    prepareCharacterMesh(
+      stream(
+        prefix({
+          ...header,
+          vertices: 65535,
+          clips: Object.fromEntries(loops.map((name) => [name, { ...clip, frames: 120 }])),
+        }),
+      ),
+    ),
+    /exceeds budget/,
+  );
 });
 
 test('seated overlays contain a fixed floor pose and a bounded repeating window animation', async () => {
@@ -79,7 +101,13 @@ test('seated overlays contain a fixed floor pose and a bounded repeating window 
   };
   assert.equal(floor.name, 'sit-floor');
   assert.deepEqual(positions(floor), Int16Array.of(12, -7, 20));
-  assert.deepEqual(meshFrameWindow(floor, 9000), { before: 0, lower: 0, upper: 0, after: 0, fraction: 0 });
+  assert.deepEqual(meshFrameWindow(floor, 9000), {
+    before: 0,
+    lower: 0,
+    upper: 0,
+    after: 0,
+    fraction: 0,
+  });
   assert.equal(window.name, 'sit-edge');
   assert.equal(window.duration, 6000);
   assert.equal(window.repeat, true);
@@ -94,7 +122,10 @@ test('seated overlays contain a fixed floor pose and a bounded repeating window 
   otherRate.writeUInt16LE(30, 10);
   assert.deepEqual(await decodeSeatedPoses(stream(otherRate), neutral), []);
   await assert.rejects(decodeSeatedPoses(stream(data.subarray(0, -1)), neutral), /Incomplete/u);
-  await assert.rejects(decodeSeatedPoses(stream(Buffer.concat([data, Buffer.of(0)])), neutral), /exceeds/u);
+  await assert.rejects(
+    decodeSeatedPoses(stream(Buffer.concat([data, Buffer.of(0)])), neutral),
+    /exceeds/u,
+  );
 });
 
 test('floor guitar decodes two independent loops for the matching Johnny rig', async () => {
@@ -105,7 +136,9 @@ test('floor guitar decodes two independent loops for the matching Johnny rig', a
   data.writeUInt32LE(meshPositionFingerprint(neutral), 4);
   data.writeUInt16LE(frames, 8);
   data.writeUInt16LE(8, 10);
-  const firstComponent = (frame, zigzag) => { data[12 + frame * neutral.byteLength] = zigzag; };
+  const firstComponent = (frame, zigzag) => {
+    data[12 + frame * neutral.byteLength] = zigzag;
+  };
   firstComponent(0, 24); // Wrist loop starts at 12.
   firstComponent(1, 4);
   firstComponent(16, 3);
@@ -114,26 +147,47 @@ test('floor guitar decodes two independent loops for the matching Johnny rig', a
   firstComponent(33, 8);
   const stream = (bytes) => new Blob([gzipSync(bytes)]).stream();
   const clips = await decodeFloorGuitar(stream(data), neutral);
-  assert.deepEqual(clips.map(({ name, duration, repeat }) => [name, duration, repeat]), [
-    ['guitarFloor', 2000, true],
-    ['guitarFloorWide', 2000, true],
-  ]);
+  assert.deepEqual(
+    clips.map(({ name, duration, repeat }) => [name, duration, repeat]),
+    [
+      ['guitarFloor', 2000, true],
+      ['guitarFloorWide', 2000, true],
+    ],
+  );
   const x = (clip, frame) =>
-    new DataView(clip.position.buffer, clip.position.byteOffset).getInt16(frame * neutral.byteLength, true);
-  assert.deepEqual(clips.map((clip) => [x(clip, 0), x(clip, 1), x(clip, 16)]), [
-    [12, 14, 12], [20, 16, 20],
-  ]);
+    new DataView(clip.position.buffer, clip.position.byteOffset).getInt16(
+      frame * neutral.byteLength,
+      true,
+    );
+  assert.deepEqual(
+    clips.map((clip) => [x(clip, 0), x(clip, 1), x(clip, 16)]),
+    [
+      [12, 14, 12],
+      [20, 16, 20],
+    ],
+  );
   const otherModel = neutral.slice();
   otherModel[4] ^= 16;
   assert.deepEqual(await decodeFloorGuitar(stream(data), otherModel), []);
   await assert.rejects(decodeFloorGuitar(stream(data.subarray(0, -1)), neutral), /Incomplete/u);
-  await assert.rejects(decodeFloorGuitar(stream(Buffer.concat([data, Buffer.of(0)])), neutral), /exceeds/u);
+  await assert.rejects(
+    decodeFloorGuitar(stream(Buffer.concat([data, Buffer.of(0)])), neutral),
+    /exceeds/u,
+  );
 });
 
 test('floor guitar uses the selected playing style without taking over other poses or previews', () => {
   const clips = Object.fromEntries(
-    ['idle', 'listen', 'sit-floor', 'sit-edge', 'guitar', 'guitarWide', 'guitarFloor', 'guitarFloorWide']
-      .map((id) => [id, {}]),
+    [
+      'idle',
+      'listen',
+      'sit-floor',
+      'sit-edge',
+      'guitar',
+      'guitarWide',
+      'guitarFloor',
+      'guitarFloorWide',
+    ].map((id) => [id, {}]),
   );
   const floor = { seated: 'sit-floor', mode: 'idle' };
   const wrist = { guitar: true, guitarStyle: 'guitar' };
@@ -141,14 +195,38 @@ test('floor guitar uses the selected playing style without taking over other pos
   assert.equal(requestedMeshMotion(floor, wrist, clips, false), 'guitarFloor');
   assert.equal(requestedMeshMotion(floor, wide, clips, false), 'guitarFloorWide');
   assert.equal(requestedMeshMotion(floor, { ...wide, guitar: false }, clips, false), 'sit-floor');
-  assert.equal(requestedMeshMotion({ ...floor, music: true }, { ...wide, guitar: false }, clips, false), 'guitarFloorWide');
-  assert.equal(requestedMeshMotion({ ...floor, music: true }, { ...wide, guitar: false }, clips, true), 'sit-floor');
-  assert.equal(requestedMeshMotion({ ...floor, music: { musicMood: 'active' } }, wrist, clips, false), 'guitarFloorWide');
-  assert.equal(requestedMeshMotion({ ...floor, music: { musicMood: 'calm' } }, wide, clips, false), 'guitarFloor');
-  assert.equal(requestedMeshMotion({ mode: 'idle', music: { musicMood: 'active' } }, wrist, clips, false), 'guitarWide');
-  assert.equal(requestedMeshMotion({ mode: 'idle', music: { musicMood: 'calm' } }, wide, clips, false), 'guitar');
-  assert.equal(requestedMeshMotion({ ...floor, music: { musicMood: 'active' } }, wrist, clips, true), 'guitarFloor');
-  assert.equal(requestedMeshMotion({ seated: 'sit-edge', music: true }, wide, clips, false), 'sit-edge');
+  assert.equal(
+    requestedMeshMotion({ ...floor, music: true }, { ...wide, guitar: false }, clips, false),
+    'guitarFloorWide',
+  );
+  assert.equal(
+    requestedMeshMotion({ ...floor, music: true }, { ...wide, guitar: false }, clips, true),
+    'sit-floor',
+  );
+  assert.equal(
+    requestedMeshMotion({ ...floor, music: { musicMood: 'active' } }, wrist, clips, false),
+    'guitarFloorWide',
+  );
+  assert.equal(
+    requestedMeshMotion({ ...floor, music: { musicMood: 'calm' } }, wide, clips, false),
+    'guitarFloor',
+  );
+  assert.equal(
+    requestedMeshMotion({ mode: 'idle', music: { musicMood: 'active' } }, wrist, clips, false),
+    'guitarWide',
+  );
+  assert.equal(
+    requestedMeshMotion({ mode: 'idle', music: { musicMood: 'calm' } }, wide, clips, false),
+    'guitar',
+  );
+  assert.equal(
+    requestedMeshMotion({ ...floor, music: { musicMood: 'active' } }, wrist, clips, true),
+    'guitarFloor',
+  );
+  assert.equal(
+    requestedMeshMotion({ seated: 'sit-edge', music: true }, wide, clips, false),
+    'sit-edge',
+  );
   assert.equal(requestedMeshMotion({ preview: { mode: 'listen' } }, wide, clips, false), 'listen');
   assert.equal(requestedMeshMotion({ mode: 'idle' }, wide, clips, false), 'guitarWide');
   assert.equal(meshGuitarOpacity('guitarFloorWide', 'guitarFloor', 0.5), 1);
@@ -167,7 +245,10 @@ test('one detected beat advances one authored guitar stroke in every pose and st
     guitarFloorWide: { duration: 2000, repeat: true },
   };
   for (const [name, strokes] of Object.entries({
-    guitar: 8, guitarWide: 2, guitarFloor: 2, guitarFloorWide: 2,
+    guitar: 8,
+    guitarWide: 2,
+    guitarFloor: 2,
+    guitarFloorWide: 2,
   })) {
     const playback = new MeshMotionPlayback();
     const durationPerStroke = clips[name].duration / strokes;
@@ -196,21 +277,28 @@ test('framed and detached Johnny keep measured phase and cadence between frame u
   };
   const epoch = 1_800_000_000_000;
   for (const [name, strokes] of Object.entries({
-    guitar: 8, guitarWide: 2, guitarFloor: 2, guitarFloorWide: 2,
+    guitar: 8,
+    guitarWide: 2,
+    guitarFloor: 2,
+    guitarFloorWide: 2,
   })) {
     for (const bpm of [73, 128, 196]) {
       const period = 60000 / bpm;
       const clipCycle = clips[name].duration / strokes;
-      const observation = { tempo: bpm, tempoConfidence: .9, beatAt: epoch - 125 };
+      const observation = { tempo: bpm, tempoConfidence: 0.9, beatAt: epoch - 125 };
       for (const music of [
         { ...observation, settings: { autoBpm: true } },
         { ...observation, autoBpm: true },
       ]) {
         const playback = new MeshMotionPlayback();
         for (const elapsed of [0, 17, 83, 370, 1600, 2300]) {
-          const sample = playback.sample(name, elapsed, { clips, music, wallTime: epoch + elapsed });
+          const sample = playback.sample(name, elapsed, {
+            clips,
+            music,
+            wallTime: epoch + elapsed,
+          });
           assert.equal(sample.beatSynced, true);
-          assert.ok(Math.abs(sample.elapsed - (elapsed + 125) / period * clipCycle) < 1e-9);
+          assert.ok(Math.abs(sample.elapsed - ((elapsed + 125) / period) * clipCycle) < 1e-9);
         }
       }
     }
@@ -223,7 +311,11 @@ test('framed and detached Johnny keep measured phase and cadence between frame u
     assert.equal(next.elapsed, 1100);
     assert.equal(next.oldElapsed, 1100);
     const preview = playback.sample('guitarFloorWide', 630, {
-      clips, music, wallTime: epoch + 630, sampleAt: 50, snap: true,
+      clips,
+      music,
+      wallTime: epoch + 630,
+      sampleAt: 50,
+      snap: true,
     });
     assert.equal(preview.elapsed, 50);
     assert.equal(preview.beatSynced, false);
@@ -253,7 +345,9 @@ test('one head pitch follows each authored stroke in both standing performances'
   attrs[8 + 6] = 4; // Glasses
   attrs[16 + 6] = 6; // Guitar
   const header = {
-    vertices, hitRegions: 1, clips: { guitar: { source: 'CapriCore articulated fret-hand guitar' } },
+    vertices,
+    hitRegions: 1,
+    clips: { guitar: { source: 'CapriCore articulated fret-hand guitar' } },
   };
   const clips = {
     guitar: { offset: 0, frames, repeat: true },
@@ -262,26 +356,41 @@ test('one head pitch follows each authored stroke in both standing performances'
   const expected = [8, 2];
   const neckY = 150;
   const neckZ = 14250;
-  const keys = expected.map((_, i) =>
-    new Int16Array(data.buffer, geometryBytes + i * frames * bytesPerFrame, frames * vertices * 3));
+  const keys = expected.map(
+    (_, i) =>
+      new Int16Array(
+        data.buffer,
+        geometryBytes + i * frames * bytesPerFrame,
+        frames * vertices * 3,
+      ),
+  );
   for (const values of keys) {
     for (let frame = 0; frame < frames; frame++) {
-      const angle = .034 * Math.sin(8 * Math.PI * frame / (frames - 1));
+      const angle = 0.034 * Math.sin((8 * Math.PI * frame) / (frames - 1));
       const y = Math.round(neckY - 2200 * Math.sin(angle));
       const z = Math.round(neckZ + 2200 * Math.cos(angle));
       values.set([100, y, z, 102, y, z, 201, 202, 203], frame * vertices * 3);
     }
   }
   alignStandingGuitarNods({
-    data, header, geometryOffset: 0, animationOffset: geometryBytes, bytesPerFrame, clips,
+    data,
+    header,
+    geometryOffset: 0,
+    animationOffset: geometryBytes,
+    bytesPerFrame,
+    clips,
   });
   for (const [i, values] of keys.entries()) {
     for (let frame = 0; frame < frames; frame++) {
       const offset = frame * vertices * 3;
-      const angle = -.076 * (1 - Math.cos(expected[i] * 2 * Math.PI * frame / (frames - 1))) / 2;
+      const angle =
+        (-0.076 * (1 - Math.cos((expected[i] * 2 * Math.PI * frame) / (frames - 1)))) / 2;
       const measured = Math.atan2(neckY - values[offset + 1], values[offset + 2] - neckZ);
-      assert.ok(Math.abs(measured - angle) < .0006);
-      assert.deepEqual(values.subarray(offset + 1, offset + 3), values.subarray(offset + 4, offset + 6));
+      assert.ok(Math.abs(measured - angle) < 0.0006);
+      assert.deepEqual(
+        values.subarray(offset + 1, offset + 3),
+        values.subarray(offset + 4, offset + 6),
+      );
       assert.deepEqual([...values.subarray(offset + 6, offset + 9)], [201, 202, 203]);
     }
     assert.deepEqual(values.subarray(0, 9), values.subarray(-9));
@@ -319,7 +428,11 @@ test('the forearm strum replaces only the compatible repeating wide clip', async
   assert.equal(loaded.source, 'forearm');
   assert.equal(loaded.strokes, 2);
   assert.deepEqual(data, original);
-  const frames = new Int16Array(loaded.position.buffer, loaded.position.byteOffset, loaded.position.byteLength / 2);
+  const frames = new Int16Array(
+    loaded.position.buffer,
+    loaded.position.byteOffset,
+    loaded.position.byteLength / 2,
+  );
   for (let frame = 0; frame < 17; frame++)
     assert.deepEqual(
       frames.slice(frame * 9, (frame + 1) * 9),
@@ -337,7 +450,8 @@ test('eight-stroke overlays retain the two-stroke picking cycle and repeat clean
   header.writeUInt16LE(8, 10);
   const makeClip = (lift) => {
     const keys = Array.from({ length: frames }, (_, frame) => [
-      lift + (frame % 16), Math.floor((frame % 64) / 16) * 9,
+      lift + (frame % 16),
+      Math.floor((frame % 64) / 16) * 9,
     ]);
     const data = Buffer.alloc(frames * base.byteLength);
     for (const [frame, components] of keys.entries()) {
@@ -351,19 +465,26 @@ test('eight-stroke overlays retain the two-stroke picking cycle and repeat clean
   };
   const encoded = (data) => gzipSync(Buffer.concat([header, ...data]));
   const [floor, floorWide] = await decodeFloorGuitar(
-    new Blob([encoded([makeClip(20), makeClip(50)])]).stream(), base,
+    new Blob([encoded([makeClip(20), makeClip(50)])]).stream(),
+    base,
   );
   const wide = await loadWideStrum(new Response(encoded([makeClip(60)])), {
-    data: base, animationOffset: 0, bytesPerFrame: base.byteLength,
+    data: base,
+    animationOffset: 0,
+    bytesPerFrame: base.byteLength,
     clips: { guitar: { offset: 0 }, guitarWide: { frames: 17, rate: 8, repeat: true } },
   });
-  for (const [clip, lift] of [[floor, 20], [floorWide, 50], [wide, 60]]) {
+  for (const [clip, lift] of [
+    [floor, 20],
+    [floorWide, 50],
+    [wide, 60],
+  ]) {
     assert.equal(clip.strokes, 8);
     assert.equal(clip.duration, 8000);
     const values = new DataView(clip.position.buffer, clip.position.byteOffset);
     for (let frame = 0; frame < frames; frame++) {
       const at = frame * base.byteLength;
-      assert.equal(values.getInt16(at, true), lift + frame % 16);
+      assert.equal(values.getInt16(at, true), lift + (frame % 16));
       assert.equal(values.getInt16(at + 2, true), Math.floor((frame % 64) / 16) * 9);
     }
     const clips = { [clip.name]: clip };
@@ -375,7 +496,7 @@ test('eight-stroke overlays retain the two-stroke picking cycle and repeat clean
 });
 
 test('new 3D settings default to the full atlas; saved LOD and an explicit off switch persist', () => {
-  const from = value => meshOptions({ getItem: () => JSON.stringify(value) });
+  const from = (value) => meshOptions({ getItem: () => JSON.stringify(value) });
   assert.equal(from(null).quality, 'high');
   assert.equal(from(null).glasses, true);
   assert.equal(from({ quality: 'low' }).glasses, true);
@@ -438,7 +559,12 @@ test('scene presets preserve legacy lighting and keep a draft alongside named sn
 
 test('scene lighting accepts a black or colored fill and retains explicit zero brightness', () => {
   const dark = normalizeLighting({ ambient: 0, ambientEnabled: false, ambientColor: '#000000' });
-  assert.deepEqual(dark, { ambient: 0, ambientEnabled: false, ambientColor: '#000000', lights: [] });
+  assert.deepEqual(dark, {
+    ambient: 0,
+    ambientEnabled: false,
+    ambientColor: '#000000',
+    lights: [],
+  });
   assert.equal(normalizeLighting({ ambientColor: '#AABBCC' }).ambientColor, '#aabbcc');
   assert.equal(normalizeLighting({ ambientColor: 'red' }).ambientColor, '#ffffff');
 });
@@ -466,47 +592,70 @@ test('opposed head surfaces sharing the same UV projection keep the visible phot
   const attributes = new Float32Array(7 * 8);
   const neutral = new Int16Array(7 * 3);
   for (let i = 0; i < 6; i++) {
-    attributes.set([[0, 0], [1, 0], [0, 1]][i % 3], i * 8);
+    attributes.set(
+      [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+      ][i % 3],
+      i * 8,
+    );
     attributes[i * 8 + 4] = i < 3 ? 1 : 0; // Inward normals on a hair card.
     neutral[i * 3 + 1] = i < 3 ? 300 : -300;
   }
-  attributes.set([0, 0, 0, 0, .5, 0, 6, 0], 6 * 8); // The prop has its own UV layout.
+  attributes.set([0, 0, 0, 0, 0.5, 0, 6, 0], 6 * 8); // The prop has its own UV layout.
   resolvePlateVisibility(attributes, Uint16Array.of(0, 1, 2, 3, 4, 5), neutral);
-  assert.deepEqual(Array.from({ length: 7 }, (_, i) => attributes[i * 8 + 4]), [0, 0, 0, 1, 1, 1, .5]);
+  assert.deepEqual(
+    Array.from({ length: 7 }, (_, i) => attributes[i * 8 + 4]),
+    [0, 0, 0, 1, 1, 1, 0.5],
+  );
 });
 
 test('only the recessed mouth receives cavity shadow without changing its head hit zone', () => {
   const attributes = new Float32Array(5 * 8);
   const neutral = Int16Array.of(
-    -918, 1720, 15442, // lip facing the front camera
-    -918, 1510, 15442, // mouth interior sharing its UV
-    -918, -620, 15442, // back of the head
-    -310, 1490, 15442, // cheek
-    -918, 1490, 15710, // above the upper lip
+    -918,
+    1720,
+    15442, // lip facing the front camera
+    -918,
+    1510,
+    15442, // mouth interior sharing its UV
+    -918,
+    -620,
+    15442, // back of the head
+    -310,
+    1490,
+    15442, // cheek
+    -918,
+    1490,
+    15710, // above the upper lip
   );
   for (let i = 0; i < 5; i++)
     attributes.set([i < 3 ? 0 : 1, i < 4 ? 0 : 1, 0, 0, 0, 0, 0, 1], i * 8);
   resolvePlateVisibility(attributes, new Uint16Array(), neutral);
-  assert.deepEqual(Array.from({ length: 5 }, (_, i) => attributes[i * 8 + 7]), [1, 1.5, 1, 1, 1]);
+  assert.deepEqual(
+    Array.from({ length: 5 }, (_, i) => attributes[i * 8 + 7]),
+    [1, 1.5, 1, 1, 1],
+  );
 });
 
 test('legacy loops and optional game gestures have bounded, fixed frame offsets', () => {
   const loops = ['idle', 'listen', 'think', 'talk', 'guitar'];
   const clip = { frames: 3, rate: 2 };
-  const legacy = Object.fromEntries(loops.map(name => [name, clip]));
+  const legacy = Object.fromEntries(loops.map((name) => [name, clip]));
   const old = meshClips(legacy);
   assert.equal(old.frames, 15);
   assert.equal(meshFrameSample(old.clips.listen, 1500), 1);
   const stage = meshClips({ ...legacy, guitar: { ...clip, playback: 'repeat' } }).clips.guitar;
   assert.equal(meshFrameSample(stage, 1000), 0);
-  assert.equal(meshFrameSample(stage, 1250), .5);
+  assert.equal(meshFrameSample(stage, 1250), 0.5);
   assert.equal(meshFrameSample(old.clips.guitar, 1250), 1.5);
   const extended = meshClips({ bow: clip, ...legacy, point: clip });
   assert.equal(extended.clips.point.offset, 15);
   assert.equal(extended.clips.bow.offset, 18);
   assert.equal(extended.clips.bow.duration, 1000);
   assert.equal(meshFrameSample(extended.clips.bow, 1500), 2);
-  assert.equal(meshFrameSample(extended.clips.bow, 125), .25);
+  assert.equal(meshFrameSample(extended.clips.bow, 125), 0.25);
   const styles = meshClips({ guitarWide: { ...clip, playback: 'repeat' }, ...legacy, bow: clip });
   assert.equal(styles.clips.guitarWide.offset, 18);
   assert.equal(styles.clips.guitarWide.repeat, true);
@@ -514,23 +663,45 @@ test('legacy loops and optional game gestures have bounded, fixed frame offsets'
   assert.throws(() => meshClips({ ...legacy, talk: undefined }));
   assert.throws(() => meshClips({ ...legacy, random: clip }));
   assert.throws(() => meshClips({ ...legacy, bow: { frames: 512, rate: '2' } }));
-  assert.throws(() => meshClips(Object.fromEntries(
-    [...loops, ...Object.keys(johnnyGestures)].map(name => [name, { frames: 512, rate: 30 }]),
-  )));
+  assert.throws(() =>
+    meshClips(
+      Object.fromEntries(
+        [...loops, ...Object.keys(johnnyGestures)].map((name) => [name, { frames: 512, rate: 30 }]),
+      ),
+    ),
+  );
 });
 
 test('Johnny responds to direct gesture requests without intercepting discussion or roleplay', () => {
   for (const [gesture, examples] of Object.entries({
     shrug: ['Johnny, can you shrug your shoulders?', 'Джонни, можешь пожать плечами?'],
-    point: ['Point at me, please!', 'Покажи пальцем на меня.', 'Джонни, можешь показать на меня пальцем?'],
+    point: [
+      'Point at me, please!',
+      'Покажи пальцем на меня.',
+      'Джонни, можешь показать на меня пальцем?',
+    ],
     fingerSnap: ['Hey Johnny, snap your fingers.', 'Джонни, можешь щёлкнуть пальцами?'],
     bow: ['Johnny, take a bow!', 'Джонни, можешь поклониться?'],
-    middleFinger: ['Johnny, flip the bird!', 'Show the middle finger', 'Джонни, можешь показать мне средний палец?'],
-    guitarWide: ['Johnny, play guitar with broad strokes!', 'Джонни, можешь сыграть на гитаре размашисто?'],
+    middleFinger: [
+      'Johnny, flip the bird!',
+      'Show the middle finger',
+      'Джонни, можешь показать мне средний палец?',
+    ],
+    guitarWide: [
+      'Johnny, play guitar with broad strokes!',
+      'Джонни, можешь сыграть на гитаре размашисто?',
+    ],
   }))
     for (const text of examples) assert.equal(requestedJohnnyGesture(text), gesture);
-  for (const text of ['I watched Johnny shrug.', 'What does Take a bow mean?', 'Bow and arrow',
-    'Скажи «поклонись»', 'Don’t point at me', 'Take a bow and tell me about Samurai', null])
+  for (const text of [
+    'I watched Johnny shrug.',
+    'What does Take a bow mean?',
+    'Bow and arrow',
+    'Скажи «поклонись»',
+    'Don’t point at me',
+    'Take a bow and tell me about Samurai',
+    null,
+  ])
     assert.equal(requestedJohnnyGesture(text), null);
 });
 
@@ -544,55 +715,78 @@ test('motion windows preserve authored keys and give stops and reversals a zero 
   assert.deepEqual(meshFrameWindow(clip, 800), first);
   assert.deepEqual(meshFrameWindow(clip, 350), meshFrameWindow(clip, 450));
   assert.deepEqual(meshFrameWindow(clip, 200), {
-    before: 1, lower: 2, upper: 3, after: 4, fraction: 0,
+    before: 1,
+    lower: 2,
+    upper: 3,
+    after: 4,
+    fraction: 0,
   });
   const repeat = { ...clip, repeat: true };
   assert.deepEqual(meshFrameWindow(repeat, 0), { ...first, before: 3 });
   assert.deepEqual(meshFrameWindow(repeat, 400), { ...first, before: 3 });
-  assert.deepEqual(meshFrameWindow(repeat, 350), { ...last, after: 1, fraction: .5 });
+  assert.deepEqual(meshFrameWindow(repeat, 350), { ...last, after: 1, fraction: 0.5 });
 });
 
 test('the guitar fades only while the hands remain close to the playing pose', () => {
   assert.equal(meshGuitarOpacity('guitar', 'guitar', 0), 1);
-  assert.equal(meshGuitarOpacity('guitar', 'talk', .7), 0);
+  assert.equal(meshGuitarOpacity('guitar', 'talk', 0.7), 0);
   assert.equal(meshGuitarOpacity('guitar', 'talk', 1), 1);
   assert.equal(meshGuitarOpacity('talk', 'guitar', 0), 1);
-  assert.equal(meshGuitarOpacity('talk', 'guitar', .3), 0);
-  assert.equal(meshGuitarOpacity('listen', 'idle', .8), 0);
-  assert.equal(meshGuitarOpacity('guitarWide', 'guitar', .2), 1);
+  assert.equal(meshGuitarOpacity('talk', 'guitar', 0.3), 0);
+  assert.equal(meshGuitarOpacity('listen', 'idle', 0.8), 0);
+  assert.equal(meshGuitarOpacity('guitarWide', 'guitar', 0.2), 1);
   assert.equal(meshGuitarOpacity('guitarWide', 'talk', 1), 1);
-  assert.ok(Math.abs(meshGuitarOpacity('guitar', 'talk', .86) - .5) < 1e-12);
-  assert.ok(Math.abs(meshGuitarOpacity('talk', 'guitar', .14) - .5) < 1e-12);
+  assert.ok(Math.abs(meshGuitarOpacity('guitar', 'talk', 0.86) - 0.5) < 1e-12);
+  assert.ok(Math.abs(meshGuitarOpacity('talk', 'guitar', 0.14) - 0.5) < 1e-12);
 });
 
 test('idle poses shift slightly and ease between distinct glances with a bounded range', () => {
   const standing = meshIdleAccent(0, 1);
   assert.equal(Math.hypot(...standing), 0);
-  const first = meshIdleAccent(5400, 1), second = meshIdleAccent(16400, 1);
-  assert.ok(first[1] > .1 && second[1] < -.1);
+  const first = meshIdleAccent(5400, 1),
+    second = meshIdleAccent(16400, 1);
+  assert.ok(first[1] > 0.1 && second[1] < -0.1);
   assert.equal(Math.hypot(...meshIdleAccent(5400, 0)), 0);
   for (const t of [3799, 7001, 10999, 11001]) {
     const [shift, yaw, pitch] = meshIdleAccent(t, 1);
-    assert.ok(Math.abs(shift) <= .018 && yaw === 0 && pitch === 0);
+    assert.ok(Math.abs(shift) <= 0.018 && yaw === 0 && pitch === 0);
   }
 });
 
 test('changing pose preserves the outgoing motion and waits to replace an unfinished blend', () => {
   const playback = new MeshMotionPlayback();
   assert.deepEqual(playback.sample('idle', 50), {
-    entered: true, current: 'idle', previous: 'idle', elapsed: 0, oldElapsed: 0, blend: 1, beatSynced: false,
+    entered: true,
+    current: 'idle',
+    previous: 'idle',
+    elapsed: 0,
+    oldElapsed: 0,
+    blend: 1,
+    beatSynced: false,
   });
   const start = playback.sample('think', 450);
   assert.deepEqual(start, {
-    entered: true, current: 'think', previous: 'idle', elapsed: 0, oldElapsed: 400, blend: 0, beatSynced: false,
+    entered: true,
+    current: 'think',
+    previous: 'idle',
+    elapsed: 0,
+    oldElapsed: 400,
+    blend: 0,
+    beatSynced: false,
   });
   const early = playback.sample('talk', 486);
-  assert.ok(early.blend < .01);
+  assert.ok(early.blend < 0.01);
   assert.equal(early.current, 'think');
   assert.equal(early.oldElapsed, 436);
-  assert.equal(playback.sample('talk', 630).blend, .5);
+  assert.equal(playback.sample('talk', 630).blend, 0.5);
   assert.deepEqual(playback.sample('talk', 810), {
-    entered: true, current: 'talk', previous: 'think', elapsed: 0, oldElapsed: 360, blend: 0, beatSynced: false,
+    entered: true,
+    current: 'talk',
+    previous: 'think',
+    elapsed: 0,
+    oldElapsed: 360,
+    blend: 0,
+    beatSynced: false,
   });
   const continued = playback.sample('talk', 1170);
   assert.equal(continued.blend, 1);
@@ -609,7 +803,13 @@ test('timeline keeps exact previews, waits before restarting a gesture, and paus
   playback.shift(290);
   assert.deepEqual(playback.sample('fingerSnap', 1000), live);
   assert.deepEqual(playback.sample('bow', 1010, { snap: true, sampleAt: 340 }), {
-    entered: true, current: 'bow', previous: 'bow', elapsed: 340, oldElapsed: 340, blend: 1, beatSynced: false,
+    entered: true,
+    current: 'bow',
+    previous: 'bow',
+    elapsed: 340,
+    oldElapsed: 340,
+    blend: 1,
+    beatSynced: false,
   });
   assert.equal(playback.sample('bow', 1020, { snap: true, sampleAt: 510 }).elapsed, 510);
   playback.reset();

@@ -157,8 +157,14 @@ try {
     const [before] = frames;
     const after = frames.at(-1);
     for (const frame of frames) {
-      assert.ok(Math.abs(frame.portraitWidth - before.portraitWidth) <= 1, name + ' preserves portrait width');
-      assert.ok(Math.abs(frame.portraitHeight - before.portraitHeight) <= 2, name + ' preserves portrait height');
+      assert.ok(
+        Math.abs(frame.portraitWidth - before.portraitWidth) <= 1,
+        name + ' preserves portrait width',
+      );
+      assert.ok(
+        Math.abs(frame.portraitHeight - before.portraitHeight) <= 2,
+        name + ' preserves portrait height',
+      );
     }
     report.samples.push({ name, frames, bounds });
     assert.equal(after.hidden, !open, name);
@@ -167,10 +173,20 @@ try {
       frames.some(({ opacity }) => opacity > 0.1 && opacity < 0.9),
       name + ' fades',
     );
-    assert.equal(new Set(frames.map(({ height }) => height)).size, 1, name + ' retains viewport height');
-    assert(bounds.every((value) => JSON.stringify(value) === JSON.stringify(bounds[0])), name + ' retains native bounds');
+    assert.equal(
+      new Set(frames.map(({ height }) => height)).size,
+      1,
+      name + ' retains viewport height',
+    );
+    assert(
+      bounds.every((value) => JSON.stringify(value) === JSON.stringify(bounds[0])),
+      name + ' retains native bounds',
+    );
     if (vertical) {
-      assert(new Set(frames.map(({ slotHeight }) => slotHeight)).size >= 4, name + ' animates the reply height');
+      assert(
+        new Set(frames.map(({ slotHeight }) => slotHeight)).size >= 4,
+        name + ' animates the reply height',
+      );
       const shown = open ? after : before;
       assert.ok(shown.slotHeight < 148, name + ' uses less than the full reply reserve');
       assert.ok(Math.abs(shown.slotHeight - shown.stageHeight - 22) <= 1, name + ' fits the reply');
@@ -184,7 +200,10 @@ try {
   const checkInstantReply = async (vertical) => {
     for (const open of [false, true]) {
       const frames = await captureReply(open);
-      report.samples.push({ name: `instant ${vertical ? 'vertical' : 'horizontal'} ${open ? 'reveal' : 'collapse'}`, frames });
+      report.samples.push({
+        name: `instant ${vertical ? 'vertical' : 'horizontal'} ${open ? 'reveal' : 'collapse'}`,
+        frames,
+      });
       assert.equal(frames.at(-1).hidden, !open);
       assert.equal(frames.at(-1).focused, open ? 'subtitle-collapse' : 'subtitle-reveal');
       assert.equal(new Set(frames.map(({ height }) => height)).size, 1);
@@ -205,7 +224,10 @@ try {
     await option.setChecked(enabled);
     await saveSettings(configuration);
     await configuration.locator('#settings-window-close').click();
-    assert.equal(await owner.evaluate(async () => (await window.capri.bootstrap()).companion.replyAnimation), enabled);
+    assert.equal(
+      await owner.evaluate(async () => (await window.capri.bootstrap()).companion.replyAnimation),
+      enabled,
+    );
   };
   await checkInstantReply(true);
   report.checks.push('Default vertical reply updates instantly at a fixed window size');
@@ -344,7 +366,9 @@ try {
     selected: 'rgb(33, 201, 166)',
     teleport: COMPANION_DEFAULTS.teleportColor,
   });
-  report.checks.push('Drag lightning renders a saturated bolt and saves its color independently from teleport');
+  report.checks.push(
+    'Drag lightning renders a saturated bolt and saves its color independently from teleport',
+  );
 
   await owner.evaluate(() => window.capri.windowAction('hide'));
   let chip;

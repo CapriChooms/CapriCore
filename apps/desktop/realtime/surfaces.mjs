@@ -183,7 +183,10 @@ export class TurnScope {
   }
   adopt({ window, page: next }) {
     if (!this.matchesWindow(window)) return false;
-    if (this.#page && ['tab', 'document', 'key'].some((key) => this.#page[key] && this.#page[key] !== next?.[key]))
+    if (
+      this.#page &&
+      ['tab', 'document', 'key'].some((key) => this.#page[key] && this.#page[key] !== next?.[key])
+    )
       return false;
     this.#window = window;
     this.#page = next;

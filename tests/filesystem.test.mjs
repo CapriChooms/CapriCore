@@ -71,7 +71,10 @@ test('no implicit access; explicit folder grants start read-only and can be revo
 test('a rejected file action exports its bounded reason without the selected path or text', async (t) => {
   const f = await fixture(t);
   const [scope] = f.permissions.grant(f.work);
-  const broker = new ActionBroker({ root: f.dir, execute: ({ id, args, signal }) => f.service.execute(id, args, signal) });
+  const broker = new ActionBroker({
+    root: f.dir,
+    execute: ({ id, args, signal }) => f.service.execute(id, args, signal),
+  });
   await broker.start();
   t.after(() => broker.close());
   const { url, token } = JSON.parse(await fs.readFile(broker.file, 'utf8'));
@@ -79,15 +82,24 @@ test('a rejected file action exports its bounded reason without the selected pat
     ['write_text', 'PRIVATE-filename.txt', 'CAPRI_FILE_READ_ONLY'],
     ['read_text', path.join(f.work, 'PRIVATE-filename.txt'), 'CAPRI_FILE_RELATIVE_PATH_REQUIRED'],
   ]) {
-    const args = { action, scopeId: scope.id, path: file, ...(action === 'write_text' && { text: 'PRIVATE-contents' }) };
+    const args = {
+      action,
+      scopeId: scope.id,
+      path: file,
+      ...(action === 'write_text' && { text: 'PRIVATE-contents' }),
+    };
     const response = await fetch(`${url}/action`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}` },
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({ tool: 'filesystem_control', id: 'a'.repeat(64), args }),
     });
     assert.equal(response.status, 400);
     await response.body?.cancel();
     const { tool, action: recorded, errorCode } = diagnosticState(broker.diagnostics()).at(-1);
-    assert.deepEqual({ tool, recorded, errorCode }, { tool: 'filesystem_control', recorded: action, errorCode: expected });
+    assert.deepEqual(
+      { tool, recorded, errorCode },
+      { tool: 'filesystem_control', recorded: action, errorCode: expected },
+    );
   }
   assert.doesNotMatch(JSON.stringify(diagnosticState(broker.diagnostics())), /PRIVATE-/);
 });
@@ -101,20 +113,32 @@ test('a launch-only folder permits only its scoped executables and survives reop
   const config = {
     protectedRoots: [protectedPrograms, f.privateDir],
     launchDeniedRoots: [f.privateDir],
-    computerScopes: () => [{ id: '00c00000-0000-4000-8000-000000000001', root: f.dir, write: true, kind: 'computer' }],
+    computerScopes: () => [
+      { id: '00c00000-0000-4000-8000-000000000001', root: f.dir, write: true, kind: 'computer' },
+    ],
   };
   const permissions = new FilePermissions(path.join(f.privateDir, 'launch.json'), config);
-  assert.equal(permissions.launchTarget(executable), null, 'Synthetic Full access is not a launch grant');
+  assert.equal(
+    permissions.launchTarget(executable),
+    null,
+    'Synthetic Full access is not a launch grant',
+  );
   assert.throws(() => permissions.grant(protectedPrograms), /personal folder/);
   permissions.grantLaunch(protectedPrograms);
   const [scope] = permissions.load();
   const reopened = new FilePermissions(permissions.file, config);
   assert.equal(reopened.launchTarget(executable).grantId, scope.id);
   assert.equal(reopened.snapshot({ includeLaunchOnly: true })[0].kind, 'launch');
-  assert.equal(reopened.all().some(({ id }) => id === scope.id), false);
+  assert.equal(
+    reopened.all().some(({ id }) => id === scope.id),
+    false,
+  );
   assert.throws(() => reopened.target(scope.id, 'Test App.exe'), /allowed folder/);
   assert.throws(() => reopened.update(scope.id, true), /only allows application launches/);
-  assert.equal(reopened.launchTarget(path.join(f.dir, 'Program Files fixture elsewhere', 'Test App.exe')), null);
+  assert.equal(
+    reopened.launchTarget(path.join(f.dir, 'Program Files fixture elsewhere', 'Test App.exe')),
+    null,
+  );
   assert.throws(() => reopened.grantLaunch(f.privateDir), /outside this launch grant/);
   const source = path.join(protectedPrograms, 'source.exe');
   await fs.link(executable, source);
@@ -138,11 +162,14 @@ test('installation write rights from older profiles cannot survive or be granted
   await fs.writeFile(readonly, 'Installation content');
   const file = path.join(f.privateDir, 'legacy-permissions.json');
   const ancestor = { id: 'a0a00000-0000-4000-8000-000000000099', root: f.dir, write: true };
-  await fs.writeFile(file, JSON.stringify({
-    schemaVersion: 1,
-    applicationScopeInitialized: true,
-    scopes: [{ id: INSTALLATION_SCOPE_ID, root: app, write: true }],
-  }));
+  await fs.writeFile(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      applicationScopeInitialized: true,
+      scopes: [{ id: INSTALLATION_SCOPE_ID, root: app, write: true }],
+    }),
+  );
   const permissions = new FilePermissions(file, {
     applicationRoot: app,
     computerScopes: () => [ancestor],
@@ -151,11 +178,20 @@ test('installation write rights from older profiles cannot survive or be granted
   assert.equal(JSON.parse(await fs.readFile(file)).scopes[0].write, false);
   assert.equal(permissions.target(INSTALLATION_SCOPE_ID, 'ordinary.txt').path, readonly);
   assert.throws(() => permissions.update(INSTALLATION_SCOPE_ID, true), /read-only/);
-  assert.throws(() => permissions.target(ancestor.id, 'Installation/ordinary.txt', true), /read-only/);
+  assert.throws(
+    () => permissions.target(ancestor.id, 'Installation/ordinary.txt', true),
+    /read-only/,
+  );
   assert.throws(() => permissions.target(ancestor.id, 'Installation/new.txt', true), /read-only/);
-  assert.equal(permissions.target(ancestor.id, 'Work/new.txt', true).path, path.join(f.work, 'new.txt'));
+  assert.equal(
+    permissions.target(ancestor.id, 'Work/new.txt', true).path,
+    path.join(f.work, 'new.txt'),
+  );
   permissions.revoke(INSTALLATION_SCOPE_ID);
-  assert.equal(permissions.snapshot().some(({ id }) => id === INSTALLATION_SCOPE_ID), false);
+  assert.equal(
+    permissions.snapshot().some(({ id }) => id === INSTALLATION_SCOPE_ID),
+    false,
+  );
 });
 
 test('known folders use their actual granted location and Telegram Desktop search tolerates spacing', async (t) => {

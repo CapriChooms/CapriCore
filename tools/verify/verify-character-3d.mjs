@@ -246,9 +246,12 @@ try {
       globalThis.restoreTestMeshContext();
       delete globalThis.restoreTestMeshContext;
     });
-    await home.waitForSelector('#sprite-region.mesh-ready canvas.character-mesh[data-quality="medium"]', {
-      timeout: 60000,
-    });
+    await home.waitForSelector(
+      '#sprite-region.mesh-ready canvas.character-mesh[data-quality="medium"]',
+      {
+        timeout: 60000,
+      },
+    );
     report.webglRecovered = true;
   }
   assert.deepEqual(report.errors, []);
@@ -257,10 +260,12 @@ try {
   report.failure = error.message;
   const companion = app?.windows().find((page) => page.url().endsWith('/index.html'));
   if (companion) {
-    report.renderer = await companion.evaluate(() => ({
-      body: { ...document.body.dataset },
-      mesh: { ...document.querySelector('canvas.character-mesh')?.dataset },
-    })).catch(() => null);
+    report.renderer = await companion
+      .evaluate(() => ({
+        body: { ...document.body.dataset },
+        mesh: { ...document.querySelector('canvas.character-mesh')?.dataset },
+      }))
+      .catch(() => null);
   }
   throw error;
 } finally {

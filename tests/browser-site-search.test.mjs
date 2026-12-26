@@ -124,10 +124,12 @@ test('open-ended YouTube requests do not turn into literal search queries', () =
     assert.equal(ownerYouTubeRequest(command), null, command);
   }
   assert.deepEqual(ownerYouTubeSearch('Открой ютубчик и найди там Мармока.'), {
-    ...request, query: 'Мармока',
+    ...request,
+    query: 'Мармока',
   });
   assert.deepEqual(ownerYouTubeSearch('Найди «там что-нибудь годное» на YouTube.'), {
-    ...request, query: 'там что-нибудь годное',
+    ...request,
+    query: 'там что-нибудь годное',
   });
 });
 

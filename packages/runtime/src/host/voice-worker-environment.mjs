@@ -24,7 +24,9 @@ export function voiceWorkerEnvironment(inherited = process.env) {
     ...Object.fromEntries(
       Object.entries(inherited).filter(([key]) => allowed.has(key.toLowerCase())),
     ),
-    ...(inherited.CAPRI_EXPERIMENTAL_MTL_STREAMING === '1' && { CAPRI_EXPERIMENTAL_MTL_STREAMING: '1' }),
+    ...(inherited.CAPRI_EXPERIMENTAL_MTL_STREAMING === '1' && {
+      CAPRI_EXPERIMENTAL_MTL_STREAMING: '1',
+    }),
     PYTHONUTF8: '1',
     PYTHONIOENCODING: 'utf-8',
     PYTHONNOUSERSITE: '1',

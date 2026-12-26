@@ -689,12 +689,22 @@ export class GuideOverlay {
     if (!target) {
       // The transparent host reserves space above the dock for replies and the avatar.
       // Keep the modal input shield intact, but paint only over the visible panels.
-      let left = innerWidth, top = innerHeight, right = 0, bottom = 0;
+      let left = innerWidth,
+        top = innerHeight,
+        right = 0,
+        bottom = 0;
       for (const panel of this.panels) {
         if (!panel.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
         const r = panel.getBoundingClientRect();
-        if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 ||
-            r.left >= innerWidth || r.top >= innerHeight) continue;
+        if (
+          !r.width ||
+          !r.height ||
+          r.right <= 0 ||
+          r.bottom <= 0 ||
+          r.left >= innerWidth ||
+          r.top >= innerHeight
+        )
+          continue;
         left = Math.min(left, Math.ceil(r.left));
         top = Math.min(top, Math.ceil(r.top));
         right = Math.max(right, Math.floor(r.right));

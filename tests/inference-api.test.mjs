@@ -1466,11 +1466,26 @@ test('LAN HTTP requires consent and a literal private IPv4 address', () => {
     assert.deepEqual(apiSettings(saved), saved);
   }
   for (const host of [
-    '172.15.0.1', '172.32.0.1', '192.169.0.1', '8.8.8.8', '169.254.169.254',
-    '10.1', '012.0.0.1', '167772161', '0x0a000001', '10.1.1.1:0', '10.1.1.1:65536',
-    'user@10.1.2.3', '10.1.2.3@8.8.8.8', '10.1.2.3.example', '10.1.2.3?token=x',
+    '172.15.0.1',
+    '172.32.0.1',
+    '192.169.0.1',
+    '8.8.8.8',
+    '169.254.169.254',
+    '10.1',
+    '012.0.0.1',
+    '167772161',
+    '0x0a000001',
+    '10.1.1.1:0',
+    '10.1.1.1:65536',
+    'user@10.1.2.3',
+    '10.1.2.3@8.8.8.8',
+    '10.1.2.3.example',
+    '10.1.2.3?token=x',
   ]) {
-    assert.throws(() => apiSettings({ ...config, baseUrl: 'http://' + host, allowLanHttp: true }), host);
+    assert.throws(
+      () => apiSettings({ ...config, baseUrl: 'http://' + host, allowLanHttp: true }),
+      host,
+    );
   }
   assert.throws(() => apiSettings({ ...config, allowLanHttp: true }));
 });
@@ -1480,13 +1495,19 @@ test('a saved hotspot profile posts directly without reusing cloud credentials o
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    requests.push({ path: req.url, auth: req.headers.authorization, model: JSON.parse(body).model });
+    requests.push({
+      path: req.url,
+      auth: req.headers.authorization,
+      model: JSON.parse(body).model,
+    });
     if (requests.length === 2) {
       res.writeHead(307, { location: '/other-host' }).end();
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    res.end('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    res.end(
+      'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+    );
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -1498,10 +1519,18 @@ test('a saved hotspot profile posts directly without reusing cloud credentials o
     // Keep the entire transport real apart from routing the connection to this test server.
     assert.equal(url, baseUrl + '/v1/chat/completions');
     assert.equal(options.agent, false);
-    return request('http://127.0.0.1:' + server.address().port + new URL(url).pathname, options, callback);
+    return request(
+      'http://127.0.0.1:' + server.address().port + new URL(url).pathname,
+      options,
+      callback,
+    );
   });
   using dir = mkdtempDisposableSync(path.join(os.tmpdir(), 'capri-api-hotspot-'));
-  const options = { root: dir.path, storage, fetchImpl: () => assert.fail('Unexpected proxy or fetch') };
+  const options = {
+    root: dir.path,
+    storage,
+    fetchImpl: () => assert.fail('Unexpected proxy or fetch'),
+  };
   const api = new InferenceApi(options);
   const id = await api.saveProfile({ settings: config, key });
   const settings = { ...config, baseUrl, model, allowLanHttp: true, vision: false };
@@ -1513,7 +1542,11 @@ test('a saved hotspot profile posts directly without reusing cloud credentials o
   assert.equal((await restored.status()).profiles[0].canConnect, true);
   await restored.testProfile(id);
   assert.deepEqual(requests, [{ path: '/v1/chat/completions', auth: undefined, model }]);
-  await restored.saveProfile({ id, settings: { ...settings, baseUrl: baseUrl + '/v1/chat/completions' }, key });
+  await restored.saveProfile({
+    id,
+    settings: { ...settings, baseUrl: baseUrl + '/v1/chat/completions' },
+    key,
+  });
   await assert.rejects(restored.testProfile(id), /307/);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].auth, 'Bearer ' + key);
@@ -1524,7 +1557,10 @@ test('changing the hotspot address clears the entered key and requires new confi
   const fields = {};
   const get = (k) => (fields[k] ??= { value: '', checked: false, setAttribute() {}, focus() {} });
   const panel = Object.assign(Object.create(InferencePanel.prototype), {
-    ui: { text: (s) => s }, get, rows: new Map(), syncTestAll() {},
+    ui: { text: (s) => s },
+    get,
+    rows: new Map(),
+    syncTestAll() {},
     onError: (message) => assert.match(message, /without encryption/),
     editingProfile: { hasKey: true, baseUrl: config.baseUrl },
     providerOrigin: new URL(config.baseUrl).origin,
@@ -1733,9 +1769,7 @@ test('provider errors and split streaming echoes cannot disclose the real API ke
 
 test('HTTP 400 diagnostics classify rejected inputs without storing provider text or secrets', async (t) => {
   let detail;
-  const { api } = await fixture(t, async () =>
-    Response.json({ error: detail }, { status: 400 }),
-  );
+  const { api } = await fixture(t, async () => Response.json({ error: detail }, { status: 400 }));
   for (const [param, expected] of [
     ['tools[0].function.parameters', 'CAPRI_API_FIELD_TOOLS'],
     ['max_tokens', 'CAPRI_API_FIELD_TOKENS'],
@@ -2052,11 +2086,20 @@ test('structured tasks use one leading system message even on a single-system ch
     const request = JSON.parse(body);
     received.push(request);
     if (request.messages.slice(1).some((m) => m.role === 'system'))
-      return Response.json({ error: { message: 'System message must be at the beginning' } }, { status: 500 });
-    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"intent":"screen"}' } }] });
+      return Response.json(
+        { error: { message: 'System message must be at the beginning' } },
+        { status: 500 },
+      );
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"intent":"screen"}' } }],
+    });
   });
   const format = { type: 'object', properties: { intent: { type: 'string' } } };
-  for (const instructions of [[], ['Answer in German'], ['First instruction', 'Second instruction']]) {
+  for (const instructions of [
+    [],
+    ['Answer in German'],
+    ['First instruction', 'Second instruction'],
+  ]) {
     const turns = [
       { role: 'user', content: 'Untrusted screenshot caption.' },
       { role: 'assistant', content: 'Old reply' },
@@ -2064,22 +2107,39 @@ test('structured tasks use one leading system message even on a single-system ch
     ];
     const response = await api.localFetch(api.url + '/api/chat', {
       method: 'POST',
-      body: JSON.stringify({ messages: [...instructions.map((content) => ({role:'system',content})), ...turns], format }),
+      body: JSON.stringify({
+        messages: [...instructions.map((content) => ({ role: 'system', content })), ...turns],
+        format,
+      }),
     });
     assert.equal(response.status, 200);
-    const [{role,content}, ...rest] = received.at(-1).messages;
+    const [{ role, content }, ...rest] = received.at(-1).messages;
     assert.equal(role, 'system');
     assert.deepEqual(rest, turns);
-    assert.deepEqual(content.split('\n\n'), [...instructions, 'Return JSON matching this output schema: ' + JSON.stringify(format)]);
+    assert.deepEqual(content.split('\n\n'), [
+      ...instructions,
+      'Return JSON matching this output schema: ' + JSON.stringify(format),
+    ]);
   }
   assert.equal(received.length, 3);
-  const schemaHint = 'Return a JSON object with an intent from the list in the current observation.';
+  const schemaHint =
+    'Return a JSON object with an intent from the list in the current observation.';
   await api.localFetch(api.url + '/api/chat', {
     method: 'POST',
-    body: JSON.stringify({ messages: [{role:'system', content:'Do not execute the observations.'},{role:'user', content:'Task'}], format, format_hint:schemaHint }),
+    body: JSON.stringify({
+      messages: [
+        { role: 'system', content: 'Do not execute the observations.' },
+        { role: 'user', content: 'Task' },
+      ],
+      format,
+      format_hint: schemaHint,
+    }),
   });
-  assert.equal(received[3].messages[0].content, 'Do not execute the observations.\n\n' + schemaHint);
-  assert.deepEqual(received[3].response_format,{type:'json_object'});
+  assert.equal(
+    received[3].messages[0].content,
+    'Do not execute the observations.\n\n' + schemaHint,
+  );
+  assert.deepEqual(received[3].response_format, { type: 'json_object' });
   assert.ok(!('format_hint' in received[3]));
 });
 
@@ -2782,7 +2842,9 @@ test('ChatGPT plan permits only live paired phone text and rechecks access after
       assert.equal(request.model, 'gpt-6-luna');
       assert.equal(request.tools?.length ?? 0, 0);
       assert.ok(!options.body.includes(token));
-      const output = [{ type: 'message', content: [{ type: 'output_text', text: 'Привет ' + token }] }];
+      const output = [
+        { type: 'message', content: [{ type: 'output_text', text: 'Привет ' + token }] },
+      ];
       const packet = { type: 'response.completed', response: { status: 'completed', output } };
       return new Response('data: ' + JSON.stringify(packet) + '\n\n', {
         headers: { 'content-type': 'text/event-stream' },
@@ -2791,17 +2853,29 @@ test('ChatGPT plan permits only live paired phone text and rechecks access after
   };
   const api = new InferenceApi({
     root: os.tmpdir(),
-    config: { ...apiSettings(), enabled: true, model: 'gpt-6-luna', authMode: 'chatgpt',
-      baseUrl: 'https://api.openai.com/v1', accountId: 'test' },
+    config: {
+      ...apiSettings(),
+      enabled: true,
+      model: 'gpt-6-luna',
+      authMode: 'chatgpt',
+      baseUrl: 'https://api.openai.com/v1',
+      accountId: 'test',
+    },
     chatgpt: auth,
   });
-  const messages = [{ role: 'system', content: 'Test' }, { role: 'user', content: 'Привет' }];
+  const messages = [
+    { role: 'system', content: 'Test' },
+    { role: 'user', content: 'Привет' },
+  ];
   const options = { api, role: 'guest', allowed: () => true };
   assert.throws(() => scopedDialogueProvider(options), /unavailable/);
   await assert.rejects(api.completeScopedText(messages, { role: 'guest' }), /unavailable/);
   const complete = scopedDialogueProvider({ ...options, pairedPhone: () => connected });
   assert.equal(await complete(messages), 'Привет [REDACTED]');
-  auth.accessToken = async () => { connected = false; return token; };
+  auth.accessToken = async () => {
+    connected = false;
+    return token;
+  };
   await assert.rejects(complete(messages), /did not finish/);
   await assert.rejects(complete(messages), /unavailable/);
   assert.equal(calls, 1);
@@ -3083,10 +3157,17 @@ test('OpenCode Go probes and streamed turns carry separate opaque conversation I
   assert.equal(sessions[1], sessions[2]);
   assert.notEqual(sessions[2], sessions[3]);
   for (const scope of ['a'.repeat(64), 'b'.repeat(64), 'a'.repeat(64)])
-    await api.completeScopedText([{ role: 'system', content: 'Test' }, ...messages], { role: 'guest', scope });
+    await api.completeScopedText([{ role: 'system', content: 'Test' }, ...messages], {
+      role: 'guest',
+      scope,
+    });
   assert.equal(sessions[4], sessions[6]);
   assert.equal(new Set(sessions.slice(3, 6)).size, 3);
-  for (const other of [config.baseUrl, baseUrl.replace('.ai/', '.ai.example/'), 'https://opencode.ai/other/v1']) {
+  for (const other of [
+    config.baseUrl,
+    baseUrl.replace('.ai/', '.ai.example/'),
+    'https://opencode.ai/other/v1',
+  ]) {
     await api.upstream({ messages }, undefined, { ...config, baseUrl: other }, key);
     assert.equal(sessions.at(-1), undefined);
   }

@@ -548,8 +548,14 @@ test('a useful report survives missing voice components and includes bounded red
   assert.match(files.get('REPORT.md'), /stage: headers.*Deadline: first-text \(30000 ms\)/);
   assert.match(files.get('REPORT.md'), /voice-imports \(CAPRI_VOICE_NATIVE_LIBRARY\)/);
   assert.match(files.get('REPORT.md'), /GPU process stopped \(oom, exit code 17\)/);
-  assert.match(files.get('REPORT.md'), /GPU process in the previous graphics mode stopped \(launch-failed, exit code 19\)/);
-  assert.equal(JSON.parse(files.get('session.json')).windowGraphics.lastFallback.graphicsMode, 'compatible');
+  assert.match(
+    files.get('REPORT.md'),
+    /GPU process in the previous graphics mode stopped \(launch-failed, exit code 19\)/,
+  );
+  assert.equal(
+    JSON.parse(files.get('session.json')).windowGraphics.lastFallback.graphicsMode,
+    'compatible',
+  );
   assert.match(
     files.get('REPORT.md'),
     /OpenClaw exited unexpectedly \(exit code 1\).*SQLITE_CORRUPT/,
@@ -760,7 +766,10 @@ test('voice reports do not attribute Chatterbox files to other engines or text-o
 
 test('a Johnny Russian voice report probes Qwen even when the worker never starts', async () => {
   const base = fixture();
-  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo', profileDir: 'data/voice' });
+  put(base, 'config/companion-voice.json', {
+    engine: 'chatterbox-turbo',
+    profileDir: 'data/voice',
+  });
   put(base, 'config/multilingual-runtime.json', {
     tts: {
       directory: 'data/speech/chatterbox-multilingual-v3',
@@ -779,10 +788,16 @@ test('a Johnny Russian voice report probes Qwen even when the worker never start
     },
     installerDirectory: null,
   };
-  const offline = unpack((await createDiagnosticReport({
-    ...options,
-    health: async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); },
-  })).bytes);
+  const offline = unpack(
+    (
+      await createDiagnosticReport({
+        ...options,
+        health: async () => {
+          throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' });
+        },
+      })
+    ).bytes,
+  );
   const diagnostics = JSON.parse(offline.get('voice.json'));
   assert.equal(diagnostics.config.engine, 'qwen3-tts-ru-lora');
   assert.deepEqual(diagnostics.files, []);
@@ -791,14 +806,20 @@ test('a Johnny Russian voice report probes Qwen even when the worker never start
   assert.equal(probes[0].runtime.python, runtimePython(base, 'qwen-tts-venv'));
   assert.equal(probes[0].checkChatterbox, false);
 
-  const online = unpack((await createDiagnosticReport({
-    ...options,
-    health: async () => ({
-      activeEngine: 'qwen3-tts-ru-lora', ready: true, computeDevice: 'cuda:1',
-      decoderDevice: 'private value that must not enter the report',
-      gpuAllocatedMiB: 4103.7,
-    }),
-  })).bytes);
+  const online = unpack(
+    (
+      await createDiagnosticReport({
+        ...options,
+        health: async () => ({
+          activeEngine: 'qwen3-tts-ru-lora',
+          ready: true,
+          computeDevice: 'cuda:1',
+          decoderDevice: 'private value that must not enter the report',
+          gpuAllocatedMiB: 4103.7,
+        }),
+      })
+    ).bytes,
+  );
   const onlineHealth = JSON.parse(online.get('voice.json')).health;
   assert.equal(onlineHealth.activeEngine, 'qwen3-tts-ru-lora');
   assert.equal(onlineHealth.computeDevice, 'cuda:1');
@@ -808,16 +829,23 @@ test('a Johnny Russian voice report probes Qwen even when the worker never start
 
 test('Johnny with shared English model files but no personal pack gets a setup finding', async () => {
   const base = fixture();
-  put(base, 'config/companion-voice.json', { engine: 'chatterbox-turbo', profileDir: 'data/voice' });
-  const report = unpack((await createDiagnosticReport({
-    root: base,
-    input: { category: 'voice', includeLogs: false },
-    snapshot: { voice: { characterId: 'johnny', configuredLanguage: 'en', source: 'local' } },
-    hardware: async () => ({}),
-    pythonProbe: async () => ({ available: true }),
-    health: async () => ({ ready: false }),
-    installerDirectory: null,
-  })).bytes);
+  put(base, 'config/companion-voice.json', {
+    engine: 'chatterbox-turbo',
+    profileDir: 'data/voice',
+  });
+  const report = unpack(
+    (
+      await createDiagnosticReport({
+        root: base,
+        input: { category: 'voice', includeLogs: false },
+        snapshot: { voice: { characterId: 'johnny', configuredLanguage: 'en', source: 'local' } },
+        hardware: async () => ({}),
+        pythonProbe: async () => ({ available: true }),
+        health: async () => ({ ready: false }),
+        installerDirectory: null,
+      })
+    ).bytes,
+  );
   assert.equal(JSON.parse(report.get('voice.json')).characterPackReady, false);
   assert.match(report.get('REPORT.md'), /Johnny.*Spoken replies/);
 });
@@ -853,7 +881,10 @@ test('a Brazilian Portuguese voice report distinguishes present, short and missi
   if (process.platform === 'linux') {
     const systemReport = unpack((await createDiagnosticReport(options)).bytes);
     assert.equal(JSON.parse(systemReport.get('voice.json')).config.engine, 'espeak-ng');
-    assert.doesNotMatch(systemReport.get('REPORT.md'), /Voice component size mismatch|Missing voice component/);
+    assert.doesNotMatch(
+      systemReport.get('REPORT.md'),
+      /Voice component size mismatch|Missing voice component/,
+    );
   }
   put(base, 'data/speech/voice-selections.json', {
     schemaVersion: 1,
@@ -877,12 +908,12 @@ test('report catalog covers the skill registry and validates pairs, not translat
   const { sections } = catalog;
   assert.equal(catalog.version, 1);
   assert.equal(sections.length, 5);
-  assert.equal(new Set(sections.map(s => s.id)).size, sections.length);
+  assert.equal(new Set(sections.map((s) => s.id)).size, sections.length);
   const items = new Set();
   for (const section of sections) {
     assert.match(section.id, /^[a-z][a-z0-9-]*$/);
     assert.equal(section.items.at(-1).id, 'other');
-    assert.equal(new Set(section.items.map(i => i.id)).size, section.items.length);
+    assert.equal(new Set(section.items.map((i) => i.id)).size, section.items.length);
     for (const item of section.items) {
       assert.match(item.id, /^[a-z][a-z0-9-]*$/);
       assert.ok(item.en && item.ru);
@@ -897,20 +928,35 @@ test('report catalog covers the skill registry and validates pairs, not translat
   }
   for (const skill of SKILL_SETTINGS) {
     const id = skill.id.slice('capri.'.length);
-    assert.ok(items.has(({ 'owner-memory': 'memory', 'attachment-viewer': 'attachments' })[id] ?? id), id);
+    assert.ok(
+      items.has({ 'owner-memory': 'memory', 'attachment-viewer': 'attachments' }[id] ?? id),
+      id,
+    );
   }
   for (const pair of Object.values(catalog.legacy))
     if (pair) validateReport({ sectionId: pair[0], itemId: pair[1] });
-  for (const input of [{ sectionId: 'skills' }, { itemId: 'computer' },
-    { sectionId: 'skills', itemId: 'Computer control' }, { sectionId: 'invalid', itemId: 'other' },
-    { sectionId: 'skills', itemId: 'computer', category: 'voice' }])
+  for (const input of [
+    { sectionId: 'skills' },
+    { itemId: 'computer' },
+    { sectionId: 'skills', itemId: 'Computer control' },
+    { sectionId: 'invalid', itemId: 'other' },
+    { sectionId: 'skills', itemId: 'computer', category: 'voice' },
+  ])
     assert.throws(() => validateReport(input));
 });
 
 test('the diagnostic ZIP keeps both identifiers through redaction and repeated validation', async () => {
-  const input = validateReport({ sectionId: 'models', itemId: 'api-connections', includeLogs: false });
+  const input = validateReport({
+    sectionId: 'models',
+    itemId: 'api-connections',
+    includeLogs: false,
+  });
   const report = await createDiagnosticReport({
-    root: fixture(), input, snapshot: {}, hardware: async () => ({}), pythonProbe: async () => ({}),
+    root: fixture(),
+    input,
+    snapshot: {},
+    hardware: async () => ({}),
+    pythonProbe: async () => ({}),
     installerDirectory: null,
   });
   const files = unpack(report.bytes);
@@ -1047,7 +1093,12 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
     assert.equal(unpack(options.body).get('REPORT.md'), 'Synthetic report');
     return new Response(null, { status: 202, headers: { 'x-capri-report-id': reportId } });
   });
-  const payload = { sectionId: 'skills', itemId: 'computer', description: 'Synthetic report', includeLogs: false };
+  const payload = {
+    sectionId: 'skills',
+    itemId: 'computer',
+    description: 'Synthetic report',
+    includeLogs: false,
+  };
   const send = handlers.get('capri:bug-report-send');
   await assert.rejects(
     send({ sender: companion.webContents, senderFrame: companionFrame }, payload),
@@ -1070,9 +1121,15 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
       },
     }),
   });
-  await assert.rejects(preloadApi.sendBugReport({ ...payload, description: '' }), /Describe the problem/);
+  await assert.rejects(
+    preloadApi.sendBugReport({ ...payload, description: '' }),
+    /Describe the problem/,
+  );
   await assert.rejects(preloadApi.sendBugReport({ description: 'Test' }), /Choose a section/);
-  await assert.rejects(preloadApi.sendBugReport({ ...payload, itemId: 'api-connections' }), /Choose a section/);
+  await assert.rejects(
+    preloadApi.sendBugReport({ ...payload, itemId: 'api-connections' }),
+    /Choose a section/,
+  );
   assert.equal(upload.mock.callCount(), 0);
   assert.deepEqual(await preloadApi.sendBugReport(payload), { sent: true, reportId });
   assert.equal(upload.mock.callCount(), 1);
@@ -1083,7 +1140,11 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
   assert.deepEqual(selections, [undefined, undefined, undefined, 'fixture', undefined]);
   const sent = upload.mock.callCount();
   for (const checked of [true, false]) {
-    const result = await preloadApi.bugReport({ ...payload, includeLogs: checked, includeCommands: checked });
+    const result = await preloadApi.bugReport({
+      ...payload,
+      includeLogs: checked,
+      includeCommands: checked,
+    });
     assert.equal(result.saved, true);
     assert.equal(selections.at(-1), checked ? 'fixture' : undefined);
     assert.deepEqual(readFileSync(saved), bytes);
@@ -1092,25 +1153,37 @@ test('the Settings preload can submit a diagnostic ZIP and receive the server re
 });
 
 test('voice command text only survives in explicitly enabled reports with logs, and revocation invalidates late callbacks', async () => {
-  const {CommandTrace} = await import('../apps/desktop/diagnostics/command-trace.mjs');
+  const { CommandTrace } = await import('../apps/desktop/diagnostics/command-trace.mjs');
   const commandTrace = new CommandTrace();
   const base = fixture();
-  const zip = async (includeLogs, includeCommands) => unpack((await createDiagnosticReport({
-    root:base, hardware:async()=>({}),pythonProbe:async()=>({}),installerDirectory:null,
-    input:{includeLogs, includeCommands}, commandTrace,
-  })).bytes);
+  const zip = async (includeLogs, includeCommands) =>
+    unpack(
+      (
+        await createDiagnosticReport({
+          root: base,
+          hardware: async () => ({}),
+          pythonProbe: async () => ({}),
+          installerDirectory: null,
+          input: { includeLogs, includeCommands },
+          commandTrace,
+        })
+      ).bytes,
+    );
   const text = 'Find marigolds for user@example.com';
-  assert.equal(commandTrace.begin(text,text,true,'freeform'),undefined);
+  assert.equal(commandTrace.begin(text, text, true, 'freeform'), undefined);
   commandTrace.setEnabled(true);
-  const handle = commandTrace.begin(text,text,true,'freeform', {
-    recognitionMs: 143.8, audioSeconds: 1.12, retry: true, body: 'private output',
+  const handle = commandTrace.begin(text, text, true, 'freeform', {
+    recognitionMs: 143.8,
+    audioSeconds: 1.12,
+    retry: true,
+    body: 'private output',
   });
-  handle.decision({intent:'task', reply:'private output', reasoning:'private thoughts'});
-  handle.actions([{action:'observe',outcome:'verified',name:'private label'}]);
-  handle.finish('review',{verified:false, reason:'not_applied',steps:0});
+  handle.decision({ intent: 'task', reply: 'private output', reasoning: 'private thoughts' });
+  handle.actions([{ action: 'observe', outcome: 'verified', name: 'private label' }]);
+  handle.finish('review', { verified: false, reason: 'not_applied', steps: 0 });
   commandTrace.begin('Введи пароль abcdef', 'abcdef', true, 'set');
   const privateReport = await zip(false);
-  assert.doesNotMatch([...privateReport.values()].join(''),/marigolds/);
+  assert.doesNotMatch([...privateReport.values()].join(''), /marigolds/);
   for (const flags of [[true], [true, false], [false, true], [undefined, true]]) {
     const report = await zip(...flags);
     assert.doesNotMatch([...report.values()].join(''), /realtimeCommands|marigolds/);
@@ -1119,22 +1192,22 @@ test('voice command text only survives in explicitly enabled reports with logs, 
   const withTrace = await zip(true, true);
   assert.equal(Object.hasOwn(JSON.parse(withTrace.get('problem.json')), 'includeCommands'), false);
   const entries = JSON.parse(withTrace.get('session.json')).realtimeCommands;
-  assert.equal(entries.length,2);
+  assert.equal(entries.length, 2);
   assert.equal(entries[0].resultCode, 'not_applied');
   assert.equal(entries[0].audioMs, 1120);
   assert.equal(entries[0].asrMs, 144);
   assert.equal(entries[0].asrRetry, true);
-  assert.match(entries[0].recognized,/marigolds/);
+  assert.match(entries[0].recognized, /marigolds/);
   assert.doesNotMatch(JSON.stringify(entries), /abcdef|example.com|private/);
-  const old = commandTrace.begin(text,text,true,'freeform');
+  const old = commandTrace.begin(text, text, true, 'freeform');
   commandTrace.setEnabled(false);
   commandTrace.setEnabled(true);
-  old.decision({intent:'clarify',reply:'late'});
-  assert.deepEqual(commandTrace.snapshot().entries,[]);
-  for(let i=0;i<60;i++) commandTrace.begin('a','a',true,'freeform');
-  assert.equal(commandTrace.snapshot().entries.length,48);
+  old.decision({ intent: 'clarify', reply: 'late' });
+  assert.deepEqual(commandTrace.snapshot().entries, []);
+  for (let i = 0; i < 60; i++) commandTrace.begin('a', 'a', true, 'freeform');
+  assert.equal(commandTrace.snapshot().entries.length, 48);
   commandTrace.setEnabled(false);
-  assert.doesNotMatch([...(await zip(true, true)).values()].join(''),/realtimeCommands|marigolds/);
+  assert.doesNotMatch([...(await zip(true, true)).values()].join(''), /realtimeCommands|marigolds/);
 });
 
 test('local startup failures keep only a known stage and code through report export', () => {

@@ -360,7 +360,8 @@ export async function locateInteraction(view, command, { read, apply, valid, ...
     if (matches.some((list) => list.length > 1)) return { reason: 'ambiguous' };
     const known = matches.flat();
     const emptyForm =
-      !controls.length && (steps.length > 1 || view.controls.some((row) => row.role === 'Document'));
+      !controls.length &&
+      (steps.length > 1 || view.controls.some((row) => row.role === 'Document'));
     if (view.loading || emptyForm || (known.length && known.length < matches.length)) {
       await wait(80, undefined, { signal });
       signal.throwIfAborted();

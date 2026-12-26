@@ -101,22 +101,30 @@ export function registerClipping({
   const registered = new Map();
   const jobs = new Set();
   let windowJob;
-  const canRecordWindow=()=>enabled()&&available()&&!verification&&!windowJob;
-  async function captureWindow({seconds,frame,validate,signal}){
-    if(!canRecordWindow())throw Error('inactive');
-    const owner=windowJob=new AbortController();
-    const active=AbortSignal.any([signal,owner.signal]);
-    const task=(async()=>{
-      const tools=await findTools(root,{signal:active,allowInstall:false});
+  const canRecordWindow = () => enabled() && available() && !verification && !windowJob;
+  async function captureWindow({ seconds, frame, validate, signal }) {
+    if (!canRecordWindow()) throw Error('inactive');
+    const owner = (windowJob = new AbortController());
+    const active = AbortSignal.any([signal, owner.signal]);
+    const task = (async () => {
+      const tools = await findTools(root, { signal: active, allowInstall: false });
       active.throwIfAborted();
-      if(!enabled()||!available())throw Error('inactive');
-      return recordWindow({seconds,frame,validate,tools,folder:outputFolder(),signal:active});
+      if (!enabled() || !available()) throw Error('inactive');
+      return recordWindow({
+        seconds,
+        frame,
+        validate,
+        tools,
+        folder: outputFolder(),
+        signal: active,
+      });
     })();
     jobs.add(task);
-    try{return await task;}
-    finally{
+    try {
+      return await task;
+    } finally {
       jobs.delete(task);
-      if(windowJob===owner)windowJob=null;
+      if (windowJob === owner) windowJob = null;
     }
   }
   const replaySeconds = (options) =>

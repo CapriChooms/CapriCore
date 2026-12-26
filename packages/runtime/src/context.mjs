@@ -419,7 +419,8 @@ export function initialize(rt = runtime()) {
       // Earlier installations applied a byte cap to every local model family.
       // Migrate the cap even when this model has no managed Qwen window to update.
       const compaction = (next.agents.defaults.compaction ??= {});
-      compaction.maxActiveTranscriptBytes = managed.agents.defaults.compaction.maxActiveTranscriptBytes;
+      compaction.maxActiveTranscriptBytes =
+        managed.agents.defaults.compaction.maxActiveTranscriptBytes;
     }
     syncRunnerOptions(next, managed, settings.model);
     applyInferenceProfile(next, rt, settings);
@@ -437,8 +438,10 @@ export function headers(rt = runtime()) {
 // Small models can echo fictional biography and appearance during small talk.
 // Keep the factory character's identity and style separate from those details.
 const compactPersonalities = Object.freeze({
-  capri: 'You are Capri. Use first person and feminine grammar. Be curious, sharp and playful, with dry humor when it fits.',
-  johnny: 'Your name is Johnny Silverhand. Speak as Johnny in first person and use masculine grammar. Address the user as a separate person. Be blunt, sarcastic and fiercely independent.',
+  capri:
+    'You are Capri. Use first person and feminine grammar. Be curious, sharp and playful, with dry humor when it fits.',
+  johnny:
+    'Your name is Johnny Silverhand. Speak as Johnny in first person and use masculine grammar. Address the user as a separate person. Be blunt, sarcastic and fiercely independent.',
 });
 
 export function personaPrompt(

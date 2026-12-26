@@ -335,9 +335,15 @@ try {
       if (expectedQuery) {
         const url = new URL(address.includes('://') ? address : 'https://' + address);
         assert.equal(url.searchParams.get('q'), expectedQuery);
-        assert(final.untrustedTitle.includes(expectedQuery), 'The current results title must match.');
+        assert(
+          final.untrustedTitle.includes(expectedQuery),
+          'The current results title must match.',
+        );
       } else {
-        assert(/(?:Капри|Capri).*Google/iu.test(final.untrustedTitle), 'The search results must have loaded.');
+        assert(
+          /(?:Капри|Capri).*Google/iu.test(final.untrustedTitle),
+          'The search results must have loaded.',
+        );
       }
       if (/\b(?:photos|images)\b|картин|изображен/iu.test(goal)) {
         assert(

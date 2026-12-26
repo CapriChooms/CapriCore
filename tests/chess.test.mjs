@@ -572,7 +572,9 @@ test('a failed native capture uses the selected display for observation only', a
   const capture = new ChessCapture({
     screen,
     enabled: () => true,
-    regionBitmap: async () => { throw new Error('Native display unavailable'); },
+    regionBitmap: async () => {
+      throw new Error('Native display unavailable');
+    },
     desktopCapturer: {
       getSources: async ({ types }) => {
         assert.deepEqual(types, ['screen']);
@@ -596,13 +598,18 @@ test('a failed native capture uses the selected display for observation only', a
     },
     playScreenMove: () => assert.fail('A fallback screenshot cannot authorize a move'),
   });
-  await session.autoPlay({
-    board: { rect: {}, fingerprint: 'matching' },
-    controller: new AbortController(),
-    position: { fen: new Chess().fen() },
-    result: { bestMove: { uci: 'e2e4' } },
-    trace() {},
-  }, view('https://www.chess.com', '/play/computer'), '8', frame.revision);
+  await session.autoPlay(
+    {
+      board: { rect: {}, fingerprint: 'matching' },
+      controller: new AbortController(),
+      position: { fen: new Chess().fen() },
+      result: { bestMove: { uci: 'e2e4' } },
+      trace() {},
+    },
+    view('https://www.chess.com', '/play/computer'),
+    '8',
+    frame.revision,
+  );
 });
 
 test('a rejected screen move leaves the board outline and effects idle', async (t) => {
@@ -1340,56 +1347,77 @@ test(
   },
 );
 
-test('Chess rechecks a visible bot board after browser verification initially failed', { timeout: 5000 }, async (t) => {
-  const board = new Chess();
-  const rect = { x: 36, y: 46, width: 400, height: 400 };
-  const observed = { visualOnly: true, bounds, token: 'display:8' };
-  const bot = view('https://www.chess.com', '/play/computer');
-  let autoMove = false, moves = 0;
-  const ready = Promise.withResolvers();
-  const played = Promise.withResolvers();
-  const session = new ChessSession({
-    enabled: () => true,
-    autoMove: () => autoMove,
-    install: { cancel() {} },
-    access: { allowed: async () => autoMove ? bot : null },
-    capture: {
-      async afterOverlay() {},
-      async frame() { return { revision: 'display revision', bitmap: sampleBitmap }; },
-      center: () => ({ x: 236, y: 246 }),
-      inView: (_frame, _rect, page) => Boolean(page),
-      fingerprint: () => placement(board.fen()),
-      movePoints: () => [{ x: 20, y: 30 }, { x: 40, y: 50 }],
-      async show() { ready.resolve(); },
-      hideArrow() {},
-      close() {},
-      drop() {},
-    },
-    playScreenMove: async (request) => {
-      assert.equal(request.token, bot.token);
-      moves++;
-      board.move('e4');
-      played.resolve();
-      return { status: 'sent' };
-    },
-  });
-  t.after(() => session.close());
-  session.detect = async () => [{ rect, reliable: true, placement: placement(board.fen()) }];
-  session.detectSelection = session.detect;
-  session.engine = async () => ({ analyse: async () => ({ bestMove: { uci: 'e2e4' } }) });
-  session.scanned = {
-    id: '8',
-    revision: 'display revision',
-    result: [{ rect, placement: placement(board.fen()), position: importGame({ text: board.fen() }),
-      watchable: true, reliable: true, visualView: observed, fingerprint: placement(board.fen()) }],
-  };
-  session.watch({ index: 0, orientation: 'white', analyse: true });
-  await ready.promise;
-  assert.equal(moves, 0);
-  autoMove = true;
-  await played.promise;
-  assert.equal(moves, 1);
-});
+test(
+  'Chess rechecks a visible bot board after browser verification initially failed',
+  { timeout: 5000 },
+  async (t) => {
+    const board = new Chess();
+    const rect = { x: 36, y: 46, width: 400, height: 400 };
+    const observed = { visualOnly: true, bounds, token: 'display:8' };
+    const bot = view('https://www.chess.com', '/play/computer');
+    let autoMove = false,
+      moves = 0;
+    const ready = Promise.withResolvers();
+    const played = Promise.withResolvers();
+    const session = new ChessSession({
+      enabled: () => true,
+      autoMove: () => autoMove,
+      install: { cancel() {} },
+      access: { allowed: async () => (autoMove ? bot : null) },
+      capture: {
+        async afterOverlay() {},
+        async frame() {
+          return { revision: 'display revision', bitmap: sampleBitmap };
+        },
+        center: () => ({ x: 236, y: 246 }),
+        inView: (_frame, _rect, page) => Boolean(page),
+        fingerprint: () => placement(board.fen()),
+        movePoints: () => [
+          { x: 20, y: 30 },
+          { x: 40, y: 50 },
+        ],
+        async show() {
+          ready.resolve();
+        },
+        hideArrow() {},
+        close() {},
+        drop() {},
+      },
+      playScreenMove: async (request) => {
+        assert.equal(request.token, bot.token);
+        moves++;
+        board.move('e4');
+        played.resolve();
+        return { status: 'sent' };
+      },
+    });
+    t.after(() => session.close());
+    session.detect = async () => [{ rect, reliable: true, placement: placement(board.fen()) }];
+    session.detectSelection = session.detect;
+    session.engine = async () => ({ analyse: async () => ({ bestMove: { uci: 'e2e4' } }) });
+    session.scanned = {
+      id: '8',
+      revision: 'display revision',
+      result: [
+        {
+          rect,
+          placement: placement(board.fen()),
+          position: importGame({ text: board.fen() }),
+          watchable: true,
+          reliable: true,
+          visualView: observed,
+          fingerprint: placement(board.fen()),
+        },
+      ],
+    };
+    session.watch({ index: 0, orientation: 'white', analyse: true });
+    await ready.promise;
+    assert.equal(moves, 0);
+    autoMove = true;
+    await played.promise;
+    assert.equal(moves, 1);
+  },
+);
 
 test(
   'Chess anchors a selected window to its visible board and refreshes its arrow after a move',

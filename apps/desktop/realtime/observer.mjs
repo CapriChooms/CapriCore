@@ -236,7 +236,14 @@ export class WindowObserver {
     } else if (metadata && !refresh) {
       // A metadata-only poll carries neither UIA rows nor their document
       // identity. Reuse them as one snapshot, never just the controls.
-      for (const key of ['controls', 'documentId', 'documentKey', 'loading', 'truncated', 'tabStripIncomplete']) {
+      for (const key of [
+        'controls',
+        'documentId',
+        'documentKey',
+        'loading',
+        'truncated',
+        'tabStripIncomplete',
+      ]) {
         if (Object.hasOwn(previous, key)) view[key] = previous[key];
       }
       this.counts.skipped++;
@@ -274,8 +281,13 @@ export class WindowObserver {
   async forQuestion(signal, vision, basis) {
     this.check();
     signal.throwIfAborted();
-    const current = basis && basis === this.current && !this.pending &&
-      !basis.used && this.now() >= basis.at && this.now() - basis.at < 380;
+    const current =
+      basis &&
+      basis === this.current &&
+      !this.pending &&
+      !basis.used &&
+      this.now() >= basis.at &&
+      this.now() - basis.at < 380;
     const view = current ? basis : await this.read({ force: true });
     signal.throwIfAborted();
     if (view.sensitive || !vision || !this.capture) return view;

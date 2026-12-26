@@ -130,9 +130,9 @@ const collectionRequest =
   /^(play|put on|turn on|start(?: playing)?|включи(?:ть)?|запусти(?:ть)?|поставь|поставить|воспроизведи|проиграй|joue|mets|reproduce|pon|toca|spiele|найди|поищи|find|search for)\s+(?:me |мне )?(.+)$/iu;
 const prefixCollection =
   /^(?:(?<owner>my|мой|свой|the|this|mon|ma|mi|meu|minha|mein|meine)\s+)?(?<kind>playlist|album|плейлист|альбом|álbum)(?:\s+(?<possessive>мой|свой))?(?:\s+(?:called|named|под названием|с названием))?[\s:]+(?<name>.+)$/iu;
-const suffixCollection =
-  /^(?:(?<owner>my|the)\s+)?(?<name>.+?)\s+(?<kind>playlist|album)$/iu;
-const librarySuffix = /\s+(?:(?:from|in) my (?:music )?library|из (?:моей )?(?:медиатеки|библиотеки))$/iu;
+const suffixCollection = /^(?:(?<owner>my|the)\s+)?(?<name>.+?)\s+(?<kind>playlist|album)$/iu;
+const librarySuffix =
+  /\s+(?:(?:from|in) my (?:music )?library|из (?:моей )?(?:медиатеки|библиотеки))$/iu;
 
 function namedCollection(subject) {
   const match = collectionRequest.exec(subject);
@@ -144,13 +144,17 @@ function namedCollection(subject) {
   if (/^(?:a|my|the|this|some|any|another|your|мой|свой|любой|этот)$/iu.test(name)) return null;
   const outside = name.replace(quoted, '');
   if (
-    /["«»“”\r\n;]|\b(?:then|and|instead|before|after|if|not)\b|(?:^|\s)(?:и|затем|потом|если|не)(?=\s|$)/iu.test(outside)
+    /["«»“”\r\n;]|\b(?:then|and|instead|before|after|if|not)\b|(?:^|\s)(?:и|затем|потом|если|не)(?=\s|$)/iu.test(
+      outside,
+    )
   )
     return null;
   const query = name.replace(/^["«“]|["»”]$/gu, '').trim();
   if (!query || query.length > 180 || /[\x00-\x1f\x7f{}<>]/u.test(query)) return null;
   const type = /^(?:playlist|плейлист)$/iu.test(kind) ? 'playlist' : 'album';
-  const library = Boolean(possessive || (owner && !/^(?:the|this)$/iu.test(owner)) || librarySuffix.test(match[2]));
+  const library = Boolean(
+    possessive || (owner && !/^(?:the|this)$/iu.test(owner)) || librarySuffix.test(match[2]),
+  );
   return {
     action: search.test(subject) ? 'search' : 'play',
     query,

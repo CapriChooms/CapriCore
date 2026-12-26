@@ -92,7 +92,12 @@ export function webSearchToolSelector({
 
   return async ({ text, previousTopic, preferred = false, nativeTools = false, signal }) => {
     signal?.throwIfAborted();
-    if (typeof text !== 'string' || text.length > 8000 || !text.trim() || privateWebSearchInput(text))
+    if (
+      typeof text !== 'string' ||
+      text.length > 8000 ||
+      !text.trim() ||
+      privateWebSearchInput(text)
+    )
       return null;
     const timeout = AbortSignal.timeout(timeoutMs);
     const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -101,7 +106,9 @@ export function webSearchToolSelector({
       role: 'user',
       content: JSON.stringify({
         latestOwnerMessage: text,
-        ...(topic && !privateWebSearchInput(topic) ? { priorPublicTopic: topic.slice(0, 320) } : {}),
+        ...(topic && !privateWebSearchInput(topic)
+          ? { priorPublicTopic: topic.slice(0, 320) }
+          : {}),
         searchPreferred: preferred === true,
       }),
     };

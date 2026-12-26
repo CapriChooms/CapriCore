@@ -213,9 +213,17 @@ export function settingsCopy(key, value, locale, messages) {
   });
 }
 
-const productContexts = /\b(?:Capri (?:Setup|installation|version|installer|application data|maintainer|Settings|releases?|process graphs|could not (?:start|initialize)|is (?:free|shutting down|still running)|(?:will )?(?:close|restarts?))|(?:install|download|update|restart|quit|run|launch|reconnect|what is) Capri|is Capri free|keep Capri (?:open|running)|open Capri (?:to reconnect|in Settings))\b/iu;
-const fixedNames = /CapriChooms\/Capri\b|capri-core\.com|Install Capri\.cmd|Capri Camera|(?:\\|\/)Capri(?=[\\/])|Capri\s*·\s*Chatterbox/giu;
-const pluralVerb = { asks: 'ask', replies: 'reply', speaks: 'speak', finishes: 'finish', makes: 'make' };
+const productContexts =
+  /\b(?:Capri (?:Setup|installation|version|installer|application data|maintainer|Settings|releases?|process graphs|could not (?:start|initialize)|is (?:free|shutting down|still running)|(?:will )?(?:close|restarts?))|(?:install|download|update|restart|quit|run|launch|reconnect|what is) Capri|is Capri free|keep Capri (?:open|running)|open Capri (?:to reconnect|in Settings))\b/iu;
+const fixedNames =
+  /CapriChooms\/Capri\b|capri-core\.com|Install Capri\.cmd|Capri Camera|(?:\\|\/)Capri(?=[\\/])|Capri\s*·\s*Chatterbox/giu;
+const pluralVerb = {
+  asks: 'ask',
+  replies: 'reply',
+  speaks: 'speak',
+  finishes: 'finish',
+  makes: 'make',
+};
 
 /** Use the active character in owned UI copy. Keep product and integration names stable. */
 export function activeCharacterCopy(key, value, locale, messages, characterName = 'Capri') {
@@ -231,7 +239,9 @@ export function activeCharacterCopy(key, value, locale, messages, characterName 
   const protectedNames = [...value.matchAll(fixedNames)];
   const english = locale === 'en' || value === key;
   const result = value.replace(name, (word, index) => {
-    if (protectedNames.some((match) => index >= match.index && index < match.index + match[0].length))
+    if (
+      protectedNames.some((match) => index >= match.index && index < match.index + match[0].length)
+    )
       return word;
     return word === 'CAPRI' ? characterName.toLocaleUpperCase(locale) : characterName;
   });
@@ -239,6 +249,9 @@ export function activeCharacterCopy(key, value, locale, messages, characterName 
     ? result
         .replace(/\bher own\b/gu, 'their own')
         .replace(/\bshe(?:’s|'s)\b/gu, 'they’re')
-        .replace(/\bshe (asks|replies|speaks|finishes|makes)\b/gu, (_all, verb) => 'they ' + pluralVerb[verb])
+        .replace(
+          /\bshe (asks|replies|speaks|finishes|makes)\b/gu,
+          (_all, verb) => 'they ' + pluralVerb[verb],
+        )
     : result;
 }

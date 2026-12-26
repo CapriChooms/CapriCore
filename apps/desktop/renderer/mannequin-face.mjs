@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { faceAnimations, faceFrames, tapAnimations, tapExpressions } from './avatar-face-expressions.mjs';
+import {
+  faceAnimations,
+  faceFrames,
+  tapAnimations,
+  tapExpressions,
+} from './avatar-face-expressions.mjs';
 import { mannequinFaceLayout } from '../avatar-mannequin-geometry.mjs';
 export { isMannequinArt, mannequinFaceLayout } from '../avatar-mannequin-geometry.mjs';
 
@@ -28,10 +33,14 @@ export function mannequinFaceFeatures(frameId, expression, clip, age = 0, shape 
     ? tapExpressions[expression]
     : Object.hasOwn(faceFrames, expression)
       ? faceFrames[expression]
-      : Object.hasOwn(faceFrames, frameId) ? faceFrames[frameId] : faceFrames.neutral;
+      : Object.hasOwn(faceFrames, frameId)
+        ? faceFrames[frameId]
+        : faceFrames.neutral;
   const sampled = Object.hasOwn(tapAnimations, clip)
     ? tapAnimations[clip].sample(age)
-    : Object.hasOwn(faceAnimations, clip) ? faceAnimations[clip].sample(age) : null;
+    : Object.hasOwn(faceAnimations, clip)
+      ? faceAnimations[clip].sample(age)
+      : null;
   const state =
     clip === 'blink' && sampled
       ? { ...base, eyelids: base.eyelids.map((value) => value + (1 - value) * sampled.closure) }

@@ -348,7 +348,9 @@ export function validateDiscordRequest(value) {
 export function discordObservation(view, { navigation = false } = {}) {
   if (view?.window?.applicationKind !== 'discord' && view?.application?.kind !== 'discord')
     return null;
-  const destination = navigation ? /\s*\((?:[^()]+ channel|канал [^()]+|[^()]+ канал)\)\s*$/iu : textSuffix;
+  const destination = navigation
+    ? /\s*\((?:[^()]+ channel|канал [^()]+|[^()]+ канал)\)\s*$/iu
+    : textSuffix;
   const targets = (view.targets ?? [])
     .filter((target) => !target.surface && target.source !== 'vision')
     .map((target) => {
@@ -367,19 +369,29 @@ export function discordObservation(view, { navigation = false } = {}) {
         /(?:^|\.)(?:TreeItem|ListItem|Button)$/u.test(target.role ?? '') &&
         ancestors.some((entry) => serverGroup.test(entry));
       const caption = navigation && channelControl ? navigationCaption(label) : label;
-      const settings = navigation && !inMessages && settingsLabel.test(label) &&
-        /(?:^|\.)Button$/u.test(target.role) && ancestors.some((entry) => userGroup.test(entry));
-      const serverIcon = navigation && !inMessages && /(?:^|\.)Image$/u.test(target.role) &&
+      const settings =
+        navigation &&
+        !inMessages &&
+        settingsLabel.test(label) &&
+        /(?:^|\.)Button$/u.test(target.role) &&
+        ancestors.some((entry) => userGroup.test(entry));
+      const serverIcon =
+        navigation &&
+        !inMessages &&
+        /(?:^|\.)Image$/u.test(target.role) &&
         ancestors.some((entry) => serverGroup.test(entry));
       const kind =
         channelControl && voiceSuffix.test(caption)
           ? 'voice'
-          : channelControl && (textSuffix.test(caption) ||
-            (navigation && /Hyperlink$/u.test(target.role) && destination.test(caption)))
+          : channelControl &&
+              (textSuffix.test(caption) ||
+                (navigation && /Hyperlink$/u.test(target.role) && destination.test(caption)))
             ? 'text'
             : serverControl || serverIcon
               ? 'server'
-              : settings ? 'settings' : null;
+              : settings
+                ? 'settings'
+                : null;
       return {
         ...target,
         label,

@@ -22,10 +22,13 @@ test('speech installation formats measured bytes and percentages separately from
     text: '25%',
   });
   assert.equal(speechInstallProgress({ received: 29, total: 100 }, 'en').text, '29%');
-  assert.deepEqual(speechInstallProgress({ received: 64 * 1024 ** 2, total: 1024 ** 3, unit: 'bytes' }, 'en'), {
-    value: 0.0625,
-    text: '6% · 64 MiB / 1 GiB',
-  });
+  assert.deepEqual(
+    speechInstallProgress({ received: 64 * 1024 ** 2, total: 1024 ** 3, unit: 'bytes' }, 'en'),
+    {
+      value: 0.0625,
+      text: '6% · 64 MiB / 1 GiB',
+    },
+  );
   assert.equal(speechInstallProgress({ received: 0, total: 0 }, 'en'), null);
 });
 
@@ -61,9 +64,18 @@ test('recognition-only installation renders its stage and progress in both setti
     panel: { querySelector: (selector) => control(selector.slice(1)) },
     ui,
   });
-  const selection = { speech: 'off', recognition: 'en', recognitionModel: 'cohere-transcribe-2.0-nano' };
+  const selection = {
+    speech: 'off',
+    recognition: 'en',
+    recognitionModel: 'cohere-transcribe-2.0-nano',
+  };
   const update = (operation) => {
-    const installation = { ...operation, phase: 'installing', stage: 'recognition-model', selection };
+    const installation = {
+      ...operation,
+      phase: 'installing',
+      stage: 'recognition-model',
+      selection,
+    };
     LanguagePanel.prototype.renderInstallation.call({ ...shared, installation });
     asr.show({
       selected: selection.recognitionModel,
@@ -84,7 +96,10 @@ test('recognition-only installation renders its stage and progress in both setti
     currentFile: 'model.safetensors',
   });
   for (const id of ['language-install-state', 'asr-model-transfer'])
-    assert.equal(control(id).textContent, 'Downloading model… · Cohere Transcribe 2 Nano · model.safetensors · 25% · 256 MiB / 1 GiB');
+    assert.equal(
+      control(id).textContent,
+      'Downloading model… · Cohere Transcribe 2 Nano · model.safetensors · 25% · 256 MiB / 1 GiB',
+    );
   for (const id of ['language-install-bar', 'asr-model-progress'])
     assert.equal(control(id).value, 0.25);
 
@@ -97,7 +112,10 @@ test('recognition-only installation renders its stage and progress in both setti
       progress: { received: 30, total: 100 },
     },
   });
-  assert.equal(control('language-install-state').textContent, 'Installing voice dependencies… · 30%');
+  assert.equal(
+    control('language-install-state').textContent,
+    'Installing voice dependencies… · 30%',
+  );
   assert.equal(control('language-install-bar').value, 0.3);
 });
 

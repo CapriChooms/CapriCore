@@ -146,10 +146,10 @@ export class AsrModelPanel {
       ? recognitionInstallStatus(operation, this.ui, installingModel?.name)
       : operation && operation.id === this.choice
         ? this.ui.text(
-            ({
+            {
               error: operation.error || 'Speech recognition model installation failed.',
               cancelled: 'Speech recognition model installation cancelled.',
-            })[operation.phase] ?? '',
+            }[operation.phase] ?? '',
           )
         : '';
     this.installation.hidden = !message;

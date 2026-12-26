@@ -700,14 +700,14 @@ export class VoicePlayer {
   canScheduleContinuation() {
     return Boolean(
       this.turnId &&
-        this.playing &&
-        this.activeStreamGroup &&
-        this.activeSources.size > 0 &&
-        this.queue.length > 0 &&
-        this.queue[0].streamContinuation &&
-        this.queue[0].streamGroup === this.activeStreamGroup &&
-        this.output?.context &&
-        Number.isFinite(this.output.context.currentTime),
+      this.playing &&
+      this.activeStreamGroup &&
+      this.activeSources.size > 0 &&
+      this.queue.length > 0 &&
+      this.queue[0].streamContinuation &&
+      this.queue[0].streamGroup === this.activeStreamGroup &&
+      this.output?.context &&
+      Number.isFinite(this.output.context.currentTime),
     );
   }
   onSourceEnded(source, revision) {

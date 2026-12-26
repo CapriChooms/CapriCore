@@ -7,7 +7,12 @@ import { plainDialogueText } from '../../packages/runtime/src/text.mjs';
 import { AVATAR_REPLY_INSTRUCTION, outfitInstructions } from './avatar-awareness.mjs';
 import { desktopTurnContext, PRIVATE_CONTEXT_INSTRUCTION } from './turn-context.mjs';
 import { hasPrivateReplyMaterial } from './public-reply.mjs';
-import { contextExcerpt, contextTerms, estimateContextTokens, fitReferenceContext } from './relevant-context.mjs';
+import {
+  contextExcerpt,
+  contextTerms,
+  estimateContextTokens,
+  fitReferenceContext,
+} from './relevant-context.mjs';
 
 const internalHeader =
   /(?:^|\n)\s*(?:DETECTED DESK STATE|DESKTOP STATE FOR THIS TURN|CURRENT DESKTOP INTERFACE)\s*:/iu;
@@ -73,7 +78,11 @@ export function lemonadeDialogue({
     const question = contextExcerpt(owner.text, terms, 320);
     if (!reply || !question.trim()) continue;
     historyTokens += 12 + estimateContextTokens(question) + estimateContextTokens(reply);
-    if (historyTokens > historyTokenLimit || previous.length / 2 + earlier.length >= (briefCasual ? 1 : 5)) break;
+    if (
+      historyTokens > historyTokenLimit ||
+      previous.length / 2 + earlier.length >= (briefCasual ? 1 : 5)
+    )
+      break;
     if (styleChangedAt && !(Date.parse(assistant.createdAt) >= styleChangedAt)) {
       earlier.unshift({ user: question, capri: reply });
       earlierPairs.unshift([owner, assistant]);
@@ -138,7 +147,8 @@ export function lemonadeDialogue({
           (briefReply && supportingContext
             ? supportingContext.trim() + '\n\nCurrent user message:\n' + input.text
             : input.text + supportingContext) +
-          references + webContext,
+          references +
+          webContext,
       },
     ],
     stream: true,

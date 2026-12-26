@@ -120,7 +120,9 @@ test('concurrent checks share only the current source lookup and reject an expir
   f.policy.sources = (options) => {
     assert.deepEqual(options.types, ['screen']);
     checks++;
-    return new Promise((resolve) => { release = resolve; });
+    return new Promise((resolve) => {
+      release = resolve;
+    });
   };
   const background = f.policy.checkActive(grant.id);
   const foreground = f.policy.checkActive(grant.id);

@@ -23,9 +23,12 @@ const batches = [
   [files.filter((file) => !exclusive.has(file)), Math.min(4, availableParallelism())],
   [files.filter((file) => exclusive.has(file)), 1],
 ];
-const scratchRoot = process.platform === 'win32' ? path.join(root, '.runtime', 'test-tmp') : tmpdir();
+const scratchRoot =
+  process.platform === 'win32' ? path.join(root, '.runtime', 'test-tmp') : tmpdir();
 mkdirSync(scratchRoot, { recursive: true });
-using scratch = mkdtempDisposableSync(path.join(realpathSync.native(scratchRoot), 'capri-test-run-'));
+using scratch = mkdtempDisposableSync(
+  path.join(realpathSync.native(scratchRoot), 'capri-test-run-'),
+);
 const env = { ...process.env, TEMP: scratch.path, TMP: scratch.path, TMPDIR: scratch.path };
 let status = 0;
 for (const [batch, concurrency] of batches) {

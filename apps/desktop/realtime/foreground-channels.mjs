@@ -23,7 +23,8 @@ export class ForegroundChannels {
     const signal = AbortSignal.any([controller.signal, this.signal]);
     const pending = Promise.resolve()
       .then(() => {
-        if (this.starting === controller && this.valid()) return awaitRead(signal, () => discover(signal));
+        if (this.starting === controller && this.valid())
+          return awaitRead(signal, () => discover(signal));
       })
       .then((view) => {
         if (
@@ -85,7 +86,11 @@ export class ForegroundChannels {
       this.now() - active.started < 540000
     ) {
       try {
-        const view = await this.sample(active, signal, () => active.pending ?? active.reader.read(detail));
+        const view = await this.sample(
+          active,
+          signal,
+          () => active.pending ?? active.reader.read(detail),
+        );
         if (view?.fault) throw view.fault;
         if (view?.foreground && sameWindow(view, active.binding) && this.valid()) return view;
       } catch (error) {

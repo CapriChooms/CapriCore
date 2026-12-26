@@ -6,8 +6,9 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const direct = path.basename(process.execPath).toLowerCase() === 'capri.exe' &&
-  process.argv.slice(1).every(arg => /^[-/]Embedding$/i.test(arg));
+const direct =
+  path.basename(process.execPath).toLowerCase() === 'capri.exe' &&
+  process.argv.slice(1).every((arg) => /^[-/]Embedding$/i.test(arg));
 if (!direct) {
   // Keep the stock command-line loader for normal, development and test launches.
   await import(pathToFileURL(path.join(process.resourcesPath, 'default_app.asar', 'main.js')).href);
@@ -19,7 +20,10 @@ if (!direct) {
     // A cold start must pass through the normal update checks and supervisor.
     app.releaseSingleInstanceLock();
     const launcher = spawn(path.join(root, 'Capri.exe'), [], {
-      cwd: root, detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: root,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
     });
     launcher.once('spawn', () => {
       launcher.unref();

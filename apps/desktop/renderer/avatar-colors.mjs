@@ -262,7 +262,7 @@ const shade = (ink, target, r, g, b) => {
   return hsvToRgb(
     target.h,
     Math.min(1, target.s * (saturation / ink.s)),
-    Math.min(1, target.v * ((high / 255) / ink.v)),
+    Math.min(1, target.v * (high / 255 / ink.v)),
   );
 };
 

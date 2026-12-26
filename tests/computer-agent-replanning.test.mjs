@@ -283,55 +283,72 @@ test('a rejected native plan gets a fresh visual observation before any input', 
           window: { windowId: '1', untrustedTitle: 'Gallery' },
           visionStatus: preferNative ? 'native' : 'ready',
           screenAvailable: !preferNative,
-          targets: preferNative ? [button('menu', 'Menu')] :
-            [button('tile', 'Sunset', {source:'vision', clickKind:'visual'})],
+          targets: preferNative
+            ? [button('menu', 'Menu')]
+            : [button('tile', 'Sunset', { source: 'vision', clickKind: 'visual' })],
         };
       },
       plan: async ({ currentObservation }) => {
         if (clicks) return { action: 'ask_user', summary: 'Which album?' };
         if (!currentObservation.screenAvailable && failure === 'schema')
-          throw Object.assign(Error('Missing target'), {code:'COMPUTER_PLAN_SCHEMA', schemaIssue:'target'});
-        return {action:'click', summary:'Select photo', targetId:
-          currentObservation.screenAvailable ? currentObservation.targets[0].targetId : 'missing'};
+          throw Object.assign(Error('Missing target'), {
+            code: 'COMPUTER_PLAN_SCHEMA',
+            schemaIssue: 'target',
+          });
+        return {
+          action: 'click',
+          summary: 'Select photo',
+          targetId: currentObservation.screenAvailable
+            ? currentObservation.targets[0].targetId
+            : 'missing',
+        };
       },
       input: async (args) => {
         assert.equal(args.targetId, '2:tile');
         clicks++;
-        return { ok:true };
+        return { ok: true };
       },
     });
     await f.agent.run('Select the sunset photo in the gallery.');
-    assert.deepEqual(reads.slice(0,2), [true,false], failure);
+    assert.deepEqual(reads.slice(0, 2), [true, false], failure);
     assert.equal(clicks, 1, failure);
   }
 });
 
 test('a section can use the scoped planner without launching a guessed app or touching a foreign window', async () => {
   for (const [goal, local, expected] of [
-    ['Open the library.',true,true],
-    ['Go to the library.',false,true],
-    ['Открой мою библиотеку.',true,true],
-    ['Ouvre la page des préférences.',true,true],
-    ['Go to the Steam library.',false,false],
-    ['Перейди в библиотеку Steam.',true,false],
-    ['Go to the Project Hub library.',true,false],
-    ['Open the library in MissingApp.',true,false],
+    ['Open the library.', true, true],
+    ['Go to the library.', false, true],
+    ['Открой мою библиотеку.', true, true],
+    ['Ouvre la page des préférences.', true, true],
+    ['Go to the Steam library.', false, false],
+    ['Перейди в библиотеку Steam.', true, false],
+    ['Go to the Project Hub library.', true, false],
+    ['Open the library in MissingApp.', true, false],
   ]) {
     const calls = [];
-    const plan = Object.assign(async () => ({action:'ask_user',summary:'No verified app'}),{
-      inWindow:async ({currentObservation})=>{
+    const plan = Object.assign(async () => ({ action: 'ask_user', summary: 'No verified app' }), {
+      inWindow: async ({ currentObservation }) => {
         calls.push('window');
-        return {action:'ask_user',summary:'Only this window'};
+        return { action: 'ask_user', summary: 'Only this window' };
       },
     });
-    const f=fixture({plan,view:()=>({
-      window:{windowId:'7',untrustedTitle:'Unrelated viewer'},
-      targets:[button('item','Library'),button('prefs','Settings')],
-    })});
-    f.agent.applications.findApplications=async name=>['Steam','Project Hub'].includes(name)?[{name,id:'exact-id'}]:[];
-    await f.agent.run(goal,{withinWindow:local,realtime:true});
-    assert.equal(calls.length>0,expected,goal);
-    assert.equal(f.calls.every(c=>c.action==='observe'),true,goal);
+    const f = fixture({
+      plan,
+      view: () => ({
+        window: { windowId: '7', untrustedTitle: 'Unrelated viewer' },
+        targets: [button('item', 'Library'), button('prefs', 'Settings')],
+      }),
+    });
+    f.agent.applications.findApplications = async (name) =>
+      ['Steam', 'Project Hub'].includes(name) ? [{ name, id: 'exact-id' }] : [];
+    await f.agent.run(goal, { withinWindow: local, realtime: true });
+    assert.equal(calls.length > 0, expected, goal);
+    assert.equal(
+      f.calls.every((c) => c.action === 'observe'),
+      true,
+      goal,
+    );
   }
 });
 
@@ -347,40 +364,58 @@ test('classic control waits through a blank launch without sending the last inpu
       const window = { windowId: '4', untrustedTitle: 'Inspector' };
       if (inputs.length === 1 && loading) {
         loading = false;
-        return { window, targets: [], frameIssue: 'black_unavailable', visionStatus: 'unavailable' };
+        return {
+          window,
+          targets: [],
+          frameIssue: 'black_unavailable',
+          visionStatus: 'unavailable',
+        };
       }
-      return { window, targets: [button('current', ['Select A', 'Run A', 'Result 42'][inputs.length])] };
+      return {
+        window,
+        targets: [button('current', ['Select A', 'Run A', 'Result 42'][inputs.length])],
+      };
     },
     async input(args, latest) {
       assert.equal(args.targetId, latest.targets[0].targetId);
       inputs.push(latest.targets[0].untrustedLabel);
       return { ok: true };
     },
-    async plan({currentObservation}) {
-      if (!currentObservation.targets.length) return { action: 'ask_user', summary: 'Window is blank' };
-      if (inputs.length < 2) return { action: 'click', targetId: currentObservation.targets[0].targetId };
-      return { action: 'finish', evidence: 'Result 42', summary: 'Result 42',
-        verifiedCheckpoints: [{ id: 'item', evidence: 'Result 42' }] };
+    async plan({ currentObservation }) {
+      if (!currentObservation.targets.length)
+        return { action: 'ask_user', summary: 'Window is blank' };
+      if (inputs.length < 2)
+        return { action: 'click', targetId: currentObservation.targets[0].targetId };
+      return {
+        action: 'finish',
+        evidence: 'Result 42',
+        summary: 'Result 42',
+        verifiedCheckpoints: [{ id: 'item', evidence: 'Result 42' }],
+      };
     },
   });
   const result = await f.agent.run('Select A and run it, then read the result.', { legacy: true });
   assert.equal(result.verified, true);
   assert.deepEqual(inputs, ['Select A', 'Run A']);
-  assert.ok(f.agent.trace.some(item => item.frameIssue === 'black_unavailable'));
+  assert.ok(f.agent.trace.some((item) => item.frameIssue === 'black_unavailable'));
 });
 
 test('classic control recovers after two malformed replies without repeating a delivered click', async () => {
   const inputs = [];
   const requests = [];
   const planner = computerPlanner({
-    url: 'http://127.0.0.1:1234', model: 'fixture', compactLive: true,
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    compactLive: true,
     fetchImpl: async (_, { body }) => {
       const request = JSON.parse(body);
       requests.push(request);
-      const click = request.format?.anyOf?.find(b => b.properties.action.const === 'click');
+      const click = request.format?.anyOf?.find((b) => b.properties.action.const === 'click');
       const id = click?.properties.targetId.enum[0];
-      const content = id === 'T1' ? JSON.stringify({ action: 'click', targetId: id }) :
-        '{"action":"click","targetId":"Run "A"","summary":"private malformed output"}';
+      const content =
+        id === 'T1'
+          ? JSON.stringify({ action: 'click', targetId: id })
+          : '{"action":"click","targetId":"Run "A"","summary":"private malformed output"}';
       return Response.json({ done: true, message: { content } });
     },
   });
@@ -400,11 +435,16 @@ test('classic control recovers after two malformed replies without repeating a d
       return { ok: true };
     },
     async plan(state, options) {
-      if (!inputs.length) return { action: 'click', targetId: state.currentObservation.targets[0].targetId };
+      if (!inputs.length)
+        return { action: 'click', targetId: state.currentObservation.targets[0].targetId };
       if (inputs.length === 1) return planner(state, options);
       if (options.review) reviews++;
-      return { action: 'finish', evidence: 'Result 42', summary: 'Result 42',
-        verifiedCheckpoints: [{ id: 'item', evidence: 'Result 42' }] };
+      return {
+        action: 'finish',
+        evidence: 'Result 42',
+        summary: 'Result 42',
+        verifiedCheckpoints: [{ id: 'item', evidence: 'Result 42' }],
+      };
     },
   });
   const result = await f.agent.run('Select A and run it, then read the result.', { legacy: true });
@@ -413,7 +453,10 @@ test('classic control recovers after two malformed replies without repeating a d
   assert.equal(reviews, 1);
   assert.equal(requests.length, 3);
   assert.match(requests[2].messages[1].content, /"targetId":"T1"/);
-  assert.doesNotMatch(JSON.stringify([requests, f.agent.diagnostics()]), /private malformed output/);
+  assert.doesNotMatch(
+    JSON.stringify([requests, f.agent.diagnostics()]),
+    /private malformed output/,
+  );
 });
 
 test('a changing foreground workflow plans from live controls and independently verifies its final outcome', async () => {
@@ -427,8 +470,9 @@ test('a changing foreground workflow plans from live controls and independently 
     fetchImpl: async (_url, { body }) => {
       const { format, messages } = JSON.parse(body);
       assert(!JSON.stringify(messages).includes('Unrelated browser profile'));
-      const { originalOwnerGoal, currentObservation, history, proposedAnswer } =
-        JSON.parse(messages[1].content);
+      const { originalOwnerGoal, currentObservation, history, proposedAnswer } = JSON.parse(
+        messages[1].content,
+      );
       assert.equal(originalOwnerGoal, goal);
       assert.equal(history.length, inputs.length);
       assert.equal(currentObservation.targets.length, 1);
@@ -440,10 +484,16 @@ test('a changing foreground workflow plans from live controls and independently 
         reviewCount++;
         step = { complete: true, ...result };
       } else {
-        assert(!format.anyOf.some(({ properties: p }) =>
-          ['launch', 'press_keys', 'open_url'].includes(p.action.const) || p.plan));
-        step = inputs.length === 2 ? { action: 'finish', evidence: result.evidence } :
-          { action: 'click', targetId: item.targetId };
+        assert(
+          !format.anyOf.some(
+            ({ properties: p }) =>
+              ['launch', 'press_keys', 'open_url'].includes(p.action.const) || p.plan,
+          ),
+        );
+        step =
+          inputs.length === 2
+            ? { action: 'finish', evidence: result.evidence }
+            : { action: 'click', targetId: item.targetId };
       }
       return Response.json({ done: true, message: { content: JSON.stringify(step) } });
     },
@@ -477,13 +527,27 @@ test('a changing foreground workflow plans from live controls and independently 
 });
 
 test('a live completion belongs to the same process and page even when both show the same receipt', async () => {
-  for (const change of ['none', 'title', 'tab', 'host', 'pid', 'restart', 'missing', 'addressLost', 'editor', 'native tab', 'document', 'counter']) {
+  for (const change of [
+    'none',
+    'title',
+    'tab',
+    'host',
+    'pid',
+    'restart',
+    'missing',
+    'addressLost',
+    'editor',
+    'native tab',
+    'document',
+    'counter',
+  ]) {
     let clicked = false;
     let reviews = 0;
     const plan = Object.assign(async () => assert.fail('Out-of-window plan'), {
       inWindow: async (state, { review }) => {
         if (review) reviews++;
-        if (!clicked) return { action: 'click', targetId: state.currentObservation.targets[0].targetId };
+        if (!clicked)
+          return { action: 'click', targetId: state.currentObservation.targets[0].targetId };
         return { action: 'finish', evidence: 'Ready', summary: 'The result is ready.' };
       },
     });
@@ -496,21 +560,37 @@ test('a live completion belongs to the same process and page even when both show
           processId: after('pid') ? '99' : '12',
           startedAtTicks: after('missing') ? undefined : after('restart') ? '90' : '87',
           ...(change === 'native tab' && { selectedTabId: after('native tab') ? '2' : '1' }),
-          ...(['counter', 'document'].includes(change) && { documentId: after('document') ? 'b' : 'a' }),
+          ...(['counter', 'document'].includes(change) && {
+            documentId: after('document') ? 'b' : 'a',
+          }),
         };
         return {
           window: {
             windowId: '23',
-            ...(!['editor', 'native tab', 'counter', 'document'].includes(change) && { browserExecutable: 'browser.exe' }),
-            untrustedTitle: after('editor') ? 'Editor B' : after('title') || after('counter') ? 'Workspace (2)' : 'Workspace',
+            ...(!['editor', 'native tab', 'counter', 'document'].includes(change) && {
+              browserExecutable: 'browser.exe',
+            }),
+            untrustedTitle: after('editor')
+              ? 'Editor B'
+              : after('title') || after('counter')
+                ? 'Workspace (2)'
+                : 'Workspace',
           },
           targets: [
             button('run', clicked ? 'Ready' : 'Run', { pageContent: true }),
-            ...(!['editor', 'native tab', 'counter', 'document'].includes(change) && !after('addressLost') ? [button('address', 'URL', {
-              browserAddress: true,
-              untrustedValue: after('host') ? 'https://other.invalid/reports/1'
-                : after('tab') ? 'https://work.invalid/reports/2' : 'https://work.invalid/reports/1',
-            })] : []),
+            ...(!['editor', 'native tab', 'counter', 'document'].includes(change) &&
+            !after('addressLost')
+              ? [
+                  button('address', 'URL', {
+                    browserAddress: true,
+                    untrustedValue: after('host')
+                      ? 'https://other.invalid/reports/1'
+                      : after('tab')
+                        ? 'https://work.invalid/reports/2'
+                        : 'https://work.invalid/reports/1',
+                  }),
+                ]
+              : []),
           ],
         };
       },
@@ -530,7 +610,10 @@ test('a live completion belongs to the same process and page even when both show
     assert.equal(result.verified === true, ['none', 'title', 'counter'].includes(change), change);
     assert.equal(reviews, 1, change);
     assert.equal(f.calls.filter((step) => step.action === 'click').length, 1);
-    assert.ok(reads.length >= 3 && reads.every(Boolean), 'All reads should stay window-only, including proof');
+    assert.ok(
+      reads.length >= 3 && reads.every(Boolean),
+      'All reads should stay window-only, including proof',
+    );
   }
 });
 
@@ -962,8 +1045,10 @@ test('opening a calculator from another app is a prerequisite, never proof of th
     assert.deepEqual(f.applicationCalls, [{ action: 'launch', appId: 'calculator-app' }]);
     assert.equal(result.ok, focused);
     if (focused) assert.equal(result.summary, '35*12 = 420');
-    assert.deepEqual(f.calls.map(({ action }) => action),
-      focused ? ['observe', 'observe', 'calculate_in_window'] : ['observe']);
+    assert.deepEqual(
+      f.calls.map(({ action }) => action),
+      focused ? ['observe', 'observe', 'calculate_in_window'] : ['observe'],
+    );
   }
 });
 
@@ -1160,7 +1245,10 @@ test('a verified YouTube entry scopes the next unquoted search to the YouTube pa
         assert.equal(page, YOUTUBE_HOME_URL);
         assert.equal(args.text, query);
         assert.equal(args.observationId, current.observationId);
-        assert.equal(args.targetId, current.targets.find((target) => target.browserSearch).targetId);
+        assert.equal(
+          args.targetId,
+          current.targets.find((target) => target.browserSearch).targetId,
+        );
         draft = args.text;
       } else {
         assert.equal(args.action, 'press_keys');
@@ -1183,7 +1271,8 @@ test('a verified YouTube entry scopes the next unquoted search to the YouTube pa
       if (proposedDraftSteps === 2) return { action: 'press_keys', keys: ['ENTER'] };
       return {
         action: 'enter_text',
-        targetId: context.currentObservation.targets.find((target) => target.browserSearch).targetId,
+        targetId: context.currentObservation.targets.find((target) => target.browserSearch)
+          .targetId,
         text: query,
       };
     },
@@ -1261,7 +1350,10 @@ test('switching to another page does not transfer a YouTube search to a lookalik
   const result = await f.agent.run(goal);
   assert.equal(proposedForeignInput, true);
   assert.equal(result.status, 'needs_user', JSON.stringify(f.agent.diagnostics()));
-  assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe'), []);
+  assert.deepEqual(
+    f.calls.filter(({ action }) => action !== 'observe'),
+    [],
+  );
 });
 
 test('the spoken YouTube request reviews a real creator while preserving the original search page', async () => {
@@ -1272,11 +1364,16 @@ test('the spoken YouTube request reviews a real creator while preserving the ori
   const name = 'Flight Channel';
   const url = 'https://www.youtube.com/@FlightChannel';
   const link = (key, label, value) => ({
-    key, untrustedLabel: label, untrustedValue: value, pageContent: true,
+    key,
+    untrustedLabel: label,
+    untrustedValue: value,
+    pageContent: true,
     role: 'ControlType.Hyperlink',
   });
   for (const changePageDuringReview of [false, true]) {
-    let page = '', draft = '', reviews = 0;
+    let page = '',
+      draft = '',
+      reviews = 0;
     const f = fixture({
       view: () => ({
         window: {
@@ -1284,26 +1381,45 @@ test('the spoken YouTube request reviews a real creator while preserving the ori
           browserExecutable: page && 'chrome.exe',
           untrustedTitle: page === results ? `${query} - YouTube` : page ? 'YouTube' : 'Windows',
         },
-        targets: page ? [
-          address(page),
-          { key: 'search', untrustedLabel: 'Search', pageContent: true, browserSearch: true,
-            editable: true, focused: Boolean(draft), untrustedValue: draft },
-          ...(draft && page !== YOUTUBE_HOME_URL ? [
-            link('video', title, 'https://www.youtube.com/watch?v=Q2vI5bEfG7s'),
-            link('author', name, url),
-          ] : []),
-        ] : [],
+        targets: page
+          ? [
+              address(page),
+              {
+                key: 'search',
+                untrustedLabel: 'Search',
+                pageContent: true,
+                browserSearch: true,
+                editable: true,
+                focused: Boolean(draft),
+                untrustedValue: draft,
+              },
+              ...(draft && page !== YOUTUBE_HOME_URL
+                ? [
+                    link('video', title, 'https://www.youtube.com/watch?v=Q2vI5bEfG7s'),
+                    link('author', name, url),
+                  ]
+                : []),
+            ]
+          : [],
       }),
       application: async ({ action, url }) => {
         assert.equal(action, 'open_url');
         assert.equal(url, YOUTUBE_HOME_URL);
         page = url;
-        return { ok: true, navigationRequested: true, windowId: '44', browserExecutable: 'chrome.exe' };
+        return {
+          ok: true,
+          navigationRequested: true,
+          windowId: '44',
+          browserExecutable: 'chrome.exe',
+        };
       },
       input: async (args, current) => {
         if (args.action === 'enter_text') {
           assert.equal(args.text, query);
-          assert.equal(args.targetId, current.targets.find((target) => target.browserSearch).targetId);
+          assert.equal(
+            args.targetId,
+            current.targets.find((target) => target.browserSearch).targetId,
+          );
           draft = args.text;
         } else {
           assert.equal(args.action, 'press_keys');
@@ -1318,12 +1434,15 @@ test('the spoken YouTube request reviews a real creator while preserving the ori
         if (review) {
           reviews++;
           assert.equal(context.siteSearch.phase, 'complete');
-          assert.deepEqual(context.youtubeCreatorCandidates, [{ name, evidence: name, url, videoTitle: title }]);
+          assert.deepEqual(context.youtubeCreatorCandidates, [
+            { name, evidence: name, url, videoTitle: title },
+          ]);
           if (changePageDuringReview) page = browserSearchUrl('different topic', 'youtube');
           return { action: 'finish', evidence: name, summary: 'Untrusted review wording' };
         }
         if (!page) return { action: 'open_url', query: 'Default browser', url: YOUTUBE_HOME_URL };
-        if (!draft) return { action: 'enter_text', targetId: context.siteSearch.fieldId, text: query };
+        if (!draft)
+          return { action: 'enter_text', targetId: context.siteSearch.fieldId, text: query };
         if (page === YOUTUBE_HOME_URL) return { action: 'press_keys', keys: ['ENTER'] };
         assert.equal(context.siteSearch.pageMissing, true);
         return { action: 'ask_user', summary: 'Please restore YouTube results.' };
@@ -1332,14 +1451,19 @@ test('the spoken YouTube request reviews a real creator while preserving the ori
     const result = await f.agent.run(goal);
     assert.equal(result.ok, !changePageDuringReview, JSON.stringify(f.agent.diagnostics()));
     assert.equal(reviews, 1);
-    assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe').map(({ action }) => action), [
-      'enter_text', 'press_keys',
-    ]);
+    assert.deepEqual(
+      f.calls.filter(({ action }) => action !== 'observe').map(({ action }) => action),
+      ['enter_text', 'press_keys'],
+    );
     assert.equal(f.applicationCalls.length, 1);
     if (!changePageDuringReview) {
       assert.equal(page, results);
       assert.equal(result.verified, true);
-      assert.ok(result.summary.includes(name) && result.summary.includes(title) && result.summary.includes(url));
+      assert.ok(
+        result.summary.includes(name) &&
+          result.summary.includes(title) &&
+          result.summary.includes(url),
+      );
       assert.doesNotMatch(result.summary, /Untrusted review/);
     }
   }
@@ -1382,7 +1506,10 @@ test('a different YouTube query is neither verified nor submitted for the pendin
   const result = await f.agent.run(goal);
   assert.equal(proposed, 3);
   assert.equal(result.status, 'needs_user', JSON.stringify(f.agent.diagnostics()));
-  assert.deepEqual(f.calls.filter(({ action }) => action !== 'observe'), []);
+  assert.deepEqual(
+    f.calls.filter(({ action }) => action !== 'observe'),
+    [],
+  );
 });
 
 test('an unsuccessful native app lookup permits the observed taskbar route of the same app', async () => {
@@ -1536,7 +1663,9 @@ test('a timed-out outline and denied Chrome focus recover the full spoken browse
         return {
           action: 'launch',
           query: 'Google Chrome',
-          plan: [checkpoint('trailer', 'Find the trailer', 'A matching teaser is visible on Netflix')],
+          plan: [
+            checkpoint('trailer', 'Find the trailer', 'A matching teaser is visible on Netflix'),
+          ],
         };
       }
       assert.equal(browserFocusRecovery, 'Google Chrome');
@@ -1558,15 +1687,24 @@ test('a timed-out outline and denied Chrome focus recover the full spoken browse
     { action: 'open_url', query: 'Google Chrome', url: trailerPage },
   ]);
   assert.ok(
-    f.agent.diagnostics().actions.some(({ outcome, code }) =>
-      outcome === 'incremental_fallback' && code === 'COMPUTER_PLAN_TIMEOUT'),
+    f.agent
+      .diagnostics()
+      .actions.some(
+        ({ outcome, code }) =>
+          outcome === 'incremental_fallback' && code === 'COMPUTER_PLAN_TIMEOUT',
+      ),
   );
   assert.equal(f.control.session, null);
 });
 
 test('browser focus recovery only offers direct navigation in the requested browser', () => {
   const schema = computerActionSchema(
-    { webAllowed: true, browserFocusRecovery: 'Google Chrome', observationUnavailable: true, targets: [] },
+    {
+      webAllowed: true,
+      browserFocusRecovery: 'Google Chrome',
+      observationUnavailable: true,
+      targets: [],
+    },
     { type: 'string' },
   );
   assert.deepEqual(
@@ -1604,13 +1742,16 @@ test('a focus refusal never moves a task off the expressly requested current tab
 });
 
 test('a changing scene and new target id cannot make the model undo a verified switch', async () => {
-  let clicked = 0, frame = 0;
+  let clicked = 0,
+    frame = 0;
   const f = fixture({
     view: () => ({
       window: { windowId: '4', untrustedTitle: 'Preferences' },
       targets: [
         button('details', 'Show total', {
-          role: 'ControlType.CheckBox', toggled: clicked % 2, position: [50, ++frame],
+          role: 'ControlType.CheckBox',
+          toggled: clicked % 2,
+          position: [50, ++frame],
         }),
         button('status', 'Refresh ' + frame),
       ],
@@ -1619,14 +1760,15 @@ test('a changing scene and new target id cannot make the model undo a verified s
       clicked++;
       return { ok: true };
     },
-    plan: async ({currentObservation})=>({
-      action:'click',targetId:currentObservation.targets[0].targetId,
+    plan: async ({ currentObservation }) => ({
+      action: 'click',
+      targetId: currentObservation.targets[0].targetId,
     }),
   });
-  const result=await f.agent.run('Show the combined amount in the preferences.');
-  assert.equal(result.ok,false);
-  assert.equal(clicked,1);
-  assert.ok(f.agent.trace.some(item=>item.outcome==='toggle_not_replayed'));
+  const result = await f.agent.run('Show the combined amount in the preferences.');
+  assert.equal(result.ok, false);
+  assert.equal(clicked, 1);
+  assert.ok(f.agent.trace.some((item) => item.outcome === 'toggle_not_replayed'));
 });
 
 test('a transient post-click review failure refreshes the observation without replaying input', async () => {
@@ -2043,7 +2185,13 @@ test(
       }),
       application: async () => {
         foreground = '11';
-        return { ok: true, focused: true, windowId: '11', processId: '101', startedAtTicks: '1000' };
+        return {
+          ok: true,
+          focused: true,
+          windowId: '11',
+          processId: '101',
+          startedAtTicks: '1000',
+        };
       },
       input: async (args, view) => {
         assert.equal(args.action, 'click');
@@ -2438,7 +2586,12 @@ test('a direct website request uses the named browser or stops if it is missing'
       application: async (args) => {
         assert.deepEqual(args, { action: 'open_url', appId: 'chrome', url });
         opened = true;
-        return { ok: true, navigationRequested: true, windowId: '10', browserExecutable: 'chrome.exe' };
+        return {
+          ok: true,
+          navigationRequested: true,
+          windowId: '10',
+          browserExecutable: 'chrome.exe',
+        };
       },
       plan: async () =>
         opened
@@ -2800,7 +2953,10 @@ test('live requests act on the first model decision and keep independent evidenc
   const events = [];
   let opened = false;
   const f = fixture({
-    outline: async () => { events.push('outline'); throw Error('unexpected outline'); },
+    outline: async () => {
+      events.push('outline');
+      throw Error('unexpected outline');
+    },
     view: () => ({
       window: { windowId: '1', untrustedTitle: 'Trail association' },
       targets: [button('source', opened ? proof : 'Open publisher archive')],
@@ -2816,7 +2972,11 @@ test('live requests act on the first model decision and keep independent evidenc
       events.push(review ? 'review' : 'decide');
       return opened
         ? { action: 'finish', evidence: proof, summary: 'Download the PDF from the publisher.' }
-        : { action: 'click', targetId: context.currentObservation.targets[0].targetId, summary: '' };
+        : {
+            action: 'click',
+            targetId: context.currentObservation.targets[0].targetId,
+            summary: '',
+          };
     },
   });
   const result = await f.agent.run(goal, { realtime: true });
@@ -2831,7 +2991,10 @@ test('classic control keeps the screenshot workflow for commands also known to l
   });
   let shortcuts = 0;
   agent.instant = {
-    parse: () => { shortcuts++; return { kind: 'nextTab' }; },
+    parse: () => {
+      shortcuts++;
+      return { kind: 'nextTab' };
+    },
     clear() {},
   };
   await agent.run('Next tab', { legacy: true });
@@ -2860,7 +3023,10 @@ test('a provider refusal or exhausted live transport cannot restart the action l
     [true, Object.assign(Error('Read failed'), { cause: { code: 'UND_ERR_SOCKET' } })],
   ]) {
     const { agent, calls, contexts } = fixture({
-      view: () => ({ window: { untrustedTitle: 'Documents' }, targets: [button('inspect', 'Start review')] }),
+      view: () => ({
+        window: { untrustedTitle: 'Documents' },
+        targets: [button('inspect', 'Start review')],
+      }),
       plan: async () => {
         if (contexts.length === 1) throw error;
         return { action: 'click', targetId: '1:inspect', summary: 'Start review' };
@@ -2876,39 +3042,51 @@ test('a provider refusal or exhausted live transport cannot restart the action l
 test('a live plan that arrives during new speech cannot commit a late click', async () => {
   const ac = new AbortController();
   const { agent, calls } = fixture({
-    view: () => ({ window: { untrustedTitle: 'Documents' }, targets: [button('inspect', 'Start review')] }),
+    view: () => ({
+      window: { untrustedTitle: 'Documents' },
+      targets: [button('inspect', 'Start review')],
+    }),
     plan: async () => ({ action: 'click', targetId: '1:inspect', summary: 'Start review' }),
   });
   let held = false;
-  await agent.run('Review this document', {
-    signal: ac.signal,
-    realtime: true,
-    waitForSpeech: async () => {
-      held = true;
-      ac.abort();
-    },
-  }).catch(error => assert.equal(error.name, 'AbortError'));
+  await agent
+    .run('Review this document', {
+      signal: ac.signal,
+      realtime: true,
+      waitForSpeech: async () => {
+        held = true;
+        ac.abort();
+      },
+    })
+    .catch((error) => assert.equal(error.name, 'AbortError'));
   assert.ok(held);
-  assert.ok(calls.every(({action}) => action === 'observe'));
+  assert.ok(calls.every(({ action }) => action === 'observe'));
 });
 
-test('live planner can escalate a native view once without dispatching input or replaying failed requests',async()=>{
-  const observations=[];
-  const f=fixture({
-    view:()=>({window:{untrustedTitle:'Documents'},targets:[button('inspect','Start review')],visionStatus:'native'}),
-    plan:async()=>{
-      if(observations.length===1)return {action:'observe'};
-      throw Object.assign(Error('upstream'),{httpStatus:502,code:'COMPUTER_PLAN_HTTP'});
+test('live planner can escalate a native view once without dispatching input or replaying failed requests', async () => {
+  const observations = [];
+  const f = fixture({
+    view: () => ({
+      window: { untrustedTitle: 'Documents' },
+      targets: [button('inspect', 'Start review')],
+      visionStatus: 'native',
+    }),
+    plan: async () => {
+      if (observations.length === 1) return { action: 'observe' };
+      throw Object.assign(Error('upstream'), { httpStatus: 502, code: 'COMPUTER_PLAN_HTTP' });
     },
   });
-  const execute=f.control.execute.bind(f.control);
-  f.control.execute=(args,signal,options)=>{
-    if(args.action==='observe')observations.push(options?.preferNative);
-    return execute(args,signal);
+  const execute = f.control.execute.bind(f.control);
+  f.control.execute = (args, signal, options) => {
+    if (args.action === 'observe') observations.push(options?.preferNative);
+    return execute(args, signal);
   };
-  await f.agent.run('Organise my test playlist',{realtime:true});
-  assert.deepEqual(observations,[true,false]);
-  assert.deepEqual(f.calls.map(c=>c.action),['observe','observe']);
+  await f.agent.run('Organise my test playlist', { realtime: true });
+  assert.deepEqual(observations, [true, false]);
+  assert.deepEqual(
+    f.calls.map((c) => c.action),
+    ['observe', 'observe'],
+  );
 });
 
 test('a failed live completion review never returns to the input loop', async () => {
@@ -2924,16 +3102,33 @@ test('a failed live completion review never returns to the input loop', async ()
       return { ok: true };
     },
     plan: async (context, { review }) => {
-      if (review) throw Object.assign(Error('Gateway failed'), { code:'COMPUTER_PLAN_HTTP', httpStatus:502 });
+      if (review)
+        throw Object.assign(Error('Gateway failed'), {
+          code: 'COMPUTER_PLAN_HTTP',
+          httpStatus: 502,
+        });
       return opened
         ? { action: 'finish', evidence: proof, summary: 'Download the PDF from the publisher.' }
-        : { action: 'click', targetId: context.currentObservation.targets[0].targetId, summary: '' };
+        : {
+            action: 'click',
+            targetId: context.currentObservation.targets[0].targetId,
+            summary: '',
+          };
     },
   });
-  const result = await f.agent.run('Find the archived trail map and tell me where I can download it.', { realtime: true });
+  const result = await f.agent.run(
+    'Find the archived trail map and tell me where I can download it.',
+    { realtime: true },
+  );
   assert.equal(result.ok, false);
-  assert.deepEqual(f.contexts.map(context=>context.review), [false, false, true]);
-  assert.deepEqual(f.calls.map(input=>input.action), ['observe','click','observe']);
+  assert.deepEqual(
+    f.contexts.map((context) => context.review),
+    [false, false, true],
+  );
+  assert.deepEqual(
+    f.calls.map((input) => input.action),
+    ['observe', 'click', 'observe'],
+  );
 });
 
 test('a chained app switch leaves the previous foreground and continues only in the named app', async () => {
@@ -2961,14 +3156,21 @@ test('a chained app switch leaves the previous foreground and continues only in 
       plan: async ({ currentObservation }) => {
         if (!switched) return { action: 'launch', query };
         if (searches.length) return { action: 'ask_user', summary: 'Which QA?' };
-        return { action: 'enter_text', targetId: currentObservation.targets[0].targetId, text: 'QA' };
+        return {
+          action: 'enter_text',
+          targetId: currentObservation.targets[0].targetId,
+          text: 'QA',
+        };
       },
     });
     f.agent.applications.findApplications = async (query) =>
       query === name ? [{ id: 'target', name }] : [];
     await f.agent.run(goal, { legacy: true });
-    assert.deepEqual(f.applicationCalls, [{ action: 'launch', appId: 'target' }],
-      JSON.stringify(f.agent.diagnostics()));
+    assert.deepEqual(
+      f.applicationCalls,
+      [{ action: 'launch', appId: 'target' }],
+      JSON.stringify(f.agent.diagnostics()),
+    );
     assert.equal(f.contexts.at(-1).context.currentObservation.window.windowId, '2');
     assert.deepEqual(searches, [['2', 'enter_text', 'QA']]);
   }
@@ -2981,16 +3183,20 @@ test('a chained app switch never types in the previous window or substitutes ano
         window: { windowId: '1', untrustedTitle: 'Other app' },
         targets: [button('field', 'Search', { editable: true })],
       }),
-      plan: async ({ currentObservation }) => count === 0
-        ? { action: 'enter_text', targetId: currentObservation.targets[0].targetId, text: 'QA' }
-        : { action: 'launch', query: count === 1 ? 'Other' : 'Telegram' },
+      plan: async ({ currentObservation }) =>
+        count === 0
+          ? { action: 'enter_text', targetId: currentObservation.targets[0].targetId, text: 'QA' }
+          : { action: 'launch', query: count === 1 ? 'Other' : 'Telegram' },
     });
     f.agent.applications.findApplications = async (name) =>
       Array.from({ length: count }, (_, id) => ({ id: String(id), name }));
     const result = await f.agent.run('Перейди в телеграм, найди контакт «QA»', { legacy: true });
     assert.equal(result.ok, false);
     assert.deepEqual(f.applicationCalls, []);
-    assert.ok(f.calls.every(({ action }) => action === 'observe'), JSON.stringify(f.calls));
+    assert.ok(
+      f.calls.every(({ action }) => action === 'observe'),
+      JSON.stringify(f.calls),
+    );
   }
 });
 
@@ -3409,14 +3615,19 @@ test('a referenced search result stays bound through outline, action and final r
     const topic = 'Find the Marmok yt channel';
     const goal = clarify ? 'Marmok' : follow;
     const previousTask = {
-      goal: clarify ? follow : topic, resultIndex: 1,
+      goal: clarify ? follow : topic,
+      resultIndex: 1,
       untrustedResults: [{ title, url }],
       ...(clarify && { clarificationQuestion: 'Which channel?', earlierOwnerMessage: topic }),
     };
     let page, outlineContext;
     const f = fixture({
       view: () => ({
-        window: { windowId: '44', browserExecutable: 'chrome.exe', untrustedTitle: page ? title : 'Home' },
+        window: {
+          windowId: '44',
+          browserExecutable: 'chrome.exe',
+          untrustedTitle: page ? title : 'Home',
+        },
         targets: page ? [address(page), button('creator', 'Marmok')] : [],
       }),
       outline: async (state) => {
@@ -3424,14 +3635,25 @@ test('a referenced search result stays bound through outline, action and final r
         return { milestones: [site], outcome: checkpoint('result', 'Verify channel', title) };
       },
       plan: async (state, { review }) => {
-        if (review) return { action: 'finish', evidence: 'Marmok', summary: 'Verified the channel.' };
-        if (page) return { action: 'finish', evidence: title, summary: 'Channel is visible.',
-          verifiedCheckpoints: [{ id: 'site', evidence: title }] };
+        if (review)
+          return { action: 'finish', evidence: 'Marmok', summary: 'Verified the channel.' };
+        if (page)
+          return {
+            action: 'finish',
+            evidence: title,
+            summary: 'Channel is visible.',
+            verifiedCheckpoints: [{ id: 'site', evidence: title }],
+          };
         return { action: 'open_url', query: 'Google Chrome', url, summary: 'Open the channel' };
       },
       application: async (step) => {
         page = step.url;
-        return { ok: true, navigationRequested: true, windowId: '44', browserExecutable: 'chrome.exe' };
+        return {
+          ok: true,
+          navigationRequested: true,
+          windowId: '44',
+          browserExecutable: 'chrome.exe',
+        };
       },
     });
     const result = await f.agent.run(goal, { previousTask });
@@ -3439,9 +3661,16 @@ test('a referenced search result stays bound through outline, action and final r
     assert.deepEqual(reference.selectedResult, { url, untrustedTitle: title });
     assert.equal(reference.goal, previousTask.goal);
     assert.equal(reference.untrustedResults, undefined);
-    assert.equal(result.status, 'completed', JSON.stringify([result, f.agent.diagnostics(), f.contexts.map(c=>c.context.correction)]));
-    assert.deepEqual(f.applicationCalls.map(x => x.url), [url]);
-    assert.ok(f.contexts.some(c => c.review));
+    assert.equal(
+      result.status,
+      'completed',
+      JSON.stringify([result, f.agent.diagnostics(), f.contexts.map((c) => c.context.correction)]),
+    );
+    assert.deepEqual(
+      f.applicationCalls.map((x) => x.url),
+      [url],
+    );
+    assert.ok(f.contexts.some((c) => c.review));
     for (const { context } of f.contexts) {
       assert.equal(context.originalOwnerGoal, goal);
       assert.equal(context.previousOwnerTaskForReferencesOnly, reference);
@@ -3451,21 +3680,28 @@ test('a referenced search result stays bound through outline, action and final r
 });
 
 test('a referenced search result cannot be replaced with a different link or a search', async () => {
-  const previousTask = { goal: 'Find the author', resultIndex: 1, untrustedResults: [
-    { title: 'Author', url: 'https://example.com/author' },
-    { title: 'Other', url: 'https://example.com/other' },
-  ] };
+  const previousTask = {
+    goal: 'Find the author',
+    resultIndex: 1,
+    untrustedResults: [
+      { title: 'Author', url: 'https://example.com/author' },
+      { title: 'Other', url: 'https://example.com/other' },
+    ],
+  };
   for (const action of ['open_url', 'browser_search', 'launch']) {
     const f = fixture({
       view: () => ({ window: { windowId: '7', untrustedTitle: 'Home' }, targets: [] }),
       plan: async () => ({
-        action, query: 'Google Chrome', url: previousTask.untrustedResults[1].url, text: 'Other',
+        action,
+        query: 'Google Chrome',
+        url: previousTask.untrustedResults[1].url,
+        text: 'Other',
       }),
     });
     const result = await f.agent.run('Открой его страницу', { previousTask });
     assert.equal(result.status, 'incomplete');
     assert.deepEqual(f.applicationCalls, []);
-    assert.ok(f.calls.every(call => call.action === 'observe'));
+    assert.ok(f.calls.every((call) => call.action === 'observe'));
   }
 });
 

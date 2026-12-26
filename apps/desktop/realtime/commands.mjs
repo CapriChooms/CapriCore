@@ -365,7 +365,9 @@ export function instantCommand(value, { session = false, recent = false } = {}) 
   );
   let amount = 3;
   const boundary =
-    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:страницы|документа))?)$/u.exec(key);
+    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:страницы|документа))?)$/u.exec(
+      key,
+    );
   if (boundary) {
     const up = /^(?:top|начал.|верх|наверх)$/u.test(boundary[2] ?? boundary[3]);
     if (boundary[1] && (boundary[1] === 'up') !== up) return null;

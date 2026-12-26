@@ -300,16 +300,17 @@ export class SignalFX {
     }
     const frame = this.frame.getBoundingClientRect();
     const spriteEffects = document.body.dataset.characterRig !== 'mesh3d';
-    if (spriteEffects) this.crt.draw({
-      now,
-      frame,
-      avatar: this.sprite.getBoundingClientRect(),
-      origin,
-      ratio,
-      glitch: interference.strength,
-      reduced,
-      visible: snapshot.expanded && !detached && intro !== 'pending',
-    });
+    if (spriteEffects)
+      this.crt.draw({
+        now,
+        frame,
+        avatar: this.sprite.getBoundingClientRect(),
+        origin,
+        ratio,
+        glitch: interference.strength,
+        reduced,
+        visible: snapshot.expanded && !detached && intro !== 'pending',
+      });
     if (snapshot.expanded && !detached && !arriving && !introActive) {
       if (spriteEffects) this.drawPortrait(interference, now, frame);
       this.drawVoiceMeter(now, snapshot, frame);

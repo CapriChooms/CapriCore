@@ -114,7 +114,9 @@ export class ExternalTtsPanel {
   }
   draftState() {
     return {
-      ...Object.fromEntries(['provider', 'url', 'model', 'voice'].map((key) => [key, this.get(key).value])),
+      ...Object.fromEntries(
+        ['provider', 'url', 'model', 'voice'].map((key) => [key, this.get(key).value]),
+      ),
       enabled: this.get('enabled').checked,
       hasNewKey: Boolean(normalizeApiKey(this.get('key').value)),
     };
@@ -122,7 +124,10 @@ export class ExternalTtsPanel {
   async applyDraft() {
     const state = this.formState();
     if (this.busy || !state.canSave) {
-      this.status(state.problem ?? apiKeyProblem(state.key) ?? 'Enter an API key to continue.', 'error');
+      this.status(
+        state.problem ?? apiKeyProblem(state.key) ?? 'Enter an API key to continue.',
+        'error',
+      );
       return false;
     }
     try {
@@ -177,7 +182,9 @@ export class ExternalTtsPanel {
       dirty: connectionChanged || Boolean(draft?.enabled) !== Boolean(this.value?.enabled),
       connectionChanged,
       canSave: Boolean(draft && (hasKey || (!key && (savedKey || local)))),
-      canTest: Boolean(draft && !connectionChanged && (savedKey || local) && !this.value?.loadError),
+      canTest: Boolean(
+        draft && !connectionChanged && (savedKey || local) && !this.value?.loadError,
+      ),
     };
   }
   edited() {
@@ -204,7 +211,9 @@ export class ExternalTtsPanel {
       !this.value?.loadError;
     this.get('remove').disabled = Boolean(this.busy);
     const cloud = this.get('enabled').checked;
-    this.get('enabled').disabled = Boolean(this.busy || (!cloud && (!state.canTest || !this.verified)));
+    this.get('enabled').disabled = Boolean(
+      this.busy || (!cloud && (!state.canTest || !this.verified)),
+    );
     this.get('source').textContent = this.ui.text(cloud ? 'Cloud voice' : 'Local');
     this.get('source').dataset.active = String(cloud);
     const badge = this.get('key-badge');
@@ -322,7 +331,8 @@ export class ExternalTtsPanel {
       this.get(field).value = value[key];
     this.get('advanced').open = this.get('provider').value === 'compatible';
     this.get('voice-help').hidden = this.characterId !== 'capri';
-    this.get('voice-options').open = this.characterId !== 'capri' || this.get('provider').value !== 'openai';
+    this.get('voice-options').open =
+      this.characterId !== 'capri' || this.get('provider').value !== 'openai';
     this.get('key').value = '';
     this.notice = value.loadError
       ? { text: 'Saved voice API access could not be read. Save the key again.', tone: 'error' }

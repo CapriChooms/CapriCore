@@ -15,9 +15,9 @@ export function sampleClient(frame, window, decode) {
   const samples = new Uint8Array(32 * 18 * 3);
   let at = 0;
   for (let row = 0; row < 18; row++) {
-    const y = Math.floor((top - bounds.y + h * (row + 2) / 21) * height / bounds.height);
+    const y = Math.floor(((top - bounds.y + (h * (row + 2)) / 21) * height) / bounds.height);
     for (let col = 0; col < 32; col++) {
-      const x = Math.floor((left - bounds.x + w * (col + 2) / 35) * width / bounds.width);
+      const x = Math.floor(((left - bounds.x + (w * (col + 2)) / 35) * width) / bounds.width);
       const index = (y * width + x) * 4;
       for (let channel = 0; channel < 3; channel++) samples[at++] = pixels[index + channel];
     }
@@ -29,8 +29,10 @@ export function clientRepainted(previous, current) {
   if (!previous || !current) return false;
   let changed = 0;
   for (let i = 0; i < previous.length; i += 3) {
-    const difference = Math.abs(previous[i] - current[i]) +
-      Math.abs(previous[i + 1] - current[i + 1]) + Math.abs(previous[i + 2] - current[i + 2]);
+    const difference =
+      Math.abs(previous[i] - current[i]) +
+      Math.abs(previous[i + 1] - current[i + 1]) +
+      Math.abs(previous[i + 2] - current[i + 2]);
     if (difference > 90) changed++;
   }
   return changed > (previous.length / 3) * 0.3;
@@ -56,7 +58,9 @@ export function computerFrames(screenFrames, nativeImage, getOverlay) {
         displayWindow,
         limit: highResolution ? { width: 3840, height: 2160 } : { width: 1280, height: 720 },
         format: verifyVisual ? 'bgra' : 'png',
-        ...(overlay && { aroundCapture: (take) => overlay.captureWithoutOverlay(take, { suspend: suspendOverlay }) }),
+        ...(overlay && {
+          aroundCapture: (take) => overlay.captureWithoutOverlay(take, { suspend: suspendOverlay }),
+        }),
       });
       const scale = Math.min(1, 1280 / screen.width, 720 / screen.height);
       if (scale === 1) return screen;

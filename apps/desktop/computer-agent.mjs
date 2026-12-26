@@ -6,7 +6,11 @@ import { matchesSpokenNumbers } from './realtime/sequence.mjs';
 import { signature, pointerTarget, PointerHistory } from './computer-pointer-history.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ownerCalculatorCalculation } from '../../integrations/desktop-actions/calculator.mjs';
-import { calculatorNames, knownApplication, resolveApplicationNames } from './known-applications.mjs';
+import {
+  calculatorNames,
+  knownApplication,
+  resolveApplicationNames,
+} from './known-applications.mjs';
 import { message as liveMessage } from './realtime/messages.mjs';
 import {
   browserNavigationAfterLaunch,
@@ -62,7 +66,12 @@ import {
 import { resolveSteamLibraryGame } from './steam-library.mjs';
 import { enterInstalledGame } from './steam-game-handoff.mjs';
 import { SteamProgress, foregroundLibraryTitle } from './steam-progress.mjs';
-import { steamGameProcessRunning, launchInstalledGame, pollSteam, steamTaskReply } from './steam-game-task.mjs';
+import {
+  steamGameProcessRunning,
+  launchInstalledGame,
+  pollSteam,
+  steamTaskReply,
+} from './steam-game-task.mjs';
 import { cyberpunkLauncherTarget, isCyberpunkLauncherWindow } from './steam-game-launch.mjs';
 import {
   browserSearchState,
@@ -204,11 +213,13 @@ const evidenceExists = (view, evidence) =>
     view.steamLibrary?.gameTitle,
     view.application?.summary,
     view.application?.timeline?.name,
-    ...(view.targets ?? []).filter(t => t.actionRole !== 'dragPoint').flatMap((t) => [
-      t.untrustedLabel,
-      t.untrustedValue,
-      `${t.untrustedLabel}: ${t.untrustedValue ?? ''}`,
-    ]),
+    ...(view.targets ?? [])
+      .filter((t) => t.actionRole !== 'dragPoint')
+      .flatMap((t) => [
+        t.untrustedLabel,
+        t.untrustedValue,
+        `${t.untrustedLabel}: ${t.untrustedValue ?? ''}`,
+      ]),
   ].some(
     (value) =>
       typeof value === 'string' &&
@@ -217,9 +228,12 @@ const evidenceExists = (view, evidence) =>
 const verifiedClosedWindow = Symbol('verifiedClosedWindow');
 const reviewWindow = Symbol('reviewWindow');
 const pointerFailures = new Set([
-  'COMPUTER_POINTER_CONFINED', 'COMPUTER_POINTER_RECENTERED', 'COMPUTER_POINTER_MOVED',
+  'COMPUTER_POINTER_CONFINED',
+  'COMPUTER_POINTER_RECENTERED',
+  'COMPUTER_POINTER_MOVED',
 ]);
-const keyboardHint = 'Absolute pointer input is unavailable in this window. No failed click was delivered. ' +
+const keyboardHint =
+  'Absolute pointer input is unavailable in this window. No failed click was delivered. ' +
   'Use press_keys for one menu navigation action at a time. Read the visible selection, key prompts and ' +
   'current state again after each action. Activate only the intended selected item. Never assume a default ' +
   'selection or a game-specific key binding. Wait if loading, or ask_user if no safe option is visible.';
@@ -243,16 +257,13 @@ const progressForPlanner = (history) => ({
         ...(s.site && { site: s.site }),
       }),
     })),
-  actualSteps: history
-    .slice(-16)
-    .map((s) =>
-      Object.fromEntries(
-        Object.entries(s).filter(([key]) => key !== 'steamListKey').map(([k, v]) => [
-          k,
-          typeof v === 'string' ? v.slice(0, k === 'text' ? 800 : 300) : v,
-        ]),
-      ),
+  actualSteps: history.slice(-16).map((s) =>
+    Object.fromEntries(
+      Object.entries(s)
+        .filter(([key]) => key !== 'steamListKey')
+        .map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, k === 'text' ? 800 : 300) : v]),
     ),
+  ),
 });
 const displayRequirementMet = (goal, view) => {
   if (
@@ -519,9 +530,7 @@ export class ComputerAgent {
     const directNavigation = searching || navigating;
     const args = {
       action: directNavigation ? 'open_url' : step.action,
-      ...(step.application?.id
-        ? { appId: step.application.id }
-        : { query: step.query }),
+      ...(step.application?.id ? { appId: step.application.id } : { query: step.query }),
       ...(step.application?.id && step.restoreWindowId ? { windowId: step.restoreWindowId } : {}),
       ...(ownerTitle ? { windowTitle: ownerTitle } : {}),
       ...(directNavigation ? { url: text } : step.action === 'browser_input' ? { text } : {}),
@@ -655,9 +664,9 @@ export class ComputerAgent {
     const fresh = await this.verifyCurrent(view, review.evidence, signal, goal);
     return Boolean(
       fresh &&
-        this.taskPlan.confirmOutcome(fresh, review.evidence, evidenceExists, {
-          newlyObserved: view[newResultLabels]?.has(review.evidence) === true,
-        }),
+      this.taskPlan.confirmOutcome(fresh, review.evidence, evidenceExists, {
+        newlyObserved: view[newResultLabels]?.has(review.evidence) === true,
+      }),
     );
   }
   progress(phase, steps) {
@@ -728,11 +737,25 @@ export class ComputerAgent {
     const { handled, success, ...details } = result;
     return { ...details, ok: success === true };
   }
-  async run(goal, {
-    signal, previousTask, ownerRequestedCall = false, planningEffort,
-    withinWindow = false, realtime = false, legacy = false, lockedWindow = false, requestedLabel, onProgress, waitForSpeech, voiceAuthority,
-    applicationName, beforeInput,
-  } = {}) {
+  async run(
+    goal,
+    {
+      signal,
+      previousTask,
+      ownerRequestedCall = false,
+      planningEffort,
+      withinWindow = false,
+      realtime = false,
+      legacy = false,
+      lockedWindow = false,
+      requestedLabel,
+      onProgress,
+      waitForSpeech,
+      voiceAuthority,
+      applicationName,
+      beforeInput,
+    } = {},
+  ) {
     if (this.running) throw new Error('A computer task is already running.');
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000 || goal.includes('\0'))
       throw new Error('Describe the computer task in at most 8000 characters.');
@@ -783,22 +806,30 @@ export class ComputerAgent {
       // policy to it, never the outer session's direct-input capability.
       if (realtime)
         session.liveInput = liveInputPolicy(this.control, session, { waitForSpeech, beforeInput });
-      const outsideWindow = () => terminal(
-        { ok: false, status: 'needs_user', steps, summary: this.message('foreground') },
-        'out_of_scope',
-      );
+      const outsideWindow = () =>
+        terminal(
+          { ok: false, status: 'needs_user', steps, summary: this.message('foreground') },
+          'out_of_scope',
+        );
       if (lockedWindow && (!withinWindow || executable || callTask || !this.plan.inWindow))
         return outsideWindow();
       const fastAction = !lockedWindow && !legacy && this.instant?.parse(goal);
       if (fastAction) {
-        this.activeAction = fastAction.kind === 'scroll' || fastAction.kind === 'repeatScroll' ? 'scroll' : 'press_keys';
+        this.activeAction =
+          fastAction.kind === 'scroll' || fastAction.kind === 'repeatScroll'
+            ? 'scroll'
+            : 'press_keys';
         const result = await this.instant.run(fastAction, {
-          signal: combined, phase: (phase) => this.progress(phase, session.steps),
+          signal: combined,
+          phase: (phase) => this.progress(phase, session.steps),
         });
         steps = result.steps;
         completed = result.ok;
-        this.trace.push({action:this.activeAction, outcome:completed?'verified':'unverified'});
-        return terminal(result,completed?'completed':'instant_unverified');
+        this.trace.push({
+          action: this.activeAction,
+          outcome: completed ? 'verified' : 'unverified',
+        });
+        return terminal(result, completed ? 'completed' : 'instant_unverified');
       }
       this.instant?.clear();
       this.taskPlan = new ComputerTaskPlan({ signal: combined });
@@ -818,7 +849,11 @@ export class ComputerAgent {
         } catch (error) {
           combined.throwIfAborted();
           if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) throw error;
-          this.trace.push({ action, outcome: 'application_lookup_failed', code: 'application_not_found' });
+          this.trace.push({
+            action,
+            outcome: 'application_lookup_failed',
+            code: 'application_not_found',
+          });
           return terminal(
             { ok: false, status: 'needs_user', steps, summary: this.message('executableMissing') },
             'application_not_found',
@@ -834,14 +869,19 @@ export class ComputerAgent {
           }
         }
         completed = Boolean(steps && receipt.windowVerified === true && !receipt.needsWindow);
-        this.trace.push({ action, outcome: completed ? 'verified' : steps ? 'unverified' : 'not_applied' });
+        this.trace.push({
+          action,
+          outcome: completed ? 'verified' : steps ? 'unverified' : 'not_applied',
+        });
         return terminal(
           {
             ok: completed,
             status: completed ? 'completed' : 'incomplete',
             steps,
             ...(completed && { verified: true }),
-            summary: this.message(completed ? 'executableOpened' : steps ? 'executableUnverified' : 'launch'),
+            summary: this.message(
+              completed ? 'executableOpened' : steps ? 'executableUnverified' : 'launch',
+            ),
           },
           completed ? 'completed' : steps ? 'incomplete' : 'not_applied',
         );
@@ -893,8 +933,8 @@ export class ComputerAgent {
         return { ...result, steps };
       }
       const command = computerTaskCommand(goal);
-      const referencedPage = !realtime && !lockedWindow && !withinWindow &&
-        referencedDestination(goal, previousTask);
+      const referencedPage =
+        !realtime && !lockedWindow && !withinWindow && referencedDestination(goal, previousTask);
       const reference = plannerReference(previousTask, referencedPage);
       const calculatorRequest = ownerCalculatorCalculation(goal);
       let triedBoundCalculation = false;
@@ -1024,14 +1064,24 @@ export class ComputerAgent {
       // The exact request parser owns the entire arithmetic instruction.
       // A language-specific launch parser must not consume the expression
       // as part of the app name and report completion on focus alone.
-      const namedLaunch = realtime && !withinWindow && !lockedWindow && applicationName &&
-        goal.includes(applicationName) && !calculatorRequest && !executable && !callTask;
-      const requestedSection = realtime && !namedLaunch ? liveSectionRequest(goal, withinWindow) : null;
-      const parsedOpening = referencedPage ? null : namedLaunch
-        ? { name: applicationName, single: true }
-        : calculatorRequest
-        ? { name: calculatorNames[0], single: false }
-        : requestedSection?.opening ?? ownerAppLaunch(goal);
+      const namedLaunch =
+        realtime &&
+        !withinWindow &&
+        !lockedWindow &&
+        applicationName &&
+        goal.includes(applicationName) &&
+        !calculatorRequest &&
+        !executable &&
+        !callTask;
+      const requestedSection =
+        realtime && !namedLaunch ? liveSectionRequest(goal, withinWindow) : null;
+      const parsedOpening = referencedPage
+        ? null
+        : namedLaunch
+          ? { name: applicationName, single: true }
+          : calculatorRequest
+            ? { name: calculatorNames[0], single: false }
+            : (requestedSection?.opening ?? ownerAppLaunch(goal));
       const mediaPlayer = windowsMediaPlayerTask(goal);
       let steamOnly = !parsedOpening?.section && Boolean(explicitSteamGame(command));
       let opening = steamOnly
@@ -1062,10 +1112,20 @@ export class ComputerAgent {
       let resolvedGame, steamProgress, gameClient;
       // A compound launch is only a prerequisite. Never give its trailing
       // instructions to a launch-only workflow that stops on process start.
-      const compoundLaunch = opening && !opening.single && !opening.section &&
+      const compoundLaunch =
+        opening &&
+        !opening.single &&
+        !opening.section &&
         (!steamGoal || steamGoal.continueAfterLaunch) &&
-        !lockedWindow && !withinWindow && !realtime && !calculatorRequest && !mediaPlayer &&
-        !discordAllowed && !referencedPage && !ownerRequestsWeb(goal, opening) && typeof this.openSteamGame === 'function';
+        !lockedWindow &&
+        !withinWindow &&
+        !realtime &&
+        !calculatorRequest &&
+        !mediaPlayer &&
+        !discordAllowed &&
+        !referencedPage &&
+        !ownerRequestsWeb(goal, opening) &&
+        typeof this.openSteamGame === 'function';
       let launchDeadline = 0;
       let filterAttempted = false;
       let launcherObserved = false;
@@ -1075,20 +1135,31 @@ export class ComputerAgent {
       const alreadyChecked = namedLaunch && opening?.name === applicationName;
       const directDestination = youtubeHome
         ? { url: youtubeHome }
-        : explicitBrowserDestination(command) ?? referencedPage;
+        : (explicitBrowserDestination(command) ?? referencedPage);
       // Resolve an explicit switch before binding the current foreground.
       // Keep navigation inside a locked window, browser or named section local.
-      const switchName = !opening && !lockedWindow && !withinWindow && !requestedSection &&
-        !directDestination && !youtubeRequest && !youtubeBrowsing ? chainedAppDestination(goal) : null;
+      const switchName =
+        !opening &&
+        !lockedWindow &&
+        !withinWindow &&
+        !requestedSection &&
+        !directDestination &&
+        !youtubeRequest &&
+        !youtubeBrowsing
+          ? chainedAppDestination(goal)
+          : null;
       const client = knownApplication(switchName ?? opening?.name);
       // A catalog lookup already includes executable and normalized aliases.
       // Only try genuinely distinct display names if the exact lookup misses.
-      const aliases = opening && client
-        ? client.queries.filter(name => !exactApplications([opening], name).length)
-        : [];
-      const lookupNames = calculatorRequest ? calculatorNames : opening
-        ? [opening.name, ...aliases]
-        : client?.queries ?? (switchName ? [switchName] : []);
+      const aliases =
+        opening && client
+          ? client.queries.filter((name) => !exactApplications([opening], name).length)
+          : [];
+      const lookupNames = calculatorRequest
+        ? calculatorNames
+        : opening
+          ? [opening.name, ...aliases]
+          : (client?.queries ?? (switchName ? [switchName] : []));
       let applications =
         lookupNames.length && !alreadyChecked && this.applications.findApplications
           ? literalApplications?.length
@@ -1099,9 +1170,15 @@ export class ComputerAgent {
       // desktop client must never fall back to typing in the old window.
       if (switchName && (applications.length || client)) {
         if (applications.length > 1) {
-          return terminal({
-            ok: false, status: 'needs_user', steps, summary: this.message('applicationAmbiguous'),
-          }, 'application_ambiguous');
+          return terminal(
+            {
+              ok: false,
+              status: 'needs_user',
+              steps,
+              summary: this.message('applicationAmbiguous'),
+            },
+            'application_ambiguous',
+          );
         }
         opening = { name: client?.queries[0] ?? switchName, single: false };
       }
@@ -1130,7 +1207,10 @@ export class ComputerAgent {
         });
         if (clients.length === 1) {
           const game = await this.resolveSteamGame(
-            clients[0].executable, opening.name, combined, null,
+            clients[0].executable,
+            opening.name,
+            combined,
+            null,
             { spoken: Boolean(namedLaunch || (realtime && opening.single)) },
           );
           if (compoundLaunch) {
@@ -1146,7 +1226,11 @@ export class ComputerAgent {
         }
       }
       if (gameClient) {
-        if (resolvedGame?.installed && resolvedGame.installPath && /^[1-9]\d{0,9}$/u.test(resolvedGame.appId)) {
+        if (
+          resolvedGame?.installed &&
+          resolvedGame.installPath &&
+          /^[1-9]\d{0,9}$/u.test(resolvedGame.appId)
+        ) {
           // Steam is only the transport. Bind subsequent work to the verified
           // game process, with no remaining client-only action restrictions.
           opening = { name: resolvedGame.name, single: false };
@@ -1161,36 +1245,64 @@ export class ComputerAgent {
       // lookup does not turn an explicit launch into a screen interaction.
       if (alreadyChecked && !matchedApplication && !steamGoal) {
         combined.throwIfAborted();
-        return terminal({
-          ok: false, status: 'needs_user', steps, summary: liveMessage('missingApp', this.language()),
-        }, 'missingApp');
+        return terminal(
+          {
+            ok: false,
+            status: 'needs_user',
+            steps,
+            summary: liveMessage('missingApp', this.language()),
+          },
+          'missingApp',
+        );
       }
-      if (namedLaunch && resolvedGame?.installed && resolvedGame.installPath && this.openSteamGame) {
-        const phase = value => this.progress(value, steps);
+      if (
+        namedLaunch &&
+        resolvedGame?.installed &&
+        resolvedGame.installPath &&
+        this.openSteamGame
+      ) {
+        const phase = (value) => this.progress(value, steps);
         const result = await launchInstalledGame(resolvedGame, {
-          signal: combined, phase, launchTimeout: 12000,
+          signal: combined,
+          phase,
+          launchTimeout: 12000,
           waitFor: (check, timeout) => pollSteam(check, timeout, combined),
-          send: async uri => {
-            const action = {action:'launch', appId:matchedApplication.id, gameId:resolvedGame.appId};
-            const receipt = await this.applications.operation(randomUUID(), action, async () => {
-              const commit = await session.liveInput?.beforeInput(combined);
-              combined.throwIfAborted();
-              if (this.control.requireSession() !== session) throw Error('Session changed');
-              phase('acting');
-              await this.openSteamGame(uri);
-              commit?.();
-              return {ok:true};
-            }, combined);
+          send: async (uri) => {
+            const action = {
+              action: 'launch',
+              appId: matchedApplication.id,
+              gameId: resolvedGame.appId,
+            };
+            const receipt = await this.applications.operation(
+              randomUUID(),
+              action,
+              async () => {
+                const commit = await session.liveInput?.beforeInput(combined);
+                combined.throwIfAborted();
+                if (this.control.requireSession() !== session) throw Error('Session changed');
+                phase('acting');
+                await this.openSteamGame(uri);
+                commit?.();
+                return { ok: true };
+              },
+              combined,
+            );
             steps++;
             return receipt.ok;
           },
         });
         combined.throwIfAborted();
-        completed = ['steam_started','steam_already_running'].includes(result.status);
-        return terminal({
-          ok:completed, verified:completed, steps, status:completed?'completed':'needs_user',
-          summary:steamTaskReply(result,this.language()),
-        },completed?'completed':'steam_game_unverified');
+        completed = ['steam_started', 'steam_already_running'].includes(result.status);
+        return terminal(
+          {
+            ok: completed,
+            verified: completed,
+            steps,
+            status: completed ? 'completed' : 'needs_user',
+            summary: steamTaskReply(result, this.language()),
+          },
+          completed ? 'completed' : 'steam_game_unverified',
+        );
       }
       const desiredSearch = finalBrowserSearch(command);
       // Only a current-window request with no explicit external destination
@@ -1199,36 +1311,65 @@ export class ComputerAgent {
       const missingSwitch = switchName && client && !applications.length;
       const localSection = requestedSection?.local && !applications.length;
       const windowPlan =
-        (withinWindow || realtime) && plan.inWindow && !missingSwitch && !applications.length && (!opening?.section || localSection) &&
-        !calculatorRequest && !steamGoal && !mediaPlayer && !discordAllowed &&
-        !directDestination && !youtubeRequest && !youtubeBrowsing && !desiredSearch
-          ? plan.inWindow : null;
+        (withinWindow || realtime) &&
+        plan.inWindow &&
+        !missingSwitch &&
+        !applications.length &&
+        (!opening?.section || localSection) &&
+        !calculatorRequest &&
+        !steamGoal &&
+        !mediaPlayer &&
+        !discordAllowed &&
+        !directDestination &&
+        !youtubeRequest &&
+        !youtubeBrowsing &&
+        !desiredSearch
+          ? plan.inWindow
+          : null;
       if (lockedWindow && !windowPlan) return outsideWindow();
       const startInWindow = Boolean(windowPlan && (withinWindow || localSection));
       let localWorkflow = false;
       let scope = new ComputerTaskScope(goal, opening, {
-        web: Boolean(directDestination || youtubeSearchRequest) ||
-          youtubeBrowsing || ownerRequestsWeb(goal, opening),
+        web:
+          Boolean(directDestination || youtubeSearchRequest) ||
+          youtubeBrowsing ||
+          ownerRequestsWeb(goal, opening),
       });
       let handoff, keyboardWindow;
       if (gameClient) {
         this.progress('verifying', steps);
         const window = await this.enterGame(resolvedGame, gameClient, {
-          control: this.control, applications: this.applications, signal: combined, send: this.openSteamGame,
-          phase: phase => this.progress(phase, steps),
+          control: this.control,
+          applications: this.applications,
+          signal: combined,
+          send: this.openSteamGame,
+          phase: (phase) => this.progress(phase, steps),
           report: (action, outcome) => {
             this.trace.push({ action, outcome });
             steps++;
           },
         });
         combined.throwIfAborted();
-        if (!window) return terminal({
-          ok: false, status: 'needs_user', steps, summary: this.message('steamGame'),
-        }, 'steam_game_unverified');
+        if (!window)
+          return terminal(
+            {
+              ok: false,
+              status: 'needs_user',
+              steps,
+              summary: this.message('steamGame'),
+            },
+            'steam_game_unverified',
+          );
         scope.bind(opening, { ...window, focused: true });
         this.trace.push({ action: 'observe', outcome: 'game_window_verified' });
-        history.push({ action: 'launch', query: opening.name, ok: true, windowId: window.windowId });
-        handoff = 'The requested game is already running in its verified window. Launch is complete. ' +
+        history.push({
+          action: 'launch',
+          query: opening.name,
+          ok: true,
+          windowId: window.windowId,
+        });
+        handoff =
+          'The requested game is already running in its verified window. Launch is complete. ' +
           'Plan and perform the remaining owner instructions in order. Never relaunch. Wait through loading screens. ' +
           'Use current visual evidence for menu controls and visible key hints. The game title alone cannot prove any in-game outcome.';
       }
@@ -1321,9 +1462,11 @@ export class ComputerAgent {
       for (let decision = 0; decision < this.maxDecisions; decision++) {
         combined.throwIfAborted();
         if (realtime && feedback.stalled(steps)) {
-          this.trace.push({ action:'observe', outcome:'no_input_progress' });
-          return terminal({ ok:false, status:'stalled', steps, summary:this.message('stalled') },
-            'no_input_progress');
+          this.trace.push({ action: 'observe', outcome: 'no_input_progress' });
+          return terminal(
+            { ok: false, status: 'stalled', steps, summary: this.message('stalled') },
+            'no_input_progress',
+          );
         }
         this.activeAction = null;
         this.progress('observing', steps);
@@ -1363,19 +1506,31 @@ export class ComputerAgent {
                 },
                 combined,
                 {
-                  preferNative: !keyboardWindow && !requireScene && !clickNeedsVision && !steamGoal && !handoff,
+                  preferNative:
+                    !keyboardWindow && !requireScene && !clickNeedsVision && !steamGoal && !handoff,
                   // A window-only plan has no use for notification icons or
                   // other applications. Desktop plans retain focus recovery.
-                  windowOnly: Boolean(keyboardWindow || handoff) || (realtime && (localWorkflow || startInWindow)) ||
+                  windowOnly:
+                    Boolean(keyboardWindow || handoff) ||
+                    (realtime && (localWorkflow || startInWindow)) ||
                     session.steamLaunchRequested === true,
                 },
               );
           if (view.visionStatus === 'native')
             this.timing.nativeReads = (this.timing.nativeReads ?? 0) + 1;
           if (view.frameIssue) {
-            this.trace.push({ action: 'observe', frameIssue: view.frameIssue, outcome: 'frame_retry' });
-            if (view.frameIssue === 'black_unavailable' && !realtime && steps && !view.window?.modal &&
-                observationRetries === 0) {
+            this.trace.push({
+              action: 'observe',
+              frameIssue: view.frameIssue,
+              outcome: 'frame_retry',
+            });
+            if (
+              view.frameIssue === 'black_unavailable' &&
+              !realtime &&
+              steps &&
+              !view.window?.modal &&
+              observationRetries === 0
+            ) {
               observationRetries++;
               await delay(300, undefined, { signal: combined });
               continue;
@@ -1385,7 +1540,11 @@ export class ComputerAgent {
         } catch (error) {
           combined.throwIfAborted();
           if (error.frameIssue === 'repainted') {
-            this.trace.push({ action: 'observe', frameIssue: error.frameIssue, outcome: 'frame_retry' });
+            this.trace.push({
+              action: 'observe',
+              frameIssue: error.frameIssue,
+              outcome: 'frame_retry',
+            });
             if (++observationRetries > 1) throw error;
             continue;
           }
@@ -1413,7 +1572,8 @@ export class ComputerAgent {
           const canStartWithoutObservation =
             error.code === 'COMPUTER_APPLICATION_UNAVAILABLE' ||
             (['COMPUTER_FOREGROUND_CHANGED', 'COMPUTER_OBSERVATION_CHANGED'].includes(error.code) &&
-              !missingSwitch && (opening || directDestination || youtubeDirectEntry));
+              !missingSwitch &&
+              (opening || directDestination || youtubeDirectEntry));
           const initialYoutubeEntry = youtubeDirectEntry && !steps && !history.length;
           if (initialYoutubeEntry && !canStartWithoutObservation && ++observationRetries <= 2) {
             await delay(200, undefined, { signal: combined });
@@ -1452,9 +1612,17 @@ export class ComputerAgent {
         if (standaloneGame && !steamGoal && !steps && decision === 0 && !history.length) {
           const title = foregroundLibraryTitle(command, view, identity);
           if (title && this.applications.findApplications) {
-            const clients = await this.applications.findApplications('Steam', combined, { exact: true });
+            const clients = await this.applications.findApplications('Steam', combined, {
+              exact: true,
+            });
             if (clients.length === 1) {
-              const game = await this.resolveSteamGame(clients[0].executable, title, combined, null, { spoken: true });
+              const game = await this.resolveSteamGame(
+                clients[0].executable,
+                title,
+                combined,
+                null,
+                { spoken: true },
+              );
               if (game?.installed) {
                 resolvedGame = game;
                 steamOnly = true;
@@ -1476,14 +1644,25 @@ export class ComputerAgent {
         }
         // A switch may name an uncatalogued app or an in-app section.
         // Only a unique native taskbar target can establish the former here.
-        if (switchName && !opening && !steps && !history.length &&
-            scope.taskbarRestoreTarget(view, { name: switchName })) {
+        if (
+          switchName &&
+          !opening &&
+          !steps &&
+          !history.length &&
+          scope.taskbarRestoreTarget(view, { name: switchName })
+        ) {
           opening = { name: switchName, single: false };
           scope = new ComputerTaskScope(goal, opening, { web: false });
           recoverAppLookup({ action: 'launch', query: switchName }, 'application_not_found');
         }
-        if (windowPlan && !steamGoal && !rejectedRoutes.length && decision === 0 && !steps &&
-            (startInWindow || windowPlan.startsHere?.(goal, view))) {
+        if (
+          windowPlan &&
+          !steamGoal &&
+          !rejectedRoutes.length &&
+          decision === 0 &&
+          !steps &&
+          (startInWindow || windowPlan.startsHere?.(goal, view))
+        ) {
           localWorkflow = true;
           plan = windowPlan;
           needsOutline = true;
@@ -1493,22 +1672,39 @@ export class ComputerAgent {
         const observedAction = pendingOutcome?.ok ? history.at(-1) : null;
         if (handoff && !scope.ownsForeground(view, identity)) return outsideWindow();
         // Keep the fallback local to the exact foreground process and window.
-        if (keyboardWindow && (keyboardWindow.windowId !== observedWindowId ||
-            !sameProcess(keyboardWindow, identity))) return outsideWindow();
-        const keyboardCandidate = !realtime && (handoff || view.window?.fullscreen === true) &&
-          observedWindowId && identity?.processId && identity.startedAtTicks
-          ? { windowId: observedWindowId, processId: identity.processId, startedAtTicks: identity.startedAtTicks }
-          : null;
+        if (
+          keyboardWindow &&
+          (keyboardWindow.windowId !== observedWindowId || !sameProcess(keyboardWindow, identity))
+        )
+          return outsideWindow();
+        const keyboardCandidate =
+          !realtime &&
+          (handoff || view.window?.fullscreen === true) &&
+          observedWindowId &&
+          identity?.processId &&
+          identity.startedAtTicks
+            ? {
+                windowId: observedWindowId,
+                processId: identity.processId,
+                startedAtTicks: identity.startedAtTicks,
+              }
+            : null;
         if (!keyboardWindow && keyboardCandidate && view.window.pointerConfined) {
           keyboardWindow = keyboardCandidate;
-          this.trace.push({action:'observe',outcome:'keyboard_navigation',code:'COMPUTER_POINTER_CONFINED'});
+          this.trace.push({
+            action: 'observe',
+            outcome: 'keyboard_navigation',
+            code: 'COMPUTER_POINTER_CONFINED',
+          });
         }
-        if (keyboardWindow || handoff || realtime || view.visionStatus === 'native') view[reviewGuard] = {
-          windowOnly: Boolean(keyboardWindow || handoff || localWorkflow),
-          ignoreTitle: Boolean(handoff),
-          accepts: reviewSurface(view, identity),
-        };
-        if (lockedWindow && scope.window && !scope.ownsForeground(view, identity)) return outsideWindow();
+        if (keyboardWindow || handoff || realtime || view.visionStatus === 'native')
+          view[reviewGuard] = {
+            windowOnly: Boolean(keyboardWindow || handoff || localWorkflow),
+            ignoreTitle: Boolean(handoff),
+            accepts: reviewSurface(view, identity),
+          };
+        if (lockedWindow && scope.window && !scope.ownsForeground(view, identity))
+          return outsideWindow();
         if (pendingOutcome?.windowTransition) {
           const { appName } = pendingOutcome.windowTransition;
           const followed = scope.followWindow(view, this.control.session?.target, appName);
@@ -1544,9 +1740,10 @@ export class ComputerAgent {
         feedback.observe(observedSignature, pendingOutcome, observedAction);
         if (pendingOutcome) {
           // Animation elsewhere in the window is not progress through a list.
-          const changed = observedAction?.steamListKey && view.steamListKey
-            ? observedAction.steamListKey !== view.steamListKey
-            : pendingOutcome.before !== observedSignature;
+          const changed =
+            observedAction?.steamListKey && view.steamListKey
+              ? observedAction.steamListKey !== view.steamListKey
+              : pendingOutcome.before !== observedSignature;
           this.taskPlan.recordOutcome({ ok: pendingOutcome.ok, changed });
           if (pendingOutcome.ok && changed && !['observe', 'wait'].includes(observedAction?.action))
             onProgress?.();
@@ -1563,7 +1760,11 @@ export class ComputerAgent {
           view.targets.some(({ automationId }) => automationId === 'CalculatorResults');
         const knownForeground =
           calculatorDisplay ||
-          (opening && !scope.web && !applications.length && identity?.processId && identity.startedAtTicks &&
+          (opening &&
+            !scope.web &&
+            !applications.length &&
+            identity?.processId &&
+            identity.startedAtTicks &&
             exactApplications([{ executable: identity.executable }], opening.name).length === 1) ||
           (opening?.name === 'Steam' && view.window?.applicationKind === 'steam') ||
           (matchedApplication?.executable &&
@@ -1582,11 +1783,22 @@ export class ComputerAgent {
             startedAtTicks: identity?.startedAtTicks,
           });
         }
-        if (missingSwitch && !scope.window && !scope.closedWindow && !scope.taskbarRestoreTarget(view, opening)) {
+        if (
+          missingSwitch &&
+          !scope.window &&
+          !scope.closedWindow &&
+          !scope.taskbarRestoreTarget(view, opening)
+        ) {
           // A missing switch destination does not authorize input in the previous app.
-          return terminal({
-            ok: false, status: 'needs_user', steps, summary: this.message('applicationMissing'),
-          }, 'application_not_found');
+          return terminal(
+            {
+              ok: false,
+              status: 'needs_user',
+              steps,
+              summary: this.message('applicationMissing'),
+            },
+            'application_not_found',
+          );
         }
         if (browserFocusRecovery && knownForeground && scope.ownsForeground(view, identity)) {
           this.taskPlan.confirmObservedAction(
@@ -1597,7 +1809,8 @@ export class ComputerAgent {
             evidenceExists,
           );
           browserFocusRecovery = null;
-          correction = 'The requested browser is now in the foreground. Continue the remaining work.';
+          correction =
+            'The requested browser is now in the foreground. Continue the remaining work.';
         }
         const waitingForCyberpunk =
           session.steamLaunchRequested && steamGoal?.name === 'Cyberpunk 2077';
@@ -1670,14 +1883,21 @@ export class ComputerAgent {
         // Bind a unique, requested app before acting, and observe it again.
         // Nothing from the model chooses the expression or its destination.
         if (
-          calculatorRequest && !scope.window && !steps && !view.window?.modal &&
-          matchedApplication?.id && this.control.calculateInWindowAllowed?.() === true
+          calculatorRequest &&
+          !scope.window &&
+          !steps &&
+          !view.window?.modal &&
+          matchedApplication?.id &&
+          this.control.calculateInWindowAllowed?.() === true
         ) {
           this.activeAction = 'launch';
           this.progress('acting', steps);
           const launch = await this.applicationStep(
             { action: 'launch', query: opening.name, application: matchedApplication },
-            goal, view, combined, { requireUnique: true },
+            goal,
+            view,
+            combined,
+            { requireUnique: true },
           );
           combined.throwIfAborted();
           steps++;
@@ -1745,8 +1965,14 @@ export class ComputerAgent {
             'completed',
           );
         }
-        if (!steamProgress && standaloneGame && steamOnly && resolvedGame?.installed &&
-            steamGoal?.play && /^[^\x00-\x1f{}\x60]{2,120}$/u.test(resolvedGame.name)) {
+        if (
+          !steamProgress &&
+          standaloneGame &&
+          steamOnly &&
+          resolvedGame?.installed &&
+          steamGoal?.play &&
+          /^[^\x00-\x1f{}\x60]{2,120}$/u.test(resolvedGame.name)
+        ) {
           steamProgress = new SteamProgress(resolvedGame, this.taskPlan, this.language());
           needsOutline = false;
         }
@@ -1777,7 +2003,8 @@ export class ComputerAgent {
                   correction:
                     [
                       handoff,
-                      referencedPage && 'Open selectedResult.url directly using open_url. The only outcome is verification of the requested page. Do not start a separate application or search.',
+                      referencedPage &&
+                        'Open selectedResult.url directly using open_url. The only outcome is verification of the requested page. Do not start a separate application or search.',
                       steamGoal &&
                         `For the Steam portion of the request, open the Library, locate "${steamGoal.name}", and verify its title in the main game pane. ${steamGoal.play ? 'Then use the Play button in that pane and verify that exact game is running.' : ''}`,
                       youtubeDirectEntry && youtubeEntryInstruction,
@@ -2008,7 +2235,8 @@ export class ComputerAgent {
                 { allowFocused: true },
               ) === 'ready'
             : youtubeFeedOpen;
-          const russian = /^ru(?:-|$)/iu.test(this.language()) || /\p{Script=Cyrillic}/u.test(command);
+          const russian =
+            /^ru(?:-|$)/iu.test(this.language()) || /\p{Script=Cyrillic}/u.test(command);
           if (!pageReady || browserNavigationObstacle(view)) {
             const youtubeOpened =
               recommendationHomeVerified ||
@@ -2043,7 +2271,10 @@ export class ComputerAgent {
               return `«${label}»\n${YOUTUBE_HOME_URL}watch?v=${id}`;
             });
           if (verified.length) {
-            this.trace.push({ action: 'observe', outcome: 'youtube_video_recommendation_verified' });
+            this.trace.push({
+              action: 'observe',
+              outcome: 'youtube_video_recommendation_verified',
+            });
             completed = true;
             return terminal(
               {
@@ -2092,9 +2323,18 @@ export class ComputerAgent {
         this.progress('planning', steps);
         const searchProgress =
           youtubeSearchRequest && !(youtubeSearchEvidence.verified && youtubeSearchRequest.followUp)
-            ? youtubeSearchProgress(view, youtubeSearchRequest, youtubeSearchEvidence, youtubeDirectEntry)
+            ? youtubeSearchProgress(
+                view,
+                youtubeSearchRequest,
+                youtubeSearchEvidence,
+                youtubeDirectEntry,
+              )
             : null;
-        if (searchProgress?.phase === 'complete' && youtubeSearchRequest.searchOnly && !youtubeVideo) {
+        if (
+          searchProgress?.phase === 'complete' &&
+          youtubeSearchRequest.searchOnly &&
+          !youtubeVideo
+        ) {
           this.progress('verifying', steps);
           this.taskPlan.confirmOutcome(view, view.window.untrustedTitle, evidenceExists, {
             newlyObserved: true,
@@ -2133,30 +2373,49 @@ export class ComputerAgent {
           // planner round trip cannot safely add input. Only refresh evidence.
           this.progress('verifying', steps);
           if (performance.now() >= launchDeadline)
-            return terminal({ ok: false, status: 'needs_user', steps, summary: this.message('steamGame') }, 'steam_game_unverified');
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('steamGame') },
+              'steam_game_unverified',
+            );
           await delay(400, undefined, { signal: combined });
           continue;
         }
-        if (steamProgress && !inLauncher &&
-            (gameStarted || (steam?.gamePage && !steam.remaining) || session.steamLaunchRequested)) {
+        if (
+          steamProgress &&
+          !inLauncher &&
+          (gameStarted || (steam?.gamePage && !steam.remaining) || session.steamLaunchRequested)
+        ) {
           this.progress('verifying', steps);
           // A launcher can set the Steam running flag before the game opens.
-          const checkProcess = !!resolvedGame.installPath && (waitingForCyberpunk || !steam?.gamePage);
+          const checkProcess =
+            !!resolvedGame.installPath && (waitingForCyberpunk || !steam?.gamePage);
           const running = checkProcess
             ? await steamGameProcessRunning(resolvedGame, combined)
-            : gameStarted && !view.window.modal && identity.windowId === observedWindowId &&
+            : gameStarted &&
+              !view.window.modal &&
+              identity.windowId === observedWindowId &&
               view.window.untrustedTitle?.trim() === steamGoal.name;
-          const fresh = !checkProcess && !launcherObserved && steam?.gamePage && !steam.remaining &&
-            await this.verifyCurrent(view, view.steamLibrary.gameTitle, combined, goal);
+          const fresh =
+            !checkProcess &&
+            !launcherObserved &&
+            steam?.gamePage &&
+            !steam.remaining &&
+            (await this.verifyCurrent(view, view.steamLibrary.gameTitle, combined, goal));
           const summary = (running || fresh) && steamProgress.finish(fresh || view, running);
           if (summary) {
             completed = true;
             this.progress('completed', steps);
-            return terminal({ ok: true, status: 'completed', steps, verified: true, summary }, 'completed');
+            return terminal(
+              { ok: true, status: 'completed', steps, verified: true, summary },
+              'completed',
+            );
           }
           if (!launchDeadline) launchDeadline = performance.now() + 25_000;
           if (performance.now() >= launchDeadline)
-            return terminal({ ok: false, status: 'needs_user', steps, summary: this.message('steamGame') }, 'steam_game_unverified');
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('steamGame') },
+              'steam_game_unverified',
+            );
           await delay(300, undefined, { signal: combined });
           continue;
         }
@@ -2178,12 +2437,13 @@ export class ComputerAgent {
         const fileChooser = scope.ownsForeground(view, identity)
           ? ownedFileChooser(view, goal)
           : null;
-        const available = handoff ? [] : this.applications.availableApps?.() ?? [];
+        const available = handoff ? [] : (this.applications.availableApps?.() ?? []);
         const routeRecovery = rejectedRoutes.length
           ? scope.recoveryRoutes(view, identity, {
               rejected: rejectedRoutes,
               available,
-              unavailable: query => failedAppLookups.has(appLookupKey({ action: 'launch', query })),
+              unavailable: (query) =>
+                failedAppLookups.has(appLookupKey({ action: 'launch', query })),
             })
           : undefined;
         const taskPlan = this.taskPlan.context();
@@ -2193,9 +2453,21 @@ export class ComputerAgent {
         const context = {
           originalOwnerGoal: goal,
           ...(refreshed && { refreshed }),
-          allowPointerPaths: view.pointerPaths === true && !keyboardWindow && !realtime && !lockedWindow &&
-            !steamGoal && !requestedClick && !fileChooser && !inSiteSearch && !youtubeVideo &&
-            !discordAllowed && !routeRecovery && !foreignForeground && !section && !directDestination,
+          allowPointerPaths:
+            view.pointerPaths === true &&
+            !keyboardWindow &&
+            !realtime &&
+            !lockedWindow &&
+            !steamGoal &&
+            !requestedClick &&
+            !fileChooser &&
+            !inSiteSearch &&
+            !youtubeVideo &&
+            !discordAllowed &&
+            !routeRecovery &&
+            !foreignForeground &&
+            !section &&
+            !directDestination,
           webAllowed: scope.web,
           ...(handoff && { launchComplete: true }),
           ...(keyboardWindow && { keyboardOnly: true }),
@@ -2214,10 +2486,13 @@ export class ComputerAgent {
           ...(reference && { previousOwnerTaskForReferencesOnly: reference }),
           language: this.language(),
           currentObservation: view,
-          ...(localWorkflow && localSection && requestedSection.only && {
-            requestedSection: requestedSection.section,
-          }),
-          ...(localWorkflow && view[newResultLabels] && { observedChanges: [...view[newResultLabels]] }),
+          ...(localWorkflow &&
+            localSection &&
+            requestedSection.only && {
+              requestedSection: requestedSection.section,
+            }),
+          ...(localWorkflow &&
+            view[newResultLabels] && { observedChanges: [...view[newResultLabels]] }),
           ...(fileChooser && { fileChooser }),
           ...(fileChooserReceipt && { fileChooserReceipt }),
           ...(filledEditorTargetId && { filledEditorTargetId }),
@@ -2225,9 +2500,11 @@ export class ComputerAgent {
           taskPlan,
           ...(steam?.remaining && {
             allowSteamLaunch: !steam.steamWindow && !steam.playPressed && !focusRecoveryRequired,
-            steamMustAdvance: useShortcut && Boolean(
-              launcherTarget || steam.playTarget || steam.gameTarget || steam.libraryTarget,
-            ),
+            steamMustAdvance:
+              useShortcut &&
+              Boolean(
+                launcherTarget || steam.playTarget || steam.gameTarget || steam.libraryTarget,
+              ),
             steamScrollAmounts: steam.scrollAmounts,
             steamTaskTargets: [
               launcherTarget,
@@ -2242,7 +2519,8 @@ export class ComputerAgent {
             feedback.hint,
             keyboardWindow && keyboardHint,
             handoff,
-            refreshed && 'This is the refreshed view. Use current evidence to advance the next missing step. If an item is off-screen, use a verified search field or scroll the list. Do not repeat a completed step or resend the plan.',
+            refreshed &&
+              'This is the refreshed view. Use current evidence to advance the next missing step. If an item is off-screen, use a verified search field or scroll the list. Do not repeat a completed step or resend the plan.',
             steam?.remaining,
             launcherTarget
               ? 'The verified Cyberpunk 2077 launcher is in the foreground. Choose its visible Play control if needed, then verify that the game started.'
@@ -2284,7 +2562,10 @@ export class ComputerAgent {
               }
             : {}),
           knownApplications: available
-            .filter(app => !routeRecovery?.launchQueries || routeRecovery.launchQueries.includes(app.name))
+            .filter(
+              (app) =>
+                !routeRecovery?.launchQueries || routeRecovery.launchQueries.includes(app.name),
+            )
             .map(({ name }) => ({ name })),
           finalEvidenceCandidates: [
             ...(fileChooserReceipt?.evidence &&
@@ -2320,7 +2601,9 @@ export class ComputerAgent {
                 fresh &&
                 youtubeCreatorCandidates(fresh, youtubeSearchRequest).some(
                   ({ url, name, videoTitle }) =>
-                    url === candidate.url && name === candidate.name && videoTitle === candidate.videoTitle,
+                    url === candidate.url &&
+                    name === candidate.name &&
+                    videoTitle === candidate.videoTitle,
                 );
               if (!confirmed) continue;
               this.taskPlan.confirmOutcome(fresh, candidate.evidence, evidenceExists, {
@@ -2374,33 +2657,68 @@ export class ComputerAgent {
         // of generating the same shortcut again. Keep the action preflights.
         // enter_text already focuses, types and checks the value within one
         // native operation. Prefer that over browsing many off-screen pages.
-        const filter = steam?.searchTarget && view.targets.find(t => t.targetId === steam.searchTarget);
-        const useFilter = filter?.editable && !filterAttempted && !routeRecovery &&
-          !foreignForeground && !fileChooser && !requestedClick && !filter.untrustedValue &&
-          taskPlan.revision && !steam.playPressed;
+        const filter =
+          steam?.searchTarget && view.targets.find((t) => t.targetId === steam.searchTarget);
+        const useFilter =
+          filter?.editable &&
+          !filterAttempted &&
+          !routeRecovery &&
+          !foreignForeground &&
+          !fileChooser &&
+          !requestedClick &&
+          !filter.untrustedValue &&
+          taskPlan.revision &&
+          !steam.playPressed;
         let hostStep;
         if (useFilter) {
-          hostStep = { action: 'enter_text', targetId: filter.targetId, text: steam.name, mode: 'replace', summary: 'filter' };
+          hostStep = {
+            action: 'enter_text',
+            targetId: filter.targetId,
+            text: steam.name,
+            mode: 'replace',
+            summary: 'filter',
+          };
         } else if (useShortcut && steamProgress) {
           hostStep = steamProgress.next(steam, launcherTarget, history);
-          if (!hostStep && !steam?.steamWindow && !history.length && matchedApplication?.id && opening?.name === 'Steam')
+          if (
+            !hostStep &&
+            !steam?.steamWindow &&
+            !history.length &&
+            matchedApplication?.id &&
+            opening?.name === 'Steam'
+          )
             hostStep = { action: 'launch', query: 'Steam', summary: 'steam' };
         }
         let step;
         try {
           if (useFilter) filterAttempted = true;
-          step = hostStep ?? (useShortcut && youtubeVideoRecommendation
-            ? { action: 'open_url', query: recommendationBrowser || DEFAULT_BROWSER, url: recommendationUrl }
-            : await plan(context, { signal: combined, formatRecovery: formatFailures > 0 }));
-          if (step.pathTargetIds !== undefined || (step.action === 'drag' && step.button !== undefined)) {
-            if (!context.allowPointerPaths) throw new Error('Pointer path unavailable in this task.');
-            pointerPath(step, id => view.targets.find(t => t.targetId === id));
+          step =
+            hostStep ??
+            (useShortcut && youtubeVideoRecommendation
+              ? {
+                  action: 'open_url',
+                  query: recommendationBrowser || DEFAULT_BROWSER,
+                  url: recommendationUrl,
+                }
+              : await plan(context, { signal: combined, formatRecovery: formatFailures > 0 }));
+          if (
+            step.pathTargetIds !== undefined ||
+            (step.action === 'drag' && step.button !== undefined)
+          ) {
+            if (!context.allowPointerPaths)
+              throw new Error('Pointer path unavailable in this task.');
+            pointerPath(step, (id) => view.targets.find((t) => t.targetId === id));
           }
           // A catalog display name and the requested short name can refer
           // to the same verified installation. Pin both to its original ID.
-          if (step.action === 'launch' && matchedApplication && opening && !scope.web &&
-              ((client && knownApplication(step.query) === client) ||
-                exactApplications([matchedApplication], step.query).length))
+          if (
+            step.action === 'launch' &&
+            matchedApplication &&
+            opening &&
+            !scope.web &&
+            ((client && knownApplication(step.query) === client) ||
+              exactApplications([matchedApplication], step.query).length)
+          )
             step = { ...step, query: opening.name };
         } catch (error) {
           combined.throwIfAborted();
@@ -2409,14 +2727,19 @@ export class ComputerAgent {
           const format = invalidPlanFormat(error);
           const visualRetry = format && requestScene(view);
           if (format && error.planIssue)
-            this.trace.push({ action: 'observe', outcome: error.planIssue, schemaIssue: error.schemaIssue });
+            this.trace.push({
+              action: 'observe',
+              outcome: error.planIssue,
+              schemaIssue: error.schemaIssue,
+            });
           if (
             (format ? ++formatFailures : ++failures) >= 2 ||
             (!visualRetry && stopPlanning(error, realtime)) ||
             error.name === 'TimeoutError'
           )
             throw error;
-          correction = 'The last plan was incomplete or invalid. No input was dispatched. Return one valid JSON step using only the newest target IDs. Do not repeat completed actions.';
+          correction =
+            'The last plan was incomplete or invalid. No input was dispatched. Return one valid JSON step using only the newest target IDs. Do not repeat completed actions.';
           continue;
         }
         formatFailures = 0;
@@ -2430,29 +2753,55 @@ export class ComputerAgent {
         if (realtime && feedback.rejects(step, view)) {
           this.trace.push({ action: step.action, outcome: 'unchanged_after_input' });
           if (++failures >= 2)
-            return terminal({ ok:false, status:'needs_user', steps, summary:this.message('unverified') }, 'unchanged_after_input');
-          await delay(120, undefined, {signal:combined});
+            return terminal(
+              { ok: false, status: 'needs_user', steps, summary: this.message('unverified') },
+              'unchanged_after_input',
+            );
+          await delay(120, undefined, { signal: combined });
           continue;
         }
         if (realtime && needsManualInput(step, view, fileChooser) && !voiceAuthority?.())
-          return terminal({ ok:false, status:'needs_user', steps, summary:this.message('manualInput') }, 'manual_input');
+          return terminal(
+            { ok: false, status: 'needs_user', steps, summary: this.message('manualInput') },
+            'manual_input',
+          );
         if (keyboardWindow && !keyboardNavigationAction(step.action)) {
           correction = keyboardHint;
           if (++failures >= 3)
-            return terminal({ ok:false, status:'needs_user', steps, summary:this.message('pointerUnavailable') }, 'pointer_unavailable');
+            return terminal(
+              {
+                ok: false,
+                status: 'needs_user',
+                steps,
+                summary: this.message('pointerUnavailable'),
+              },
+              'pointer_unavailable',
+            );
           continue;
         }
         if (handoff && step.action === 'launch') {
           correction = handoff;
           if (++failures >= 3)
-            return terminal({ ok: false, status: 'incomplete', steps, summary: this.message('unverified') });
+            return terminal({
+              ok: false,
+              status: 'incomplete',
+              steps,
+              summary: this.message('unverified'),
+            });
           continue;
         }
-        if (referencedPage && !['ask_user', 'observe', 'wait', 'finish'].includes(step.action) &&
-            !(step.action === 'open_url' && step.url === referencedPage.url && !steps)) {
-          correction = 'Only open the exact selected result once, then verify the visible page. Do not search or perform additional actions.';
+        if (
+          referencedPage &&
+          !['ask_user', 'observe', 'wait', 'finish'].includes(step.action) &&
+          !(step.action === 'open_url' && step.url === referencedPage.url && !steps)
+        ) {
+          correction =
+            'Only open the exact selected result once, then verify the visible page. Do not search or perform additional actions.';
           if (++failures >= 3)
-            return terminal({ ok: false, status: 'incomplete', steps, summary: this.message('unverified') }, 'out_of_scope');
+            return terminal(
+              { ok: false, status: 'incomplete', steps, summary: this.message('unverified') },
+              'out_of_scope',
+            );
           continue;
         }
         if (inSiteSearch && !siteSearchStepAllowed(inSiteSearch, step, view)) {
@@ -2594,7 +2943,9 @@ export class ComputerAgent {
         if (scopeProblem) {
           blockedReason = 'out_of_scope';
           rejectRoute(step.action, 'out_of_scope');
-          correction = scopeProblem + ' No input was sent. Reconsider how to reach the next checkpoint from the new observation. Do not retry the rejected route.';
+          correction =
+            scopeProblem +
+            ' No input was sent. Reconsider how to reach the next checkpoint from the new observation. Do not retry the rejected route.';
           this.trace.push({ action: step.action, outcome: 'out_of_scope' });
           if (++failures >= 3)
             return terminal(
@@ -2606,9 +2957,14 @@ export class ComputerAgent {
         const wrongVideoMessage =
           'The requested YouTube video identity is not verified in the current watch page. A related video does not count. Find the exact requested title, type of video and publisher when specified, or ask for its direct link.';
         if (steamProgress && step.action === 'finish')
-          return terminal({ ok: false, status: 'needs_user', steps, summary: this.message('steamGame') }, 'steam_game_unverified');
-        const { problem: planProblem, preserved } = steamProgress ? { problem: null } :
-          !correctVideo && step?.verifiedCheckpoints?.some?.(entry => entry?.id === 'youtube-video')
+          return terminal(
+            { ok: false, status: 'needs_user', steps, summary: this.message('steamGame') },
+            'steam_game_unverified',
+          );
+        const { problem: planProblem, preserved } = steamProgress
+          ? { problem: null }
+          : !correctVideo &&
+              step?.verifiedCheckpoints?.some?.((entry) => entry?.id === 'youtube-video')
             ? { problem: wrongVideoMessage }
             : this.taskPlan.applyDecision(step, { observation: view, evidenceExists });
         if (preserved)
@@ -2622,8 +2978,12 @@ export class ComputerAgent {
             issue: planProblem,
           });
           this.trace.push({
-            action: step.action, outcome: 'plan_rejected',
-            code: planProblem === wrongVideoMessage ? 'COMPUTER_PLAN_CONFLICT' : this.taskPlan.lastIssue,
+            action: step.action,
+            outcome: 'plan_rejected',
+            code:
+              planProblem === wrongVideoMessage
+                ? 'COMPUTER_PLAN_CONFLICT'
+                : this.taskPlan.lastIssue,
           });
           correction = planProblem;
           blockedReason = 'plan_blocked';
@@ -2637,7 +2997,8 @@ export class ComputerAgent {
             requestScene(view);
             if (pending.revision) {
               const next = pending.remainingCheckpoints[0];
-              correction += ' Keep completed checkpoints unchanged. Omit plan and verifiedCheckpoints for an ordinary next action. ' +
+              correction +=
+                ' Keep completed checkpoints unchanged. Omit plan and verifiedCheckpoints for an ordinary next action. ' +
                 (next && next.id !== pending.outcomeId
                   ? 'Work on the first pending checkpoint: ' + next.id + '.'
                   : 'The final outcome is checked independently. Never include it in verifiedCheckpoints.');
@@ -2893,11 +3254,17 @@ export class ComputerAgent {
           continue;
         }
         const selected = view.targets.find((t) => t.targetId === step.targetId);
-        if (lockedWindow && requestedLabel && step.action === 'click' &&
-            !matchesSpokenNumbers(requestedLabel, selected?.untrustedLabel)) {
+        if (
+          lockedWindow &&
+          requestedLabel &&
+          step.action === 'click' &&
+          !matchesSpokenNumbers(requestedLabel, selected?.untrustedLabel)
+        ) {
           this.trace.push({ action: 'click', outcome: 'label_number_mismatch' });
-          return terminal({ ok:false, status:'needs_user', steps,
-            summary:this.message('unverified') }, 'label_number_mismatch');
+          return terminal(
+            { ok: false, status: 'needs_user', steps, summary: this.message('unverified') },
+            'label_number_mismatch',
+          );
         }
         if (
           storeProductOpen &&
@@ -3018,8 +3385,7 @@ export class ComputerAgent {
             this.taskPlan.recordOutcome({ ok: false, blocked: true });
             continue;
           }
-          if (review.action === 'continue' && pointer.sameScreen)
-            correction = review.summary;
+          if (review.action === 'continue' && pointer.sameScreen) correction = review.summary;
         }
         if (pointer.repeated && pointer.sameScreen) {
           this.trace.push({
@@ -3176,8 +3542,11 @@ export class ComputerAgent {
               : {}),
             ...(step.action === 'enter_text' ? { mode: step.mode ?? 'replace' } : {}),
             ...(step.action === 'scroll' ? { amount: step.amount } : {}),
-            ...(step.pathTargetIds && { path: step.pathTargetIds.map(id =>
-              pointerTarget(view.targets.find(t => t.targetId === id))) }),
+            ...(step.pathTargetIds && {
+              path: step.pathTargetIds.map((id) =>
+                pointerTarget(view.targets.find((t) => t.targetId === id)),
+              ),
+            }),
             ...(step.action === 'open_url' ? { url: step.url } : {}),
           });
         const count = (repeated.get(key) ?? 0) + 1;
@@ -3193,7 +3562,14 @@ export class ComputerAgent {
           if (!this.taskPlan.readyForReview()) continue;
           // A small model may ask to "verify" work instead of emitting finish.
           // Review only at this explicit checkpoint, never after every mutation.
-          if ((!realtime || !feedback.stationary) && steps > 0 && !creatorSearch && !section && !steam?.remaining && discordProof) {
+          if (
+            (!realtime || !feedback.stationary) &&
+            steps > 0 &&
+            !creatorSearch &&
+            !section &&
+            !steam?.remaining &&
+            discordProof
+          ) {
             const review = await reviewPlan(context);
             if (!review) continue;
             if (
@@ -3253,7 +3629,11 @@ export class ComputerAgent {
         try {
           if (['launch', 'browser_input', 'browser_search', 'open_url'].includes(step.action)) {
             const requestedBrowser = directDestination?.browser ?? inSiteSearch?.browser;
-            if (requestedBrowser && step.action === 'open_url' && this.applications.findApplications) {
+            if (
+              requestedBrowser &&
+              step.action === 'open_url' &&
+              this.applications.findApplications
+            ) {
               const matches = await this.applications.findApplications(requestedBrowser, combined, {
                 exact: true,
               });
@@ -3263,7 +3643,9 @@ export class ComputerAgent {
                     ok: false,
                     status: 'needs_user',
                     steps,
-                    summary: this.message(matches.length ? 'applicationAmbiguous' : 'applicationMissing'),
+                    summary: this.message(
+                      matches.length ? 'applicationAmbiguous' : 'applicationMissing',
+                    ),
                   },
                   matches.length ? 'application_ambiguous' : 'application_not_found',
                 );
@@ -3317,8 +3699,9 @@ export class ComputerAgent {
                 ? { targetId: step.targetId, observationId: view.observationId }
                 : {}),
               ...(step.pathTargetIds && { pathTargetIds: step.pathTargetIds }),
-              ...(step.action === 'drag' ? { toTargetId: step.toTargetId,
-                ...(step.button && { button: step.button }) } : {}),
+              ...(step.action === 'drag'
+                ? { toTargetId: step.toTargetId, ...(step.button && { button: step.button }) }
+                : {}),
               ...(step.action === 'drag' && step.modifiers ? { modifiers: step.modifiers } : {}),
               ...(step.action === 'resolve_assemble'
                 ? { timelineName: step.timelineName, clips: step.clips }
@@ -3330,14 +3713,23 @@ export class ComputerAgent {
                 ? { text: step.text, mode: step.mode ?? 'replace' }
                 : {}),
               ...(step.action === 'press_keys'
-                ? { observationId: view.observationId, keys: step.keys, holdMs: step.holdMs ?? 0,
-                    ...(keyboardWindow && { keyboardNavigation: true }) }
+                ? {
+                    observationId: view.observationId,
+                    keys: step.keys,
+                    holdMs: step.holdMs ?? 0,
+                    ...(keyboardWindow && { keyboardNavigation: true }),
+                  }
                 : {}),
               ...(step.action === 'scroll'
-                ? { observationId: view.observationId, amount: step.amount,
+                ? {
+                    observationId: view.observationId,
+                    amount: step.amount,
                     ...(steam?.scrollAmounts.length
                       ? { listKey: view.steamListKey }
-                      : step.targetId !== undefined ? { targetId: step.targetId } : {}) }
+                      : step.targetId !== undefined
+                        ? { targetId: step.targetId }
+                        : {}),
+                  }
                 : {}),
             };
             result = await this.applications.operation(
@@ -3394,7 +3786,11 @@ export class ComputerAgent {
             rejectRoute(step.action, error.code);
             if (keyboardCandidate && step.action === 'click' && pointerFailures.has(error.code)) {
               keyboardWindow = keyboardCandidate;
-              this.trace.push({action:'click',outcome:'keyboard_navigation',code:error.code});
+              this.trace.push({
+                action: 'click',
+                outcome: 'keyboard_navigation',
+                code: error.code,
+              });
               correction = 'Observe the current selection before changing it.';
               continue;
             }
@@ -3409,7 +3805,7 @@ export class ComputerAgent {
               requestScene(view);
             }
             correction =
-              (error.code === 'COMPUTER_INPUT_BUSY' || pointerFailures.has(error.code))
+              error.code === 'COMPUTER_INPUT_BUSY' || pointerFailures.has(error.code)
                 ? 'Windows blocked the last input because the pointer or modifiers were in use. No click or text was sent. Inspect a fresh observation, then continue the same missing step only if the control is still verified.'
                 : error.code === 'COMPUTER_FOREGROUND_CHANGED'
                   ? 'The foreground or keyboard focus changed before input. Observe the current window, then restore the intended app using its taskbar button or launch. Verify the original target before choosing the missing action. Do not type in a different app.'
@@ -3488,9 +3884,14 @@ export class ComputerAgent {
             searchSite: submittedQuery.site,
             windowId: view.window?.windowId,
           };
-        const launch = realtime && step.action === 'launch' &&
-          result?.ok && !result.needsWindow && !result.needsApproval
-          ? launchReceipt(result, this.language()) : null;
+        const launch =
+          realtime &&
+          step.action === 'launch' &&
+          result?.ok &&
+          !result.needsWindow &&
+          !result.needsApproval
+            ? launchReceipt(result, this.language())
+            : null;
         const succeeded =
           (!launch || launch.verified) &&
           result?.ok === true &&
@@ -3552,7 +3953,10 @@ export class ComputerAgent {
         if (view.observationUnavailable && !succeeded && !browserFocusRecovery)
           return { ok: false, status: 'needs_user', steps, summary: this.message('window') };
         if (succeeded) {
-          steps += step.action === 'click' ? (result.completedClicks ?? 1 + (step.pathTargetIds?.length ?? 0)) : 1;
+          steps +=
+            step.action === 'click'
+              ? (result.completedClicks ?? 1 + (step.pathTargetIds?.length ?? 0))
+              : 1;
           if (launcherClick) this.trace.push({ action: 'click', outcome: 'launcher_play' });
           if (useFilter) this.trace.push({ action: 'enter_text', outcome: 'library_filter' });
         }
@@ -3601,10 +4005,9 @@ export class ComputerAgent {
           };
         }
         if (!succeeded) {
-          correction =
-            browserFocusRecovery
-              ? ''
-              : result?.focused === false
+          correction = browserFocusRecovery
+            ? ''
+            : result?.focused === false
               ? 'Windows did not focus that application. Do not type into the current window. Use the observed taskbar application button, or Alt+Tab if the goal is to return to the previous app, then verify its foreground state.'
               : JSON.stringify(result).slice(0, 3000);
           if (++failures >= 3) {
@@ -3653,7 +4056,9 @@ export class ComputerAgent {
         }
         if (result?.pathInterrupted) {
           this.trace.push({ action: step.action, outcome: 'path_interrupted' });
-          correction = 'Only the first ' + result.completedClicks +
+          correction =
+            'Only the first ' +
+            result.completedClicks +
             ' clicks were delivered before the interface changed. Re-evaluate the remaining steps using the new controls. Never repeat the delivered clicks.';
         }
         const appName = step.action === 'click' ? taskbarApplication(selected) : '';
@@ -3674,11 +4079,15 @@ export class ComputerAgent {
           ...(step.pathTargetIds && {
             path: step.pathTargetIds
               .slice(0, result?.pathInterrupted ? result.completedClicks - 1 : undefined)
-              .map(id => view.targets.find(t => t.targetId === id)?.untrustedLabel?.slice(0, 100)),
+              .map((id) =>
+                view.targets.find((t) => t.targetId === id)?.untrustedLabel?.slice(0, 100),
+              ),
           }),
           ...(hostStep && { steamStage: hostStep.summary }),
-          ...(step.action === 'scroll' && { amount: step.amount,
-            ...(steam && view.steamListKey && { steamListKey: view.steamListKey }) }),
+          ...(step.action === 'scroll' && {
+            amount: step.amount,
+            ...(steam && view.steamListKey && { steamListKey: view.steamListKey }),
+          }),
           ...(launcherClick &&
             (succeeded || result?.inputPerformed !== false) && { launcherPlay: true }),
           ...(step.action === 'click' &&
@@ -3699,7 +4108,7 @@ export class ComputerAgent {
             : {}),
           ...(step.action === 'press_keys' ? { keys: step.keys } : {}),
           ...(['click', 'move_pointer', 'enter_text', 'drag'].includes(step.action) ||
-            (step.action === 'scroll' && step.targetId)
+          (step.action === 'scroll' && step.targetId)
             ? {
                 target: view.targets.find((t) => t.targetId === step.targetId)?.untrustedLabel,
                 ...(selected?.surface ? { targetSurface: selected.surface } : {}),
@@ -3761,10 +4170,9 @@ export class ComputerAgent {
       )
         throw error;
       // Dispatch may have reached the application before failing. Never replay it.
-      const reason =
-        pointerFailures.has(error.code)
-          ? 'pointer_unavailable'
-          : error.code === 'COMPUTER_INPUT_BUSY'
+      const reason = pointerFailures.has(error.code)
+        ? 'pointer_unavailable'
+        : error.code === 'COMPUTER_INPUT_BUSY'
           ? 'input_busy'
           : ['COMPUTER_TARGET_STALE', 'COMPUTER_OBSERVATION_CHANGED'].includes(error.code)
             ? 'target_stale'
@@ -3794,22 +4202,22 @@ export class ComputerAgent {
           reason === 'pointer_unavailable'
             ? 'pointerUnavailable'
             : reason === 'input_busy'
-            ? 'inputBusy'
-            : error.code === 'COMPUTER_TARGET_COVERED'
-              ? 'covered'
-              : reason === 'target_stale'
-                ? 'stale'
-                : error.code === 'COMPUTER_APPLICATION_UNAVAILABLE'
-                  ? 'window'
-                  : error.code === 'COMPUTER_BROWSER_WINDOW_UNVERIFIED'
-                    ? 'navigation'
-                    : reason === 'window_changed'
-                      ? 'foreground'
-                      : reason === 'planning_failed'
-                        ? error.name === 'TimeoutError'
-                          ? 'planningTimeout'
-                          : 'planning'
-                        : 'unverified',
+              ? 'inputBusy'
+              : error.code === 'COMPUTER_TARGET_COVERED'
+                ? 'covered'
+                : reason === 'target_stale'
+                  ? 'stale'
+                  : error.code === 'COMPUTER_APPLICATION_UNAVAILABLE'
+                    ? 'window'
+                    : error.code === 'COMPUTER_BROWSER_WINDOW_UNVERIFIED'
+                      ? 'navigation'
+                      : reason === 'window_changed'
+                        ? 'foreground'
+                        : reason === 'planning_failed'
+                          ? error.name === 'TimeoutError'
+                            ? 'planningTimeout'
+                            : 'planning'
+                          : 'unverified',
           error.httpStatus,
         ),
       };
@@ -3919,8 +4327,7 @@ export class ComputerAgent {
       return ru
         ? 'Не удалось найти файл приложения. Проверь указанный путь.'
         : 'I could not find the application file. Check the specified path.';
-    if (key === 'executableOpened')
-      return ru ? 'Приложение открыто.' : 'The application is open.';
+    if (key === 'executableOpened') return ru ? 'Приложение открыто.' : 'The application is open.';
     if (key === 'executableUnverified')
       return ru
         ? 'Запуск запрошен. Окно приложения пока не найдено.'
@@ -3937,7 +4344,7 @@ export class ComputerAgent {
       return ru
         ? 'Провайдер модели ограничил число запросов. Подожди немного или выбери другую модель.'
         : 'The model provider rate-limited the task. Wait a moment or choose another model.';
-    if (key === 'planning' && [502,503,504].includes(httpStatus))
+    if (key === 'planning' && [502, 503, 504].includes(httpStatus))
       return ru
         ? 'Сервис модели временно недоступен. Проверь текущее окно перед повторной попыткой.'
         : 'The model service is temporarily unavailable. Check the current window before retrying.';

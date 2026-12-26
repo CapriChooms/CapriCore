@@ -312,8 +312,13 @@ export class AttachmentHistory {
     try {
       await using handle = await open(preview.file, 'r');
       const current = await handle.stat();
-      if (!current.isFile() || current.nlink !== 1 || current.ino !== preview.info.ino ||
-          current.dev !== preview.info.dev || current.size !== preview.info.size)
+      if (
+        !current.isFile() ||
+        current.nlink !== 1 ||
+        current.ino !== preview.info.ino ||
+        current.dev !== preview.info.dev ||
+        current.size !== preview.info.size
+      )
         return null;
       const bytes = Buffer.alloc(current.size);
       let offset = 0;

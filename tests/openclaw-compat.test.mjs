@@ -306,7 +306,8 @@ test('compact loopback rendering retains memory and persona with exactly the adm
 });
 
 test('late memory refresh cannot reuse a released plugin invocation', async () => {
-  const { r: Scope } = await import('../node_modules/openclaw/dist/registry-inspection-resources-Bbu8-MJ2.mjs');
+  const { r: Scope } =
+    await import('../node_modules/openclaw/dist/registry-inspection-resources-Bbu8-MJ2.mjs');
   const instance = { createRegistryView: () => (value) => value };
   const scope = new Scope({}, [instance]);
   assert.ok(scope.lookup(instance));

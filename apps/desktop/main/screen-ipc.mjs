@@ -103,9 +103,10 @@ export function registerScreenIpc(
       const options = observationOptions(value);
       code = 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE';
       screenPreviews.clear();
-      const capture = value.retryId === undefined
-        ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
-        : capturePolicy.retryWatch(value.retryId, value.sourceId);
+      const capture =
+        value.retryId === undefined
+          ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
+          : capturePolicy.retryWatch(value.retryId, value.sourceId);
       code = 'CAPRI_SCREEN_WATCH_ARMED';
       return capture;
     } finally {
@@ -140,7 +141,8 @@ export function registerScreenIpc(
     const stage = value?.failure?.stage;
     const liveFailure = liveWatchFailures.get(stage);
     const code =
-      liveFailure ?? (stage === 'first-frame'
+      liveFailure ??
+      (stage === 'first-frame'
         ? 'CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED'
         : stage === 'capture'
           ? 'CAPRI_SCREEN_WATCH_CAPTURE_' +

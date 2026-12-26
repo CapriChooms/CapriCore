@@ -27,8 +27,12 @@ test('launch is silent and only a developer setting enables command logging', (t
   first.setEnabled(true);
   first.trace.begin('private fixture', 'fixture', true, 'freeform');
   assert.deepEqual(readdirSync(dir), [path.basename(file)]);
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))).sort(),
-    ['decidedAt', 'enabled', 'noticeVersion', 'schemaVersion']);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))).sort(), [
+    'decidedAt',
+    'enabled',
+    'noticeVersion',
+    'schemaVersion',
+  ]);
   const next = start();
   assert.deepEqual(next.trace.snapshot(), { enabled: true, entries: [] });
   next.trace.begin('foo', 'foo', false, 'freeform');
@@ -64,7 +68,10 @@ test('a report cannot include commands issued later or after disabling and resta
   trace.begin('one', 'one', true, 'freeform');
   const report = trace.captureForReport();
   trace.begin('two', 'two', true, 'freeform');
-  assert.deepEqual(report.snapshot().entries.map((row) => row.recognized), ['one']);
+  assert.deepEqual(
+    report.snapshot().entries.map((row) => row.recognized),
+    ['one'],
+  );
   trace.setEnabled(false);
   trace.setEnabled(true);
   assert.equal(report.snapshot(), undefined);

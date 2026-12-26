@@ -156,7 +156,11 @@ export async function readVoicePcm(response) {
 // including when a transport fragments the four-byte header across reads.
 async function readFramedVoicePcm(response, onChunk) {
   const header = new Uint8Array(4);
-  let frame = header, offset = 0, total = 0, count = 0, eof = false;
+  let frame = header,
+    offset = 0,
+    total = 0,
+    count = 0,
+    eof = false;
   for await (const chunk of response.body) {
     for (let pos = 0; pos < chunk.length;) {
       if (eof) throw new Error('Invalid PCM audio');
@@ -315,7 +319,8 @@ export class VoiceService {
       const prepared = await response.json?.().catch(() => null);
       if (this.prepareController === controller && this.language === language) {
         const computeDevice = /^(?:cpu|cuda:\d{1,2})$/.test(prepared?.computeDevice)
-          ? prepared.computeDevice : null;
+          ? prepared.computeDevice
+          : null;
         this.tokenStreaming = prepared?.tokenStreaming === true;
         this.setReady(true, { computeDevice });
       }
@@ -689,7 +694,10 @@ export class VoiceService {
           )
             throw new Error('Unexpected voice audio format');
           const framing = response.headers.get('x-stream-framing');
-          if (framing && (framing !== 'length-prefixed-f32le' || turn.external || turn.native || turn.batch))
+          if (
+            framing &&
+            (framing !== 'length-prefixed-f32le' || turn.external || turn.native || turn.batch)
+          )
             throw new Error('Unexpected voice audio format');
           const streamGroup = framing ? turn.requestId : null;
           let chunkIndex = 0;
@@ -719,8 +727,14 @@ export class VoiceService {
               });
             }
             const packet = {
-              text, sampleRate: 24000, pcm,
-              ...(streamGroup && { streamGroup, streamIndex: index, ...(index && { streamContinuation: true }) }),
+              text,
+              sampleRate: 24000,
+              pcm,
+              ...(streamGroup && {
+                streamGroup,
+                streamIndex: index,
+                ...(index && { streamContinuation: true }),
+              }),
             };
             if (!preface) this.replyCache.collect(turn, packet);
             const event = {

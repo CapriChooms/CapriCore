@@ -6,7 +6,10 @@ import { VoicePlayer } from '../apps/desktop/renderer/voice-player.mjs';
 import { voicePreviewMessage } from '../apps/desktop/renderer/voice-effects-panel.mjs';
 
 test('voice preview explains disabled and busy states without exposing worker details', () => {
-  assert.match(voicePreviewMessage(new Error('IPC: Error: Enable Capri’s voice first.')), /^Enable Spoken replies/);
+  assert.match(
+    voicePreviewMessage(new Error('IPC: Error: Enable Capri’s voice first.')),
+    /^Enable Spoken replies/,
+  );
   const busy = 'Wait for the current reply or preview to finish.';
   assert.equal(voicePreviewMessage(new Error(busy)), busy);
   assert.match(voicePreviewMessage(new Error('private path')), /^Voice preview could not start/);
@@ -1946,12 +1949,20 @@ test('VoicePlayer balances playback events when a continuation arrives after a g
   scheduled[0].onended();
   fakeTime = 2;
   player.accept({
-    turnId: 'gapless', sequence: 1, text: 'Late continuation', sampleRate: 24000,
-    pcm: halfSec, streamGroup: 'g0', streamContinuation: true,
+    turnId: 'gapless',
+    sequence: 1,
+    text: 'Late continuation',
+    sampleRate: 24000,
+    pcm: halfSec,
+    streamGroup: 'g0',
+    streamContinuation: true,
   });
   await delay(0);
   scheduled[1].onended();
-  assert.deepEqual(playback.map((event) => event.type), ['started', 'ended', 'started', 'ended']);
+  assert.deepEqual(
+    playback.map((event) => event.type),
+    ['started', 'ended', 'started', 'ended'],
+  );
   player.stop();
 });
 
@@ -1960,7 +1971,9 @@ test('a truncated voice stream is never replayed or cached as a complete reply',
   const requests = [];
   const voice = new VoiceService({
     url: 'http://127.0.0.1:8101',
-    headers: () => ({}), emit: (event) => events.push(event), tokenStreaming: true,
+    headers: () => ({}),
+    emit: (event) => events.push(event),
+    tokenStreaming: true,
     fetchImpl: async (url) => {
       requests.push(new URL(url).pathname);
       if (url.endsWith('/cancel')) return new Response(null, { status: 204 });
@@ -1979,6 +1992,9 @@ test('a truncated voice stream is never replayed or cached as a complete reply',
   await until(() => events.some((event) => event.type === 'voice.error'));
   assert.deepEqual(requests, ['/synthesize-stream', '/cancel']);
   assert.equal(events.filter((event) => event.type === 'voice.audio').length, 1);
-  assert.equal(events.some((event) => event.type === 'voice.generated'), false);
+  assert.equal(
+    events.some((event) => event.type === 'voice.generated'),
+    false,
+  );
   assert.equal(voice.replyCache.replies.size, 0);
 });

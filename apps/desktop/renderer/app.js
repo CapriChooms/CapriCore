@@ -1,4 +1,10 @@
-import { configureSantaHat, santaHat, santaPoster, SantaTexture, watchSantaHat } from './new-year/santa.mjs';
+import {
+  configureSantaHat,
+  santaHat,
+  santaPoster,
+  SantaTexture,
+  watchSantaHat,
+} from './new-year/santa.mjs';
 import { SubtitleController } from './subtitle-controller.mjs';
 import { AttachmentComposer } from './attachment-composer.mjs';
 import { HistoryAttachments } from './history-attachments.mjs';
@@ -51,7 +57,12 @@ import { CallMicrophone } from './call-microphone.mjs';
 import { SystemMusicClient } from './system-music-capture.mjs';
 import { MusicAnimation, MusicPoseLayer, MusicNotesLayer } from './music-animation.mjs';
 import { syncSleepBreathing } from './music-beat-motion.mjs';
-import { guitarMusicActive, musicAnimationReady, musicBreathingTempo, musicTempoReady } from './music-listening-settings.mjs';
+import {
+  guitarMusicActive,
+  musicAnimationReady,
+  musicBreathingTempo,
+  musicTempoReady,
+} from './music-listening-settings.mjs';
 import { HolidayDecor, HOLIDAY_MODE_LABELS, nextHolidayLightMode } from './holiday-decor.mjs';
 import { scheduleLetter } from './new-year/season.mjs';
 import { SpeechPanel } from './speech-panel.mjs';
@@ -85,7 +96,12 @@ import { AvatarHeadpat } from './avatar-headpat.mjs';
 import { AvatarTapReaction } from './avatar-tap-reaction.mjs';
 import { playAvatarObservation } from './avatar-observation.mjs';
 import { showAvatarTapEffect } from './avatar-tap-effect.mjs';
-import { AvatarMouthLayer, AvatarVisemes, avatarPoseLandmarks, meshMouthAperture } from './avatar-mouth.mjs';
+import {
+  AvatarMouthLayer,
+  AvatarVisemes,
+  avatarPoseLandmarks,
+  meshMouthAperture,
+} from './avatar-mouth.mjs';
 import { CharacterMesh } from './character-mesh.mjs';
 import { clearAvatarFaceRigs } from './avatar-face-rig.mjs';
 import { useMannequinGeometry } from '../avatar-mannequin-geometry.mjs';
@@ -117,7 +133,9 @@ const dimmingMask = new DimmingMask(document.getElementById('window-shade'));
 const microphoneLabelTicker = new OverflowTicker(document.getElementById('microphone-label'));
 const microphoneTextTicker = new OverflowTicker(document.getElementById('microphone-text'));
 let characterName = 'Capri';
-const ui = new InterfaceLanguage({ copy: (...args) => activeCharacterCopy(...args, characterName) });
+const ui = new InterfaceLanguage({
+  copy: (...args) => activeCharacterCopy(...args, characterName),
+});
 const historyAttachments = new HistoryAttachments({
   openImage: (id) => api.openAttachmentImage(id),
   text: (value) => ui.text(value),
@@ -185,7 +203,10 @@ const newYearLetter = scheduleLetter({
   recipient: () => api.letterRecipient(),
   onActive: (open) => {
     holdPortraitForReading(open || guide.active);
-    const busy = open || confirmDialog.dialog.open || !elements['history-panel'].hidden ||
+    const busy =
+      open ||
+      confirmDialog.dialog.open ||
+      !elements['history-panel'].hidden ||
       !document.getElementById('dimming-panel').hidden ||
       Boolean(document.querySelector('.preferences-panel:not([hidden])'));
     api.interfaceBusy(busy).catch(() => {});
@@ -460,7 +481,8 @@ characterGraphicsRestart.onclick = async () => {
     characterGraphicsRestart.disabled = false;
   }
 };
-characterGraphicsReport.onclick = () => api.openSettings('bug').catch((error) => notice(error.message));
+characterGraphicsReport.onclick = () =>
+  api.openSettings('bug').catch((error) => notice(error.message));
 document.getElementById('character-graphics-dismiss').onclick = () => {
   characterGraphicsDismissed = true;
   renderCharacterGraphicsWarning();
@@ -604,18 +626,31 @@ let decodedImages;
 let avatarPalette = '';
 let characterRig = 'capri';
 let needsCharacter = false;
-let characterMesh, meshReplyTimer, textMovingUntil = 0;
+let characterMesh,
+  meshReplyTimer,
+  textMovingUntil = 0;
 const tapReaction = new AvatarTapReaction();
 globalThis.capriCaptureTeleportFrame = () => characterMesh?.captureTeleportFrame();
 function meshDialogueMode() {
-  if (presence.speaking || performance.now() < textMovingUntil || presence.hasText && activeTurnId) return 'talk';
+  if (
+    presence.speaking ||
+    performance.now() < textMovingUntil ||
+    (presence.hasText && activeTurnId)
+  )
+    return 'talk';
   if (activeTurnId) return 'think';
   if (presence.microphone || presence.typing || elements.message.value.trim()) return 'listen';
   return 'idle';
 }
 globalThis.capriPlayJohnnyGesture = (request) => {
-  if (changingCharacter || avatarDetachPhase !== 'attached' || !characterMesh ||
-      !(Date.now() <= request?.expires) || !characterMesh.model?.clips[request.name]) return false;
+  if (
+    changingCharacter ||
+    avatarDetachPhase !== 'attached' ||
+    !characterMesh ||
+    !(Date.now() <= request?.expires) ||
+    !characterMesh.model?.clips[request.name]
+  )
+    return false;
   presence.reveal();
   return characterMesh.playGesture(request.name);
 };
@@ -631,8 +666,9 @@ function applyCharacterLabels() {
   const label = characterLabel('Message {character}');
   document.querySelector('label[for="message"]').textContent = label;
   elements.message.placeholder = characterLabel('Talk to {character}…');
-  document.getElementById('subtitle-replay').ariaLabel =
-    document.getElementById('subtitle-replay').title = ui.text('Listen again');
+  document.getElementById('subtitle-replay').ariaLabel = document.getElementById(
+    'subtitle-replay',
+  ).title = ui.text('Listen again');
   document.getElementById('subtitle-resize').ariaLabel = ui.text('Resize reply');
   const spriteRegion = elements['sprite-region'];
   if (characterRig === 'mesh3d') spriteRegion.removeAttribute('title');
@@ -738,7 +774,8 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     if (replyDrag?.id !== event.pointerId) return;
     replyDrag = undefined;
     replyVisibility.hold('resize', false);
-    if (type === 'pointerup' && replyDragHeight !== undefined) void saveReplyHeight(replyDragHeight);
+    if (type === 'pointerup' && replyDragHeight !== undefined)
+      void saveReplyHeight(replyDragHeight);
     else {
       replyDragHeight = undefined;
       scheduleRegions();
@@ -1421,7 +1458,9 @@ function updateAvatarScale() {
   signalFx?.invalidate();
 }
 
-function avatarClipBounds(frame = document.getElementById('portrait-panel').getBoundingClientRect()) {
+function avatarClipBounds(
+  frame = document.getElementById('portrait-panel').getBoundingClientRect(),
+) {
   if (characterRig !== 'mesh3d') return portraitContentBounds(frame);
   // End the 3D image under the visible stroke, including the frame's fractional inset.
   const outline = document
@@ -1431,11 +1470,7 @@ function avatarClipBounds(frame = document.getElementById('portrait-panel').getB
 }
 
 function avatarClip(rect) {
-  return clippedAvatarRect(
-    rect,
-    { width: innerWidth, height: innerHeight },
-    avatarClipBounds(),
-  );
+  return clippedAvatarRect(rect, { width: innerWidth, height: innerHeight }, avatarClipBounds());
 }
 
 function avatarHitRegion(rect) {
@@ -1589,7 +1624,8 @@ function publishDesktopStatus() {
     desktopStatus?.text === text &&
     desktopStatus.color === color &&
     desktopStatus.language === ui.language &&
-    desktopStatus.sleeping === sleeping && desktopStatus.motion === motion &&
+    desktopStatus.sleeping === sleeping &&
+    desktopStatus.motion === motion &&
     desktopStatus.speaking === speaking
   )
     return;
@@ -1688,12 +1724,7 @@ function centeredHomePlacement() {
   if (avatarPlacement.framing === 'full') return avatarPlacement;
   const frame =
     renderedFrame?.id === 'pose-sleep' ? frameCatalog.get(director?.base?.frameId) : renderedFrame;
-  return centerAvatarFace(
-    avatarPlacement,
-    avatarViewport(),
-    frame,
-    poseLandmarks(frame?.id)?.face,
-  );
+  return centerAvatarFace(avatarPlacement, avatarViewport(), frame, poseLandmarks(frame?.id)?.face);
 }
 
 function cancelAvatarCentering() {
@@ -1941,9 +1972,9 @@ function showSubtitles(message, reset = false) {
       message,
       Boolean(
         voiceSettings.enabled &&
-          !voiceSettings.error &&
-          voiceSettings.language !== 'off' &&
-          voicePlayer.turnId === message.turnId,
+        !voiceSettings.error &&
+        voiceSettings.language !== 'off' &&
+        voicePlayer.turnId === message.turnId,
       ),
     );
 }
@@ -2043,8 +2074,8 @@ function composerHeightLimit() {
 function sizeInput() {
   const busy = Boolean(
     elements.message.value.trim() ||
-      attachmentComposer?.items.length ||
-      attachmentComposer?.pending,
+    attachmentComposer?.items.length ||
+    attachmentComposer?.pending,
   );
   if (busy !== lastDraftBusy) {
     lastDraftBusy = busy;
@@ -2096,20 +2127,46 @@ async function showAvatar(selection) {
   const epoch = characterEpoch;
   const attempt = characterFrameAttempt;
   const isCurrent = () =>
-    epoch === characterEpoch && attempt === characterFrameAttempt && selection.revision === avatarRevision;
+    epoch === characterEpoch &&
+    attempt === characterFrameAttempt &&
+    selection.revision === avatarRevision;
   try {
     if (frameImages) await frameImages.get(sprite.frameId, avatarPalette);
     else await decodedImages.get(sprite.id, avatarPalette);
     if (!isCurrent()) return;
-    if (!(await api.avatarReady({ id: sprite.id, revision: selection.revision, characterEpoch: epoch, characterFrameAttempt: attempt })))
+    if (
+      !(await api.avatarReady({
+        id: sprite.id,
+        revision: selection.revision,
+        characterEpoch: epoch,
+        characterFrameAttempt: attempt,
+      }))
+    )
       return;
     if (!isCurrent()) return;
     if (characterRig === 'mesh3d') {
       const frame = frameCatalog.get(sprite.frameId);
-      if (!frame || !(await api.avatarFrameReady({ id: frame.id, revision: selection.revision, sequence: ++frameSequence, characterEpoch: epoch, characterFrameAttempt: attempt })) || !isCurrent()) return;
+      if (
+        !frame ||
+        !(await api.avatarFrameReady({
+          id: frame.id,
+          revision: selection.revision,
+          sequence: ++frameSequence,
+          characterEpoch: epoch,
+          characterFrameAttempt: attempt,
+        })) ||
+        !isCurrent()
+      )
+        return;
       renderedFrame = frame;
       elements.sprite.src = frame.url;
-      Object.assign(elements.sprite.dataset, { avatar: sprite.id, frame: frame.id, pose: frame.pose, framePose: frame.pose, expression: sprite.expression });
+      Object.assign(elements.sprite.dataset, {
+        avatar: sprite.id,
+        frame: frame.id,
+        pose: frame.pose,
+        framePose: frame.pose,
+        expression: sprite.expression,
+      });
       setAvatarExpression(sprite.label);
       updateAvatarDetachButton();
       return true;
@@ -2127,7 +2184,8 @@ async function showAvatar(selection) {
     if (director) {
       director.select(sprite.id, selection.revision, performance.now());
       const animation = director.sequence;
-      for (const frame of animation?.frames ?? []) frameImages.get(frame.id, avatarPalette).catch(() => {});
+      for (const frame of animation?.frames ?? [])
+        frameImages.get(frame.id, avatarPalette).catch(() => {});
       if (animation?.effect) frameImages.get(animation.effect.id, avatarPalette).catch(() => {});
       wantedFrame = '';
       frameTicket++;
@@ -2144,7 +2202,9 @@ async function showAvatar(selection) {
     notice('An expression could not be loaded. Keeping the current sprite.');
     if (elements.sprite.dataset.avatar !== sprite.id && !reportedImageFailures.has(sprite.id)) {
       reportedImageFailures.add(sprite.id);
-      api.avatarFailed({ id: sprite.id, revision: selection.revision, characterEpoch: epoch }).catch(() => {});
+      api
+        .avatarFailed({ id: sprite.id, revision: selection.revision, characterEpoch: epoch })
+        .catch(() => {});
     }
   }
 }
@@ -2162,18 +2222,24 @@ function applyAvatarPalette(colors) {
     animateCharacter(performance.now(), presence.snapshot(), false);
   } else {
     const id = elements.sprite.dataset.avatar;
-    void decodedImages.get(id, next).then((image) => {
-      if (ticket !== frameTicket || elements.sprite.dataset.avatar !== id) return;
-      elements.sprite.src = image.src;
-      redrawAvatar();
-    }).catch(() => {});
+    void decodedImages
+      .get(id, next)
+      .then((image) => {
+        if (ticket !== frameTicket || elements.sprite.dataset.avatar !== id) return;
+        elements.sprite.src = image.src;
+        redrawAvatar();
+      })
+      .catch(() => {});
   }
 }
 
 let poseSettle;
 let avatarVisemes = new AvatarVisemes();
 const portraitMouth = new AvatarMouthLayer(elements.sprite);
-const portraitHat = santaPoster(elements.sprite, () => characterRig === 'capri' && renderedFrame?.id);
+const portraitHat = santaPoster(
+  elements.sprite,
+  () => characterRig === 'capri' && renderedFrame?.id,
+);
 const portraitTexture = new SantaTexture();
 elements.sprite.addEventListener('load', portraitHat);
 watchSantaHat(() => {
@@ -2182,7 +2248,11 @@ watchSantaHat(() => {
   scheduleRegions();
 });
 const portraitWave = new AvatarWave(elements['sprite-region'], {
-  canPlay: () => characterRig !== 'neutral' && avatarDetachPhase === 'attached' && !presence.sleeping && !spriteDrag,
+  canPlay: () =>
+    characterRig !== 'neutral' &&
+    avatarDetachPhase === 'attached' &&
+    !presence.sleeping &&
+    !spriteDrag,
   getArtKey: () => artKeyFromUrl(elements.sprite.currentSrc),
   isMannequin: () => characterRig === 'mannequin',
   onChange: () => {
@@ -2203,7 +2273,10 @@ function currentAvatarImage() {
 }
 
 const cameraPublisher = new CameraFramePublisher({
-  image: () => characterMesh && !characterMesh.canvas.hidden ? characterMesh.cameraImage() : currentAvatarImage(),
+  image: () =>
+    characterMesh && !characterMesh.canvas.hidden
+      ? characterMesh.cameraImage()
+      : currentAvatarImage(),
   breathScale: () =>
     cameraBreathScale(elements.sprite, elements.sprite.dataset.frame === 'pose-sleep'),
   send: (frame) => api.publishCameraFrame(frame),
@@ -2266,10 +2339,14 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
       : (tapFace?.expression ?? headpat.expression ?? state.expression);
   const clip = tapFace
     ? (tapFace.clip ?? (!reduced && state.clip?.id === 'blink' ? state.clip : null))
-    : reduced || (!detached && (presence.sleeping || headpat.expression)) ? null : state.clip;
+    : reduced || (!detached && (presence.sleeping || headpat.expression))
+      ? null
+      : state.clip;
   const sharedExpression = tapFace ? state.expression : expression;
   const sharedClip = !tapFace && clip?.id !== 'blink' ? clip : null;
-  const faceKey = [avatarDetachPhase, sharedExpression, sharedClip?.id, sharedClip?.start].join(':');
+  const faceKey = [avatarDetachPhase, sharedExpression, sharedClip?.id, sharedClip?.start].join(
+    ':',
+  );
   if (faceKey !== reportedAvatarFace) {
     reportedAvatarFace = faceKey;
     api
@@ -2285,17 +2362,17 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
   const frameId = renderedFrame?.id;
   const musicActive = Boolean(
     frameId &&
-      (snapshot.expanded || cameraPublisher.wantsFrame) &&
-      frameId !== 'pose-sleep' &&
-      !presence.sleeping &&
-      tapReaction.level !== 3 &&
-      musicAnimationReady(musicState) &&
-      !portraitWave.image &&
-      !activeTurnId &&
-      !elements.message.value.trim() &&
-      !microphoneText &&
-      !startupIntro?.pending &&
-      !headpat.frameId,
+    (snapshot.expanded || cameraPublisher.wantsFrame) &&
+    frameId !== 'pose-sleep' &&
+    !presence.sleeping &&
+    tapReaction.level !== 3 &&
+    musicAnimationReady(musicState) &&
+    !portraitWave.image &&
+    !activeTurnId &&
+    !elements.message.value.trim() &&
+    !microphoneText &&
+    !startupIntro?.pending &&
+    !headpat.frameId,
   );
   if (musicActive) {
     state.activity = 'Music listening';
@@ -2312,7 +2389,12 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
     frameId,
   });
   if (characterRig === 'mannequin')
-    currentMusicMotion = { ...currentMusicMotion, mannequin: true, channels: null, anchor: renderedFrame?.anchor };
+    currentMusicMotion = {
+      ...currentMusicMotion,
+      mannequin: true,
+      channels: null,
+      anchor: renderedFrame?.anchor,
+    };
   if (musicState.settings.motion === false || frameId === 'pose-sleep')
     currentMusicMotion = { ...currentMusicMotion, channels: null, angle: 0, dy: 0 };
   const spriteRegion = elements['sprite-region'];
@@ -2371,7 +2453,15 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
     .get(frame.id, palette)
     .then(async (image) => {
       if (ticket !== frameTicket || state.revision !== avatarRevision) return;
-      if (!(await api.avatarFrameReady({ id: frame.id, revision: state.revision, sequence, characterEpoch: epoch, characterFrameAttempt: attempt })))
+      if (
+        !(await api.avatarFrameReady({
+          id: frame.id,
+          revision: state.revision,
+          sequence,
+          characterEpoch: epoch,
+          characterFrameAttempt: attempt,
+        }))
+      )
         return;
       if (ticket !== frameTicket || state.revision !== avatarRevision) return;
       const poseChanged = renderedFrame && frame.pose !== renderedFrame.pose;
@@ -2485,9 +2575,11 @@ function renderCharacterGraphicsWarning() {
     characterRig !== 'mesh3d' || characterGraphicsDismissed || (!software && !character3dFailed);
   if (!hidden) {
     document.getElementById('character-graphics-message').textContent = software
-      ? ui.text(character3dCompatibilityFailed
-        ? 'Compatible 3D failed to start. Johnny is using a 2D sprite.'
-        : 'Johnny is shown as a 2D sprite while software rendering is on.')
+      ? ui.text(
+          character3dCompatibilityFailed
+            ? 'Compatible 3D failed to start. Johnny is using a 2D sprite.'
+            : 'Johnny is shown as a 2D sprite while software rendering is on.',
+        )
       : ui.language?.startsWith('ru')
         ? '3D недоступно. Проверьте аппаратное ускорение и файлы Джонни в настройках.'
         : '3D unavailable. Check hardware acceleration and Johnny’s character files in Settings.';
@@ -2588,7 +2680,9 @@ function refreshInterface() {
   refreshDimmingLabels();
   voiceEffectsPanel.refreshLocale();
   if (noticeSource)
-    notice(noticeSource, elements.notice.dataset.severity, { repairCharacter: noticeCharacterRepair });
+    notice(noticeSource, elements.notice.dataset.severity, {
+      repairCharacter: noticeCharacterRepair,
+    });
   renderCharacterGraphicsWarning();
   if (microphoneClient?.state) renderMicrophoneLabel(microphoneClient.state);
   if (initiativePanel.currentStatus) initiativePanel.status(initiativePanel.currentStatus);
@@ -2635,7 +2729,8 @@ function controls() {
     needsCharacter ||
     (busy && !(localClip && !submitting && !characterSwitchLocked)) ||
     Boolean(attachmentComposer?.pending) ||
-    (!localClip && backend.phase !== 'ready' &&
+    (!localClip &&
+      backend.phase !== 'ready' &&
       power.phase === 'awake' &&
       !isClipCommand(draft) &&
       !isSleepCommand(draft) &&
@@ -2679,11 +2774,13 @@ function controls() {
     if (elements.reconnect.textContent !== label) elements.reconnect.textContent = label;
   }
   const status = ui.text(
-    needsCharacter ? 'Choose a character' : activeTurnId
-      ? (pendingMusicTools.values().next().value ?? 'Capri is replying…')
-      : voiceBusy
-        ? 'Capri is speaking…'
-        : backend.message,
+    needsCharacter
+      ? 'Choose a character'
+      : activeTurnId
+        ? (pendingMusicTools.values().next().value ?? 'Capri is replying…')
+        : voiceBusy
+          ? 'Capri is speaking…'
+          : backend.message,
   );
   if (elements.status.textContent !== status) elements.status.textContent = status;
   document.body.dataset.phase = backend.phase;
@@ -2758,10 +2855,10 @@ function publishAvatarComposer(force = false) {
     showAttach: showComposerSkill(skillState, 'capri.attachment-viewer'),
     busy: Boolean(
       submitting ||
-        activeTurnId ||
-        attachmentComposer.pending ||
-        callSpeechPending ||
-        languagePanel.installation?.phase === 'installing',
+      activeTurnId ||
+      attachmentComposer.pending ||
+      callSpeechPending ||
+      languagePanel.installation?.phase === 'installing',
     ),
     attachments: attachmentComposer.items.map(({ id, name }) => ({ id, name })),
     thinking: {
@@ -2814,7 +2911,8 @@ async function avatarComposerAction(event) {
   let accepted = false;
   try {
     if (
-      action.type === 'edit' && !characterSwitchLocked &&
+      action.type === 'edit' &&
+      !characterSwitchLocked &&
       (action.revision > miniDraftRevision ||
         (action.revision === miniDraftRevision && action.draft === elements.message.value))
     ) {
@@ -2939,7 +3037,8 @@ function renderHistoryMessage(message, refreshLocale = false) {
     refreshLocale = true;
   }
   if (refreshLocale) {
-    view.label.textContent = message.role === 'user' ? ui.text('You') : (message.characterName ?? characterName);
+    view.label.textContent =
+      message.role === 'user' ? ui.text('You') : (message.characterName ?? characterName);
     labelCopyButton(view.copy);
   }
   if (view.text.textContent !== message.text) view.text.textContent = message.text;
@@ -3002,10 +3101,15 @@ function onEvent(event) {
   }
   if (event.type === 'character.activation') {
     void activateCharacterScene(event.epoch, event.attempt).catch((error) =>
-      console.warn('Could not apply character scene:', error?.message));
+      console.warn('Could not apply character scene:', error?.message),
+    );
     return;
   }
-  if (event.characterEpoch !== undefined && characterEpoch !== undefined && event.characterEpoch !== characterEpoch)
+  if (
+    event.characterEpoch !== undefined &&
+    characterEpoch !== undefined &&
+    event.characterEpoch !== characterEpoch
+  )
     return;
   if (event.type === 'character.switch-lock') {
     characterSwitchLocked = event.active === true;
@@ -3023,12 +3127,20 @@ function onEvent(event) {
     resumeRestartedMicrophone();
     return;
   }
-  if (changingCharacter && (
-    event.type.startsWith('turn.') ||
-    event.type.startsWith('voice.') ||
-    ['avatar.selection', 'avatar.wave', 'avatar.headpat', 'avatar.observation',
-      'conversation.cleared', 'companion.settings'].includes(event.type)
-  )) return;
+  if (
+    changingCharacter &&
+    (event.type.startsWith('turn.') ||
+      event.type.startsWith('voice.') ||
+      [
+        'avatar.selection',
+        'avatar.wave',
+        'avatar.headpat',
+        'avatar.observation',
+        'conversation.cleared',
+        'companion.settings',
+      ].includes(event.type))
+  )
+    return;
   if (event.type === 'window.portrait-fallback') {
     signalFx?.crt.disableForSession();
     return;
@@ -3132,7 +3244,12 @@ function onEvent(event) {
       return;
     }
     if (event.pulse) showAvatarTap(event.count, event.tone);
-    if (event.part !== 'head' && avatarDetachPhase === 'attached' && !headpat.hearts && !tapReaction.active)
+    if (
+      event.part !== 'head' &&
+      avatarDetachPhase === 'attached' &&
+      !headpat.hearts &&
+      !tapReaction.active
+    )
       headpat.react(elements.sprite, renderedFrame?.id, event.tone);
     return;
   }
@@ -3152,7 +3269,8 @@ function onEvent(event) {
           const startAt = event.teleportTiming?.startAt;
           if (Number.isFinite(startAt)) {
             const buildDelay = matchMedia('(prefers-reduced-motion: reduce)').matches
-              ? 0 : teleportTravelTime(companionSettings) * johnnyAssemblyStart;
+              ? 0
+              : teleportTravelTime(companionSettings) * johnnyAssemblyStart;
             const delay = startAt + buildDelay - Date.now();
             playTeleportSound(context, preset, Math.max(0, delay) / 1000);
           } else playTeleportSound(context, preset);
@@ -3394,7 +3512,7 @@ function onEvent(event) {
     screenPanel.open(true);
     return;
   }
-  if(event.type==='computer.realtime-error'){
+  if (event.type === 'computer.realtime-error') {
     notice(event.message);
     return;
   }
@@ -3640,9 +3758,9 @@ function onEvent(event) {
       { turnId: event.turnId, text: '', status: 'streaming' },
       Boolean(
         !event.silent &&
-          voiceSettings.enabled &&
-          !voiceSettings.error &&
-          voiceSettings.language !== 'off',
+        voiceSettings.enabled &&
+        !voiceSettings.error &&
+        voiceSettings.language !== 'off',
       ),
     );
     thinkingMode.begin(event.turnId);
@@ -3742,7 +3860,10 @@ function onEvent(event) {
   }
   if (['turn.completed', 'turn.failed', 'turn.cancelled'].includes(event.type)) {
     if (characterRig === 'mesh3d') {
-      const duration = event.type === 'turn.completed' ? Math.min(6500, 400 + (event.assistant?.text?.length || 0) * 40) : 0;
+      const duration =
+        event.type === 'turn.completed'
+          ? Math.min(6500, 400 + (event.assistant?.text?.length || 0) * 40)
+          : 0;
       textMovingUntil = performance.now() + duration;
       queueMicrotask(publishDesktopStatus);
       clearTimeout(meshReplyTimer);
@@ -3779,8 +3900,10 @@ attachmentComposer = new AttachmentComposer({
 });
 
 function localVideoDraft(text) {
-  return !attachmentComposer?.items.length &&
-    clipIntent(text, characterWakeAddress(languagePanel.characterId, characterName)) === 'video';
+  return (
+    !attachmentComposer?.items.length &&
+    clipIntent(text, characterWakeAddress(languagePanel.characterId, characterName)) === 'video'
+  );
 }
 async function send() {
   if (elements.send.disabled) return;
@@ -3882,10 +4005,7 @@ function publishRegions() {
   const { avatarDock, avatarDetach, presence: mode, windowLayout } = document.body.dataset;
   const historyOpen = !elements['history-panel'].hidden;
   const homePortrait =
-    mode === 'portrait' &&
-    avatarDetach === 'attached' &&
-    avatarDock !== 'compact' &&
-    !historyOpen;
+    mode === 'portrait' && avatarDetach === 'attached' && avatarDock !== 'compact' && !historyOpen;
   const horizontalPortrait = homePortrait && windowLayout === 'horizontal';
   const verticalPortrait = homePortrait && !horizontalPortrait;
   const wasVertical = document.body.hasAttribute('data-vertical-portrait');
@@ -3908,7 +4028,8 @@ function publishRegions() {
   const modal = confirmDialog.dialog.open || guide.active;
   const detached = avatarDetach === 'detached';
   const resizable =
-    !modal && !newYearLetter.expanded &&
+    !modal &&
+    !newYearLetter.expanded &&
     (Boolean(dragMotion?.edge) || detached || (mode === 'portrait' && !compact));
   document.body.toggleAttribute('data-window-resizable', resizable);
   const replyHidden = document.body.dataset.replyHidden === 'true';
@@ -4074,10 +4195,24 @@ function publishRegions() {
     enabled: false,
   };
   const replyInset = verticalPortrait
-    ? Math.max(0, Math.round(innerHeight - compactReplyHeight(innerHeight, replyHeight) - replySlot.offsetHeight))
+    ? Math.max(
+        0,
+        Math.round(
+          innerHeight - compactReplyHeight(innerHeight, replyHeight) - replySlot.offsetHeight,
+        ),
+      )
     : undefined;
   if (!dragMotion?.edge)
-    api.setRegions({ controls, sprite, footprint, historyOpen, replyInset, santaHatReady: !!santaHat() }).catch(() => {});
+    api
+      .setRegions({
+        controls,
+        sprite,
+        footprint,
+        historyOpen,
+        replyInset,
+        santaHatReady: !!santaHat(),
+      })
+      .catch(() => {});
 }
 
 function scheduleRegions() {
@@ -4456,14 +4591,14 @@ startupIntro = new StartupIntro({
   interrupted: () =>
     Boolean(
       activeTurnId ||
-        guide.active ||
-        newYearLetter.expanded ||
-        voiceBusy ||
-        (presence.sleeping && backend.phase !== 'starting') ||
-        presence.speaking ||
-        elements.message.value.trim() ||
-        microphoneText ||
-        avatarDetachPhase !== 'attached',
+      guide.active ||
+      newYearLetter.expanded ||
+      voiceBusy ||
+      (presence.sleeping && backend.phase !== 'starting') ||
+      presence.speaking ||
+      elements.message.value.trim() ||
+      microphoneText ||
+      avatarDetachPhase !== 'attached',
     ),
   onChange: () => {
     if (!startupIntro?.active) director?.attend(performance.now(), true);
@@ -4546,7 +4681,8 @@ function applyWindowPresentation(value) {
   renderHolidayMode();
   document.body.toggleAttribute('data-hide-toolbar-model', value.showToolbarModel === false);
   document.body.toggleAttribute('data-hide-toolbar-context', value.showToolbarContext === false);
-  if (value.showToolbarModel === false && !inferencePicker.menu.hidden) inferencePicker.close(false);
+  if (value.showToolbarModel === false && !inferencePicker.menu.hidden)
+    inferencePicker.close(false);
   updateInterfaceCadence(value);
 }
 
@@ -4593,7 +4729,8 @@ function setCharacterIdentity(snapshot) {
   languagePanel.characterId = snapshot.characters?.active?.characterId ?? 'capri';
   showClipping(snapshot.clipping);
   languagePanel.characterVoice = (id) =>
-    snapshot.characters?.entries?.find((entry) => entry.id === languagePanel.characterId)
+    snapshot.characters?.entries
+      ?.find((entry) => entry.id === languagePanel.characterId)
       ?.voices.find(({ language }) => language === id);
   const previousName = characterName;
   characterName = snapshot.characterName ?? (characterRig === 'neutral' ? 'CapriCore' : 'Capri');
@@ -4608,29 +4745,44 @@ function setCharacterIdentity(snapshot) {
 function setCharacterArtwork(snapshot) {
   tapReaction.restore(snapshot.avatarTapLevel);
   if (characterRig === 'mesh3d' && character3dEnabled) {
-    characterMesh = new CharacterMesh(elements['sprite-region'], () => ({
-      visible: avatarDetachPhase === 'attached' && (presence.expanded || cameraPublisher.wantsFrame),
-      poseEffects: avatarDetachPhase === 'attached' && presence.expanded ? companionSettings : null,
-      ambient: !presence.sleeping && tapReaction.level !== 3,
-      tapReaction: presence.sleeping ? null : tapReaction,
-      mode: meshDialogueMode(),
-      music: tapReaction.level !== 3 && guitarMusicActive(musicState) &&
-        !activeTurnId && !presence.speaking ? musicState : null,
-      mouth: presence.speaking ? Math.min(1, voicePlayer.level * 1.6 + meshMouthAperture(mouthShape) * .78) :
-        meshDialogueMode() === 'talk' ? .5 + .4 * Math.sin(performance.now() * .015) : 0,
-    }), () => {
-      character3dFailed = true;
-      renderCharacterGraphicsWarning();
-    }, {
-      software: snapshot.character3dSoftware === true,
-      onFirstFrame: () => {
-        if (!character3dFailed) return;
-        character3dFailed = false;
-        characterGraphicsDismissed = false;
+    characterMesh = new CharacterMesh(
+      elements['sprite-region'],
+      () => ({
+        visible:
+          avatarDetachPhase === 'attached' && (presence.expanded || cameraPublisher.wantsFrame),
+        poseEffects:
+          avatarDetachPhase === 'attached' && presence.expanded ? companionSettings : null,
+        ambient: !presence.sleeping && tapReaction.level !== 3,
+        tapReaction: presence.sleeping ? null : tapReaction,
+        mode: meshDialogueMode(),
+        music:
+          tapReaction.level !== 3 &&
+          guitarMusicActive(musicState) &&
+          !activeTurnId &&
+          !presence.speaking
+            ? musicState
+            : null,
+        mouth: presence.speaking
+          ? Math.min(1, voicePlayer.level * 1.6 + meshMouthAperture(mouthShape) * 0.78)
+          : meshDialogueMode() === 'talk'
+            ? 0.5 + 0.4 * Math.sin(performance.now() * 0.015)
+            : 0,
+      }),
+      () => {
+        character3dFailed = true;
         renderCharacterGraphicsWarning();
       },
-      suspended: avatarDetachPhase === 'detached' || avatarDetachPhase === 'teleporting',
-    });
+      {
+        software: snapshot.character3dSoftware === true,
+        onFirstFrame: () => {
+          if (!character3dFailed) return;
+          character3dFailed = false;
+          characterGraphicsDismissed = false;
+          renderCharacterGraphicsWarning();
+        },
+        suspended: avatarDetachPhase === 'detached' || avatarDetachPhase === 'teleporting',
+      },
+    );
   }
   avatarPlacement = validateAvatarLayout(snapshot.avatarLayout);
   for (const sprite of snapshot.avatars) avatars.set(sprite.id, sprite);
@@ -4663,7 +4815,10 @@ function showCharacterConversation(history) {
   if (latestOrigin === 'initiative') setPacketInput('', 'A thought of her own.');
   else if (latestOrigin === 'avatar-click') setPacketInput();
   elements['history-empty'].hidden = messages.size > 0;
-  showSubtitles(history.findLast((message) => message.role === 'assistant'), true);
+  showSubtitles(
+    history.findLast((message) => message.role === 'assistant'),
+    true,
+  );
 }
 
 async function activateCharacterScene(epoch, attempt) {
@@ -4724,7 +4879,8 @@ async function activateCharacterScene(epoch, attempt) {
     backend = snapshot.backend;
     cameraPublisher.setState(snapshot.callCamera);
     musicNotes = new MusicNotesLayer(
-      document.getElementById('avatar-viewport'), snapshot.musicArtwork?.notes ?? [],
+      document.getElementById('avatar-viewport'),
+      snapshot.musicArtwork?.notes ?? [],
     );
     setCharacterArtwork(snapshot);
     const selected = avatars.get(snapshot.avatar.id);
@@ -4745,7 +4901,8 @@ async function activateCharacterScene(epoch, attempt) {
     showCharacterConversation(snapshot.messages);
     showStartupWarning(snapshot);
     catalogReady = true;
-    if (!(await showAvatar(snapshot.avatar))) throw Error('The first frame could not be committed.');
+    if (!(await showAvatar(snapshot.avatar)))
+      throw Error('The first frame could not be committed.');
     ready = true;
     updateAvatarDetachButton();
     signalFx?.invalidate();

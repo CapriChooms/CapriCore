@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { namedPresetLimit, namedPresetName, namedPresetNameLimit, namedPresetNameTaken } from './named-presets.mjs';
+import {
+  namedPresetLimit,
+  namedPresetName,
+  namedPresetNameLimit,
+  namedPresetNameTaken,
+} from './named-presets.mjs';
 
 export function namedPresetControls(text, { save, remove }, namespace, reservedNames = []) {
   const element = document.createElement('div');
@@ -36,11 +41,12 @@ export function namedPresetControls(text, { save, remove }, namespace, reservedN
   function updateName() {
     const name = namedPresetName(input.value);
     const reserved = typeof reservedNames === 'function' ? reservedNames() : reservedNames;
-    const statusKey = presets.length >= namedPresetLimit
-      ? 'Preset limit reached.'
-      : name && namedPresetNameTaken(presets, name, reserved)
-        ? 'A preset with this name already exists.'
-        : '';
+    const statusKey =
+      presets.length >= namedPresetLimit
+        ? 'Preset limit reached.'
+        : name && namedPresetNameTaken(presets, name, reserved)
+          ? 'A preset with this name already exists.'
+          : '';
     saveButton.disabled = !name || Boolean(statusKey);
     status.hidden = !statusKey;
     const message = statusKey ? text(statusKey) : '';

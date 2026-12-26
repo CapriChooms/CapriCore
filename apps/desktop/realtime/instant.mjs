@@ -31,7 +31,10 @@ const phrases = {
     'Не удалось однозначно определить цель в Discord. Покажи боковую панель и назови канал или сервер полностью.',
   ],
   pressed: ['Button clicked.', 'Кнопка нажата.'],
-  missingButton: ['I couldn’t verify a single matching button in this window.', 'Не удалось однозначно определить кнопку в этом окне.'],
+  missingButton: [
+    'I couldn’t verify a single matching button in this window.',
+    'Не удалось однозначно определить кнопку в этом окне.',
+  ],
   tab: ['The requested tab is selected.', 'Открыта нужная вкладка.'],
   tabScope: [
     'I need a complete set of up to 12 visible tabs in the same window and enough actions left to check them.',
@@ -173,11 +176,14 @@ export async function completeTabView(view, { signal, snapshot, capability }) {
   const observed = view.controls.filter(
     (row) => row.browserTab || (row.role === 'TabItem' && row.tabGroup && !row.webContent),
   );
-  if (observed.some((row, i) =>
-    row.id !== strip[i]?.id ||
-    row.tabGroup !== strip[i].tabGroup ||
-    (typeof row.selected === 'boolean' && row.selected !== strip[i].selected)
-  ))
+  if (
+    observed.some(
+      (row, i) =>
+        row.id !== strip[i]?.id ||
+        row.tabGroup !== strip[i].tabGroup ||
+        (typeof row.selected === 'boolean' && row.selected !== strip[i].selected),
+    )
+  )
     throw stale();
   return fresh;
 }
@@ -291,10 +297,7 @@ export class InstantControl {
   }
   // Reuse the verified result of a step as the observation for the next.
   // No repeating failed input, no re-planning against a different window.
-  async sequence(
-    steps,
-    { view, read, snapshot, signal, capability, phase, match, model, origin },
-  ) {
+  async sequence(steps, { view, read, snapshot, signal, capability, phase, match, model, origin }) {
     const language = this.language();
     let reading;
     const session = this.control.requireSession();
@@ -498,7 +501,8 @@ export class InstantControl {
           return null;
         }
       };
-      const initial = wheel && !before.wheelOnly && !direct && !areas.length ? await sample(before) : null;
+      const initial =
+        wheel && !before.wheelOnly && !direct && !areas.length ? await sample(before) : null;
       signal.throwIfAborted();
       phase('acting');
       const args =
@@ -567,7 +571,8 @@ export class InstantControl {
         signal.throwIfAborted();
         if (ms) await this.wait(ms, undefined, { signal });
         const sampleAfter = await read(before);
-        const after = tabAction && sampleAfter.tabStripIncomplete ? await complete(sampleAfter) : sampleAfter;
+        const after =
+          tabAction && sampleAfter.tabStripIncomplete ? await complete(sampleAfter) : sampleAfter;
         signal.throwIfAborted();
         if (!sameWindow(before, after) || !after.foreground || after.sensitive) break;
         if (wheel && pageId(before) !== pageId(after)) break;

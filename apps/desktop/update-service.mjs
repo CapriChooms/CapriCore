@@ -128,9 +128,11 @@ export class UpdateService {
     this.linuxInstallation =
       this.archiveKind === 'linux-x64' && linuxUpdateInstallation(root, metadata.tag);
     if (this.linuxInstallation) this.mode = 'linux';
-    this.macInstallation = this.archiveKind?.startsWith('macos-') && macUpdateInstallation(executable);
+    this.macInstallation =
+      this.archiveKind?.startsWith('macos-') && macUpdateInstallation(executable);
     if (this.macInstallation) this.mode = 'macos';
-    const failed = (this.mode === 'linux' && linuxUpdateFailed(root)) ||
+    const failed =
+      (this.mode === 'linux' && linuxUpdateFailed(root)) ||
       (this.mode === 'macos' && existsSync(path.join(root, 'logs/macos-update-failed')));
     let previous;
     if (installSupported) {
@@ -147,9 +149,10 @@ export class UpdateService {
     this.value = {
       phase: this.mode === 'manual' ? 'manual' : failed ? 'error' : 'idle',
       ...(failed && {
-        error: this.mode === 'macos'
-          ? 'The macOS update could not be completed. See logs/macos-update.log.'
-          : 'The Linux update could not be completed. See logs/linux-update.log.',
+        error:
+          this.mode === 'macos'
+            ? 'The macOS update could not be completed. See logs/macos-update.log.'
+            : 'The Linux update could not be completed. See logs/linux-update.log.',
       }),
       current: this.current,
       mode: this.mode,

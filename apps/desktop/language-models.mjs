@@ -52,13 +52,16 @@ export function speechModelsInstalled(
     if (model.backend === LINUX_SYSTEM_VOICE.backend)
       return Boolean(linuxSystemVoiceExecutable(platform));
     if (model.voiceIdentity === 'standard')
-      return existsSync(voicePython(root, model, platform)) &&
-        [multilingual.tts, multilingual['tts-stock'], multilingual.chinese].every(({ directory, files }) =>
-          files.every(({ file, bytes }) => {
-            const info = statSync(path.join(root, directory, file));
-            return info.isFile() && info.size === bytes;
-          }),
-        );
+      return (
+        existsSync(voicePython(root, model, platform)) &&
+        [multilingual.tts, multilingual['tts-stock'], multilingual.chinese].every(
+          ({ directory, files }) =>
+            files.every(({ file, bytes }) => {
+              const info = statSync(path.join(root, directory, file));
+              return info.isFile() && info.size === bytes;
+            }),
+        )
+      );
     const folder = johnny
       ? installedCharacterVoice(root, `johnny-${language}-v1`, { verifyBytes: false })?.root
       : companionProfileDirectory(root);
@@ -75,7 +78,8 @@ export function speechModelsInstalled(
       !existsSync(voicePython(root, model, platform))
     )
       return false;
-    if (model.backend === 'qwen3-tts') return qwenVoiceFilesInstalled(root, root, model, characterId);
+    if (model.backend === 'qwen3-tts')
+      return qwenVoiceFilesInstalled(root, root, model, characterId);
     if (model.backend === 'chatterbox-turbo') {
       const profile = JSON.parse(readFileSync(path.join(folder, 'voice-profile.json'), 'utf8'));
       const reference = profile.references?.neutral?.file;

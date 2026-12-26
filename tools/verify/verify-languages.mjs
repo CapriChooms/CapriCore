@@ -261,7 +261,9 @@ try {
   await openSection('languages');
   await page.selectOption('#language-interface', 'ru');
   await page.waitForFunction(() => document.documentElement.lang === 'ru');
-  checks.push('Saved Russian UI opens before the report form loads and locale changes preserve its selection');
+  checks.push(
+    'Saved Russian UI opens before the report form loads and locale changes preserve its selection',
+  );
   await openSection('voice');
   assert.equal(await page.locator('#language-speech option').count(), 2);
   assert.ok(

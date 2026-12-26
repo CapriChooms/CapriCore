@@ -32,7 +32,13 @@
       <header id="handle">
         <div class="identity" data-hit-region>
           <span class="status-dot" aria-hidden="true"></span>
-          <img class="toolbar-wordmark" src="/brand/capricore-wordmark.svg" alt="CapriCore" draggable="false" data-untranslated />
+          <img
+            class="toolbar-wordmark"
+            src="/brand/capricore-wordmark.svg"
+            alt="CapriCore"
+            draggable="false"
+            data-untranslated
+          />
           <strong id="capri-header-version" dir="ltr" data-untranslated></strong>
         </div>
         <div class="window-actions" data-hit-region>
@@ -107,7 +113,13 @@
       </header>
       <nav id="quick-actions" aria-label="Quick actions" data-hit-region>
         <div class="toolbar-readouts">
-          <button id="inference-label" class="toolbar-readout" type="button" data-untranslated hidden>
+          <button
+            id="inference-label"
+            class="toolbar-readout"
+            type="button"
+            data-untranslated
+            hidden
+          >
             <span id="inference-name">
               <span class="inference-name-track">
                 <span id="inference-mode"></span><bdi id="inference-detail"></bdi
@@ -115,18 +127,35 @@
               </span>
             </span>
           </button>
-          <button id="context-hud" class="toolbar-readout" type="button" data-memory="CTX" data-untranslated hidden>
+          <button
+            id="context-hud"
+            class="toolbar-readout"
+            type="button"
+            data-memory="CTX"
+            data-untranslated
+            hidden
+          >
             <span>CTX</span><strong>—</strong>
           </button>
         </div>
-        <span id="compact-status"><span data-character-name data-untranslated>CAPRI</span> // <span data-signal-label>CONNECTING</span></span>
+        <span id="compact-status"
+          ><span data-character-name data-untranslated>CAPRI</span> //
+          <span data-signal-label>CONNECTING</span></span
+        >
         <div
           class="toolbar-group conversation-actions"
           role="group"
           aria-label="Conversation controls"
         >
-          <button id="clipping-indicator" type="button" aria-label="Clipping" title="Clipping"
-            aria-controls="clipping-menu" aria-expanded="false" hidden>
+          <button
+            id="clipping-indicator"
+            type="button"
+            aria-label="Clipping"
+            title="Clipping"
+            aria-controls="clipping-menu"
+            aria-expanded="false"
+            hidden
+          >
             <span data-skill-icon aria-hidden="true"></span>
           </button>
           <button
@@ -262,19 +291,40 @@
           </button>
         </div>
       </nav>
-      <section id="voice-volume-menu" class="toolbar-hover-menu" aria-labelledby="voice-volume-label" data-hit-region hidden>
+      <section
+        id="voice-volume-menu"
+        class="toolbar-hover-menu"
+        aria-labelledby="voice-volume-label"
+        data-hit-region
+        hidden
+      >
         <label id="voice-volume-label" for="voice-volume">Capri’s voice volume</label>
         <output id="voice-volume-value" for="voice-volume">100%</output>
         <input id="voice-volume" type="range" min="0" max="100" step="1" value="100" />
       </section>
-      <section id="clipping-menu" class="toolbar-hover-menu" aria-label="Clipping" data-hit-region hidden>
+      <section
+        id="clipping-menu"
+        class="toolbar-hover-menu"
+        aria-label="Clipping"
+        data-hit-region
+        hidden
+      >
         <label id="clipping-length-label" for="clipping-length">Clip length</label>
         <output id="clipping-length-value" for="clipping-length">60 s</output>
-        <input id="clipping-length" type="range" min="15" max="600" step="15" value="60"
-          list="clipping-length-steps" />
+        <input
+          id="clipping-length"
+          type="range"
+          min="15"
+          max="600"
+          step="15"
+          value="60"
+          list="clipping-length-steps"
+        />
         <datalist id="clipping-length-steps"></datalist>
         <div class="clipping-menu-actions">
-          <button id="clipping-menu-save" type="button" aria-describedby="clipping-menu-status">Save clip</button>
+          <button id="clipping-menu-save" type="button" aria-describedby="clipping-menu-status">
+            Save clip
+          </button>
           <button id="clipping-menu-settings" type="button">Settings</button>
         </div>
         <p id="clipping-menu-status" role="status" hidden></p>
@@ -329,7 +379,10 @@
                 <span>YOU</span
                 ><span id="last-input" data-untranslated dir="auto">Connection established.</span>
               </div>
-              <div class="packet-title"><strong data-character-name data-untranslated>CAPRI</strong><span>INCOMING TRANSMISSION</span></div>
+              <div class="packet-title">
+                <strong data-character-name data-untranslated>CAPRI</strong
+                ><span>INCOMING TRANSMISSION</span>
+              </div>
               <div id="welcome"><p>Hey. I'm here.</p></div>
               <div id="subtitle-content" dir="auto">
                 <p id="subtitle-text" aria-live="off" data-hit-region></p>
@@ -377,7 +430,8 @@
       </div>
       <div id="portrait-panel" data-panel-cut="0" aria-hidden="true">
         <span class="portrait-status" data-panel-cut="0"
-          ><span data-character-name data-untranslated>CAPRI</span> // <span data-signal-label>CONNECTING</span></span
+          ><span data-character-name data-untranslated>CAPRI</span> //
+          <span data-signal-label>CONNECTING</span></span
         >
         <i class="frame-corner top-left"></i><i class="frame-corner top-right"></i
         ><i class="frame-corner bottom-left"></i><i class="frame-corner bottom-right"></i>
@@ -451,11 +505,19 @@
               <button id="notice-dismiss" type="button">Dismiss</button>
             </div>
           </div>
-          <div id="character-graphics-warning" role="status" data-severity="warning"
-            data-hit-region data-panel-cut="10" hidden>
+          <div
+            id="character-graphics-warning"
+            role="status"
+            data-severity="warning"
+            data-hit-region
+            data-panel-cut="10"
+            hidden
+          >
             <span id="character-graphics-message" data-untranslated></span>
             <div class="notice-actions">
-              <button id="character-graphics-restart" type="button">Try compatible 3D and restart</button>
+              <button id="character-graphics-restart" type="button">
+                Try compatible 3D and restart
+              </button>
               <button id="character-graphics-report" type="button">Report a bug</button>
               <button id="character-graphics-dismiss" type="button">Dismiss</button>
             </div>
@@ -744,7 +806,11 @@
           <button id="speech-close" type="button" aria-label="Close microphone settings">×</button>
         </div>
         <div class="preferences-content">
-          <section class="settings-card" id="asr-model-controls" aria-label="Speech recognition model">
+          <section
+            class="settings-card"
+            id="asr-model-controls"
+            aria-label="Speech recognition model"
+          >
             <label class="dimming-label" for="asr-model-choice">Speech recognition model</label>
             <select
               id="asr-model-choice"
@@ -753,7 +819,8 @@
               disabled
             ></select>
             <p id="asr-model-help" class="settings-help">
-              Automatic picks a local model for the microphone language. Other choices apply to their supported languages.
+              Automatic picks a local model for the microphone language. Other choices apply to
+              their supported languages.
             </p>
             <p id="asr-model-status" class="settings-help" data-untranslated></p>
             <div class="settings-actions">
@@ -857,7 +924,9 @@
               <button id="language-voice-cpu-alternative" type="button" hidden>
                 Choose a CPU voice
               </button>
-              <button id="language-open-voice-models-from-speech" type="button" hidden>Voice models</button>
+              <button id="language-open-voice-models-from-speech" type="button" hidden>
+                Voice models
+              </button>
             </div>
             <details id="language-install-details" class="settings-disclosure settings-help" hidden>
               <summary>Download details</summary>
@@ -916,11 +985,18 @@
             <div id="file-access-list"></div>
             <div class="settings-actions">
               <button id="file-access-add" type="button">Choose a folder…</button
-              ><button id="file-access-launch" type="button" hidden>Choose a launch-only location…</button
+              ><button id="file-access-launch" type="button" hidden>
+                Choose a launch-only location…</button
               ><button id="file-access-clear" type="button">Revoke all access</button>
             </div>
-            <p id="file-access-launch-help" class="settings-help" data-help-for="file-access-launch" hidden>
-              A launch-only location allows explicit requests to open a local .exe by its exact path.
+            <p
+              id="file-access-launch-help"
+              class="settings-help"
+              data-help-for="file-access-launch"
+              hidden
+            >
+              A launch-only location allows explicit requests to open a local .exe by its exact
+              path.
             </p>
             <p class="settings-help" data-help-for="file-access-add">
               Supported: list, find, read text, create files/folders, copy, move or rename files,
@@ -1317,7 +1393,10 @@
     </main>
     <button id="timer-hud" type="button" data-hit-region data-untranslated dir="ltr" hidden>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path class="timer-clock" d="M6 1h4M8 1v2m4 2 1.5-1.5M8 6v3l2 1M13.5 9a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z" />
+        <path
+          class="timer-clock"
+          d="M6 1h4M8 1v2m4 2 1.5-1.5M8 6v3l2 1M13.5 9a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z"
+        />
         <path class="timer-pause" d="M5.5 4v8m5-8v8" />
       </svg>
       <span class="timer-value"></span><span class="timer-more" hidden></span>

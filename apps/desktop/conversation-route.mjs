@@ -94,8 +94,7 @@ export function conversationHistoryRecall(text) {
   if (typeof text !== 'string' || text.length > 260) return false;
   const { lead } = splitReplyFormat(text.normalize('NFKC').trim());
   const value = lead.replace(/ +/gu, ' ');
-  if (/(?:\b(?:and|then|or)\b|(?:^| )(?:(?:и|или|затем|потом))(?= |$))/iu.test(value))
-    return false;
+  if (/(?:\b(?:and|then|or)\b|(?:^| )(?:(?:и|или|затем|потом))(?= |$))/iu.test(value)) return false;
   return [
     /^(?:what|which)(?: [\p{L}\p{N}_ -]{1,90})? did i (?:(?:just|earlier|previously) )?(?:say|mention|name|tell you)(?: (?:earlier|before|previously|just now|in this (?:chat|conversation)))?[?？]$/iu,
     /^(?:что|како[йея]|какая|какие|какого цвета)(?: [\p{L}\p{N}_ -]{1,90})? я (?:(?:только что|ранее|раньше|до этого|в этой беседе|в этом чате) )?(?:назвал[аи]?|называл[аи]?|сказал[аи]?|говорил[аи]?|упомянул[аи]?|упоминал[аи]?)(?: (?:только что|ранее|раньше|до этого|в этой беседе|в этом чате))?[?？]$/iu,

@@ -2,7 +2,11 @@ import { conversationInstruction } from './language-context.mjs';
 import { lexiconForTurn } from './language-lexicon.mjs';
 import { AvatarStreamParser, avatarInstructions } from './avatar-protocol.mjs';
 import { PlainTextStream } from '../../packages/runtime/src/text.mjs';
-import { screenIdentityFor, MONITOR_MOSAIC_INSTRUCTION, SCREEN_REFERENCE_INSTRUCTION } from './screen-identity.mjs';
+import {
+  screenIdentityFor,
+  MONITOR_MOSAIC_INSTRUCTION,
+  SCREEN_REFERENCE_INSTRUCTION,
+} from './screen-identity.mjs';
 import {
   cyberpunkLoreContext,
   CYBERPUNK_CHARACTER_GUIDE,
@@ -51,7 +55,10 @@ function quotedExcerpt(text, budget) {
     if (Buffer.byteLength(JSON.stringify(text.slice(0, length))) <= budget) low = length;
     else high = length - 1;
   }
-  return { quoted: JSON.stringify(text.slice(0, low).replace(/[\uD800-\uDBFF]$/u, '')), shortened: true };
+  return {
+    quoted: JSON.stringify(text.slice(0, low).replace(/[\uD800-\uDBFF]$/u, '')),
+    shortened: true,
+  };
 }
 
 export function snapshotBytes(value) {
@@ -251,7 +258,9 @@ export class VisualService {
         content: attachmentTurn
           ? attachmentText + userContext + '\n\nUser request:\n' + text
           : text +
-            (/timestamp|capture time|file ?name|имя.{0,15}файл|время.{0,15}сним|дата.{0,15}сним/i.test(text)
+            (/timestamp|capture time|file ?name|имя.{0,15}файл|время.{0,15}сним|дата.{0,15}сним/i.test(
+              text,
+            )
               ? '\nRequested capture metadata (untrusted data): ' + JSON.stringify(source)
               : '\nAnswer directly from the current image. Do not mention screenshot metadata, capture dates, timestamps or file names unless explicitly asked.') +
             userContext,

@@ -18,9 +18,15 @@ const output = path.join(root, '.runtime/character-ui-verification');
 mkdirSync(output, { recursive: true });
 const folder = mkdtempSync(path.join(output, 'run-'));
 mkdirSync(path.join(folder, 'data'));
-writeFileSync(path.join(folder, 'data/characters.json'), JSON.stringify({
-  schemaVersion: 1, initialized: true, active: null, installed: [],
-}));
+writeFileSync(
+  path.join(folder, 'data/characters.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    initialized: true,
+    active: null,
+    installed: [],
+  }),
+);
 const chatRequests = [];
 const gateway = createServer(async (request, response) => {
   if (request.url === '/v1/chat/completions') {
@@ -145,8 +151,12 @@ try {
           }
           if ((!stage && phases.depart) || now - start > 4500) {
             resolve({
-              phases, frame, pose: mesh.dataset.motion, opacity: getComputedStyle(mesh).opacity,
-              elapsed: Math.round(now - start), visibility: document.visibilityState,
+              phases,
+              frame,
+              pose: mesh.dataset.motion,
+              opacity: getComputedStyle(mesh).opacity,
+              elapsed: Math.round(now - start),
+              visibility: document.visibilityState,
             });
             return;
           }
@@ -158,7 +168,11 @@ try {
     await change();
     const observed = await host.evaluate((node) => node.poseTransitionFixture);
     const { frame, ...diagnostic } = observed;
-    assert.deepEqual(Object.keys(observed.phases), ['depart', 'arrive'], JSON.stringify(diagnostic));
+    assert.deepEqual(
+      Object.keys(observed.phases),
+      ['depart', 'arrive'],
+      JSON.stringify(diagnostic),
+    );
     assert.equal(observed.phases.depart.opacity, '0');
     assert.equal(observed.phases.arrive.opacity, '0');
     assert.equal(observed.pose, nextPose);
@@ -231,9 +245,14 @@ try {
 
   assert.equal((await getCharacters()).firstRun, true);
   assert.equal(await panel.locator('[data-characters="skip"]').count(), 0);
-  await assert.rejects(settings.evaluate(() => capri.characters({ action: 'skip' })), /Invalid character request/);
-  const blockedWithoutCharacter = () => companion.evaluate(() =>
-    capri.send({ id: crypto.randomUUID(), text: 'Can I chat without selecting a character?' }));
+  await assert.rejects(
+    settings.evaluate(() => capri.characters({ action: 'skip' })),
+    /Invalid character request/,
+  );
+  const blockedWithoutCharacter = () =>
+    companion.evaluate(() =>
+      capri.send({ id: crypto.randomUUID(), text: 'Can I chat without selecting a character?' }),
+    );
   assert.deepEqual(await blockedWithoutCharacter(), { ok: false, message: 'Choose a character' });
   check('an old explicitly skipped profile must select a character before chat can run');
   assert.deepEqual(
@@ -297,9 +316,15 @@ try {
   await settings.locator('#teleport-preview-play').click();
   await settings.waitForFunction(() => globalThis.teleportPreviewOscillatorType === 'sine');
   await saveSettings(settings);
-  assert.equal((await companion.evaluate(() => window.capri.bootstrap())).companion.teleportSound, 'pulse');
+  assert.equal(
+    (await companion.evaluate(() => window.capri.bootstrap())).companion.teleportSound,
+    'pulse',
+  );
   assert.equal((await getCharacters()).active?.characterId, 'johnny');
-  assert.equal((await companion.evaluate(() => window.capri.bootstrap())).microphone.wakeName, 'Johnny');
+  assert.equal(
+    (await companion.evaluate(() => window.capri.bootstrap())).microphone.wakeName,
+    'Johnny',
+  );
   assert.match(
     await companion.locator('#message').getAttribute('placeholder'),
     /Johnny Silverhand/,
@@ -320,15 +345,24 @@ try {
   check(
     'Johnny activation downloads nothing with a prepared local artifact and displays its own portrait',
   );
-  await nativeWindow.evaluate((value) => { value.show(); value.focus(); });
+  await nativeWindow.evaluate((value) => {
+    value.show();
+    value.focus();
+  });
   await companion.emulateMedia({ reducedMotion: 'no-preference' });
   const homePose = companion.locator('#sprite-region');
   await homePose.locator('canvas.character-mesh[data-motion="idle"]').waitFor();
-  await poseTransition(homePose, () => companion.evaluate(() => {
-    const input = document.getElementById('message');
-    input.value = 'Synthetic pose transition';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  }), 'listen', 'johnny-companion-pose-split');
+  await poseTransition(
+    homePose,
+    () =>
+      companion.evaluate(() => {
+        const input = document.getElementById('message');
+        input.value = 'Synthetic pose transition';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }),
+    'listen',
+    'johnny-companion-pose-split',
+  );
   await companion.evaluate(() => {
     const input = document.getElementById('message');
     input.value = '';
@@ -345,18 +379,24 @@ try {
   const floorPose = parkedPose.locator('canvas.character-mesh[data-motion="sit-floor"]');
   await floorPose.waitFor();
   await detached.evaluate(() => window.capriAvatarDetach.whenSettled());
-  await companion.evaluate(() => window.capri.avatarStatus({
-    text: 'Listening',
-    color: '#8ef5ed',
-    motion: 'listen',
-  }));
-  await detached.waitForFunction(() => document.getElementById('avatar-status').textContent === 'Listening');
+  await companion.evaluate(() =>
+    window.capri.avatarStatus({
+      text: 'Listening',
+      color: '#8ef5ed',
+      motion: 'listen',
+    }),
+  );
+  await detached.waitForFunction(
+    () => document.getElementById('avatar-status').textContent === 'Listening',
+  );
   assert.equal(await floorPose.isVisible(), true);
   assert.equal(await parkedPose.locator('canvas.character-pose-teleport:not([hidden])').count(), 0);
   assert.equal(await detached.locator('#teleport-effect').isHidden(), true);
   await companion.evaluate(() => document.getElementById('avatar-detach').click());
   await companion.waitForSelector('body[data-avatar-detach="attached"]');
-  check('Detached Johnny remains seated on the floor when listening without restarting the travel overlay');
+  check(
+    'Detached Johnny remains seated on the floor when listening without restarting the travel overlay',
+  );
   const marker = 'Johnny-only fixture conversation';
   await companion.waitForSelector('body[data-phase="ready"]');
   await companion.evaluate((text) => window.capri.send({ id: crypto.randomUUID(), text }), marker);
@@ -365,7 +405,10 @@ try {
     return !activeTurnId && messages.some((item) => item.role === 'user' && item.text === text);
   }, marker);
   assertGatewayWorkspace('johnny');
-  assert.match(await companion.locator('#input-dock').getAttribute('aria-label'), /Johnny Silverhand/);
+  assert.match(
+    await companion.locator('#input-dock').getAttribute('aria-label'),
+    /Johnny Silverhand/,
+  );
   assert.match(await companion.locator('#voice-volume-label').textContent(), /Johnny Silverhand/);
   const johnnyPersonality = await personality();
   assert.match(johnnyPersonality.text, /^# Johnny Silverhand\b/);
@@ -396,7 +439,9 @@ try {
   assert.equal(await fps.inputValue(), '24');
   await fps.selectOption('60');
   assert.equal(
-    await settings.evaluate(() => JSON.parse(localStorage.getItem('capri.character3d.johnny.v1')).fps),
+    await settings.evaluate(
+      () => JSON.parse(localStorage.getItem('capri.character3d.johnny.v1')).fps,
+    ),
     60,
   );
   await fps.selectOption('24');
@@ -408,8 +453,9 @@ try {
   assert.equal(await gallery.locator('.avatar-gallery-stage').getAttribute('title'), null);
   assert.equal(await gallery.locator('[data-gallery-category="expressions"]').isHidden(), true);
   assert.deepEqual(
-    await gallery.locator('[data-gallery-item]').evaluateAll((buttons) =>
-      buttons.map(({ dataset }) => dataset.galleryItem)),
+    await gallery
+      .locator('[data-gallery-item]')
+      .evaluateAll((buttons) => buttons.map(({ dataset }) => dataset.galleryItem)),
     ['idle', 'listen', 'think', 'sit-floor', 'sit-edge'],
   );
   const galleryPose = gallery.locator('.avatar-gallery-art');
@@ -452,21 +498,39 @@ try {
   await saveFrame('johnny-gallery-guitar', gallery);
   if (process.env.CAPRI_CHARACTER_FULL_GALLERY === '1') {
     const expected = [
-      'idle', 'listen', 'think', 'sit-floor', 'sit-edge', 'talk', 'guitar', 'shrug', 'point',
-      'fingerSnap', 'bow', 'middleFinger', 'guitarWide', 'guitarFloor', 'guitarFloorWide',
+      'idle',
+      'listen',
+      'think',
+      'sit-floor',
+      'sit-edge',
+      'talk',
+      'guitar',
+      'shrug',
+      'point',
+      'fingerSnap',
+      'bow',
+      'middleFinger',
+      'guitarWide',
+      'guitarFloor',
+      'guitarFloorWide',
     ];
     assert.deepEqual(
-      await gallery.locator('[data-gallery-item]').evaluateAll((buttons) =>
-        buttons.map(({ dataset }) => dataset.galleryItem)),
+      await gallery
+        .locator('[data-gallery-item]')
+        .evaluateAll((buttons) => buttons.map(({ dataset }) => dataset.galleryItem)),
       expected,
     );
     for (const id of expected) {
-      await gallery.locator('[data-gallery-item="' + id + '"]').evaluate((button) => button.click());
+      await gallery
+        .locator('[data-gallery-item="' + id + '"]')
+        .evaluate((button) => button.click());
       await gallery.locator('canvas.character-mesh[data-motion="' + id + '"]').waitFor();
     }
     check('Johnny rendered all ' + expected.length + ' mesh animation previews');
   }
-  check('Johnny previews poses, lip sync, and guitar in Avatar gallery with an optional 60 FPS limit');
+  check(
+    'Johnny previews poses, lip sync, and guitar in Avatar gallery with an optional 60 FPS limit',
+  );
 
   await settings.locator('[data-section="characters"]').click();
   await panel.waitFor();
@@ -480,7 +544,10 @@ try {
   const capriSound = await teleportSound('spark');
   await capriSound.selectOption('johnny');
   await saveSettings(settings);
-  assert.equal((await companion.evaluate(() => window.capri.bootstrap())).companion.teleportSound, 'johnny');
+  assert.equal(
+    (await companion.evaluate(() => window.capri.bootstrap())).companion.teleportSound,
+    'johnny',
+  );
   assert.equal((await getCharacters()).active?.characterId, 'capri');
   assert.match(await companion.locator('#input-dock').getAttribute('aria-label'), /Capri/);
   assert.match(
@@ -530,7 +597,9 @@ try {
   await panel.locator('[data-character-action="activate"]').click();
   await ready('johnny');
   await teleportSound('pulse');
-  check('both characters expose four teleport sounds and Off, preview the selected sound, and retain separate choices');
+  check(
+    'both characters expose four teleport sounds and Off, preview the selected sound, and retain separate choices',
+  );
   assertGatewayWorkspace('johnny');
   const returningJohnny = await personality();
   assert.equal(returningJohnny.text, johnnyCustom);
@@ -565,7 +634,10 @@ try {
   check('returning to the installed Johnny revision switches without a transfer or restart');
   check('Capri and Johnny histories are isolated and the previous history is restored');
 
-  for (const [from, to] of [['johnny', 'capri'], ['capri', 'johnny']]) {
+  for (const [from, to] of [
+    ['johnny', 'capri'],
+    ['capri', 'johnny'],
+  ]) {
     await companion.waitForFunction(() => !document.getElementById('avatar-detach').disabled);
     const overlayOpened = application.waitForEvent('window', { timeout: 15000 });
     await companion.evaluate(() => document.getElementById('avatar-detach').click());
@@ -575,11 +647,15 @@ try {
     await overlay.locator('#parked-avatar:not([hidden])').waitFor();
     await overlay.evaluate(() => window.capriAvatarDetach.whenSettled());
     if (from === 'johnny') {
-      await overlay.locator('#parked-avatar canvas.character-mesh[data-motion="sit-floor"]').waitFor();
+      await overlay
+        .locator('#parked-avatar canvas.character-mesh[data-motion="sit-floor"]')
+        .waitFor();
     } else {
       await overlay.waitForFunction(() => {
         const sprite = document.querySelector('#parked-avatar .avatar-portrait img');
-        return sprite?.naturalWidth > 0 && new URL(sprite.src).pathname.startsWith('/characters/capri/');
+        return (
+          sprite?.naturalWidth > 0 && new URL(sprite.src).pathname.startsWith('/characters/capri/')
+        );
       });
     }
 
@@ -596,7 +672,9 @@ try {
     assert.equal(await nativeWindow.evaluate((value) => value.id), windowId);
     await verifyRenderer();
   }
-  check('Switching characters in either direction retires the old desktop overlay and restores the attached portrait');
+  check(
+    'Switching characters in either direction retires the old desktop overlay and restores the attached portrait',
+  );
 
   if (switchRuns) {
     const processMemory = () =>
@@ -673,13 +751,23 @@ try {
   );
   check('removing the inactive package preserves the active character and its conversation');
 
-  await settings.evaluate((revision) => capri.characters({
-    action: 'remove', characterId: 'johnny', revision, confirmed: true,
-  }), (await getCharacters()).active.revision);
+  await settings.evaluate(
+    (revision) =>
+      capri.characters({
+        action: 'remove',
+        characterId: 'johnny',
+        revision,
+        confirmed: true,
+      }),
+    (await getCharacters()).active.revision,
+  );
   assert.equal((await getCharacters()).firstRun, true);
   await panel.locator('[data-characters="welcome"]').waitFor();
   assert.deepEqual(await blockedWithoutCharacter(), { ok: false, message: 'Choose a character' });
-  await panel.locator('.character-slide').filter({ hasText: johnnyLabel }).evaluate((b) => b.click());
+  await panel
+    .locator('.character-slide')
+    .filter({ hasText: johnnyLabel })
+    .evaluate((b) => b.click());
   await confirmAction(panel.locator('[data-character-action="install"]'));
   await ready('johnny');
   await companion.waitForSelector('body[data-phase="ready"]');
@@ -714,9 +802,11 @@ try {
   const restarted = await application.firstWindow();
   await restarted.waitForSelector('#sprite-region.mesh-ready', { timeout: 90000 });
   assert.equal(store.snapshot().active.characterId, 'johnny');
-  assert.ok(JSON.parse(readFileSync(registryFile)).installed.some(
-    ({ characterId }) => characterId === oldSelection.characterId,
-  ));
+  assert.ok(
+    JSON.parse(readFileSync(registryFile)).installed.some(
+      ({ characterId }) => characterId === oldSelection.characterId,
+    ),
+  );
   assert.equal(readFileSync(oldPersonality, 'utf8'), legacyText);
   const updated = await settingsView(application, 'characters');
   const entries = await updated.evaluate(
@@ -734,7 +824,9 @@ try {
     await application.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) window.setAlwaysOnTop(false);
     });
-    const activeHistory = await restarted.evaluate(async () => (await window.capri.bootstrap()).messages);
+    const activeHistory = await restarted.evaluate(
+      async () => (await window.capri.bootstrap()).messages,
+    );
     assert.ok(activeHistory.some(({ text }) => text === marker));
     const started = performance.now();
     const target = started + idleSeconds * 1000;
@@ -742,16 +834,21 @@ try {
     report.idle = { requestedSeconds: idleSeconds, samples };
     while (true) {
       const now = performance.now();
-      const processes = await application.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) => ({
-        type,
-        memoryKiB: memory.privateBytes ?? memory.workingSetSize ?? 0,
-      })));
+      const processes = await application.evaluate(({ app }) =>
+        app.getAppMetrics().map(({ type, memory }) => ({
+          type,
+          memoryKiB: memory.privateBytes ?? memory.workingSetSize ?? 0,
+        })),
+      );
       samples.push({ elapsedSeconds: Math.round((now - started) / 1000), processes });
       if (now >= target) break;
       await delay(Math.min(60000, target - now));
     }
     assert.equal(store.snapshot().active.characterId, 'johnny');
-    assert.deepEqual(await restarted.evaluate(async () => (await window.capri.bootstrap()).messages), activeHistory);
+    assert.deepEqual(
+      await restarted.evaluate(async () => (await window.capri.bootstrap()).messages),
+      activeHistory,
+    );
     check('the restarted window and conversation survive the configured idle period');
   }
 

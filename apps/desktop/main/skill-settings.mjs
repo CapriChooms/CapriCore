@@ -167,7 +167,8 @@ export class SkillSettings {
       (skillId === 'capri.coding' && command === 'mode' && input === true) ||
       (skillId === 'capri.voice-output' && command === 'setEnabled' && input === true) ||
       (skillId === 'capri.computer' && command === 'requestAccess' && input === true) ||
-      (skillId === 'capri.computer' && command === 'realtime' &&
+      (skillId === 'capri.computer' &&
+        command === 'realtime' &&
         !['status', 'stop', 'cancel'].includes(input?.op)) ||
       (skillId === 'capri.timers' &&
         command === 'execute' &&

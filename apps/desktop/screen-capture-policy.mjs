@@ -18,8 +18,15 @@ const watchFailureSteps = new Map([
   ['CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED', 'first-frame'],
   ['CAPRI_SCREEN_WATCH_UPDATE_FAILED', 'sample'],
   ['CAPRI_SCREEN_WATCH_STREAM_ENDED', 'stream'],
-  ...['NOT_ALLOWED', 'NOT_READABLE', 'ABORTED', 'INVALID_STATE', 'NOT_FOUND', 'INVALID_CONSTRAINTS', 'FAILED']
-    .map((kind) => [`CAPRI_SCREEN_WATCH_CAPTURE_${kind}`, 'capture']),
+  ...[
+    'NOT_ALLOWED',
+    'NOT_READABLE',
+    'ABORTED',
+    'INVALID_STATE',
+    'NOT_FOUND',
+    'INVALID_CONSTRAINTS',
+    'FAILED',
+  ].map((kind) => [`CAPRI_SCREEN_WATCH_CAPTURE_${kind}`, 'capture']),
 ]);
 
 function monitorPng(thumbnail) {
@@ -96,9 +103,13 @@ export class ScreenCapturePolicy {
     this.lastWatchFailure = {
       code,
       captureStep,
-      captureType: capture?.allMonitors ? 'monitors'
-        : windowId.test(capture?.nativeId) ? 'window'
-        : monitorId.test(capture?.nativeId) ? 'monitor' : 'unknown',
+      captureType: capture?.allMonitors
+        ? 'monitors'
+        : windowId.test(capture?.nativeId)
+          ? 'window'
+          : monitorId.test(capture?.nativeId)
+            ? 'monitor'
+            : 'unknown',
       timestampMs: this.now(),
     };
   }
@@ -295,11 +306,18 @@ export class ScreenCapturePolicy {
     const capture = this.capture;
     const source = this.catalog.get(token);
     if (
-      !capture || capture.id !== id || capture.mode !== 'watch' ||
-      capture.phase !== 'capturing' || capture.watchDeadline !== undefined ||
-      !source || source.nativeId !== capture.nativeId || source.displayId !== capture.displayId ||
-      source.layoutKey !== capture.layoutKey || capture.frame !== this.ownerFrame() ||
-      this.now() - capture.checkedAt >= 5000 || this.now() >= capture.expiresAt
+      !capture ||
+      capture.id !== id ||
+      capture.mode !== 'watch' ||
+      capture.phase !== 'capturing' ||
+      capture.watchDeadline !== undefined ||
+      !source ||
+      source.nativeId !== capture.nativeId ||
+      source.displayId !== capture.displayId ||
+      source.layoutKey !== capture.layoutKey ||
+      capture.frame !== this.ownerFrame() ||
+      this.now() - capture.checkedAt >= 5000 ||
+      this.now() >= capture.expiresAt
     )
       throw new Error('Screen capture retry expired');
     this.recordWatchFailure('CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE', capture);
@@ -312,9 +330,12 @@ export class ScreenCapturePolicy {
   }
   scheduleExpiry(capture) {
     clearTimeout(this.expiryTimer);
-    this.expiryTimer = setTimeout(() => {
-      if (this.capture === capture) this.stop('expired');
-    }, Math.max(1, capture.expiresAt - this.now()));
+    this.expiryTimer = setTimeout(
+      () => {
+        if (this.capture === capture) this.stop('expired');
+      },
+      Math.max(1, capture.expiresAt - this.now()),
+    );
     this.expiryTimer.unref?.();
   }
   matchingSource(sources, capture) {
@@ -372,7 +393,7 @@ export class ScreenCapturePolicy {
       capture.frame = request.frame;
       capture.checkedAt = this.now();
       if (capture.mode === 'watch')
-        capture.expiresAt = capture.watchDeadline ?? (this.now() + capture.durationMs);
+        capture.expiresAt = capture.watchDeadline ?? this.now() + capture.durationMs;
       this.scheduleExpiry(capture);
       this.publish();
       if (capture.allMonitors) this.requireFrameLease(capture, request.frame);

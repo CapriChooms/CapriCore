@@ -206,7 +206,8 @@ export class WindowsObservation {
       let request = detail;
       if (detail === 'controls') {
         if (command.navigationOnly && command.windowOnly) request = 'navigation';
-        else if (command.windowOnly === true) request = command.deferVisualTree ? 'windowPreview' : 'window';
+        else if (command.windowOnly === true)
+          request = command.deferVisualTree ? 'windowPreview' : 'window';
         else if (command.deferVisualTree) request = 'preview';
       }
       // A replacement worker has no cached UIA references. Take a new

@@ -1,13 +1,13 @@
-<p align="center"><strong><img src="docs/readme/flags/en-selected.svg" width="81" height="34" alt="English"></strong>
-<a href="docs/readme/README.ru.md"><img src="docs/readme/flags/ru-link.svg" width="87" height="34" alt="Русский"></a>
-<a href="docs/readme/README.pt-BR.md"><img src="docs/readme/flags/pt-BR-link.svg" width="100" height="34" alt="Português"></a>
-<a href="docs/readme/README.es.md"><img src="docs/readme/flags/es-link.svg" width="85" height="34" alt="Español"></a>
-<a href="docs/readme/README.fr.md"><img src="docs/readme/flags/fr-link.svg" width="87" height="34" alt="Français"></a>
-<a href="docs/readme/README.de.md"><img src="docs/readme/flags/de-link.svg" width="86" height="34" alt="Deutsch"></a>
-<a href="docs/readme/README.zh-CN.md"><img src="docs/readme/flags/zh-CN-link.svg" width="88" height="34" alt="简体中文"></a>
-<a href="docs/readme/README.hi.md"><img src="docs/readme/flags/hi-link.svg" width="71" height="34" alt="हिन्दी"></a>
-<a href="docs/readme/README.ar.md"><img src="docs/readme/flags/ar-link.svg" width="78" height="34" alt="العربية"></a>
-<a href="docs/readme/README.ja.md"><img src="docs/readme/flags/ja-link.svg" width="75" height="34" alt="日本語"></a></p>
+<p align="center"><strong><img src="docs/readme/flags/en-selected.svg" width="73" height="31" alt="English"></strong>
+<a href="docs/readme/README.ru.md"><img src="docs/readme/flags/ru-link.svg" width="78" height="31" alt="Русский"></a>
+<a href="docs/readme/README.pt-BR.md"><img src="docs/readme/flags/pt-BR-link.svg" width="90" height="31" alt="Português"></a>
+<a href="docs/readme/README.es.md"><img src="docs/readme/flags/es-link.svg" width="77" height="31" alt="Español"></a>
+<a href="docs/readme/README.fr.md"><img src="docs/readme/flags/fr-link.svg" width="78" height="31" alt="Français"></a>
+<a href="docs/readme/README.de.md"><img src="docs/readme/flags/de-link.svg" width="77" height="31" alt="Deutsch"></a>
+<a href="docs/readme/README.zh-CN.md"><img src="docs/readme/flags/zh-CN-link.svg" width="79" height="31" alt="简体中文"></a>
+<a href="docs/readme/README.hi.md"><img src="docs/readme/flags/hi-link.svg" width="64" height="31" alt="हिन्दी"></a>
+<a href="docs/readme/README.ar.md"><img src="docs/readme/flags/ar-link.svg" width="70" height="31" alt="العربية"></a>
+<a href="docs/readme/README.ja.md"><img src="docs/readme/flags/ja-link.svg" width="68" height="31" alt="日本語"></a></p>
 
 <h1 align="center"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/readme/motion/cover-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/motion/cover-still.webp"><source media="(max-width: 640px)" srcset="docs/readme/motion/cover-small.webp"><img src="docs/readme/motion/cover.webp" width="100%" alt="CapriCore"></picture></h1>
 

@@ -1,13 +1,13 @@
-<p align="center"><a href="../../README.md"><img src="./flags/en-link.svg" width="81" height="34" alt="English"></a>
-<a href="README.ru.md"><img src="./flags/ru-link.svg" width="87" height="34" alt="Русский"></a>
-<a href="README.pt-BR.md"><img src="./flags/pt-BR-link.svg" width="100" height="34" alt="Português"></a>
-<a href="README.es.md"><img src="./flags/es-link.svg" width="85" height="34" alt="Español"></a>
-<strong><img src="./flags/fr-selected.svg" width="87" height="34" alt="Français"></strong>
-<a href="README.de.md"><img src="./flags/de-link.svg" width="86" height="34" alt="Deutsch"></a>
-<a href="README.zh-CN.md"><img src="./flags/zh-CN-link.svg" width="88" height="34" alt="简体中文"></a>
-<a href="README.hi.md"><img src="./flags/hi-link.svg" width="71" height="34" alt="हिन्दी"></a>
-<a href="README.ar.md"><img src="./flags/ar-link.svg" width="78" height="34" alt="العربية"></a>
-<a href="README.ja.md"><img src="./flags/ja-link.svg" width="75" height="34" alt="日本語"></a></p>
+<p align="center"><a href="../../README.md"><img src="./flags/en-link.svg" width="73" height="31" alt="English"></a>
+<a href="README.ru.md"><img src="./flags/ru-link.svg" width="78" height="31" alt="Русский"></a>
+<a href="README.pt-BR.md"><img src="./flags/pt-BR-link.svg" width="90" height="31" alt="Português"></a>
+<a href="README.es.md"><img src="./flags/es-link.svg" width="77" height="31" alt="Español"></a>
+<strong><img src="./flags/fr-selected.svg" width="78" height="31" alt="Français"></strong>
+<a href="README.de.md"><img src="./flags/de-link.svg" width="77" height="31" alt="Deutsch"></a>
+<a href="README.zh-CN.md"><img src="./flags/zh-CN-link.svg" width="79" height="31" alt="简体中文"></a>
+<a href="README.hi.md"><img src="./flags/hi-link.svg" width="64" height="31" alt="हिन्दी"></a>
+<a href="README.ar.md"><img src="./flags/ar-link.svg" width="70" height="31" alt="العربية"></a>
+<a href="README.ja.md"><img src="./flags/ja-link.svg" width="68" height="31" alt="日本語"></a></p>
 
 <h1 align="center"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="./motion/cover-small-still.webp"><source media="(prefers-reduced-motion: reduce)" srcset="./motion/cover-still.webp"><source media="(max-width: 640px)" srcset="./motion/cover-small.webp"><img src="./motion/cover.webp" width="100%" alt="CapriCore"></picture></h1>
 

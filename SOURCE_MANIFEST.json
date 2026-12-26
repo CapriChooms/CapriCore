@@ -9539,8 +9539,8 @@
     },
     {
       "path": "tests/microphone-on-start.test.mjs",
-      "bytes": 2739,
-      "sha256": "ba118da94a819bfc7656d1ab9966b35225c41661b86d06592320e3a60f23b449"
+      "bytes": 2750,
+      "sha256": "6d646bc0a7ba1bec92f9cb7903b701e1cf29fcdd6f8c0c01eed23f251e161daa"
     },
     {
       "path": "tests/microphone.test.mjs",
@@ -11759,8 +11759,8 @@
     },
     {
       "path": "tools/verify/verify-inference-api.mjs",
-      "bytes": 13515,
-      "sha256": "2d3b5c773b63412f08649b5858024ab62b070d9eb560a2cca149dc805835a1c8"
+      "bytes": 15543,
+      "sha256": "a85c4c9ff232c8208817abb0497c71e764032e2b25e83139d6e379bbffbf671c"
     },
     {
       "path": "tools/verify/verify-inference-edit-transaction.mjs",

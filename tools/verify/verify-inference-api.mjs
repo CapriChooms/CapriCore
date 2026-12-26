@@ -12,9 +12,57 @@ import {
   initialize,
   headers,
   request,
-  startGateway,
+  launch,
+  nodePath,
+  resourceRoot,
+  settings,
   stopManaged,
 } from '../../packages/runtime/src/index.mjs';
+import { waitForOwnedService } from '../../packages/runtime/src/host/readiness.mjs';
+import { applyDependencySecurityPatches } from '../../packages/runtime/src/providers/dependency-security.mjs';
+import { migrateGatewayStorage } from '../../packages/runtime/src/providers/gateway-storage.mjs';
+import { applyOpenClawCompatibility } from '../../packages/runtime/src/providers/openclaw-compat.mjs';
+
+// startGateway intentionally rebuilds plugin permissions on each launch. This fixture has
+// already initialized a fresh profile and supplied isolated application and broker paths.
+// Launch the real host with that exact config, never the owner's desktop endpoint.
+async function startFixtureGateway(rt) {
+  const options = { verifyOnly: root !== resourceRoot };
+  applyDependencySecurityPatches(resourceRoot, options);
+  applyOpenClawCompatibility(resourceRoot, options);
+  await migrateGatewayStorage(rt);
+  const name = rt.logPrefix;
+  const expected = await launch(
+    name,
+    nodePath,
+    [path.join(root, 'packages/runtime/bin/gateway-host.mjs'), name],
+    rt,
+    { lifeline: true },
+  );
+  const readiness = { name, expected, label: 'API verification gateway' };
+  await waitForOwnedService(async () => {
+    await request(rt.gatewayUrl + '/startupz', { timeout: 3000 });
+    await request(rt.gatewayUrl + '/readyz', { timeout: 3000 });
+    return request(rt.gatewayUrl + '/v1/models', { headers: headers(rt), timeout: 3000 });
+  }, readiness);
+  await waitForOwnedService(
+    async () => {
+      const status = await request(rt.gatewayUrl + '/tools/invoke', {
+        method: 'POST',
+        headers: headers(rt),
+        timeout: 10000,
+        body: JSON.stringify({
+          tool: 'session_status',
+          args: {},
+          sessionKey: rt.sessionKey ?? settings.sessionKey,
+        }),
+      });
+      return status?.ok && status.result?.details?.agentId === settings.agentId;
+    },
+    { ...readiness, timeout: 180000, label: 'API verification agent' },
+  );
+}
+
 const parent = path.join(root, '.runtime/api-verification');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
@@ -237,7 +285,7 @@ gatewayConfig.plugins.entries['capri-companion-tools'].config.endpointRoot = pat
 );
 writeFileSync(rt.configPath, JSON.stringify(gatewayConfig, null, 2));
 try {
-  await startGateway(rt);
+  await startFixtureGateway(rt);
   const transitionSession = 'agent:capri:transition-fixture';
   for (const mode of ['dialogue', 'conversation', 'dialogue']) {
     socialPhase = mode;

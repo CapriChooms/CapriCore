@@ -44,7 +44,7 @@ test('startup and the settings panel are wired to the setting', () => {
   // Switching characters can now happen without reloading the renderer.
   assert.match(
     main,
-    /previous\.microphoneStopped && previous\.resumeMicrophone && profile\.characterId &&\s+asrAllowed && asrInstalled && skillEnabled\('capri\.microphone'\)\)\s+emit\(\{ type: 'character\.resume-microphone'/,
+    /previous\.microphoneStopped &&\s+previous\.resumeMicrophone &&\s+profile\.characterId &&\s+asrAllowed &&\s+asrInstalled &&\s+skillEnabled\('capri\.microphone'\)\s*\)\s+emit\(\{ type: 'character\.resume-microphone'/,
   );
   assert.match(
     source('renderer/app.js'),

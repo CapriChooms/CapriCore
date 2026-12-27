@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "观察持续 0.5–120 分钟。在更改任一时间设置之前请停止活动会话。",
   "Search for an installed application": "搜索已安装的应用程序",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "输入应用程序名称并搜索。启动权限允许 Capri 通过结果中显示的名称打开该应用程序。",
-  "Grant limited access to Notepad": "授予记事本有限访问权限",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "允许角色打开记事本，将其带到前面，并阅读记事本公开的窗口部分。此权限仅涵盖查看窗口。单独启用计算器，让角色在那里输入简单的计算。",
   "Add a custom application": "添加自定义应用程序",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "如果搜索未找到应用，请选择其本地可执行文件。该应用的卡片会显示在下方，具有单独的启动、检查和文本输入权限。",
   "Review or revoke individual permissions": "查看或撤销单个权限",

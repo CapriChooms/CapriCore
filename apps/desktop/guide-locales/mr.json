@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "निरीक्षण 0.5–120 मिनिटे चालू राहते. कोणत्याही वेळेच्या सेटिंगमध्ये बदल करण्यापूर्वी सक्रिय सत्र थांबवा.",
   "Search for an installed application": "इंस्टॉल केलेली अॅप्लिकेशन शोधा",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "अॅप्लिकेशनचे नाव टाका आणि शोधा. एक लॉन्च परवानगी Capri ला परिणामांमध्ये दाखवलेल्या नावाने त्या अॅप्लिकेशनला उघडण्याची परवानगी देते.",
-  "Grant limited access to Notepad": "Notepad ला मर्यादित प्रवेश द्या",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "कॅरेक्टरला नोटपॅड उघडण्याची परवानगी द्या, त्याला समोर आणा आणि नोटपॅड उघडलेल्या त्याच्या विंडोचे भाग वाचा. ही परवानगी फक्त विंडो पाहण्यासाठी कव्हर करते. कॅलक्युलेटर स्वतंत्रपणे सक्षम करा जेणेकरून वर्ण तेथे एक साधी गणना प्रविष्ट करू द्या.",
   "Add a custom application": "एखादी कस्टम अॅप्लिकेशन जोडा",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "जर शोध एखादी अ‍ॅप सापडत नसेल, तर त्याच्या स्थानिक कार्यान्वित फाइलची निवड करा. अ‍ॅपचा कार्ड खाली दिसेल ज्यामध्ये सुरू करणे, तपासणी आणि मजकूर प्रविष्ट करण्यासाठी स्वतंत्र परवानग्या असतात.",
   "Review or revoke individual permissions": "वैयक्तिक परवानग्या पुनरावलोकन करा किंवा रद्द करा",

@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Havainto kestää 0.5–120 minuuttia. Lopeta aktiivinen istunto ennen kummankaan ajastuksen muuttamista.",
   "Search for an installed application": "Etsi asennettua sovellusta",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Syötä sovelluksen nimi ja hae. Käynnistyslupa antaa Capri avata kyseisen sovelluksen hakutuloksissa näkyvällä nimellä.",
-  "Grant limited access to Notepad": "Myönnä rajoitettu käyttöoikeus Muistioon",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Anna hahmon avata Muistio, tuo se eteen ja lue sen ikkunan osat, jotka Muistio paljastaa. Tämä lupa koskee vain ikkunan katselua. Ota Laskin käyttöön erikseen, jotta merkki voi suorittaa yksinkertaisen laskutoimituksen.",
   "Add a custom application": "Lisää mukautettu sovellus",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Jos haku ei löydä sovellusta, valitse sen paikallinen suoritustiedosto. Sovelluksen kortti ilmestyy alle erillisillä käyttöoikeuksilla käynnistykseen, tarkasteluun ja tekstin syöttöön.",
   "Review or revoke individual permissions": "Tarkista tai peruuta yksittäisiä käyttöoikeuksia",

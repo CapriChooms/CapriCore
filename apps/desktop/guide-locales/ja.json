@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "観察は0.5〜120分間持続します。いずれかのタイミング設定を変更する前に、アクティブなセッションを停止してください。",
   "Search for an installed application": "インストール済みアプリを検索",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "アプリケーション名を入力して検索します。起動許可により、Capriは結果に表示される名前でそのアプリを開くことができます。",
-  "Grant limited access to Notepad": "Notepadへの限定アクセスを付与",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "キャラクターがメモ帳を開いて前面に持ってきて、メモ帳が公開するウィンドウの部分を読めるようにします。この権限はウィンドウの表示のみを対象としています。別途電卓を有効にして、キャラクターに簡単な計算を入力させます。",
   "Add a custom application": "カスタムアプリを追加",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "検索でアプリが見つからない場合は、そのローカル実行ファイルを選択してください。アプリのカードが下に表示され、起動、検査、テキスト入力の個別の権限が設定されます。",
   "Review or revoke individual permissions": "個別の権限を確認または取り消す",

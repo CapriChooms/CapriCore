@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Gözlem 0.5–120 dakika sürer. Her iki zaman ayarını değiştirmeden önce aktif oturumu durdurun.",
   "Search for an installed application": "Yüklü bir uygulamayı ara",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Uygulamanın adını girin ve arayın. Bir başlatma izni, Capri’nin sonuçlarda gösterilen adla o uygulamayı açmasını sağlar.",
-  "Grant limited access to Notepad": "Not Defteri’ne sınırlı erişim ver",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Karakterin Not Defteri'ni açmasına, öne getirmesine ve penceresinin Not Defteri'nin gösterdiği bölümlerini okumasına izin verin. Bu izin yalnızca pencerenin görüntülenmesini kapsar. Karakterin buraya basit bir hesaplama girmesine izin vermek için Hesap Makinesi'ni ayrı olarak etkinleştirin.",
   "Add a custom application": "Özel bir uygulama ekle",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Arama bir uygulamayı bulamazsa, yerel yürütülebilir dosyasını seçin. Uygulamanın kartı aşağıda görünür ve başlatma, inceleme ve metin girişi için ayrı izinler içerir.",
   "Review or revoke individual permissions": "Bireysel izinleri gözden geçirin veya iptal edin",

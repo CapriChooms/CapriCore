@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Pozorování trvá 0.5–120 minut. Před změnou kteréhokoli časového nastavení ukončete aktivní relaci.",
   "Search for an installed application": "Vyhledat nainstalovanou aplikaci",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Zadejte název aplikace a vyhledejte ji. Oprávnění ke spuštění umožňuje Capri otevřít tuto aplikaci podle názvu zobrazeného ve výsledcích.",
-  "Grant limited access to Notepad": "Povolit omezený přístup k Poznámkovému bloku",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Umožněte postavě otevřít Poznámkový blok, přenést jej dopředu a přečíst si části jeho okna, které Poznámkový blok odkrývá. Toto oprávnění se vztahuje pouze na zobrazení okna. Samostatně povolte kalkulačku, aby tam postava mohla zadat jednoduchý výpočet.",
   "Add a custom application": "Přidat vlastní aplikaci",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Pokud vyhledávání nenajde aplikaci, vyberte její místní spustitelný soubor. Karta aplikace se objeví níže s oddělenými oprávněními pro spuštění, kontrolu a zadávání textu.",
   "Review or revoke individual permissions": "Přezkoumejte nebo odeberte jednotlivá oprávnění",

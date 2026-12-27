@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Observatie duurt 0.5–120 minuten. Stop de actieve sessie voordat u een van beide tijdinstellingen wijzigt.",
   "Search for an installed application": "Zoek naar een geïnstalleerde toepassing",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Voer de naam van de toepassing in en zoek. Een opstartmachtiging laat Capri die toepassing openen via de naam die in de resultaten wordt weergegeven.",
-  "Grant limited access to Notepad": "Beperk beperkte toegang tot Kladblok",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Laat het personage Kladblok openen, breng het naar voren en lees de delen van het venster die Kladblok blootlegt. Deze toestemming geldt alleen voor het bekijken van het venster. Schakel Rekenmachine apart in, zodat het personage daar een eenvoudige berekening kan invoeren.",
   "Add a custom application": "Voeg een aangepaste toepassing toe",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Als de zoekfunctie een app mist, kies dan het lokale uitvoerbare bestand. De app-kaart verschijnt hieronder met afzonderlijke machtigingen voor starten, inspectie en tekstinvoer.",
   "Review or revoke individual permissions": "Bekijk of herroep individuele machtigingen",

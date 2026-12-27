@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Waarneming duur 0.5–120 minute. Stop die aktiewe sessie voordat enige van die tydinstellings verander word.",
   "Search for an installed application": "Soek na 'n geïnstalleerde toepassing",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Voer die toepassing se naam in en soek. 'n Leweringspermit laat Capri toe om daardie toepassing volgens die naam in die resultate te open.",
-  "Grant limited access to Notepad": "Gee beperkte toegang tot Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Laat die karakter toe om Notepad oop te maak, bring dit na voor en lees die dele van sy venster wat Notepad blootstel. Hierdie toestemming dek slegs die besigtiging van die venster. Aktiveer Sakrekenaar afsonderlik om die karakter 'n eenvoudige berekening daar te laat invoer.",
   "Add a custom application": "Voeg 'n pasgemaakte toepassing by",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "As die soektog 'n app mis, kies die plaaslike uitvoerbare lêer daarvan. Die kaart van die app verskyn hieronder met afsonderlike toestemmings vir opstart, inspeksie en teksinvoer.",
   "Review or revoke individual permissions": "Hersien of herroep individuele toestemmings",

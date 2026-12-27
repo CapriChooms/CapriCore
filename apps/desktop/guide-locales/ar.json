@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "تستمر الملاحظة 0.5–120 دقائق. أوقف الجلسة النشطة قبل تغيير أي من إعدادات التوقيت.",
   "Search for an installed application": "ابحث عن تطبيق مثبت",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "أدخل اسم التطبيق وابحث عنه. إذن الإطلاق يسمح لـ Capri بفتح ذلك التطبيق بالاسم المعروض في النتائج.",
-  "Grant limited access to Notepad": "امنح وصول محدود إلى المفكرة",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "اسمح للشخصية بفتح برنامج \"المفكرة\"، وإحضارها إلى الأمام، وقراءة أجزاء نافذتها التي يعرضها برنامج \"المفكرة\". يغطي هذا الإذن عرض النافذة فقط. قم بتمكين الحاسبة بشكل منفصل للسماح للشخصية بإدخال عملية حسابية بسيطة هناك.",
   "Add a custom application": "أضف تطبيقًا مخصصًا",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "إذا فشل البحث في العثور على تطبيق، اختر ملفه التنفيذي المحلي. ستظهر بطاقة التطبيق أدناه مع أذونات منفصلة للتشغيل، الفحص وإدخال النص.",
   "Review or revoke individual permissions": "مراجعة أو سحب الأذونات الفردية",

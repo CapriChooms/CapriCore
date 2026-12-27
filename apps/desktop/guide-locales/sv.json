@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Observationen varar i 0.5–120 minuter. Stoppa den aktiva sessionen innan du ändrar någon av tidsinställningarna.",
   "Search for an installed application": "Sök efter en installerad applikation",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Ange applikationens namn och sök. Ett starttillstånd låter Capri öppna den applikationen enligt namnet som visas i resultaten.",
-  "Grant limited access to Notepad": "Ge begränsad åtkomst till Anteckningar",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Tillåt karaktären att öppna Anteckningar, för den till fronten och läs de delar av dess fönster som Anteckningar exponerar. Denna behörighet omfattar endast visning av fönstret. Aktivera Calculator separat för att låta tecknet skriva in en enkel beräkning där.",
   "Add a custom application": "Lägg till en anpassad applikation",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Om sökningen missar en app, välj dess lokala körbara fil. Appens kort visas nedan med separata behörigheter för start, inspektion och textinmatning.",
   "Review or revoke individual permissions": "Granska eller återkalla enskilda behörigheter",

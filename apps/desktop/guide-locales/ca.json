@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "L'observació dura 0.5–120 minuts. Atureu la sessió activa abans de canviar qualsevol configuració de temps.",
   "Search for an installed application": "Cerca una aplicació instal·lada",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Introduïu el nom de l'aplicació i cerqueu-la. Un permís de llançament permet que Capri obri aquesta aplicació pel nom mostrat en els resultats.",
-  "Grant limited access to Notepad": "Concediu accés limitat al Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Deixeu que el personatge obri el Bloc de notes, porteu-lo al davant i llegiu les parts de la seva finestra que exposa el Bloc de notes. Aquest permís només cobreix la visualització de la finestra. Habiliteu la calculadora per separat per permetre que el caràcter introdueixi un càlcul senzill allà.",
   "Add a custom application": "Afegiu una aplicació personalitzada",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Si la cerca no troba una aplicació, tria l’executable local. La targeta de l’aplicació apareix a continuació amb permisos separats per a l’inici, la inspecció i l’entrada de text.",
   "Review or revoke individual permissions": "Revisa o revoca permisos individuals",

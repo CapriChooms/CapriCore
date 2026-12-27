@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Novērošana ilgst 0.5–120 minūtes. Pirms mainīt kādu no laika iestatījumiem, apturiet aktīvo sesiju.",
   "Search for an installed application": "Meklēt instalētu lietotni",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Ievadiet lietotnes nosaukumu un meklējiet. Palaist atļauju ļauj Capri atvērt šo lietotni pēc nosaukuma, kas parādīts rezultātos.",
-  "Grant limited access to Notepad": "Piešķirt ierobežotu piekļuvi Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Ļaujiet varonim atvērt Notepad, paceliet to uz priekšu un izlasiet tās loga daļas, kuras ir redzamas Notepad. Šī atļauja attiecas tikai uz loga apskati. Atsevišķi iespējojiet kalkulatoru, lai ļautu rakstzīmei ievadīt vienkāršu aprēķinu.",
   "Add a custom application": "Pievienot pielāgotu lietotni",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Ja meklēšana neatrod lietotni, izvēlieties tās lokālo izpildāmo failu. Lietotnes karte parādās zemāk ar atsevišķām atļaujām palaišanai, pārbaudei un teksta ievadīšanai.",
   "Review or revoke individual permissions": "Pārskatīt vai atsaukt atsevišķas atļaujas",

@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Promatranje traje 0.5–120 minuta. Zaustavite aktivnu sesiju prije promjene bilo kojeg vremenskog postavka.",
   "Search for an installed application": "Pretraži instaliranu aplikaciju",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Unesite ime aplikacije i pretražite. Dozvola pokretanja omogućuje Capri da otvori tu aplikaciju prema imenu prikazanom u rezultatima.",
-  "Grant limited access to Notepad": "Dodijeli ograničen pristup Notepadu",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Dopustite liku da otvori Notepad, stavi ga naprijed i pročita dijelove njegovog prozora koje Notepad otkriva. Ovo dopuštenje pokriva samo gledanje prozora. Omogućite Kalkulator zasebno kako biste dopustili liku da tamo unese jednostavan izračun.",
   "Add a custom application": "Dodaj prilagođenu aplikaciju",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Ako pretraživanje ne pronađe aplikaciju, odaberite njezin lokalni izvršni program. Kartica aplikacije pojavit će se ispod s odvojenim dozvolama za pokretanje, inspekciju i unos teksta.",
   "Review or revoke individual permissions": "Pregledajte ili opozovite pojedinačne dozvole",

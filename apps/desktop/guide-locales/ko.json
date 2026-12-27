@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "관찰 시간: 0.5–120 분. 타이밍 설정을 변경하기 전에 실행 중인 세션을 종료하세요.",
   "Search for an installed application": "설치된 애플리케이션 검색",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "애플리케이션 이름을 입력하고 검색하세요. 실행 권한은 Capri가 검색 결과에 표시된 이름으로 해당 애플리케이션을 열 수 있게 합니다.",
-  "Grant limited access to Notepad": "메모장에 제한적 접근 권한 부여",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "캐릭터가 메모장을 열고 앞으로 가져와서 메모장이 표시하는 창 부분을 읽을 수 있도록 허용합니다. 이 권한은 창 보기에만 적용됩니다. 캐릭터가 간단한 계산을 입력할 수 있도록 계산기를 별도로 활성화하세요.",
   "Add a custom application": "사용자 지정 애플리케이션 추가",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "검색에서 앱을 찾지 못하면 로컬 실행 파일을 선택하세요. 앱의 카드는 아래에 나타나며 실행, 검사 및 텍스트 입력에 대한 개별 권한이 표시됩니다.",
   "Review or revoke individual permissions": "개별 권한 검토 또는 취소",

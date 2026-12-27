@@ -25,18 +25,22 @@
     "openclaw": "2026.10.33",
     "pdfjs-dist": "6.5.438",
     "postcss-selector-parser": "7.2.1",
-    "tar": "8.1.12"
+    "tar": "8.1.12",
+    "npm": "file:packages/runtime/node-cli"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
     "domutils": "4.1.2",
     "hono@4": "4.13.28",
-    "npm": "12.2.2",
     "semver@7": "7.8.6",
     "tar": "8.1.12",
     "undici@8": "8.12.2",
     "ws@8": "8.23.0",
-    "zod@4": "4.6.6"
+    "zod@4": "4.6.6",
+    "openclaw": {
+      "minimatch": "11.0.28",
+      "npm": "$npm"
+    }
   },
   "scripts": {
     "postinstall": "node packages/runtime/bin/patch-openclaw.mjs",

@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "கண்காணிப்பு 0.5–120 நிமிடங்கள் நீடிக்கும். எந்த நேர அமைப்பையும் மாற்றும் முன்னர் செயலில் உள்ள அமர்வை நிறுத்தவும்.",
   "Search for an installed application": "நிறுவப்பட்ட செயலியை தேடுங்கள்",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "செயலியின் பெயரை உள்ளிடி தேடுங்கள். தொடக்க அனுமதி Capri-க்கு முடிவுகளில் காட்டப்பட்ட பெயரை பயன்படுத்தி அந்த செயலியை திறக்க அனுமதிக்கிறது.",
-  "Grant limited access to Notepad": "Notepad க்கு வரம்பற்ற அணுகலை வழங்குங்கள்",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "நோட்பேடைத் திறக்க, அதை முன்பக்கத்திற்குக் கொண்டு வந்து, நோட்பேட் வெளிப்படுத்தும் அதன் சாளரத்தின் பகுதிகளைப் படிக்க, எழுத்தை அனுமதிக்கவும். இந்த அனுமதி சாளரத்தைப் பார்ப்பதற்கு மட்டுமே பொருந்தும். தனித்தனியாக கால்குலேட்டரை இயக்கவும், அதில் எழுத்து ஒரு எளிய கணக்கீட்டை உள்ளிடவும்.",
   "Add a custom application": "தனிப்பயன் பயன்பாட்டைத் சேர்க்கவும்",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "தேடலில் ஒரு பயன்பாடு காணப்படாவிட்டால், அதன் உள்ளூர் இயக்கக்கூடிய கோப்பைப் தேர்ந்தெடுக்கவும். பயன்பாட்டின் அட்டை கீழே தோன்றும், திறக்க, பரிசோதிக்க மற்றும் உரை உள்ளீட்டிற்கு தனிப்பட்ட அனுமதிகளுடன்.",
   "Review or revoke individual permissions": "தனிப்பட்ட அனுமதிகளை மதிப்பாய்வு செய்யவோ அல்லது இரத்து செய்யவோ செய்யவும்",

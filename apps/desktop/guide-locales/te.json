@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "పరిశీలన 0.5–120 నిమిషాల వరకు ఉంటుంది. ఏ సమయంలోనైనా టైమింగ్ సెట్టింగ్స్ మార్చేముందు క్రియాశీలమైన సెషన్ ను ఆపండి.",
   "Search for an installed application": "సంస్థాపించబడిన యాప్ కోసం శోధించండి",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "యాప్ యొక్క పేరు ను నమోదు చేసి శోధించండి. లాంచ్ అనుమతి Capriకు ఫలితాలలో చూపబడిన పేరుతో ఆ యాప్ ను తెరవడానికి అనుమతిస్తుంది.",
-  "Grant limited access to Notepad": "నోట్ప్యాడ్ కు పరిమితమైన ప్రాప్తి ఇవ్వండి",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "నోట్‌ప్యాడ్‌ను తెరవడానికి, దానిని ముందుకి తీసుకురావడానికి మరియు నోట్‌ప్యాడ్ బహిర్గతం చేసే విండోలోని భాగాలను చదవడానికి అక్షరాన్ని అనుమతించండి. ఈ అనుమతి విండోను వీక్షించడానికి మాత్రమే వర్తిస్తుంది. అక్షరం సాధారణ గణనను నమోదు చేయడానికి విడిగా కాలిక్యులేటర్‌ని ప్రారంభించండి.",
   "Add a custom application": "కస్టమ్ యాప్ ను జోడించండి",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "శోధన యాప్ ను కనుగరిస్తే, దాని స్థానిక ఎగ్జిక్యూటబుల్ ను ఎంచుకోండి. యాప్ యొక్క కార్డ్ క్రింద కనిపిస్తుంది, లాంచ్, పరిశీలన మరియు టెక్స్ట్ ఎంట్రీ కోసం వేరే అనుమతులతో.",
   "Review or revoke individual permissions": "వ్యక్తిగత అనుమతులను సమీక్షించండి లేదా రద్దు చేయండి",

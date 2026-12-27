@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Athugun varir 0.5–120 mínútur. Hættu við virka lotu áður en þú breytir hvorri tímastillingu.",
   "Search for an installed application": "Leita að uppsettri forriti",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Sláðu inn nafn forritsins og leitaðu. Leyfi til að ræsa gerir Capri kleift að opna það forrit með nafninu sem sýnt er í niðurstöðunum.",
-  "Grant limited access to Notepad": "Veita takmarkaðan aðgang að Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Leyfðu karakternum að opna Notepad, færðu það að framan og lestu þá hluta gluggans sem Notepad afhjúpar. Þessi heimild nær eingöngu til að skoða gluggann. Virkjaðu Reiknivél sérstaklega til að láta stafinn slá inn einfaldan útreikning þar.",
   "Add a custom application": "Bæta við sérsníddu forriti",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Ef leit finnur ekki forrit skaltu velja staðbundna keyrsluskrána þess. Kort forritsins birtist neðst með aðskildum leyfum fyrir ræsing, skoðun og textainntak.",
   "Review or revoke individual permissions": "Skoða eða afturkalla einstaklingsleyfi",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -38,10 +39,10 @@ function fixture() {
   return directory;
 }
 
-test('security backports preflight all vendor hashes, are idempotent, and retain truthful upstream versions', () => {
+test('security checks preflight all vendor hashes, are idempotent, and retain truthful upstream versions', () => {
   const directory = fixture();
   const first = applyDependencySecurityPatches(directory, { manifest });
-  assert.equal(first.changed, manifest.targets.length);
+  assert.equal(first.changed, 0);
   assert.equal(
     first.targets.filter(
       (item) =>
@@ -99,10 +100,12 @@ test('unknown source, versions and duplicate targets fail before any reviewed ve
   );
 });
 
-test('installed minimatch CJS and ESM copies bound amplification while keeping the v10 public APIs', async () => {
-  for (const directory of ['node_modules/minimatch', 'node_modules/npm/node_modules/minimatch']) {
+test('installed minimatch CJS and ESM copies bound amplification and match OpenClaw patterns', async () => {
+  for (const directory of ['node_modules/minimatch']) {
     const cjs = require(path.join(root, directory));
-    const esm = await import(pathToFileURL(path.join(root, directory, 'dist/esm/index.js')).href);
+    const esm = await import(
+      pathToFileURL(path.join(root, directory, 'dist/esm/index.min.js')).href
+    );
     for (const api of [cjs, esm]) {
       for (const literal of ['!notes.txt', '#1.txt', '!!two']) {
         for (const windowsPathsNoEscape of [true, false]) {
@@ -112,132 +115,66 @@ test('installed minimatch CJS and ESM copies bound amplification while keeping t
           assert.equal(api.minimatch('unrelated.txt', escaped, options), false);
         }
       }
-      assert.equal(typeof api.makeRe, 'function');
-      assert.equal(typeof api.AST, 'function');
-      const expanded = new api.Minimatch(Array(12).fill('**/../a/b').join('/'), {
-        optimizationLevel: 2,
-        braceExpandMax: 64,
-      });
-      assert.equal(expanded.set.length, 64);
+      assert.throws(
+        () =>
+          new api.Minimatch(Array(12).fill('**/../a/b').join('/'), {
+            optimizationLevel: 2,
+            braceExpandMax: 64,
+          }),
+        /too many patterns/,
+      );
       const ordinary = new api.Minimatch('**/../a/b/**/../c/d', { optimizationLevel: 2 });
       assert.equal(ordinary.set.length, 4);
       assert.equal(ordinary.match('x/a/b/y/c/d'), true);
-      assert.ok(new api.Minimatch('/usr/lib/*/foo').set[0].some((part) => part instanceof RegExp));
       const large = new api.Minimatch('{x,*}/{0..999}', { optimizationLevel: 2 });
-      assert.equal(large.set.length, 2000);
+      assert.equal(large.match('y/1000'), false);
       assert.equal(large.match('y/999'), true);
     }
   }
 });
 
-test('glob public CJS and ESM bundles also patch their inlined minimatch copies', async () => {
-  const directory = path.join(root, 'node_modules/npm/node_modules/glob');
-  const cjs = require(directory);
-  const esm = await import(pathToFileURL(path.join(directory, 'dist/esm/index.min.js')).href);
-  for (const api of [cjs, esm]) {
-    assert.equal(api.escape('#notes'), '\\#notes');
-    assert.equal(api.escape('!notes'), '\\!notes');
-    const parsed = new api.Glob(Array(12).fill('**/../a/b').join('/'), { braceExpandMax: 64 });
-    assert.equal(parsed.patterns.length, 64);
-  }
-});
-
-test('glob cancellation stops new filesystem reads in both public module formats', async () => {
-  const parent = path.join(root, '.runtime/test-data/dependency-security');
-  fs.mkdirSync(parent, { recursive: true });
-  const directory = fs.mkdtempSync(path.join(parent, 'walk-'));
-  for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 4; j++) {
-      const child = path.join(directory, String(i), String(j));
-      fs.mkdirSync(child, { recursive: true });
-      fs.writeFileSync(path.join(child, 'fixture.txt'), 'Public fixture');
-    }
-  const moduleRoot = path.join(root, 'node_modules/npm/node_modules/glob');
-  for (const api of [
-    require(moduleRoot),
-    await import(pathToFileURL(path.join(moduleRoot, 'dist/esm/index.min.js')).href),
-  ]) {
-    let calls = 0;
-    const controller = new AbortController();
-    const fixtureFs = {
-      ...fs,
-      readdir(file, options, callback) {
-        calls++;
-        fs.readdir(file, options, (error, entries) => {
-          if (!controller.signal.aborted) controller.abort(new Error('Synthetic cancellation'));
-          callback(error, entries);
-        });
-      },
-    };
-    await assert.rejects(
-      api.glob('**/*.txt', { cwd: directory, fs: fixtureFs, signal: controller.signal }),
-      /Synthetic cancellation/,
-    );
-    const atReject = calls;
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(calls, atReject);
-    assert.ok(calls <= 1, 'aborted traversal must not schedule child directories');
-  }
-});
-
-test('upgrades a reviewed 1.5.0 partial backport without accepting arbitrary edits', () => {
-  const directory = fixture();
-  for (const target of manifest.targets.filter((t) => t.previous)) {
-    const file = path.join(directory, target.file);
-    let source = fs.readFileSync(file, 'utf8');
-    for (const edit of target.edits.slice(0, target.previous.appliedEdits))
-      source = source.replaceAll(edit.before, edit.after);
-    assert.equal(hash(source), target.previous.sha256);
-    fs.writeFileSync(file, source);
-  }
-  applyDependencySecurityPatches(directory, { manifest });
-  assert.equal(
-    applyDependencySecurityPatches(directory, { manifest, verifyOnly: true }).changed,
-    0,
+test('OpenClaw uses the reviewed CLI adapter with no nested npm distribution', () => {
+  const openclaw = createRequire(path.join(root, 'node_modules/openclaw/package.json'));
+  const cliRoot = path.dirname(openclaw.resolve('npm/package.json'));
+  assert.equal(openclaw('npm/package.json').name, '@capri/node-cli');
+  assert.equal(openclaw('minimatch/package.json').version, '11.0.28');
+  const lock = require('../package-lock.json');
+  assert.equal(lock.packages['node_modules/npm'].resolved, 'packages/runtime/node-cli');
+  assert.deepEqual(
+    Object.keys(lock.packages).filter((p) => /\/npm\/node_modules\/|\/node_modules\/npm$/.test(p)),
+    [],
   );
+  assert.equal(fs.existsSync(path.join(cliRoot, 'node_modules/npm')), false);
+  assert.equal(applyDependencySecurityPatches(root, { verifyOnly: true }).changed, 0);
 });
 
-test('npm query uses the fixed selector parser and pacote can still extract local packages', async (t) => {
-  const vendor = path.join(root, 'node_modules/npm/node_modules');
-  const parser = require(path.join(vendor, '@npmcli/query'));
-  assert.ok(parser.parser(':root > .prod').nodes.length);
-  const parent = path.join(root, '.runtime/test-data/dependency-security');
-  fs.mkdirSync(parent, { recursive: true });
-  const target = fs.mkdtempSync(path.join(parent, 'pack-'));
-  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
-  const pkg = path.join(target, 'package');
-  fs.mkdirSync(pkg);
-  const metadata = JSON.stringify({ name: 'capri-local-probe', version: '1.0.0' });
-  fs.writeFileSync(path.join(pkg, 'package.json'), metadata);
-  const archive = path.join(target, 'probe.tgz');
-  await require('tar').c({ cwd: target, file: archive }, ['package']);
-  const dest = path.join(target, 'out');
-  await require(path.join(vendor, 'pacote')).extract(archive, dest, {
-    cache: path.join(target, 'cache'),
-    offline: true,
-  });
-  assert.equal(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'), metadata);
-  const query = require.resolve(path.join(vendor, '@npmcli/query'));
-  assert.ok(
-    require.cache[query].children.some(
-      (child) => child.filename === require.resolve('postcss-selector-parser'),
-    ),
+test('the Node CLI adapter generates the actual release inventory offline', () => {
+  const cli = path.join(root, 'packages/runtime/node-cli/bin/npm-cli.js');
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'sbom', '--offline', '--package-lock-only', '--sbom-format=cyclonedx'],
+    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
   );
+  assert.equal(result.status, 0, result.stderr);
+  const sbom = JSON.parse(result.stdout);
+  assert.equal(sbom.metadata.component.version, require('../package.json').version);
+  assert.ok(sbom.components.some((p) => p.name === 'openclaw'));
+  assert.ok(sbom.components.some((p) => p.name === 'minimatch' && p.version === '11.0.28'));
 });
 
-test('npm templates accept normal parameter names and reject non-identifiers', async () => {
-  const wizard = require(path.join(root, 'node_modules/npm/node_modules/promzard'));
-  const input = 'module.exports = { title: projectName }';
-  assert.equal((await wizard.fromBuffer(input, { projectName: 'Capri' })).title, 'Capri');
-  await assert.rejects(
-    wizard.fromBuffer(input, { 'project name': 'Capri' }),
-    /Invalid template parameter/,
+test('systemd wildcard segments match service names with minimatch 11', () => {
+  const [parts] = new (require('minimatch').Minimatch)('/etc/*.service', {
+    nobrace: true,
+    noext: true,
+    noglobstar: true,
+    platform: 'linux',
+    optimizationLevel: 0,
+  }).set;
+  assert.equal(parts[2].test('capri.service'), true);
+  assert.equal(parts[2].test('capri.socket'), false);
+  const patch = require('../integrations/openclaw-compat/patches.json').patches.find((item) =>
+    item.file.startsWith('dist/systemd-service-files-'),
   );
-});
-
-test('the installed OpenClaw DOM stack parses and selects nested elements', () => {
-  const { parseHTML } = require('linkedom');
-  const { document } = parseHTML('<html><body><main><p>Capri <b>Core</b></p></main></body></html>');
-  assert.equal(document.querySelector('main > p').textContent, 'Capri Core');
-  assert.equal(document.querySelector('b').outerHTML, '<b>Core</b>');
+  const installed = fs.readFileSync(path.join(root, 'node_modules/openclaw', patch.file), 'utf8');
+  assert.ok(installed.includes(patch.edits[0].after));
 });

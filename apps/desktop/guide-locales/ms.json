@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Pemerhatian berlangsung 0.5–120 minit. Hentikan sesi aktif sebelum menukar mana-mana tetapan masa.",
   "Search for an installed application": "Cari aplikasi yang dipasang",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Masukkan nama aplikasi dan cari. Kebenaran pelancaran membolehkan Capri membuka aplikasi itu mengikut nama yang dipaparkan dalam keputusan.",
-  "Grant limited access to Notepad": "Berikan akses terhad kepada Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Benarkan watak membuka Notepad, bawa ke hadapan dan baca bahagian tetingkapnya yang Notepad dedahkan. Kebenaran ini meliputi melihat tingkap sahaja. Dayakan Kalkulator secara berasingan untuk membenarkan aksara memasukkan pengiraan mudah di sana.",
   "Add a custom application": "Tambah aplikasi tersuai",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Jika carian tidak menemui apl, pilih fail boleh laku tempatan apl tersebut. Kad apl akan muncul di bawah dengan kebenaran berasingan untuk pelancaran, pemeriksaan dan kemasukan teks.",
   "Review or revoke individual permissions": "Semak atau tarik balik kebenaran individu",

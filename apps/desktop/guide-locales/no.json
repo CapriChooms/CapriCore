@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Observasjon varer i 0.5–120 minutter. Stopp den aktive økten før du endrer noen av tidsinnstillingene.",
   "Search for an installed application": "Søk etter et installert program",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Skriv inn programmets navn og søk. En starttillatelse lar Capri åpne det programmet med navnet som vises i resultatene.",
-  "Grant limited access to Notepad": "Gi begrenset tilgang til Notisblokk",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "La tegnet åpne Notisblokk, ta det til forsiden og les delene av vinduet som Notisblokk viser. Denne tillatelsen dekker kun visning av vinduet. Aktiver Kalkulator separat for å la tegnet skrive inn en enkel beregning der.",
   "Add a custom application": "Legg til et tilpasset program",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Hvis søk ikke finner en app, velg dens lokale kjørbare fil. Appens kort vises nedenfor med separate tillatelser for oppstart, inspeksjon og tekstinntasting.",
   "Review or revoke individual permissions": "Gjennomgå eller tilbakekall individuelle tillatelser",

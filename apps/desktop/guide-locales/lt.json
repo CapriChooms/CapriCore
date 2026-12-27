@@ -446,8 +446,6 @@
   "Observation lasts 0.5–120 minutes. Stop the active session before changing either timing setting.": "Stebėjimas trunka 0.5–120 minutes. Sustabdykite aktyvią sesiją prieš keisdami bet kurį laiko nustatymą.",
   "Search for an installed application": "Ieškoti įdiegtos programos",
   "Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.": "Įveskite programos pavadinimą ir ieškokite. Leidimas paleisti leidžia Capri atidaryti tą programą pagal rezultatuose parodytą pavadinimą.",
-  "Grant limited access to Notepad": "Suteikti ribotą prieigą Notepad",
-  "Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.": "Leiskite veikėjui atidaryti užrašų knygelę, pakelti jį į priekį ir perskaityti jo lango dalis, kurias atskleidžia užrašų knygelė. Šis leidimas taikomas tik žiūrėti pro langą. Įgalinkite skaičiuotuvą atskirai, kad simbolis galėtų ten atlikti paprastą skaičiavimą.",
   "Add a custom application": "Pridėti pasirinktą programą",
   "If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.": "Jei paieška neranda programos, pasirinkite jos vietinį vykdomąjį failą. Programos kortelė pasirodys apačioje su atskiromis leidimų kategorijomis paleidimui, tikrinimui ir teksto įvedimui.",
   "Review or revoke individual permissions": "Peržiūrėkite arba atšaukite atskirus leidimus",

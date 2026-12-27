@@ -544,6 +544,17 @@
           "after": "\t\tcompactionCount: entry?.compactionCount ?? 0,\n\t\tcontextBudgetStatus: resolveProjectedSessionContextBudgetStatus({"
         }
       ]
+    },
+    {
+      "file": "dist/systemd-service-files-_xHrTFuA.mjs",
+      "beforeSha256": "3210a3fd7c1049275ed8745607e73767b1ea12344a83f8d448267043ffe781ea",
+      "afterSha256": "4fca0fa3f8d4f9bd74b81e987d39c43ffd97dd6e32dfae0f91cc1dad0ad4506c",
+      "edits": [
+        {
+          "before": "part instanceof RegExp && part.test(entry)",
+          "after": "typeof part?.test === \"function\" && part.test(entry)"
+        }
+      ]
     }
   ]
 }

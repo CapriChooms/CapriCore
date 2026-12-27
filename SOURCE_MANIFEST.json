@@ -135,7 +135,7 @@
     {
       "path": "THIRD_PARTY_NOTICES.md",
       "bytes": 13287,
-      "sha256": "93f363877b4463e0e1bfa8c67a959598e8eb2bd72ffcfd3004253c733f2d2d6a"
+      "sha256": "69f40d713de01b86dec1af7c055e6e40dfc49fa6ec380aa9a055480d83b52345"
     },
     {
       "path": "apps/desktop/action-broker.mjs",
@@ -4268,6 +4268,11 @@
       "sha256": "96f206ccade0b1e7078ff58ac4784dfc346cfc6ebe7b7444f8e3778d6001fa1e"
     },
     {
+      "path": "config/qwen-inference-overrides.txt",
+      "bytes": 222,
+      "sha256": "d9a5ad2afe52ea87890cff6c511756d8e709d4515856dbc308698eb3b1ad3d68"
+    },
+    {
       "path": "config/qwen-ru-voice.json",
       "bytes": 7107,
       "sha256": "772076059ea5c6ce5fd3cef12947128810f8945685c717b0b76bc345d91154cb"
@@ -4309,8 +4314,8 @@
     },
     {
       "path": "config/requirements-qwen-tts.lock",
-      "bytes": 107594,
-      "sha256": "b80a71602d86c4aeae532d873c69eb20be97a40c6dec2d6f37cdc1123e14de87"
+      "bytes": 127112,
+      "sha256": "e3108c7774beddac43205484400033b25101c156fce7bd5ab35cd4251ce61c84"
     },
     {
       "path": "config/requirements-voice-amd.lock",
@@ -6194,8 +6199,8 @@
     },
     {
       "path": "docs/security-backports.md",
-      "bytes": 2166,
-      "sha256": "b1ba467881c2257c6acfbd90083349f5c1980de734e11e68ff2883a0a41e8a20"
+      "bytes": 2932,
+      "sha256": "6b3d35bf5da86c5a3581030843cfe3f4d5d2660bb8ea54efbbeef34df06d8573"
     },
     {
       "path": "docs/speech-language-compatibility.md",
@@ -6809,13 +6814,18 @@
     },
     {
       "path": "integrations/voice_runtime/qwen.py",
-      "bytes": 9869,
-      "sha256": "8e2ff252110b0782c539bcfe361d11aae56a086a551bd45c5912b24bfcd342c9"
+      "bytes": 9888,
+      "sha256": "0859e79e6181bb9d02065ffd71b9f5a17effe08f95b7587b01d789efc8bdafba"
+    },
+    {
+      "path": "integrations/voice_runtime/qwen_compat.py",
+      "bytes": 5339,
+      "sha256": "4412c12d6fb4de34e282bb85e1809100a6aa57c52ecc7667804750c21fcf39a9"
     },
     {
       "path": "integrations/voice_runtime/qwen_gpu_setup.py",
-      "bytes": 6562,
-      "sha256": "54ed81c6c8cef862c47ca9fdcdfc7b9ca6d993c0842a802b28a19fed8af763b5"
+      "bytes": 7146,
+      "sha256": "9fb634a83cfff1b0b4136d4fd70da28f9773192e9ee819c55ec8def499a0a192"
     },
     {
       "path": "integrations/voice_runtime/qwen_provision.py",
@@ -6879,8 +6889,8 @@
     },
     {
       "path": "integrations/voice_training/backend.py",
-      "bytes": 13779,
-      "sha256": "60dea140483dff6e0667e7675ed77465429a4e3f651f8a6c5b9e098c7077fdf8"
+      "bytes": 14277,
+      "sha256": "5cba1feec763c8baeadb98418346819ac5819995e6e2609f0093e58e21af1fbb"
     },
     {
       "path": "integrations/voice_training/dataset.py",
@@ -11089,8 +11099,8 @@
     },
     {
       "path": "tests/voice_compatibility_test.py",
-      "bytes": 15475,
-      "sha256": "ffdb733dddd51cbebcd09313a11f692a76a7ef5346deb68feff6bcfce7453b24"
+      "bytes": 17714,
+      "sha256": "1db032d50101a71bbb56ea7f1b3633bb11c56a9c3390b4c397b466fb0de00641"
     },
     {
       "path": "tests/voice_health_test.py",
@@ -11749,8 +11759,8 @@
     },
     {
       "path": "tools/setup/setup-qwen-tts.ps1",
-      "bytes": 4705,
-      "sha256": "7f3e06119d0e9c4d475fdc4df6982f11322ee970ecf684ba3f175bd90ca6aedb"
+      "bytes": 4876,
+      "sha256": "843282875d529f1b2bb1e43288a6d0c943dfaebf7bed93a2eeff3a207128f4e4"
     },
     {
       "path": "tools/setup/setup-request-router.ps1",

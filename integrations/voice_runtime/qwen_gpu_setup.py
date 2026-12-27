@@ -98,10 +98,22 @@ def prepare_lock(root, lock, backend, *, download=download_verified):
         file.write(source)
 
 
+def verify_inference_packages(root):
+    """GPU environments can outlive a CPU lock change. Reject stale shared pins."""
+    lock = (root / 'config/requirements-qwen-tts.lock').read_text(encoding='utf-8')
+    for package in ('accelerate', 'transformers'):
+        pins = re.findall(rf'^{package}==([^\s]+)', lock, re.MULTILINE)
+        if len(pins) != 1 or version(package) != pins[0]:
+            raise RuntimeError(f'The Qwen {package} package needs to be updated.')
+
+
 def verify_runtime(root, backend, *, check_device=True):
     folder = root / f'.runtime/qwen-tts-{backend}-venv'
     if Path(sys.prefix).resolve() != folder.resolve():
         raise ValueError('Acceleration verification requires its own Python environment.')
+    verify_inference_packages(root)
+    from .qwen_compat import check_installation
+    check_installation(root)
     import torch
     from qwen_tts import Qwen3TTSModel  # noqa: F401
     from ruaccent import RUAccent  # noqa: F401

@@ -28,10 +28,23 @@ Run a clean npm ci before testing a checkout with the new lock.
   2.16.0 and TorchAudio 2.11.0 using the [stable ABI](https://docs.pytorch.org/audio/stable/installation.html).
   Both CUDA 12.8 voice profiles use the matching 2.10.0 wheels.
 
+## Qwen speech inference
+
+The Qwen 0.1.1 inference environment overrides Accelerate and Transformers
+with 1.16.0 and 5.27.1. See the [override file](../config/qwen-inference-overrides.txt).
+After syncing the locked wheels, Setup [adapts the two reviewed Qwen modules](../integrations/voice_runtime/qwen_compat.py)
+for the new attention mask API, rotary embeddings and Mimi weight layout.
+The adapter verifies input and output hashes and rejects unrecognized files.
+The worker loads local weights with remote code and external kernels disabled.
+Rebuild the environment when changing these pins. Check both speech encoding
+and synthesis, including missing weights, before accepting any new hashes.
+
 ### Remaining audit findings
 
 The legacy CUDA, Blackwell and ROCm builds have different binary constraints.
-Qwen 0.1.1 pins Transformers 4.57.3 and Accelerate 1.12.0. These pins and
+The GPU PyTorch pins and
 the Chatterbox Pillow dependency still need upstream or compatibility work.
-Run only the verified model files and keep remote code disabled. These
-controls reduce exposure but do not clear upstream advisories.
+Only use verified model files and keep remote code disabled. Speech workers
+also require weights-only checkpoint loads and block Pillow ImageMath,
+which audio inference does not use. These controls reduce exposure but do
+not clear upstream advisories.

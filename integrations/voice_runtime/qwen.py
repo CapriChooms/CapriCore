@@ -79,7 +79,7 @@ class QwenVoice:
         self.engine = Qwen3TTSModel.from_pretrained(str(folder), device_map=compute,
             dtype=torch.bfloat16 if accelerated else torch.float32,
             attn_implementation='sdpa', local_files_only=True,
-            trust_remote_code=False)
+            trust_remote_code=False, use_kernels=False)
         self.engine.model.requires_grad_(False).eval()
         with torch.inference_mode():
             if accelerated:

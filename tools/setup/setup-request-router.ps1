@@ -20,6 +20,7 @@ if ($capriRouterProbeExit -ne 0) {
     exit 22
 }
 & $capriRouterPython tools/setup/provision-request-router.py
+if ($LASTEXITCODE -eq 23) { exit 23 }
 if ($LASTEXITCODE -ne 0) { throw 'Could not provision the pinned request encoder' }
 & $capriRouterPython tools/verify/verify-request-router.py
 if ($LASTEXITCODE -ne 0) { throw 'The installed request classifier did not pass verification' }

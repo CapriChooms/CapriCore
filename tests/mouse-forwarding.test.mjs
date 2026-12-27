@@ -76,6 +76,79 @@ test('the pointer controller switches click-through without the hook', () => {
   ]);
 });
 
+test('native cursor cancels stale resize hover even without DOM leave or hit regions', () => {
+  let cursor = { x: -210, y: 120 };
+  const controller = new PointerController({
+    window: {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getContentBounds: () => ({ x: -200, y: 80 }),
+    },
+    screen: { getCursorScreenPoint: () => cursor },
+    clickThrough: true,
+    getRegions: () => null,
+  });
+  const grip = { x: 2, y: 10, width: 10, height: 100 };
+  const leaves = [];
+  const watch = (id) => controller.watchResizeHover(grip, () => leaves.push(id));
+  assert.equal(watch(1), false);
+  cursor = { x: -194, y: 120 };
+  assert.equal(watch(2), true);
+  controller.tick();
+  assert.deepEqual(leaves, []);
+  assert.equal(watch(3), true);
+  cursor = { x: -212, y: 120 };
+  controller.tick();
+  controller.tick();
+  assert.deepEqual(leaves, [3]);
+  cursor = { x: -194, y: 120 };
+  assert.equal(watch(4), true);
+  controller.cancel();
+  assert.deepEqual(leaves, [3, 4]);
+});
+
+test('resize hover without click-through does not require global cursor access', () => {
+  const controller = new PointerController({
+    window: { isDestroyed: () => false, isVisible: () => true },
+    clickThrough: false,
+  });
+  assert.equal(controller.watchResizeHover({ x: 0, y: 0, width: 10, height: 100 }), true);
+});
+
+test('frame-driven resize samples only on movement and keeps a lost-release timeout', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let samples = 0;
+  const controller = new PointerController({
+    window: {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getContentBounds: () => ({ x: 0, y: 0, width: 400, height: 600 }),
+      setIgnoreMouseEvents() {},
+    },
+    screen: {
+      getCursorScreenPoint() {
+        samples++;
+        return { x: 10, y: 20 };
+      },
+    },
+    clickThrough: true,
+    getRegions: () => null,
+  });
+  controller.start();
+  controller.beginWindow({ edge: 'e' }, true);
+  const start = samples;
+  t.mock.timers.tick(1000);
+  assert.equal(samples, start);
+  controller.sampleWindow();
+  assert.equal(samples, start + 1);
+  t.mock.timers.tick(29001);
+  assert.equal(controller.drag, null);
+  t.mock.timers.tick(50);
+  assert.ok(samples > start + 1);
+  controller.stop();
+  assert.equal(controller.timer, undefined);
+});
+
 test('show and restore reapply native hit testing under a stationary pointer', () => {
   let cursor = { x: 20, y: 20 };
   const regions = {
@@ -135,6 +208,7 @@ for (const env of [
       visible = true;
       controller.start();
       assert.deepEqual(calls, [false]);
+      assert.equal(controller.timer, undefined, 'No idle timer without click-through');
       regions = { controls: [], sprite: null };
       controller.tick();
       controller.setInteractive(false);

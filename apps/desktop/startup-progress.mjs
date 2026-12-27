@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { existsSync, readFileSync } from 'node:fs';
 import { writeJsonAtomic } from './storage.mjs';
+import { modelPreparationErrors } from '../../packages/runtime/src/providers/model-residency.mjs';
 const estimates = { core: 15, models: 12, recognition: 8, voice: 25 };
 const coreStartupMessages = Object.freeze({
   CAPRI_LLAMA_BUNDLE_INCOMPLETE:
@@ -132,14 +133,18 @@ export class StartupProgress {
   }
   begin(key) {
     if (!this.stages[key]) return;
+    delete this.stages[key].code;
     this.stages[key].state = 'running';
     this.stages[key].started = this.now();
     this.publish();
   }
-  end(key, failed = false) {
+  end(key, failed = false, code) {
     const stage = this.stages[key];
     if (!stage) return;
     stage.state = failed ? 'failed' : 'ready';
+    if (failed && key === 'models' && Object.hasOwn(modelPreparationErrors, code))
+      stage.code = code;
+    else delete stage.code;
     if (!failed && stage.started)
       this.history[key] = Math.max(1, (this.now() - stage.started) / 1000);
     this.publish();

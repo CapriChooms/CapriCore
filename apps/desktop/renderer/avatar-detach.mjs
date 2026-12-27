@@ -57,6 +57,7 @@ import {
   musicBreathingTempo,
 } from './music-listening-settings.mjs';
 import { SIGNAL_STATES } from './presence-model.mjs';
+import { floatingLabel, floatingSignal, floatingStatusDisplay } from './floating-status.mjs';
 import { avatarGripPose, avatarGripSwing } from '../avatar-grip-rig.mjs';
 import { avatarSeatHinge, avatarSeatSwing } from '../avatar-body-regions.mjs';
 import { avatarPoseSegments, avatarPoseSwing } from '../avatar-pose-motion.mjs';
@@ -96,6 +97,8 @@ const poseMotion = svgNode('svg', { class: 'avatar-pose-motion', viewBox: '0 0 1
 stage.append(poseMotion);
 const hud = document.getElementById('avatar-hud');
 const status = document.getElementById('avatar-status');
+const displayStatus = floatingStatusDisplay(status);
+let currentStatus;
 const reply = document.getElementById('avatar-reply');
 const replyText = document.getElementById('avatar-reply-text');
 const replySurface = document.getElementById('avatar-reply-surface');
@@ -943,6 +946,7 @@ function scheduleBlink() {
 }
 
 motionPreference.addEventListener('change', () => {
+  refreshStatus();
   if (motionPreference.matches) surface.stop();
   animatePose();
   scheduleBlink();
@@ -950,7 +954,10 @@ motionPreference.addEventListener('change', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) surface.stop();
-  else redrawMouth();
+  else {
+    refreshStatus();
+    redrawMouth();
+  }
   ensureMusicAnimation();
 });
 
@@ -1031,6 +1038,7 @@ async function setFrame(value) {
     }
     showPose(image.src, dock);
     if (poseChanged) {
+      refreshStatus();
       animatePose();
       scheduleBlink();
       if (!motionPreference.matches && rasterPose) {
@@ -1278,8 +1286,9 @@ function renderReply() {
   replyPosition.textContent = `${view.index + 1} / ${view.total}`;
 }
 
-function showHud() {
+function showHud(statusAge = 0) {
   reply.hidden = parked.hidden || !replyText.textContent || replyCollapsed;
+  refreshStatus(statusAge);
   status.hidden = parked.hidden || !status.textContent;
   if (parked.hidden || !replyText.textContent) replyEdge = undefined;
   positionHud();
@@ -1323,6 +1332,32 @@ function stepReply(direction) {
   return replyState();
 }
 
+function refreshStatus(elapsed = 0) {
+  const dialogue = document.body.dataset.presentation === 'dialogue';
+  const { state, enabled, color } = currentStatus ?? {};
+  const { resting, pinned } = floatingSignal(state, parked.dataset.poseFrame);
+  const label = floatingLabel(currentStatus ?? {}, resting);
+  if (status.textContent !== label) status.firstElementChild.textContent = label;
+  const signal = resting ? SIGNAL_STATES.asleep.color : color;
+  if (signal)
+    status.style.setProperty(
+      '--avatar-signal',
+      signal === SIGNAL_STATES.online.color ? 'var(--cyan, #8ef5ed)' : signal,
+    );
+  replyToggle.style.setProperty(
+    '--avatar-signal',
+    status.style.getPropertyValue('--avatar-signal'),
+  );
+  displayStatus({
+    state,
+    text: label,
+    enabled: Boolean(label) && (dialogue || enabled !== false),
+    pinned: dialogue || pinned,
+    reduced: dialogue || motionPreference.matches,
+    elapsed,
+  });
+}
+
 function setStatus(value) {
   const { text = '', color, replyLabels: labels } = value ?? {};
   if (value !== null && (typeof text !== 'string' || !/^#[\da-f]{6}$/i.test(color))) return false;
@@ -1361,18 +1396,8 @@ function setStatus(value) {
     replyReplay.setAttribute('aria-label', labels.replay);
     replyReplay.title = labels.replay;
   }
-  const clean = text.trim();
-  if (status.textContent !== clean) status.textContent = clean;
-  if (color)
-    status.style.setProperty(
-      '--avatar-signal',
-      color === SIGNAL_STATES.online.color ? 'var(--cyan, #8ef5ed)' : color,
-    );
-  replyToggle.style.setProperty(
-    '--avatar-signal',
-    status.style.getPropertyValue('--avatar-signal'),
-  );
-  showHud();
+  currentStatus = value;
+  showHud(value?.elapsed);
   ensureMusicAnimation();
   return replyState();
 }

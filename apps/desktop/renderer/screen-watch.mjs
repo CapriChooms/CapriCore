@@ -41,10 +41,15 @@ export class ScreenWatch {
       try {
         stream = await navigator.mediaDevices.getDisplayMedia(constraints);
       } catch (error) {
-        if (error?.name !== 'NotReadableError' || this.run !== run) throw error;
-        // A driver can reject the requested size or frame rate. Try the
-        // native format once, keeping the original grant and video only.
-        const retry = await this.api.prepareScreenWatch({ ...options, retryId: grant.id });
+        if (this.run !== run || !['NotReadableError', 'AbortError'].includes(error?.name))
+          throw error;
+        // The driver can abort a constrained stream after the source has
+        // been granted. Never re-prompt, re-select or retry a permission denial.
+        const retry = await this.api.prepareScreenWatch({
+          ...options,
+          retryId: grant.id,
+          retryReason: error.name,
+        });
         if (this.run !== run || retry.id !== grant.id) throw error;
         stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: true });
       }
@@ -71,10 +76,17 @@ export class ScreenWatch {
         }),
       ]);
       if (this.run !== run) throw new Error('Cancelled');
-      for (const track of stream?.getTracks() ?? [])
+      for (const track of stream?.getTracks() ?? []) {
+        // A portal grant can be revoked while the preview is starting. An
+        // already-ended track won't deliver a second event to this listener.
+        if (track.readyState === 'ended') {
+          stage = 'stream';
+          throw new Error('Screen sharing ended');
+        }
         track.addEventListener('ended', () => {
           if (this.run === run) this.stop(true, { stage: 'stream' });
         });
+      }
       run.ready = true;
       this.onChange();
       void this.tick(run, firstMosaic);

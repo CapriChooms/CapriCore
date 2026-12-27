@@ -97,6 +97,14 @@ const otherClosingPhrases = new Set([
   'totsiens',
 ]);
 
+// Android compiles these same expressions into its local voice conversation policy.
+export function voiceClosingRules() {
+  return {
+    expressions: closingPhrases.map((pattern) => pattern.source),
+    phrases: [...otherClosingPhrases],
+  };
+}
+
 export function endsVoiceConversation(text) {
   const phrase = text
     .normalize('NFKC')

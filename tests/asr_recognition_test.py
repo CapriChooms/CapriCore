@@ -576,6 +576,123 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(len(heard), 2)
         self.assertLess(heard[1], heard[0])
 
+    def test_first_speech_loads_once_in_parallel_without_submitting_silent_or_partial_audio(self):
+        started, release = threading.Event(), threading.Event()
+        loads, heard, events = [], [], []
+
+        def reload():
+            loads.append(1)
+            started.set()
+            if not release.wait(2):
+                raise TimeoutError('capture thread was blocked')
+            return SimpleNamespace(recognize=lambda pcm, **_: heard.append(len(pcm)) or {'text': 'go'})
+
+        queue = RecognitionQueue(None, events.append, reload_recognizer=reload, idle_seconds=0)
+        vad = VAD()
+        session = RecognitionSession(vad, 'cold', dict(maxUtteranceSeconds=30, vad=dict(wakeProbeSeconds=.8)),
+                                     queue, events.append)
+        self.addCleanup(queue.close)
+        self.addCleanup(queue.stop, session)
+        self.addCleanup(release.set)
+        for _ in range(5):
+            session.accept(np.zeros(1600))
+        self.assertFalse(started.is_set())
+        vad.active = True
+        session.accept(np.ones(1600))
+        self.assertTrue(started.wait(1), 'start loading on speech, before the final packet')
+        for _ in range(3):
+            session.accept(np.ones(1600))
+        self.assertEqual(0, len(queue.futures))
+        self.assertFalse(heard)
+        for _ in range(5):
+            queue.prefetch()
+        self.assertEqual(loads, [1])
+        vad.active = False
+        vad.segments = [SimpleNamespace(start=8000, samples=np.ones(6400, dtype=np.float32))]
+        session.accept(np.zeros(1600))
+        self.assertTrue(queue.futures)
+        release.set()
+        queue.executor.submit(lambda: None).result(timeout=2)
+        self.assertEqual(loads, [1])
+        self.assertEqual(len(heard), 1)
+        self.assertFalse(any(e['type'] == 'recognition-error' for e in events))
+
+    def test_prefetch_does_not_decode_or_publish_errors_for_cancelled_speech_and_is_recoverable(self):
+        loads, events = [], []
+        def reload():
+            loads.append(1)
+            if len(loads) == 1:
+                raise RuntimeError('transient failure at private path')
+            return SimpleNamespace(recognize=self.fail)
+
+        queue = RecognitionQueue(None, events.append, reload_recognizer=reload, idle_seconds=0)
+        self.addCleanup(queue.close)
+        queue.prefetch()
+        queue.executor.submit(lambda: None).result(timeout=2)
+        self.assertIsNone(queue.recognizer)
+        queue.prefetch()
+        queue.executor.submit(lambda: None).result(timeout=2)
+        self.assertIsNotNone(queue.recognizer)
+        queue.prefetch()
+        self.assertEqual(loads, [1, 1])
+        self.assertEqual(events, [])
+        queue.close()
+        queue.prefetch()
+
+    def test_close_releases_a_decoder_still_loading_exactly_once(self):
+        started, allow_load, disposed = threading.Event(), threading.Event(), threading.Event()
+        events, closures = [], []
+
+        def dispose():
+            closures.append(threading.current_thread())
+            disposed.set()
+
+        def load():
+            started.set()
+            if not allow_load.wait(2):
+                raise TimeoutError('close waited for the loader')
+            return SimpleNamespace(close=dispose)
+
+        queue = RecognitionQueue(None, events.append, reload_recognizer=load)
+        self.addCleanup(queue.close)
+        self.addCleanup(allow_load.set)
+        queue.prefetch()
+        self.assertTrue(started.wait(1))
+        queue.close()
+        queue.close()
+        self.assertFalse(disposed.is_set())
+        allow_load.set()
+        self.assertTrue(disposed.wait(1))
+        self.assertIsNone(queue.recognizer)
+        self.assertIsNone(queue.idle_timer)
+        self.assertEqual(len(closures), 1)
+        self.assertEqual(events, [])
+
+    def test_shutdown_cannot_release_audio_model_mid_decode(self):
+        started, finish, disposed = threading.Event(), threading.Event(), threading.Event()
+        events = []
+
+        def recognize(*args, **kwargs):
+            started.set()
+            if not finish.wait(2):
+                raise TimeoutError('decoder blocked')
+            return dict(text='no late transcript')
+
+        queue = RecognitionQueue(SimpleNamespace(recognize=recognize, close=disposed.set), events.append)
+        session = RecognitionSession(VAD(), 'shutting-down', dict(maxUtteranceSeconds=30, vad=dict(wakeProbeSeconds=.8)),
+                                     queue, events.append)
+        self.addCleanup(queue.close)
+        self.addCleanup(finish.set)
+        job = ('final', session.utterance, session.revision, np.ones(512))
+        self.assertTrue(queue.submit(session, job))
+        self.assertTrue(started.wait(1))
+        queue.close()
+        self.assertFalse(disposed.is_set())
+        finish.set()
+        self.assertTrue(disposed.wait(1))
+        self.assertFalse(queue.submit(session, job))
+        self.assertFalse(any(event.get('text') for event in events))
+
     def test_idle_queue_releases_decoder_and_reloads_for_live_capture(self):
         delivered = threading.Event()
         decoding = threading.Event()
@@ -690,7 +807,7 @@ class RecognitionTests(unittest.TestCase):
         session.configure_pause(replacement, 4.5)
         self.assertIs(session.vad, vad)
         self.endpoint(session, vad)
-        queue.executor.shutdown(wait=True)
+        queue.executor.submit(lambda: None).result(timeout=3)
         session.accept(np.zeros(1600, dtype=np.float32))
         self.assertIs(session.vad, replacement)
         self.assertEqual(session.vad_offset, 3200)
@@ -710,7 +827,7 @@ class RecognitionTests(unittest.TestCase):
     def test_only_complete_recognition_is_a_transcript(self):
         session, vad, queue, events = self.fixture(lambda pcm: 'Accurate whole phrase.')
         self.endpoint(session, vad)
-        queue.executor.shutdown(wait=True)
+        queue.executor.submit(lambda: None).result(timeout=3)
         transcripts = [e for e in events if e['type'] == 'transcript']
         self.assertEqual(len(transcripts), 1)
         self.assertTrue(transcripts[0]['final'])
@@ -721,7 +838,7 @@ class RecognitionTests(unittest.TestCase):
         session, vad, queue, events = self.fixture(lambda pcm: 'Hey Capri, incomplete words', wake=True)
         vad.active = True
         session.accept(np.ones(1600, dtype=np.float32))
-        queue.executor.shutdown(wait=True)
+        queue.executor.submit(lambda: None).result(timeout=3)
         self.assertEqual([e['type'] for e in events], ['recognition-state', 'wake-candidate'])
 
     def test_resumed_speech_discards_early_result_and_decodes_the_combined_audio(self):
@@ -744,7 +861,7 @@ class RecognitionTests(unittest.TestCase):
             session.accept(np.full(1600, .2, dtype=np.float32))
             self.endpoint(session, vad, start=6400, value=.2)
             release.set()
-            queue.executor.shutdown(wait=True)
+            queue.executor.submit(lambda: None).result(timeout=3)
             transcripts = [e for e in events if e['type'] == 'transcript']
             self.assertEqual([e['text'] for e in transcripts], ['The complete sentence with its continuation.'])
             self.assertEqual(len(decoded), 2)
@@ -765,7 +882,7 @@ class RecognitionTests(unittest.TestCase):
             self.assertTrue(entered.wait(2))
             queue.stop(session)
             release.set()
-            queue.executor.shutdown(wait=True)
+            queue.executor.submit(lambda: None).result(timeout=3)
             self.assertFalse(any(e['type'] == 'transcript' for e in events))
         finally:
             release.set()
@@ -775,7 +892,7 @@ class RecognitionTests(unittest.TestCase):
             raise ValueError('Fixture failure')
         session, vad, queue, events = self.fixture(transcribe)
         self.endpoint(session, vad)
-        queue.executor.shutdown(wait=True)
+        queue.executor.submit(lambda: None).result(timeout=3)
         self.assertEqual(events[-1]['type'], 'recognition-error')
         self.assertFalse(any(e['type'] == 'transcript' for e in events))
 
@@ -874,7 +991,7 @@ class RecognitionTests(unittest.TestCase):
             for _ in range(400):
                 session.accept(np.zeros(1600, dtype=np.float32))
             release.set()
-            queue.executor.shutdown(wait=True)
+            queue.executor.submit(lambda: None).result(timeout=3)
             self.assertEqual([e['text'] for e in events if e['type'] == 'transcript'], ['A complete genuine request.'])
             self.assertFalse(any(e['type'] == 'recognition-reset' for e in events))
         finally:

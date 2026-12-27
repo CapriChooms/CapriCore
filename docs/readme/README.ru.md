@@ -17,17 +17,17 @@
 
 <div align="center">
 
-**[Desktop 1.5.0](https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.0)** · [Android 1.0.0](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk)
+**[Desktop 1.5.1](https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.1)** · [Android 1.0.0](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk)
 
 </div>
 
 <p align="center"><a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriSetup.exe"><img src="./windows.svg" alt="Скачать · Windows x64"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.0/Capri-1.5.0-linux-x86_64.tar.gz"><img src="./linux.svg" alt="Скачать · Linux x86-64"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.0/Capri-1.5.0-macOS-arm64.zip"><img src="./macos.svg" alt="Скачать · macOS · Apple Silicon"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.0/Capri-1.5.0-macOS-x64.zip"><img src="./macos-intel.svg" alt="Скачать · macOS Intel · x64"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-linux-x86_64.tar.gz"><img src="./linux.svg" alt="Скачать · Linux x86-64"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-macOS-arm64.zip"><img src="./macos.svg" alt="Скачать · macOS · Apple Silicon"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-macOS-x64.zip"><img src="./macos-intel.svg" alt="Скачать · macOS Intel · x64"></a>
   <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk"><img src="./android.svg" alt="Android 10+"></a></p>
 
-<p align="center"><sub>Версии для Linux и macOS экспериментальные. &nbsp; <a href="https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.0">Публичная версия 1.5.0</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.0/Capri-1.5.0-source.zip">ZIP</a></sub></p>
+<p align="center"><sub>Версии для Linux и macOS экспериментальные. &nbsp; <a href="https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.1">Публичная версия 1.5.1</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-source.zip">ZIP</a></sub></p>
 
 <p align="center"><a href="#как-начать">Установка</a> · <a href="#как-выглядит-capricore">Примеры</a> · <a href="#что-можно-попробовать">Навыки</a> · <a href="#данные-и-разрешения">Приватность</a> · <a href="#разработчикам">Разработчикам</a></p>
 
@@ -66,7 +66,7 @@
 
 Для подключения телефона используйте код с компьютера. QR-код ниже ведёт к инструкции для Android.
 
-<p align="center"><a href="https://github.com/CapriChooms/CapriCore/blob/v1.5.0/docs/readme/skills.md#mobile-connection"><img src="./android-qr.svg" width="132" alt="Android · QR"></a></p>
+<p align="center"><a href="https://github.com/CapriChooms/CapriCore/blob/v1.5.1/docs/readme/skills.md#mobile-connection"><img src="./android-qr.svg" width="132" alt="Android · QR"></a></p>
 
 На компьютере откройте **Настройки → Навыки → Подключение телефона**, включите навык и примените изменения. Выберите разрешения и покажите новый QR-код. На телефоне откройте **Устройства → Сканировать QR** и отсканируйте код в течение двух минут. Подтвердите подключение на компьютере, только если все шесть цифр совпадают. Обоим устройствам нужен интернет. [Инструкция](./skills.md#mobile-connection)
 

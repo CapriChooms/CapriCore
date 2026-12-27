@@ -202,7 +202,7 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
 export async function publishVideo(
   partial,
   cfg,
-  { tools, folder },
+  { tools, folder, onSaved },
   signal,
   { duration, recording, window = false },
 ) {
@@ -242,8 +242,18 @@ export async function publishVideo(
   )
     throw Error('save');
   const { size: bytes } = await stat(partial);
-  signal.throwIfAborted();
   const target = path.join(folder, base + '.mp4');
+  await commitVideo(partial, target, signal);
+  await onSaved?.(target, tools);
+  return {
+    seconds: Math.round(seconds * 10) / 10,
+    bytes,
+    ...(window && { name: path.basename(target) }),
+  };
+}
+
+export async function commitVideo(partial, target, signal) {
+  signal.throwIfAborted();
   try {
     await link(partial, target);
   } catch (error) {
@@ -262,14 +272,9 @@ export async function publishVideo(
     await rm(target, { force: true });
     signal.throwIfAborted();
   }
-  return {
-    seconds: Math.round(seconds * 10) / 10,
-    bytes,
-    ...(window && { name: path.basename(target) }),
-  };
 }
 
-export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, seconds) {
+export async function exportClip(buffer, cfg, { tools, folder, onSaved }, signal, cut, seconds) {
   const pinned = buffer.snapshot(cut, seconds);
   let staging;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
@@ -322,7 +327,7 @@ export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, se
       if (proc.exitCode === null) proc.kill();
       await exited.catch(() => {});
     }
-    return await publishVideo(partial, cfg, { tools, folder }, timeout, {
+    return await publishVideo(partial, cfg, { tools, folder, onSaved }, timeout, {
       duration: pinned.seconds,
     });
   } finally {
@@ -337,7 +342,7 @@ export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, se
   }
 }
 
-export async function openRecording(cfg, { tools, folder }, signal) {
+export async function openRecording(cfg, { tools, folder, onSaved }, signal) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await room(folder, 0);
   signal.throwIfAborted();
@@ -381,7 +386,10 @@ export async function openRecording(cfg, { tools, folder }, signal) {
       await file.sync();
       await file.close();
       file = undefined;
-      return publishVideo(partial, cfg, { tools, folder }, active, { duration, recording: true });
+      return publishVideo(partial, cfg, { tools, folder, onSaved }, active, {
+        duration,
+        recording: true,
+      });
     },
     close,
   };
@@ -389,7 +397,7 @@ export async function openRecording(cfg, { tools, folder }, signal) {
 
 export async function record(
   cfg,
-  { tools, folder, cache, windowsAudio, mode = 'replay', signal, failed, progress, track },
+  { tools, folder, cache, windowsAudio, mode = 'replay', signal, failed, progress, track, onSaved },
 ) {
   const replay = mode !== 'manual';
   const retention = cfg.retentionSeconds ?? cfg.seconds;
@@ -421,7 +429,7 @@ export async function record(
         await mkdir(folder, { recursive: true, mode: 0o700 });
         await room(folder, limit);
       } else {
-        writer = await openRecording(cfg, { tools, folder }, signal);
+        writer = await openRecording(cfg, { tools, folder, onSaved }, signal);
       }
       stop.throwIfAborted();
       const feed =
@@ -496,7 +504,7 @@ export async function record(
             }
           }
           active.throwIfAborted();
-          return exportClip(buffer, cfg, { tools, folder }, active, cut, durationSeconds);
+          return exportClip(buffer, cfg, { tools, folder, onSaved }, active, cut, durationSeconds);
         })();
         return exporting;
       }

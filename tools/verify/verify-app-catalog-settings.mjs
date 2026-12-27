@@ -27,7 +27,7 @@ const catalogFile = path.join(state, 'app-catalog.json');
 writeFileSync(catalogFile, JSON.stringify({ schemaVersion: 1, apps: [app] }));
 writeFileSync(
   path.join(state, 'applications.json'),
-  JSON.stringify({ schemaVersion: 1, settings: { notepad: true, calculator: false } }),
+  JSON.stringify({ schemaVersion: 1, settings: { notepad: false, calculator: false } }),
 );
 const report = { folder, checks: [], errors: [] };
 const server = createServer((_request, response) => {
@@ -92,8 +92,32 @@ try {
     assert.equal(await toggles.nth(0).isChecked(), true);
     assert.equal(await toggles.nth(1).isChecked(), true);
     assert.equal(await toggles.nth(2).isChecked(), attempt === 2);
-    assert.equal(await settings.locator('#application-notepad').isChecked(), true);
-    assert.equal(await settings.locator('#application-calculator').isChecked(), false);
+    assert.equal(
+      await settings.locator('#application-notepad, #application-notepad-label').count(),
+      0,
+    );
+    assert.ok(await settings.locator('#installed-app-query').isVisible());
+    if (process.platform === 'win32') {
+      const permissions = () =>
+        page.evaluate(async () => (await window.capri.bootstrap()).applications);
+      if (attempt === 1) {
+        for (const enabled of [false, true]) {
+          await settings.evaluate(
+            (enabled) => window.capri.setSkill({ id: 'capri.applications', enabled }),
+            enabled,
+          );
+          assert.deepEqual(await permissions(), { notepad: enabled, calculator: false });
+        }
+        for (const enabled of [false, true]) {
+          await settings.evaluate((enabled) => window.capri.applicationAccess(enabled), enabled);
+          assert.equal((await permissions()).notepad, enabled);
+        }
+      }
+      assert.equal((await permissions()).notepad, true);
+      report.checks.push(
+        'Notepad follows the application skill and pause state: process ' + attempt,
+      );
+    }
     if (attempt === 1) {
       await toggles.nth(2).check();
       await settings.waitForFunction(async () => (await window.capri.appCatalog())[0].text);

@@ -43,6 +43,50 @@ test('screen interpretation accepts complete tool-free replies, including legacy
   assert.deepEqual((await inspect({ finish_reason: 'stop' }, {}, true)).targets, [target]);
 });
 
+test('a spoken field keeps its interior point instead of moving onto the adjacent OCR label', async () => {
+  for (const local of [false, true]) {
+    const field = { ...target, label: 'Subject', role: 'field' };
+    let response = { summary: '', targets: [field] };
+    const infer = computerVision({
+      url: 'http://127.0.0.1:8805',
+      local,
+      model: 'test',
+      fetchImpl: async () =>
+        Response.json({ done: true, message: { content: JSON.stringify(response) } }),
+    });
+    const lookup = (options) =>
+      infer({
+        ...frame,
+        locateControl: { label: 'Subject', ...options },
+        readText: async () => [[{ text: 'Subject', x: 4, y: 4, width: 8, height: 8 }]],
+      });
+    assert.deepEqual((await lookup({ field: true })).targets, [field]);
+    assert.deepEqual((await lookup({ buttonOnly: true })).targets, []);
+    response = { summary: '', targets: [{ ...field, role: 'button' }] };
+    assert.deepEqual((await lookup({ field: true })).targets, []);
+  }
+});
+
+test('a direct named button can use an exact screenshot match without OCR, never a conflicting one', async () => {
+  const infer = computerVision({
+    url: 'http://127.0.0.1:8805',
+    local: true,
+    model: 'test',
+    fetchImpl: async () =>
+      Response.json({ done: true, message: { content: JSON.stringify(scene) } }),
+  });
+  const lookup = (label, lines) =>
+    infer({
+      ...frame,
+      locateControl: { label, buttonOnly: true },
+      readText: async () => lines,
+    });
+  assert.deepEqual((await lookup('Save', [])).targets, [target]);
+  assert.deepEqual((await lookup('Preview', [])).targets, []);
+  const other = [{ text: 'Start', x: 4, y: 2, width: 24, height: 12 }];
+  assert.deepEqual((await lookup('Save', [other])).targets, []);
+});
+
 test('a visual ordinal uses only a complete, validated peer set on local and remote models', async () => {
   for (const local of [false, true]) {
     let response = {

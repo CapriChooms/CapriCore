@@ -18,7 +18,6 @@ export const SETTINGS_SCHEMA = {
         'glitchStrength',
         'screenObservation',
         'fullComputerAccess',
-        'notepad',
         'calculator',
         'spotify',
         'languages',

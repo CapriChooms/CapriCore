@@ -53,7 +53,9 @@ export function isolatedPhoneMenu(menu) {
     !Number.isFinite(Date.parse(menu.now + ':00Z'))
   )
     throw Error('Phone menu');
-  const level = extended ? 3 : 1;
+  // Extended clients advertise the exact identifiers they implement.
+  // A v3 phone will not list v4 actions and a v1 phone has no watch menu.
+  const level = extended ? 4 : 1;
   const names = subset(
     menu.names,
     Object.keys(phoneTools).filter(
@@ -76,14 +78,17 @@ export function isolatedPhoneMenu(menu) {
   for (const key of ['open_app', 'find_music', 'open_skill', 'stopwatch']) {
     if (names.includes(key) !== result[key].length > 0) throw Error('Option mismatch');
   }
-  if (names.includes('play_music') || names.includes('media_volume')) {
+  const players = ['play_music', 'player_action', 'seek_music', 'music_collection'].filter((name) =>
+    names.includes(name),
+  );
+  if (players.length || names.includes('media_volume')) {
     if (
       !result.find_music.length ||
       result.find_music.some((player) => !result.open_app.includes(player))
     ) {
       throw Error('Player mismatch');
     }
-    if (names.includes('play_music')) result.play_music = result.find_music;
+    for (const name of players) result[name] = result.find_music;
   }
   return result;
 }
@@ -213,9 +218,11 @@ function relativeTime(value) {
   if (!('duration' in value || 'unit' in value)) return value;
   const scale =
     value.unit === 'hour' ? 3600 : value.unit === 'minute' ? 60 : value.unit === 'second' ? 1 : 0;
-  const maximum = value.name === 'remind_after' ? 2592000 : 86400;
+  const maximum = ['remind_after', 'snooze_reminder'].includes(value.name) ? 2592000 : 86400;
   if (
-    !['timer', 'start_timer', 'remind', 'remind_after'].includes(value.name) ||
+    !['timer', 'start_timer', 'remind', 'remind_after', 'snooze_timer', 'snooze_reminder'].includes(
+      value.name,
+    ) ||
     'seconds' in value ||
     !scale ||
     !Number.isInteger(value.duration) ||

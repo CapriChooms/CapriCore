@@ -54,7 +54,7 @@ On hosts advertising `phone-personality`, a provider job may add `profile` with 
 
 The sync response can include hostStatus. A settings grant allows bounded labels for the desktop version, configured languages, current inference and speech engines, and audio route status. It also exposes telegramPhase and discordPhase as read-only connection states. An inference grant alone allows only the model name, provider type and readiness. These fields contain neither account credentials nor endpoint or hardware identifiers. Availability can change without altering the editable settings revision.
 
-The actions grant exposes a dynamic list in the sync response. POST /v1/action accepts id, action, and only the arguments for that action. Both timer and remind require seconds (1–86400). Only remind accepts a title. The PC must approve each operation. Notepad and Calculator require the corresponding Windows app permission. Document opens a PC-side text picker up to 16 KiB. Screen returns a single primary display JPEG. No general file, observation or agent API is exposed. Never replay actions. If the result is uncertain, check the desktop.
+The actions grant exposes a dynamic list in the sync response. POST /v1/action accepts id, action, and only the arguments for that action. Both timer and remind require seconds (1–86400). Only remind accepts a title. The PC must approve each operation. On Windows, Application access includes Notepad. Calculator requires its own permission. Document opens a PC-side text picker up to 16 KiB. Screen returns a single primary display JPEG. No general file, observation or agent API is exposed. Never replay actions. If the result is uncertain, check the desktop.
 
 ## Hosted connection in Android 0.5
 

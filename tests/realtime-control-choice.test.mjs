@@ -216,6 +216,44 @@ test('partial native UI falls back to vision before the only input, never after 
   );
   assert.deepEqual(actions, ['observe', 'observe', 'click']);
 });
+test('spoken visual choices distinguish fields and buttons and cannot write to browser chrome', async () => {
+  const field = item('Поиск', 50, 20, {
+    source: 'vision',
+    actionRole: 'field',
+    clickKind: 'visual',
+  });
+  const button = item('Поиск', 80, 20, {
+    source: 'vision',
+    actionRole: 'button',
+    clickKind: 'visual',
+  });
+  const window = { ...view.window, controlsTruncated: true };
+  const current = { window, screenAvailable: true, targets: [field, button] };
+  const type = { ...ask('Search box'), label: 'Search box', entry: 'hello' };
+  const select = async (proposal) => {
+    assert.equal(JSON.stringify(proposal).includes('hello'), false);
+    return 1;
+  };
+  assert.equal(await chooseVisible(current, type, select, signal), field);
+  assert.equal(
+    await chooseVisible(current, { ...ask('search'), buttonOnly: true }, select, signal),
+    button,
+  );
+  for (const change of [
+    { untrustedValue: 'already occupied' },
+    { browserAddress: true },
+    { pageContent: false },
+    { browserDocumentAddress: true },
+    { source: undefined },
+    { surface: 'taskbar' },
+  ]) {
+    const targets = [{ ...field, ...change }, button];
+    assert.equal(await chooseVisible({ ...current, targets }, type, select, signal), undefined);
+  }
+  const targets = [field, { ...field, targetId: 'other', position: { x: 40, y: 15 } }];
+  assert.equal(await chooseVisible({ ...current, targets }, type, select, signal), undefined);
+});
+
 test('a visual pass can resolve ordered cards and numbered captions on an incomplete surface', async () => {
   const picture = (label, x, extra) =>
     item(label, x, 20, {

@@ -161,3 +161,22 @@ test('an otherwise valid Spotify plan in a single JSON code fence is accepted, b
     });
   }
 });
+
+test('Spotify distinguishes generic start from named playback without searching for owner instructions', async () => {
+  let answer;
+  const planner = spotifyPlanner({
+    url: 'http://127.0.0.1:11434',
+    fetchImpl: async () => packet(answer),
+  });
+  const text = 'Reproduce Agua de Luna en Spotify';
+  answer = { action: 'start' };
+  assert.deepEqual(await planner('Reproduce alguna canción de Spotify'), { action: 'resume' });
+  answer = { action: 'play', query: 'Agua de Luna' };
+  assert.deepEqual(await planner(text), answer);
+  for (const query of [text, 'Unknown name', 'Spotify', 'Reproduce Agua de Luna']) {
+    answer = { action: 'play', query };
+    await assert.rejects(planner(text), { code: 'CAPRI_SPOTIFY_PLAN_INVALID' });
+  }
+  answer = { action: 'start', query: 'Extra field' };
+  await assert.rejects(planner(text), { code: 'CAPRI_SPOTIFY_PLAN_INVALID' });
+});

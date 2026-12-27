@@ -30,6 +30,12 @@ import { keyboardNavigationAction, ownedFileChooser } from './computer-planner.m
 import { chooseApplicationWindow } from './application-window-choice.mjs';
 import { exactApplications } from './application-target.mjs';
 import { ComputerTaskPlan } from './computer-task-plan.mjs';
+import {
+  observedProgress,
+  requestedPage,
+  outlineWindow,
+  stableControlEvidence,
+} from './computer-progress.mjs';
 import { windowOutline } from './realtime/window-plan.mjs';
 import { launchReceipt } from './realtime/desktop.mjs';
 import { liveSectionRequest } from './realtime/routing.mjs';
@@ -649,7 +655,8 @@ export class ComputerAgent {
           fresh,
           [],
         )?.remaining) &&
-      evidenceExists(fresh, evidence)
+      evidenceExists(fresh, evidence) &&
+      stableControlEvidence(view, fresh, evidence)
       ? fresh
       : null;
   }
@@ -1129,7 +1136,8 @@ export class ComputerAgent {
       let launchDeadline = 0;
       let filterAttempted = false;
       let launcherObserved = false;
-      const standaloneGame = (legacy || realtime) && !lockedWindow && !withinWindow;
+      const desktopGame = !lockedWindow && !withinWindow;
+      const spokenGame = (legacy || realtime) && desktopGame;
       // The live router only hands off an app name after exact catalog
       // discovery returned no matches. Do not repeat that Windows scan.
       const alreadyChecked = namedLaunch && opening?.name === applicationName;
@@ -1188,7 +1196,7 @@ export class ComputerAgent {
           steamGoal.name,
           combined,
           null,
-          { spoken: standaloneGame },
+          { spoken: spokenGame, allowShortTitle: desktopGame && (spokenGame || steamGoal.play) },
         );
         resolvedGame = installedGame;
         if (installedGame) steamGoal = { ...steamGoal, name: installedGame.name };
@@ -1211,7 +1219,10 @@ export class ComputerAgent {
             opening.name,
             combined,
             null,
-            { spoken: Boolean(namedLaunch || (realtime && opening.single)) },
+            {
+              spoken: Boolean(namedLaunch || (realtime && opening.single)),
+              allowShortTitle: desktopGame,
+            },
           );
           if (compoundLaunch) {
             gameClient = clients[0];
@@ -1609,7 +1620,7 @@ export class ComputerAgent {
         }
         const observedWindowId = view.window?.windowId;
         const identity = this.control.session?.target;
-        if (standaloneGame && !steamGoal && !steps && decision === 0 && !history.length) {
+        if (spokenGame && !steamGoal && !steps && decision === 0 && !history.length) {
           const title = foregroundLibraryTitle(command, view, identity);
           if (title && this.applications.findApplications) {
             const clients = await this.applications.findApplications('Steam', combined, {
@@ -1965,9 +1976,11 @@ export class ComputerAgent {
             'completed',
           );
         }
+        // A verified, single-game request has the same checkpoints from chat
+        // as from the computer panel. Use the full title from the manifest.
         if (
           !steamProgress &&
-          standaloneGame &&
+          desktopGame &&
           steamOnly &&
           resolvedGame?.installed &&
           steamGoal?.play &&
@@ -1980,7 +1993,9 @@ export class ComputerAgent {
           steamProgress.observe(view);
           this.progress('observing', steps);
         }
-        if (needsOutline && realtime) {
+        // With the requested document already active, the web UI is
+        // live and each step depends on the state exposed by its predecessor.
+        if (needsOutline && (realtime || (scope.web && requestedPage(view, goal)))) {
           // Reserve the owner's outcome for independent review. This also
           // keeps the action schema from requiring a model-generated plan.
           const issue = this.taskPlan.startOutline(
@@ -2018,6 +2033,8 @@ export class ComputerAgent {
                       .filter(Boolean)
                       .join(' ') || undefined,
                   ...(matchedApplication && { localApplication: opening.name }),
+                  webAllowed: scope.web,
+                  ...(!scope.web && scope.window && { currentWindow: outlineWindow(view) }),
                   ...(view.screenAvailable && { untrustedVisualScene: view.scene }),
                 },
                 { signal: combined, planningEffort: attempt === 0 ? planningEffort : undefined },
@@ -2485,7 +2502,8 @@ export class ComputerAgent {
           discordTaskAllowed: discordAllowed,
           ...(reference && { previousOwnerTaskForReferencesOnly: reference }),
           language: this.language(),
-          currentObservation: view,
+          currentObservation: scope.planningView(view),
+          observedProgress: observedProgress(view, history, view[newResultLabels], goal),
           ...(localWorkflow &&
             localSection &&
             requestedSection.only && {
@@ -2626,9 +2644,15 @@ export class ComputerAgent {
             }
           }
         }
+        // A visible match count or a page change after navigating
+        // history warrants one independent review before another input.
         if (
-          newlyVerifiedFileChooser &&
-          scope.ownsForeground(view, identity) &&
+          ((newlyVerifiedFileChooser && scope.ownsForeground(view, identity)) ||
+            (observedAction &&
+              (!scope.window || scope.ownsForeground(view, identity)) &&
+              ((context.observedProgress?.historyNavigation &&
+                context.observedProgress?.newLabels) ||
+                context.observedProgress?.highlightedMatch))) &&
           this.taskPlan.readyForReview() &&
           displayRequirementMet(goal, view)
         ) {
@@ -2709,15 +2733,14 @@ export class ComputerAgent {
               throw new Error('Pointer path unavailable in this task.');
             pointerPath(step, (id) => view.targets.find((t) => t.targetId === id));
           }
-          // A catalog display name and the requested short name can refer
-          // to the same verified installation. Pin both to its original ID.
+          // Resolve known aliases to the owner's requested name even on a
+          // catalog miss. Only a unique installed match can supply an ID.
           if (
             step.action === 'launch' &&
-            matchedApplication &&
             opening &&
             !scope.web &&
             ((client && knownApplication(step.query) === client) ||
-              exactApplications([matchedApplication], step.query).length)
+              (matchedApplication && exactApplications([matchedApplication], step.query).length))
           )
             step = { ...step, query: opening.name };
         } catch (error) {
@@ -3658,8 +3681,14 @@ export class ComputerAgent {
               !step.application &&
               this.applications.findApplications
             ) {
+              // If the foreground changed during discovery, recheck a miss
+              // once before giving up. No launch or input has been sent yet.
+              const staleMiss = view.observationUnavailable && !applications.length;
               const matches =
-                !steps && !history.length && sameActionTarget(step.query, opening.name)
+                !staleMiss &&
+                !steps &&
+                !history.length &&
+                sameActionTarget(step.query, opening.name)
                   ? applications
                   : await this.applications.findApplications(step.query, combined, { exact: true });
               if (matches.length !== 1) {

@@ -56,6 +56,31 @@ export const phoneTools = {
     'Evaluate math or convert units, e.g. sqrt(49)+3 or 2 km to m. For date arithmetic use date(2024-02-28; +2d) or date(2024-02-28; 2024-03-01); for bit operations use bits8(0xff & 15), bits16, bits32 or bits64.',
     { expression: text(128) },
   ),
+  chess_hint: tool(
+    'Show a private offline suggestion for the current chessboard in CapriCore. For reviewing games only. Never moves a piece or sends a position.',
+    {},
+    4,
+  ),
+  find_file: tool(
+    'Show files by name in a folder the owner selected on this phone. No paths. The owner chooses any further action. No names or contents are returned to you.',
+    { query: text(128) },
+    4,
+  ),
+  find_documents: tool(
+    'Search names and text inside user-selected phone folders. Use short keywords, never a path. Results are reviewed locally and are not returned to you.',
+    { query: text(160) },
+    4,
+  ),
+  find_saved_facts: tool(
+    'Filter saved conversation facts locally on the phone for review, correction or deletion. Use a short keyword. Never claim access to matches or locked notes.',
+    { query: text(100) },
+    4,
+  ),
+  find_in_code: tool(
+    'Find literal text in the open code draft on the phone. Do not supply a path. Results remain local.',
+    { query: text(120) },
+    4,
+  ),
   search_web: tool(
     'Look up current public information. Omit private data, names from memory and credentials.',
     { query: text(350) },
@@ -91,6 +116,16 @@ export const phoneTools = {
     'Continue a paused phone countdown from the time left. The user picks which one.',
     {},
     3,
+  ),
+  snooze_timer: tool(
+    'Reschedule one active phone countdown to ring this many seconds from now. The user picks it. Only for explicit rescheduling, up to 24 h.',
+    { seconds: count(86400) },
+    4,
+  ),
+  snooze_reminder: tool(
+    'Reschedule one existing phone reminder to this many seconds from now. The user picks it. Only for explicit rescheduling, up to 30 days.',
+    { seconds: count(30 * 24 * 3600) },
+    4,
   ),
   cancel_timer: tool(
     'Ask the user which phone countdown to stop. Only on a request to cancel.',
@@ -132,6 +167,27 @@ export const phoneTools = {
     },
     3,
   ),
+  avatar_performance: tool(
+    'Play a visual trick on the avatar only if directly requested. mime_* imitates a search field. Never search, scan real data, play audio or operate other apps with this.',
+    {
+      action: {
+        values: [
+          'pull_up',
+          'catch_chip',
+          'wrist_scan',
+          'keytar',
+          'lean',
+          'peek',
+          'mime_read',
+          'mime_tap',
+          'mime_search',
+          'perch',
+          'point',
+        ],
+      },
+    },
+    4,
+  ),
   android_settings: tool(
     'Show a specific Android settings screen on request. Only the user changes settings.',
     {
@@ -151,6 +207,34 @@ export const phoneTools = {
     },
     3,
   ),
+  system_panel: tool(
+    'Show Android controls. The owner makes the change. Use internet or volume for a compact system panel.',
+    {
+      panel: {
+        values: [
+          'internet',
+          'volume',
+          'location',
+          'date_time',
+          'accessibility',
+          'apps',
+          'default_apps',
+          'nfc',
+        ],
+      },
+    },
+    4,
+  ),
+  phone_draft: tool(
+    'Prepare an Android action. dial: ONLY a phone number copied from the last user turn. sms or email: message body without recipients. contact: new contact name. map: place or address. Never sends or calls.',
+    { action: { values: ['dial', 'sms', 'email', 'contact', 'map'] }, value: text(800) },
+    4,
+  ),
+  clock_alarm: tool(
+    'Set a one-time wake-up alarm in Android Clock for the next occurrence of a specific time. Local HH:mm in 24-hour format. Not for durations, dates or reminders.',
+    { at: text(5) },
+    4,
+  ),
   open_shortcut: tool(
     'Open an installed Android app or saved shortcut by its name copied from the user message. Never guess a package or URL.',
     { label: text(80) },
@@ -169,7 +253,25 @@ export const phoneTools = {
     { mode: { values: ['set', 'raise', 'lower'] }, percent: { min: 0, max: 100 } },
     3,
   ),
-  media_key: tool('Control the current Android media player.', {
+  music_collection: tool(
+    'Show the user their liked songs, playlists or albums in the requested music service.',
+    { app: select(musicPlayers, phoneApps), section: { values: ['liked', 'playlists', 'albums'] } },
+    4,
+  ),
+  player_action: tool(
+    'Control a specific named Android player. Never switch apps to complete a request. status shows playback state on the phone.',
+    {
+      app: select(musicPlayers, phoneApps),
+      command: { values: ['play', 'pause', 'next', 'previous', 'back_15', 'forward_15', 'status'] },
+    },
+    4,
+  ),
+  seek_music: tool(
+    'Seek to an absolute position in the current item of a named player. Zero is the start.',
+    { app: select(musicPlayers, phoneApps), position_seconds: { min: 0, max: 86400 } },
+    4,
+  ),
+  media_key: tool('Control the active Android media player only when no player is named.', {
     command: { values: ['play', 'pause', 'next', 'previous'] },
   }),
   open_search: tool(

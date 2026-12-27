@@ -2,6 +2,7 @@
 // One ephemeral, opt-in, permission-scoped host. No IPC surface is forwarded to the network.
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { attachRelay, checkIngress, relayHost } from './tunnel.mjs';
+import { readProviderAttachment } from '../../scoped-attachment.mjs';
 import { mobileAudio } from './audio.mjs';
 import { MobileActionDeclined, MobileReminderTimeError } from './actions.mjs';
 import { mobileJobs, mobileRequestGate } from './jobs.mjs';
@@ -152,6 +153,11 @@ export async function listenMobile({
   const openedAt = now();
   const expires = openedAt + 120000;
   // Only the invitation expires. Omit sessionRemainingMs for an open-ended pairing.
+  const fileMode = () => {
+    const caps = capabilities();
+    if (!caps.includes('inference') || !caps.includes('phone-document-v1')) return null;
+    return caps.includes('phone-vision-v1') ? 'vision' : 'text';
+  };
   const sessionInfo = () => ({
     capabilities: capabilities(),
     ...(sync?.sessionGrants ? { sessionGrants: sync.sessionGrants } : {}),
@@ -161,9 +167,16 @@ export async function listenMobile({
             'sync-changes',
             'job-progress',
             ...(actions ? ['reminder-at'] : []),
+            ...(actions?.presenceLease ? ['discord-lease'] : []),
             ...(skillRouting && actions ? ['pc-tools-v1'] : []),
             ...(skillRouting && capabilities().includes('inference')
-              ? ['phone-tools-v1', 'phone-tools-v2', 'phone-tools-v3', 'phone-chat-fallback']
+              ? [
+                  'phone-tools-v1',
+                  'phone-tools-v2',
+                  'phone-tools-v3',
+                  'phone-tools-v4',
+                  'phone-chat-fallback',
+                ]
               : []),
           ],
         }
@@ -195,6 +208,7 @@ export async function listenMobile({
       providerHistory,
       providerProfile,
       menu,
+      attachment,
       approving,
     }) {
       audio?.abort();
@@ -206,6 +220,7 @@ export async function listenMobile({
         providerHistory,
         providerProfile,
         menu,
+        attachment,
         approving,
         scope: hash('mobile:' + nonce + client),
       });
@@ -246,7 +261,8 @@ export async function listenMobile({
         const peer = fingerprint(cert);
         const personality =
           req.url === '/v1/jobs' && peer === client && capabilities().includes('phone-personality');
-        const message = await body(req, personality ? 229376 : 32768);
+        const files = req.url === '/v1/jobs' && peer === client && fileMode();
+        const message = await body(req, files ? 640 * 1024 : personality ? 229376 : 32768);
         if (paused || req.socket.destroyed) return reply(503);
         if (closed) return reply(403);
         const exact = (...keys) => Object.keys(message).every((k) => k === 'v' || keys.includes(k));
@@ -323,6 +339,16 @@ export async function listenMobile({
           if (message.discord) actions?.keepPresence?.();
           if (actions) snapshot.actions = actions.available();
           return reply(200, snapshot);
+        }
+        if (actions?.presenceLease && req.url === '/v1/discord-lease') {
+          if (
+            !exact('id', 'keep') ||
+            typeof message.id !== 'string' ||
+            !/^[a-f0-9-]{36}$/.test(message.id) ||
+            typeof message.keep !== 'boolean'
+          )
+            return reply(400);
+          return reply(200, actions.presenceLease(message.id, message.keep));
         }
         if (
           actions &&
@@ -457,7 +483,7 @@ export async function listenMobile({
         if (
           !(req.url === '/v1/turn' || (sync && req.url === '/v1/jobs')) ||
           !(viaProvider
-            ? exact('text', 'id', 'provider', 'history', 'profile', 'phoneTools')
+            ? exact('text', 'id', 'provider', 'history', 'profile', 'phoneTools', 'attachment')
             : req.url === '/v1/jobs'
               ? exact('text', 'id', 'pcTools')
               : exact('text', 'id'))
@@ -479,6 +505,11 @@ export async function listenMobile({
           if (message.profile !== undefined && !personality) return reply(403);
           const profile =
             message.profile === undefined ? undefined : phonePersonality(message.profile);
+          let attachment;
+          if (message.attachment !== undefined) {
+            if (!files || !viaProvider || message.phoneTools !== undefined) return reply(403);
+            attachment = readProviderAttachment(message.attachment, fileMode());
+          }
           let menu;
           if (message.phoneTools !== undefined) {
             if (!skillRouting) return reply(403);
@@ -488,7 +519,7 @@ export async function listenMobile({
             if (!skillRouting || !actions) return reply(403);
             menu = desktopMenu(message.pcTools);
           }
-          const receipt = !active && jobs.submit(id, text, history, profile, menu);
+          const receipt = !active && jobs.submit(id, text, history, profile, menu, attachment);
           return receipt ? reply(200, receipt) : reply(409);
         }
         if (active || jobs.busy || !claim(id)) return reply(409);

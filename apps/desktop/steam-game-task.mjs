@@ -228,7 +228,9 @@ export function createSteamGameTask({
     const steam = await findClient(signal);
     const libraries = await readSteamLibraries(steam);
     if (!libraries.length) return { status: 'steam_client_missing' };
-    const local = await resolveSteamLibraryGame(steam, request.name, signal, libraries);
+    const local = await resolveSteamLibraryGame(steam, request.name, signal, libraries, {
+      allowShortTitle: request.installIfMissing === false,
+    });
     const game =
       local ?? (request.installIfMissing ? await findStoreGame(request.name, signal) : null);
     if (!game || !/^[1-9]\d{0,9}$/u.test(game.appId)) return { status: 'steam_game_not_found' };

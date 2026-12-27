@@ -39,7 +39,7 @@ export const modelPreparationErrors = Object.freeze({
     'A Windows library required by the local model engine is missing. Repair the Microsoft Visual C++ Redistributable (x64) and retry Capri Setup.',
 });
 
-function preparationHttpError(response) {
+export function preparationHttpError(response) {
   const code = response.headers.get('x-capri-model-error');
   if (Object.hasOwn(modelPreparationErrors, code))
     return Object.assign(new Error(modelPreparationErrors[code]), { code });

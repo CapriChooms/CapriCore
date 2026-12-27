@@ -1,5 +1,10 @@
 import { ScreenWatch, waitForScreenFrame } from './screen-watch.mjs';
-import { IMAGE_WARNING, screenImageWarning, screenSourcesError } from './screen-source-errors.mjs';
+import {
+  API_IMAGE_WARNING,
+  IMAGE_WARNING,
+  screenImageWarning,
+  screenSourcesError,
+} from './screen-source-errors.mjs';
 import {
   screenFrameCanvas,
   screenMosaic,
@@ -23,7 +28,7 @@ export function screenObservationText(ui, status = {}) {
       : ui.text(IMAGE_WARNING);
   if (status.blocked)
     return (
-      ui.text('Screen observation is off.') +
+      ui.text(API_IMAGE_WARNING) +
       ' ' +
       ui.text('API connections') +
       ' → ' +
@@ -126,7 +131,8 @@ export class ScreenPanel {
       await this.api.cancelScreen().catch(() => {});
       return;
     }
-    if (this.visionBlocked) return this.onError(IMAGE_WARNING);
+    if (this.visionBlocked)
+      return this.onError(this.localVisionBlocked ? IMAGE_WARNING : API_IMAGE_WARNING);
     if (!this.ready) return this.onError('Wait for the local core to finish starting.');
     if (this.pickerRevision !== undefined) return;
     if (document.getElementById('screen-source').value) {
@@ -195,7 +201,9 @@ export class ScreenPanel {
       option.textContent = screenSourceLabel(this.ui, source.type, source.label);
       select.append(option);
     }
-    if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
+    // Only the system picker has already asked the user to select a source.
+    if (sources.length === 1 && sources[0].portal) select.value = sources[0].id;
+    else if (sources.some((source) => source.id === selectedId)) select.value = selectedId;
     this.watchControls();
   }
   refreshLocale() {
@@ -489,7 +497,11 @@ export class ScreenPanel {
     )
       await this.refresh(command.sourceId);
     else if (this.refreshing) await this.refreshing;
-    if (command.sourceId !== undefined && command.sourceId !== source.value) {
+    if (
+      command.action !== 'refresh' &&
+      command.sourceId !== undefined &&
+      command.sourceId !== source.value
+    ) {
       if (this.watch.run) throw new Error('Stop observation before choosing another source.');
       if (![...source.options].some((o) => o.value === command.sourceId))
         throw new Error('Refresh and select an available screen source.');

@@ -268,7 +268,7 @@ Exec=$executable
 Icon=$icon
 Terminal=false
 Categories=Utility;
-StartupWMClass=capricore
+StartupWMClass=capri
 EOF
 }
 

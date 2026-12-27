@@ -628,6 +628,15 @@ function Ensure-CapriVirtualEnvironment($ProjectRoot,$Name,$Runtime) { $Runtime.
     assert.equal(result.status, 22, result.stderr || result.stdout);
     assert.match(result.stdout, /CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE exit=3/);
     assert.doesNotMatch(result.stdout, /provision-request-router/);
+    writeFileSync(
+      path.join(target, 'mock-python.cmd'),
+      '@echo off\r\nif "%~1"=="tools/setup/provision-request-router.py" (\r\n' +
+        'echo CAPRI_ROUTER_NETWORK_UNAVAILABLE\r\nexit /b 23\r\n)\r\necho %~1\r\nexit /b 0\r\n',
+    );
+    const offline = ps(installer);
+    assert.equal(offline.status, 23, offline.stderr || offline.stdout);
+    assert.match(offline.stdout, /CAPRI_ROUTER_NETWORK_UNAVAILABLE/);
+    assert.doesNotMatch(offline.stdout, /verify-request-router/);
   },
 );
 

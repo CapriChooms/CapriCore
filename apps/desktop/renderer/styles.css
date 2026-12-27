@@ -616,6 +616,43 @@ footer {
   border-top: 2px solid var(--cyan);
   box-shadow: 0 6px 18px #0005;
 }
+#history-budget {
+  padding: 5px 12px;
+  color: var(--cyan);
+  font-size: 11px;
+  border-bottom: 1px solid #a2e9e31f;
+}
+.history-pressure {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+#history-meter {
+  flex: 1 1 50px;
+  min-width: 24px;
+  height: 6px;
+  accent-color: var(--cyan);
+}
+#history-meter[data-near] {
+  accent-color: #ffd35a;
+}
+.history-summary {
+  color: #ffdf87;
+}
+.message-heading .message-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-heading time {
+  flex: none;
+  margin-inline-end: auto;
+  font-size: 11px;
+  color: #a4bdc6;
+  font-variant-numeric: tabular-nums;
+}
 .history-heading {
   display: flex;
   align-items: center;

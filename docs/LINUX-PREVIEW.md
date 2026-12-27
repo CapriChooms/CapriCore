@@ -50,11 +50,11 @@ On Ubuntu 24.04, Chromium's sandbox may require an [AppArmor profile](https://di
 
 ## Desktop integration
 
-Capri's windows use the WM class `capricore`. To give them a launcher icon, add a `.desktop` entry that runs `start-capri.sh` from the extracted folder and sets `StartupWMClass=capricore`.
+The installer registers `capri.desktop` with `StartupWMClass=capri`. For a portable copy, use `~/.local/share/applications/capricore.desktop`, point it at the extracted `start-capri.sh` and set `StartupWMClass=capricore`. Matching filenames help the desktop portal identify the requesting app.
 
 Settings keeps API keys in the desktop's secret store. On KDE Plasma this is KDE Wallet. If the wallet is locked or not yet created, Settings shows that secure storage is unavailable after a short wait. KDE may open its wallet setup window behind Capri; answer it or close it to continue.
 
-Screen observation on Wayland goes through the desktop's screen-sharing portal. The portal asks you to choose a screen. If no screen is shared within 20 seconds, Capri stops waiting and says so. The dialog may open behind Capri.
+Screen observation on Wayland uses the desktop's screen-sharing portal. The dialog may open behind Capri. If the portal rejects a request or returns no sources, click **Refresh sources** and choose **Monitor** or **Window** to try just that type. Select the source in the system dialog, then click **Start observation**. Closing the dialog stops the attempt. A request times out after 20 seconds.
 
 ## Installation stops or Capri does not open
 

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from . import VAD_FRAME_SAMPLES
 from .alignment import remove_wake_prefix
+from .live_repair import recover_collapsed
 
 
 PRE_ROLL_SAMPLES = 12800  # 800 ms at the fixed 16 kHz capture rate.
@@ -173,6 +174,7 @@ def recover_live_gap(audio, result, decode, current):
 class RecognitionSession:
     def __init__(self, vad, session_id, config, queue, emit):
         self.vad, self.session_id, self.queue, self.emit = vad, session_id, queue, emit
+        self.prefetch = getattr(queue, 'prefetch', None)
         self.lock = threading.RLock()
         self.alive = True
         self.active = False
@@ -344,6 +346,10 @@ class RecognitionSession:
             self.discard_turn()
             return
         if active and not self.active:
+            # Overlap a deferred decoder load with real speech. Do not send
+            # any audio, even a draft, until the regular endpoint rules allow it.
+            if self.prefetch:
+                self.prefetch()
             # Invalidate an endpoint still being decoded if the speaker resumed.
             # The next decode includes the original audio and its continuation.
             self.deferred = None
@@ -572,6 +578,7 @@ class RecognitionQueue:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='capri-asr')
         self.lock = threading.RLock()
         self.model_lock = threading.Lock()
+        self.warming = False
         self.futures = {}
         self.closed = False
         self.idle_timer = None
@@ -591,15 +598,23 @@ class RecognitionQueue:
         def release():
             with self.lock:
                 if self.idle_timer is timer and not self.futures and not self.closed:
-                    self.idle_timer = None
-                    close = getattr(self.recognizer, 'close', None)
-                    self.recognizer = None
-                    if close:
-                        close()
+                    self.executor.submit(self._release_decoder, timer)
 
         timer = self.idle_timer = threading.Timer(self.idle_seconds, release)
         timer.daemon = True
         timer.start()
+
+    def _release_decoder(self, timer=None):
+        # Load, run and release native models in order. Never free a busy
+        # decoder, or hold the audio capture lock while releasing GPU memory.
+        with self.lock:
+            if timer and (self.idle_timer is not timer or self.futures or self.closed):
+                return
+            self.idle_timer = None
+            decoder, self.recognizer = self.recognizer, None
+        close = getattr(decoder, 'close', None)
+        if close:
+            close()
 
     def set_idle_unload(self, enabled, seconds=45):
         if type(seconds) is not int or not 1 <= seconds <= 3600:
@@ -617,12 +632,36 @@ class RecognitionQueue:
 
     def warm(self):
         with self.lock:
+            if self.closed:
+                return
             self.cancel_idle()
         try:
             self.get_recognizer()
         finally:
             with self.lock:
                 self.schedule_idle()
+
+    def prefetch(self):
+        """One speculative load on the existing serial decoder, never on the VAD thread."""
+        with self.lock:
+            if self.closed or not self.reload_recognizer or self.warming or self.futures:
+                return
+            if self.recognizer is not None:
+                self.schedule_idle()
+                return
+            self.warming = True
+            self.executor.submit(self._prefetch)
+
+    def _prefetch(self):
+        try:
+            self.warm()
+        except Exception:
+            # A real decode retries loading and reports errors only if the
+            # utterance is still current. Never log recognizer paths here.
+            pass
+        finally:
+            with self.lock:
+                self.warming = False
 
     def submit(self, session, job):
         kind = job[0]
@@ -662,7 +701,10 @@ class RecognitionQueue:
                             return (valid() and session.attention and
                                     (not session.active or key in session.sealed) and
                                     session.wake_end_sample is None)
-                    if result['text'].strip() and current():
+                    if live and result.get('alignmentHole'):
+                        result = recover_collapsed(samples, result, lambda pcm: recognize(pcm, **options),
+                                                   lambda: current() and key == (session.utterance, session.revision))
+                    elif result['text'].strip() and current():
                         result = recover_live_gap(samples, result,
                                                   lambda pcm: recognize(pcm, **options), current)
                     retry = retry_live_audio(audio, gain) if blank and current() else None
@@ -687,7 +729,7 @@ class RecognitionQueue:
             session.deliver(job, result, (time.perf_counter() - started) * 1000)
 
         with self.lock:
-            if kind == 'wake' and self.futures:
+            if self.closed or (kind == 'wake' and self.futures):
                 return False
             # Only superseded revisions may be cancelled. Sealed commands
             # still decode in capture order on this single worker.
@@ -729,9 +771,13 @@ class RecognitionQueue:
 
     def close(self):
         with self.lock:
+            if self.closed:
+                return
             self.closed = True
             self.cancel_idle()
             sessions = [owner for owner, _ in self.futures.values()]
         for session in sessions:
             self.stop(session)
-        self.executor.shutdown(wait=False, cancel_futures=True)
+        # stop() cancelled queued speech. Drain a running load/decode first.
+        self.executor.submit(self._release_decoder)
+        self.executor.shutdown(wait=False)

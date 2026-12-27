@@ -96,6 +96,7 @@ test('slow cold startup expires the queued reply while keeping the voice availab
   assert.equal(voice.diagnostics().queuedSentences, 1);
   t.mock.timers.tick(1);
   assert.equal(voice.diagnostics().queuedSentences, 0);
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_EXPIRED');
   assert.ok(events.some((event) => event.type === 'voice.warning' && event.turnId === id));
   assert.equal(records.filter(({ stage }) => stage === 'voice_wait_expired').length, 1);
 
@@ -114,6 +115,19 @@ test('slow cold startup expires the queued reply while keeping the voice availab
     requests.map(({ text }) => text),
     ['Now the voice is ready.'],
   );
+});
+
+test('a replaced or muted cold reply records only the last wait outcome, without text', () => {
+  const { voice } = service();
+  voice.setReady(false);
+  turn(voice, 'private-id', 'Private first sentence.');
+  turn(voice, 'private-id2', 'Private second sentence.');
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_REPLACED');
+  voice.setEnabled(false);
+  const wait = voice.diagnostics().lastStartupWait;
+  assert.equal(wait.code, 'CAPRI_VOICE_WAIT_MUTED');
+  assert.ok(Number.isInteger(wait.elapsedMs));
+  assert.doesNotMatch(JSON.stringify(wait), /private|sentence|REPLACED/i);
 });
 
 test('a cold enabled voice starts on the first reply and drains it after text completion', async () => {
@@ -137,6 +151,7 @@ test('a cold enabled voice starts on the first reply and drains it after text co
   assert.equal(requests.length, 0);
   release();
   await until(() => events.some((event) => event.type === 'voice.generated'));
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_READY');
   assert.equal(voice.snapshot().idle, undefined);
   assert.equal(requests.map(({ text }) => text).join(' '), "Hi! I'm here.");
   assert.ok(events.some((event) => event.type === 'voice.audio' && event.turnId === 'first'));

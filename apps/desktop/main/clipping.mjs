@@ -34,6 +34,7 @@ export function registerClipping({
   changed,
   installation,
   feedback,
+  clipEditor,
   verification,
   createDeviceProvider = deviceProvider,
 }) {
@@ -61,6 +62,28 @@ export function registerClipping({
   );
   const outputFolder = () => controls.value.directory || folder();
   const preparation = toolPreparation(root, installation);
+  // Playing an existing file does not require the capture GPU or a display.
+  async function editorTools(signal) {
+    try {
+      return await findTools(root, {
+        signal,
+        async check({ ffmpeg, ffprobe }, active) {
+          const options = { ...processOptions(active), timeout: 5000 };
+          const [video, probe] = await Promise.all([
+            run(ffmpeg, ['-version'], options),
+            run(ffprobe, ['-version'], options),
+          ]);
+          return (
+            video.stdout.startsWith('ffmpeg version ') &&
+            probe.stdout.startsWith('ffprobe version ')
+          );
+        },
+      });
+    } catch {
+      signal.throwIfAborted();
+      return preparation.prepare();
+    }
+  }
   const devices = createDeviceProvider({
     root,
     getTools(signal) {
@@ -110,14 +133,20 @@ export function registerClipping({
       const tools = await findTools(root, { signal: active, allowInstall: false });
       active.throwIfAborted();
       if (!enabled() || !available()) throw Error('inactive');
-      return recordWindow({
+      const saved = await recordWindow({
         seconds,
         frame,
         validate,
         tools,
         folder: outputFolder(),
         signal: active,
+        onSaved: clipEditor?.remember,
       });
+      if (enabled() && available() && !active.aborted) {
+        changed(stateSnapshot(), null);
+        feedback({ last: { mode: 'manual', seconds: saved.seconds, bytes: saved.bytes } });
+      }
+      return saved;
     })();
     jobs.add(task);
     try {
@@ -131,6 +160,7 @@ export function registerClipping({
     Math.max(options.seconds, ...controls.value.shortcuts.clips.map(({ seconds }) => seconds));
   const stateSnapshot = () => ({
     ...current,
+    ...(clipEditor?.id && { editId: clipEditor.id }),
     enabled: enabled(),
     clipLength: preferences.value.seconds,
     unavailableShortcuts,
@@ -177,6 +207,7 @@ export function registerClipping({
           session.failed(error);
         },
         tools: capabilities.tools,
+        onSaved: clipEditor?.remember,
         folder: outputFolder(),
         cache: path.join(root, '.runtime', 'clipping'),
         windowsAudio,
@@ -310,6 +341,7 @@ export function registerClipping({
       });
     },
     disable() {
+      clipEditor?.close();
       windowJob?.abort();
       pendingDisplay = undefined;
       this.refreshEnabled();
@@ -323,7 +355,7 @@ export function registerClipping({
       preparation.cancel();
       if (current.mode === 'manual') await finishRecording();
       else if (current.phase !== 'off') await invoke('stop');
-      return Promise.allSettled([...jobs, preparation.settled()]);
+      return Promise.allSettled([...jobs, preparation.settled(), clipEditor?.settled()]);
     },
     save,
     finishRecording,
@@ -409,9 +441,26 @@ export function registerClipping({
       return next;
     },
     async request({ action, settings } = {}, { role }) {
+      if (action === 'edit') {
+        if (
+          !clipEditor ||
+          !available() ||
+          !enabled() ||
+          !(role === 'companion' || (role === 'settings' && visible()))
+        )
+          return false;
+        return clipEditor.open(settings);
+      }
       if (role !== 'settings' || (action !== 'inspect' && !visible()))
         throw Error('Open Clipping in Settings.');
-      if (action === 'stop') return invoke('stop', undefined, role);
+      if (action === 'editor') {
+        if (!clipEditor || !available() || !enabled()) return { error: 'inactive' };
+        return clipEditor.request(settings, outputFolder(), editorTools);
+      }
+      if (action === 'stop') {
+        const result = await invoke('stop', undefined, role);
+        return { ...stateSnapshot(), ...result };
+      }
       if (action === 'discardFolder') {
         clearFolderPreview();
         return { outputFolder: outputFolder(), defaultOutputFolder: folder() };
@@ -461,6 +510,7 @@ export function registerClipping({
         if (settings !== '' && (selectedFolder === undefined || settings !== selectedFolder))
           return { error: 'folder' };
         controls.set({ ...controls.value, directory: settings });
+        clipEditor?.leaveLibrary?.();
         selectedFolder = undefined;
         return { outputFolder: outputFolder(), defaultOutputFolder: folder() };
       }
@@ -484,6 +534,7 @@ export function registerClipping({
               return { outputFolder: directory, defaultOutputFolder: folder() };
             }
             controls.set({ ...controls.value, directory });
+            clipEditor?.leaveLibrary?.();
           }
           return {
             ...(action !== 'selectFolder' && { outputFolder: outputFolder() }),

@@ -66,6 +66,22 @@ export function stereoBlock(queue, end) {
   while (queue.length && sampleAt(queue[0].time) <= until) queue.shift();
   return block;
 }
+function interleave(a, b) {
+  if (!b) return a;
+  const output = Buffer.allocUnsafe(bytes * 2);
+  // Copy the original float32 sample bits from the aligned stereo blocks.
+  const first = new Uint32Array(a.buffer, a.byteOffset, frames * 2);
+  const second = new Uint32Array(b.buffer, b.byteOffset, frames * 2);
+  const dst = new Uint32Array(output.buffer, output.byteOffset, frames * 4);
+  for (let i = 0; i < frames; i++) {
+    dst[4 * i] = first[i * 2];
+    dst[4 * i + 1] = first[i * 2 + 1];
+    dst[4 * i + 2] = second[i * 2];
+    dst[4 * i + 3] = second[i * 2 + 1];
+  }
+  return output;
+}
+
 export async function connectAudio(devices, native, { signal, failed }) {
   const queues = devices.map(() => []);
   const clocks = devices.map(() => stereoClock());
@@ -94,39 +110,35 @@ export async function connectAudio(devices, native, { signal, failed }) {
     ),
   );
   return (input, start) => {
+    if (signal.aborted) return;
     started = true;
     for (const queue of queues) {
       while (queue.length && sampleAt(queue[0].time) <= sampleAt(start)) queue.shift();
     }
     const clock = performance.now() - (Date.now() - start);
-    let next = 100;
+    const packetMs = frames / framesPerMs;
+    const packetBytes = bytes * devices.length;
+    let next = packetMs;
     const timer = setInterval(() => {
       if (signal.aborted) return;
       const elapsed = performance.now() - clock;
-      if (elapsed - next > 1800 || input.writableLength > bytes * 16)
-        return failed(
-          Object.assign(Error('slow'), {
-            code: elapsed - next > 1800 ? 'CAPRI_CLIP_AUDIO_CLOCK' : 'CAPRI_CLIP_AUDIO_PIPE',
-          }),
-        );
-      // Allow the slower device one packet of jitter, and pad missing intervals with silence.
-      while (next + 115 <= elapsed) {
-        const [a, b] = queues.map((q) => stereoBlock(q, start + next));
-        if (!b) input.write(a);
-        else {
-          const output = Buffer.allocUnsafe(bytes * 2);
-          const first = new Float32Array(a.buffer, a.byteOffset, frames * 2);
-          const second = new Float32Array(b.buffer, b.byteOffset, frames * 2);
-          const dst = new Float32Array(output.buffer, output.byteOffset, frames * 4);
-          for (let i = 0; i < frames; i++) {
-            dst[4 * i] = first[i * 2];
-            dst[4 * i + 1] = first[i * 2 + 1];
-            dst[4 * i + 2] = second[i * 2];
-            dst[4 * i + 3] = second[i * 2 + 1];
-          }
-          input.write(output);
-        }
-        next += 100;
+      // Measure time still waiting on both sides of write(). Two stereo
+      // sources produce twice the bytes for precisely the same 100 ms.
+      const bufferedMs = (input.writableLength / packetBytes) * packetMs;
+      if (elapsed - next + bufferedMs > 1800) {
+        clearInterval(timer);
+        const code =
+          input.writableNeedDrain || bufferedMs > packetMs
+            ? 'CAPRI_CLIP_AUDIO_PIPE'
+            : 'CAPRI_CLIP_AUDIO_CLOCK';
+        return failed(Object.assign(Error('slow'), { code }));
+      }
+      // Queue data only when FFmpeg can accept it. A false write result
+      // still consumed this block. Resume at the next sample after drain.
+      while (!input.writableNeedDrain && next + 115 <= elapsed) {
+        const blocks = queues.map((queue) => stereoBlock(queue, start + next));
+        next += packetMs;
+        if (!input.write(interleave(...blocks))) break;
       }
     }, 25);
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });

@@ -77,9 +77,16 @@ const report = {
   ownerDataUsed: false,
 };
 const server = createServer((req, res) => {
-  if (req.url !== '/v1/models') report.modelRequests++;
+  if (req.method !== 'GET' || req.url !== '/v1/models') report.modelRequests++;
   res.setHeader('content-type', 'application/json');
   res.end('{"data":[]}');
+});
+// The context meter opens a separate loopback WebSocket for session metadata.
+// Do not count its handshake as inference. Never accept data on this fixture.
+server.on('upgrade', (req, socket) => {
+  if (req.method !== 'GET' || req.url !== '/' || req.headers.upgrade !== 'websocket')
+    report.modelRequests++;
+  socket.destroy();
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const env = {

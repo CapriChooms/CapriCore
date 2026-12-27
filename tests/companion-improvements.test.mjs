@@ -603,6 +603,21 @@ test('startup reports measured stages and saves only bounded timing data', () =>
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { core: 2 });
 });
 
+test('model startup reports only known engine codes and clears them on retry', () => {
+  const startup = new StartupProgress({
+    file: path.join(fixture(), 'timings.json'),
+    emit: () => {},
+  });
+  startup.start(['models']);
+  const failure = () => startup.snapshot().stages[0].code;
+  startup.end('models', true, 'private-test-value');
+  assert.equal(failure(), undefined);
+  startup.end('models', true, 'CAPRI_LLAMA_WINDOWS_DLL_MISSING');
+  assert.equal(failure(), 'CAPRI_LLAMA_WINDOWS_DLL_MISSING');
+  startup.begin('models');
+  assert.equal(failure(), undefined);
+});
+
 test('startup countdown follows the running stage and becomes indeterminate if it overruns', () => {
   const elements = {
     '.startup-summary': {},

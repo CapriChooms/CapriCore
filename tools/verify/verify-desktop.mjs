@@ -523,6 +523,18 @@ try {
     assert.match(seen[0].body.messages[0].content, /AVATAR CONTROL/);
     await page.waitForFunction(() => document.querySelector('#sprite').dataset.avatar === 'happy');
     assert.ok(!(await page.locator('#messages').textContent()).includes('[avatar:'));
+    const times = await page
+      .locator('#messages .message-heading time')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => [node.dateTime, node.textContent, node.clientWidth]),
+      );
+    assert.ok(times.length >= 2);
+    const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+    for (const [iso, label, width] of times) {
+      assert.ok(width > 0);
+      assert.equal(label, clock.format(new Date(iso)));
+    }
+    record('Visible message timestamps follow the local clock');
     record('Incremental reply, shared session and HTML treated as literal text');
     const skills = (await page.evaluate(() => window.capri.bootstrap())).skills;
     assert.equal(skills['capri.reasoning'].enabled, false);

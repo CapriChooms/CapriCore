@@ -60,7 +60,7 @@ for (const [aliases, queries] of [
   for (const alias of aliases) applicationsByName.set(alias, app);
 }
 export function knownApplication(name) {
-  return typeof name === 'string' ? applicationsByName.get(name.toLowerCase()) : undefined;
+  return typeof name === 'string' ? applicationsByName.get(name.trim().toLowerCase()) : undefined;
 }
 
 export async function resolveApplicationNames(applications, names, signal) {

@@ -91,6 +91,11 @@ test('local shortcut and folder settings persist, drive both modes and release d
       createDeviceProvider: () => async () => ({ displays, encoders: { h264: 'test' } }),
       visible: () => visible,
       available: () => available,
+      clipEditor: {
+        id: 'local-clip',
+        open: (id) => id === 'local-clip',
+        close() {},
+      },
       changed() {},
       installation() {},
       feedback: (entry) => feedback.push(entry),
@@ -139,6 +144,12 @@ test('local shortcut and folder settings persist, drive both modes and release d
   await clipping.request({ action: 'folder' }, actor);
   assert.deepEqual(outputs, [customFolder]);
   const companion = { role: 'companion' };
+  const edit = (role, settings = 'local-clip') =>
+    clipping.request({ action: 'edit', settings }, role);
+  assert.equal(await edit(actor), true);
+  assert.equal(await edit(companion), true);
+  assert.equal(await edit({ role: 'guest' }), false);
+  assert.equal(await edit(companion, '/other.mp4'), false);
   const startBuffer = () => clipping.toolbar({ action: 'start' }, companion);
   const stopBuffer = () => clipping.toolbar({ action: 'stop' }, companion);
   await assert.rejects(clipping.toolbar({ action: 'start' }, actor));
@@ -163,6 +174,7 @@ test('local shortcut and folder settings persist, drive both modes and release d
   assert.equal(clipping.state.mode, 'replay');
   assert.equal((await saveFromMenu()).last.seconds, 45);
   assert.equal((await stopBuffer()).phase, 'off');
+  assert.equal((await clipping.request({ action: 'stop' }, actor)).editId, 'local-clip');
   assert.equal((await clipping.request({ action: 'inspect' }, actor)).settings.height, 720);
   assert.deepEqual(captures.splice(0), ['replay']);
   const settings = { ...clipDefaults, display: 'primary', seconds: 30 };
@@ -179,11 +191,13 @@ test('local shortcut and folder settings persist, drive both modes and release d
   const saved = await clipping.request({ action: 'shortcuts', settings: keys }, actor);
   assert.deepEqual(saved.unavailableShortcuts, ['F12']);
   visible = false;
+  assert.equal(await edit(actor), false);
   const press = async (key) => {
     registrations.get(key)();
     await setImmediate();
   };
   available = false;
+  assert.equal(await edit(companion), false);
   assert.equal((await startBuffer()).error, 'inactive');
   await press('Control+Alt+F8');
   assert.deepEqual(captures, []);
@@ -213,6 +227,7 @@ test('local shortcut and folder settings persist, drive both modes and release d
   assert.equal((await startBuffer()).clipLength, 555);
   assert.equal((await stopBuffer()).phase, 'off');
   enabled = false;
+  assert.equal(await edit(companion), false);
   clipping.disable();
   assert.equal((await startBuffer()).error, 'inactive');
   assert.equal(registrations.size, 0);

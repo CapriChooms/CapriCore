@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _electron } from './sandboxed-electron.mjs';
-import { settingsView } from './settings-view.mjs';
+import { settingsView, saveSettings } from './settings-view.mjs';
 
 const root = process.cwd(),
   parent = path.join(root, '.runtime/music-integration-verification');
@@ -61,9 +61,7 @@ try {
   assert.equal(await owner.locator('#music-toggle').getAttribute('aria-pressed'), 'false');
   assert.equal(await owner.locator('#microphone-toggle').getAttribute('aria-pressed'), 'false');
   assert.equal(initial.microphone.status, 'off');
-  report.checks.push(
-    'real app cold-starts with visible music control, independent music/ASR microphone both off',
-  );
+  report.checks.push('real app cold-starts with independent music and ASR microphone both off');
   const resources = await application.evaluate(async ({ net }) => {
     const modules = [
       'system-music-capture.mjs',
@@ -236,6 +234,9 @@ try {
   await application.evaluate(installMusicSink);
   await owner.evaluate(installSyntheticSource);
   await master.check();
+  assert.equal(await owner.evaluate(() => window.musicSyntheticFixture.requests), 0);
+  assert.equal(await application.evaluate(() => globalThis.musicIntegrationFixture.starts), 0);
+  await saveSettings(settings);
   await application.evaluate(async () => {
     const until = Date.now() + 12000;
     while (globalThis.musicIntegrationFixture.packets.length < 3 && Date.now() < until)
@@ -249,6 +250,7 @@ try {
   assert(stream.packets.slice(1).every((packet) => packet.rms > 0.15 && packet.rms < 0.2));
   assert.equal(await owner.evaluate(() => window.musicSyntheticFixture.requests), 1);
   await master.uncheck();
+  await saveSettings(settings);
   await owner.waitForFunction(() => window.musicSyntheticFixture.track.readyState === 'ended');
   await owner.evaluate(() => window.musicSyntheticFixture.close());
   const after = await owner.evaluate(() => window.capri.bootstrap());
@@ -260,6 +262,7 @@ try {
     'actual Settings-to-companion command bridge streams exact synthetic PCM through real AudioWorklet, stops cleanly and leaves microphone off',
   );
   await master.check();
+  await saveSettings(settings);
   await owner.waitForFunction(() => window.musicSyntheticFixture.requests === 2);
   await application.close();
   application = null;
@@ -307,6 +310,7 @@ await import(${JSON.stringify(pathToFileURL(desktopEntry).href)});
   assert.deepEqual(startupCapture.displayGestures, [true]);
   const restartedSettings = await settingsView(application, 'music');
   await restartedSettings.locator('input[data-skill="capri.music"]').uncheck();
+  await saveSettings(restartedSettings);
   await restarted.waitForFunction(() => window.musicSyntheticFixture.track.readyState === 'ended');
   await application.close();
   application = null;

@@ -209,8 +209,8 @@ test(
           assert.ok(sameWindow(opts.binding, binding));
           const reader = track(new WindowsReader({ root, ...opts }));
           const read = reader.read.bind(reader);
-          reader.read = async (detail) => {
-            const v = await read(detail);
+          reader.read = async (...args) => {
+            const v = await read(...args);
             check(v);
             return v;
           };
@@ -255,6 +255,7 @@ test(
         ['Type «Oslo» into City', 1, { city: '1' }],
         ['Отметь флажок Music', 1, { music: '1' }],
         ['Uncheck Music', 1, { music: '0' }],
+        ['Click Continue', 1, { accepted: '1' }],
         ['Scroll down', 1],
       ];
       for (const [text, index, expected = {}] of cases) {

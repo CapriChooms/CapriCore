@@ -75,6 +75,28 @@ test('all phone skills: a non-action decision falls back to dialogue without for
   }
 });
 
+test('local searches only disclose the enabled tools and never become PC actions', () => {
+  for (const name of ['find_file', 'find_documents', 'find_in_code', 'find_saved_facts']) {
+    assert.equal(specifications[name].since, 4);
+    assert.throws(() => desktopMenu([name]));
+    const legacy = { ...phoneTools, names: [...phoneTools.names, name] };
+    assert.throws(() => isolatedPhoneMenu(legacy));
+    const [menu] = selectionRequest(isolatedPhoneMenu({ ...legacy, watch: [] }), messages);
+    assert.ok(menu.content.includes(name + '(query:string)'));
+    assert.throws(() => isolatedPhoneMenu({ ...legacy, watch: [], paths: ['forbidden'] }));
+  }
+});
+
+test('snooze uses the confirmed delay and offers no remote clock mutation', () => {
+  for (const name of ['snooze_timer', 'snooze_reminder']) {
+    assert.equal(specifications[name].since, 4);
+    assert.throws(() => desktopMenu([name]));
+    const proposal = readSelection(JSON.stringify({ name, duration: 5, unit: 'minute' }));
+    assert.equal(proposal.seconds, 300);
+    assert.throws(() => readSelection(JSON.stringify({ name, duration: 721, unit: 'hour' })));
+  }
+});
+
 test('pause and resume are phone proposals, never PC commands or v1 tools', () => {
   for (const name of ['pause_timer', 'resume_timer']) {
     const menu = { ...phoneTools, names: [...phoneTools.names, name] };
@@ -92,6 +114,29 @@ test('avatar requests direct the phone stage, never desktop actions or the old p
   assert.throws(() => desktopMenu([name]));
   const [whole] = selectionRequest(isolatedPhoneMenu({ ...menu, watch: [] }), messages);
   assert.match(whole.content, /avatar_action\(action:wave\|center\|stand/);
+});
+
+test('Android handoffs and selected players require v4 identifiers and only offered destinations', () => {
+  const names = [
+    'avatar_performance',
+    'phone_draft',
+    'clock_alarm',
+    'system_panel',
+    'player_action',
+    'seek_music',
+    'music_collection',
+  ];
+  for (const name of names) {
+    assert.equal(specifications[name].since, 4);
+    assert.throws(() => desktopMenu([name]));
+    assert.throws(() => isolatedPhoneMenu({ ...phoneTools, names: [...phoneTools.names, name] }));
+  }
+  const offer = { ...phoneTools, names: [...phoneTools.names, ...names], watch: [] };
+  const [whole] = selectionRequest(isolatedPhoneMenu(offer), messages);
+  assert.match(whole.content, /player_action\(app:spotify, command:play/);
+  assert.match(whole.content, /seek_music\(app:spotify, position_seconds:integer\(0\.\.86400\)/);
+  assert.throws(() => isolatedPhoneMenu({ ...offer, apps: ['clock'] }));
+  assert.throws(() => isolatedPhoneMenu({ ...offer, players: ['music'] }));
 });
 
 test('playback uses the same restricted set of players as search and accepts volume zero', () => {
@@ -502,6 +547,8 @@ test('paired TLS client can recover the same result and cannot cross from provid
     calls = [],
     prompts = [];
   let decision = '{"name":"timer","seconds":310}';
+  let filesAllowed = false;
+  const submittedFiles = [];
   const configuration = openMobileSession(
     {
       grants: ['history', 'actions', 'inference'],
@@ -510,7 +557,8 @@ test('paired TLS client can recover the same result and cannot cross from provid
     },
     {
       available: () => true,
-      skillEnabled: (id) => id === 'capri.timers',
+      skillEnabled: (id) =>
+        id === 'capri.timers' || (filesAllowed && id === 'capri.attachment-viewer'),
       ru: true,
       sync: { history: () => [], name: 'QA' },
       dialog: {
@@ -527,6 +575,7 @@ test('paired TLS client can recover the same result and cannot cross from provid
       },
       dialogue: async (turn, transport) => {
         turns.push(turn);
+        if (transport.attachment) submittedFiles.push(transport.attachment);
         let text = 'chat';
         if (transport.complete)
           text = await transport.complete({
@@ -578,6 +627,7 @@ test('paired TLS client can recover the same result and cannot cross from provid
   assert.ok(result.features.includes('pc-tools-v1') && result.features.includes('phone-tools-v1'));
   assert.ok(result.features.includes('phone-tools-v2'));
   assert.ok(result.features.includes('phone-tools-v3'));
+  assert.ok(result.features.includes('phone-tools-v4'));
   assert.ok(result.features.includes('phone-chat-fallback'));
   const input = { id: randomUUID(), text: messages.at(-1).content, pcTools: ['timer'] };
   assert.equal((await send('turn', input)).code, 400);
@@ -605,5 +655,43 @@ test('paired TLS client can recover the same result and cannot cross from provid
   const legacy = { id: randomUUID(), text: 'old client' };
   await send('jobs', legacy);
   assert.equal((await send('job', { id: legacy.id })).text, 'chat');
+  const doc = {
+    id: randomUUID(),
+    text: 'question',
+    provider: true,
+    history: [],
+    attachment: { text: '文'.repeat(16000) },
+  };
+  assert.ok(!result.capabilities.includes('phone-document-v1'));
+  assert.equal((await send('jobs', { ...doc, attachment: { text: 'sample' } })).code, 403);
+  filesAllowed = true;
+  const hello = await send('hello');
+  assert.ok(hello.capabilities.includes('phone-document-v1'));
+  assert.ok(!hello.capabilities.includes('phone-vision-v1'));
+  assert.equal((await send('jobs', { ...doc, phoneTools })).code, 403);
+  assert.equal(
+    (await send('jobs', { id: doc.id, text: doc.text, attachment: doc.attachment })).code,
+    400,
+  );
+  assert.equal((await send('jobs', { ...doc, attachment: { jpeg: 'not an image' } })).code, 400);
+  assert.equal((await send('jobs', { ...doc, attachment: { text: 'a'.repeat(16385) } })).code, 400);
+  assert.equal(
+    (await send('jobs', { ...doc, attachment: { text: 'excerpt', name: 'local path' } })).code,
+    400,
+  );
+  assert.equal((await send('jobs', doc)).code, 200);
+  const retry = await send('jobs', doc);
+  assert.equal(retry.text, 'chat');
+  assert.ok(!JSON.stringify(retry).includes('文'));
+  assert.equal((await send('jobs', { ...doc, attachment: { text: 'other document' } })).code, 409);
+  assert.deepEqual(submittedFiles, [doc.attachment]);
+  assert.equal(turns.at(-1).role, 'guest');
+  assert.equal(turns.at(-1).text, 'question');
+  assert.ok(!JSON.stringify(turns.at(-1)).includes('文'));
+  filesAllowed = false;
+  assert.equal(
+    (await send('jobs', { ...doc, id: randomUUID(), attachment: { text: 'hello' } })).code,
+    403,
+  );
   assert.equal(calls.length, 1);
 });

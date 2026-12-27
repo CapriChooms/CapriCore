@@ -12,6 +12,25 @@ export const screenPermissionStates = new Set([
   'unknown',
 ]);
 
+export function isWaylandSession(platform = process.platform) {
+  return (
+    platform === 'linux' &&
+    (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY))
+  );
+}
+
+export async function chooseWaylandSourceType(show, translate) {
+  const { response } = await show({
+    title: translate('Screen observation'),
+    message: translate('Choose a window or monitor…'),
+    buttons: ['Monitor', 'Window', 'Refresh sources', 'Cancel'].map(translate),
+    defaultId: 0,
+    cancelId: 3,
+    noLink: true,
+  });
+  return ['screen', 'window', 'both'][response] ?? null;
+}
+
 /**
  * Bounds desktop source discovery. On a Wayland session Chromium waits for the
  * screen sharing portal, which never answers if its dialog is dismissed or hidden.
@@ -21,8 +40,7 @@ export function boundedScreenSources(
   getSources,
   {
     platform = process.platform,
-    wayland = platform === 'linux' &&
-      (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY)),
+    wayland = isWaylandSession(platform),
     permission = () => 'granted',
     timeoutMs = 20000,
     onFailure = () => {},
@@ -67,7 +85,7 @@ export function boundedScreenSources(
     // Keep incompatible source types and previews out of a shared portal response.
     const key = platform === 'linux' ? JSON.stringify(options) : null;
     if (pending && pending.key !== key) throw sourceTimeout();
-    const request = pending ?? { key };
+    const request = pending ?? { key, started: Date.now() };
     if (!request.result) {
       request.result = Promise.resolve()
         .then(() => getSources(options))
@@ -103,15 +121,22 @@ export function boundedScreenSources(
       return sources;
     } catch (error) {
       if (platform === 'darwin') throw macFailure(permissionStatus(), error);
-      if (wayland)
-        onFailure({
-          code:
-            error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
-            error?.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY'
-              ? error.code
-              : 'CAPRI_SCREEN_SOURCE_LIST_FAILED',
-          wayland: true,
-        });
+      if (wayland) {
+        const code =
+          error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
+          error?.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY'
+            ? error.code
+            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+        // Electron 45 reports both dismissal and a portal error as this string.
+        // Do not infer consent, retry automatically or log native error text.
+        const rejection = code === 'CAPRI_SCREEN_SOURCE_LIST_FAILED' && {
+          nativeRejection: (error?.message ?? error) === 'Failed to get sources.',
+          discovery: options?.types?.length === 2,
+          elapsedMs: Math.max(0, Date.now() - request.started),
+        };
+        onFailure({ code, wayland: true, ...rejection });
+        if (rejection) throw Object.assign(new Error(SCREEN_PORTAL_MESSAGE), { code });
+      }
       throw error;
     } finally {
       clearTimeout(timer);

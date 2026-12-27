@@ -154,12 +154,12 @@ export class ForegroundChannels {
     clearTimeout(this.idle);
     active.leased = true;
     let closed = false;
-    const use = (method, arg) => {
+    const use = (method, ...args) => {
       if (closed || active !== this.active || !this.valid()) throw new Error('Target changed');
-      return active.reader[method](arg);
+      return active.reader[method](...args);
     };
     return {
-      read: (detail) => use('read', detail),
+      read: (detail, invoked) => use('read', detail, invoked),
       ...(active.reader.target && { target: (field) => use('target', field) }),
       close: () => {
         if (closed || this.active !== active) return;

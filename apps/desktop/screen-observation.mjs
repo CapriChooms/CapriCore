@@ -2,10 +2,27 @@ import { addAbortListener } from 'node:events';
 import { screenChanged, screenDifference, validScreenSample } from './renderer/screen-change.mjs';
 import { plainDialogueText } from '../../packages/runtime/src/text.mjs';
 
-export const SCREEN_VISION_REQUIRED =
-  'Enable vision for a compatible API model before sharing images.';
-export const MODEL_IMAGES_UNSUPPORTED_MESSAGE =
-  'The active model cannot read images or video frames.';
+import {
+  API_IMAGE_WARNING as SCREEN_VISION_REQUIRED,
+  IMAGE_WARNING as MODEL_IMAGES_UNSUPPORTED_MESSAGE,
+} from './renderer/screen-source-errors.mjs';
+
+export { SCREEN_VISION_REQUIRED, MODEL_IMAGES_UNSUPPORTED_MESSAGE };
+
+// Disabled access, an unconfigured endpoint, a rejected image and a missed
+// frame have different remedies. Never expose a raw provider error here.
+export function screenQuestionFailure(before, current) {
+  const active = before.screenObservation?.active || current.screenObservation?.active;
+  if (before.screenObservation?.imagesUnsupported || current.screenObservation?.imagesUnsupported)
+    return MODEL_IMAGES_UNSUPPORTED_MESSAGE;
+  if (current.screenVisionAvailable === false && current.screenVisionBlock === 'api')
+    return SCREEN_VISION_REQUIRED;
+  if (!active && current.screenVisionBlock !== 'model') return 'Screen observation is off.';
+  if (before.screenVisionAvailable === false || current.screenVisionAvailable === false)
+    return MODEL_IMAGES_UNSUPPORTED_MESSAGE;
+  return 'Screen analysis failed';
+}
+
 const foregroundEvidenceLimit = 8000;
 const firstBackgroundAnalysisTimeoutMs = 45000;
 const backgroundAnalysisTimeoutMs = 12000;
@@ -49,6 +66,19 @@ export async function prepareScreenObservationContext(
   try {
     if (!(await capturePolicy.checkActive(capture.id)))
       return finish('source_unavailable', noFrame);
+    // A provider that rejected vision is suspended for this lease.
+    // Avoid another frame copy on repeated questions until the source changes.
+    if (observer.context?.()?.imagesUnsupported) {
+      signal.throwIfAborted();
+      return finish('images_unsupported', {
+        screenObservation: {
+          active: true,
+          current: false,
+          observation: null,
+          imagesUnsupported: true,
+        },
+      });
+    }
     stage = 'capture_frame';
     const png = await clipFrames.request(capture, signal);
     signal.throwIfAborted();
@@ -76,7 +106,14 @@ export async function prepareScreenObservationContext(
     finish(result);
     signal.throwIfAborted();
     return capturePolicy.capture === capture
-      ? { screenObservation: { active: true, current: false, observation: null } }
+      ? {
+          screenObservation: {
+            active: true,
+            current: false,
+            observation: null,
+            ...(isModelImagesUnsupported(error) && { imagesUnsupported: true }),
+          },
+        }
       : noFrame;
   }
 }
@@ -374,6 +411,7 @@ export class ScreenObservation {
       ageMs = latest ? this.now() - latest.capturedAt : null;
     return {
       active: true,
+      ...(s.imagesUnsupported && { imagesUnsupported: true }),
       source: s.source,
       ageMs,
       current: Boolean(latest && ageMs <= 60000 && !s.changed),

@@ -635,6 +635,58 @@ test('avatar diagnostics identify missing frames without including images or acc
   assert.ok(![...files.values()].join('').includes('private avatar canary'));
 });
 
+test('avatar diagnostics inspect only the active pack and retain compact teleport evidence', async () => {
+  const base = fixture();
+  const manifest = 'Characters/Capri/revisions/1.0.0/' + ACTIVE_AVATAR_CATALOG;
+  const sprite = path.posix.join(path.posix.dirname(manifest), 'neutral.png');
+  const failure = { code: 'CAPRI_TELEPORT_BOUNDS', timeout: false, crossing: true };
+  const report = async (artwork) =>
+    unpack(
+      (
+        await createDiagnosticReport({
+          root: base,
+          input: { category: 'interface', includeLogs: false },
+          snapshot: { artwork, initiative: { roaming: { lastFailure: failure } } },
+          hardware: async () => ({}),
+          pythonProbe: async () => ({}),
+          installerDirectory: null,
+        })
+      ).bytes,
+    );
+  const active = { mode: 'character', characterId: 'capri', packRevision: '1.0.0', frames: 38 };
+  put(base, manifest, { schemaVersion: 2, sprites: [{ file: 'neutral.png' }] });
+  put(base, sprite, 'never attach sprite contents');
+  const files = await report(active);
+  const avatar = JSON.parse(files.get('avatar.json'));
+  assert.equal(avatar.expectedManifest, manifest);
+  assert.deepEqual(
+    avatar.files.map(({ file, exists }) => [file, exists]),
+    [
+      [manifest, true],
+      [sprite, true],
+    ],
+  );
+  assert.deepEqual(JSON.parse(files.get('session.json')).initiative.roaming.lastFailure, failure);
+  assert.doesNotMatch(files.get('REPORT.md'), /Missing avatar component/);
+  assert.ok(![...files.values()].join('').includes('never attach sprite contents'));
+  // A stale legacy catalog must not mask a missing asset in a newer revision.
+  put(base, ACTIVE_AVATAR_CATALOG, { schemaVersion: 2 });
+  const missing = await report({ ...active, packRevision: '1.0.1' });
+  assert.match(
+    missing.get('REPORT.md'),
+    /Missing avatar component: Characters\/Capri\/revisions\/1\.0\.1/,
+  );
+  for (const other of [
+    { mode: 'neutral' },
+    { ...active, characterId: 'johnny' },
+    { ...active, packRevision: '../../' },
+  ]) {
+    const result = await report(other);
+    assert.deepEqual(JSON.parse(result.get('avatar.json')).files, []);
+    assert.doesNotMatch(result.get('REPORT.md'), /Missing avatar component/);
+  }
+});
+
 test('logs are optional and a linked log directory cannot read another folder', async () => {
   const base = fixture(),
     outside = fixture();

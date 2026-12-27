@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Real renderer and teleport lifecycle; isolated state, no model, audio or owner input.
 import assert from 'node:assert/strict';
+import { avatarSelector } from './verification-avatar.mjs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -69,16 +70,6 @@ const pan = async () => {
   // Native manual drags apply locally; their IPC deliberately does not echo back.
   await emit({ type: 'avatar.layout', layout });
 };
-const music = (enabled) =>
-  emit({
-    type: 'music.status',
-    enabled,
-    hearingMusic: enabled,
-    tempo: enabled ? 120 : 0,
-    tempoConfidence: enabled ? 0.8 : 0,
-    phase: 'ready',
-    settings: { enabled, notes: false, motion: false, autoBpm: false },
-  });
 try {
   const env = {
     ...process.env,
@@ -101,6 +92,7 @@ try {
   page.on('pageerror', (error) => report.errors.push(error.message));
   await page.waitForFunction(() => document.body.dataset.initialized === 'true');
   await emit({ type: 'startup-intro.skip' });
+  const select = await avatarSelector(app, page, sourceRoot);
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
       .find((win) => win.webContents.getURL().endsWith('/index.html'))
@@ -120,9 +112,9 @@ try {
   await page.waitForTimeout(50);
   const before = await face();
   assert(Math.hypot(before.x - before.cx, before.y - before.cy) > 20);
-  await music(true);
+  await select('pose-sit-floor');
   await page.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame === 'music-floor',
+    () => document.getElementById('sprite').dataset.frame === 'pose-sit-floor',
   );
   const samples = [];
   for (let i = 0; i < 25; i++) {
@@ -137,16 +129,16 @@ try {
     new Set(samples.map((point) => point.y.toFixed(1))).size > 4,
     'Recovery must include intermediate positions',
   );
-  await assertCentered('Music pose eases its authored face into the frame center');
+  await assertCentered('Floor pose eases its authored face into the frame center');
   await page
     .locator('#portrait-panel')
-    .screenshot({ path: path.join(folder, 'music-centered.png') });
+    .screenshot({ path: path.join(folder, 'floor-centered.png') });
   await pan();
-  await music(false);
+  await select('neutral');
   await page.locator('#message').fill('fixture');
   await page.locator('#message').fill('');
   await page.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame !== 'music-floor',
+    () => document.getElementById('sprite').dataset.frame !== 'pose-sit-floor',
   );
   await page.waitForTimeout(400);
   await assertCentered('Returning to a standing pose centers its own face landmark');
@@ -165,16 +157,16 @@ try {
     .screenshot({ path: path.join(folder, 'home-centered.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await pan();
-  await music(true);
+  await select('pose-sit-floor');
   await page.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame === 'music-floor',
+    () => document.getElementById('sprite').dataset.frame === 'pose-sit-floor',
   );
   await assertCentered('Reduced motion centers immediately without a travel animation');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await pan();
   await page.locator('#message').fill('fixture');
   await page.locator('#message').fill('');
-  await music(false);
+  await select('neutral');
   await page.waitForFunction(() => document.body.dataset.avatarCentering === 'true');
   await pan();
   await page.waitForTimeout(400);

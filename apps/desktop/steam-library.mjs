@@ -74,21 +74,23 @@ function titleSounds(title) {
   );
 }
 
-export function matchSteamTitle(title, games, { spoken = false } = {}) {
+export function matchSteamTitle(title, games, { spoken = false, allowShortTitle = spoken } = {}) {
   const requested = normalizeSteamTitle(title);
   const unique = ([first, ...others]) =>
     first && others.every(({ appId }) => appId === first.appId) ? first : null;
   const exact = games.filter((game) => normalizeSteamTitle(game.name) === requested);
   if (exact.length) return unique(exact);
-  // A spoken title may omit a standalone edition number. Never drop a
-  // number supplied by the speaker or pick between distinct editions.
-  const phrase = spoken ? editionNumber(requested) : requested;
-  const shortTitle = spoken && requested.length >= 6 && !/\d/u.test(phrase);
+  // Local launches may omit a standalone edition number. Keep store and
+  // install lookups strict and never drop a number supplied by the user.
+  const numbered = editionNumber(requested);
+  const phrase = spoken ? numbered : requested;
+  const shortTitle = allowShortTitle && requested.length >= 6 && !/\d/u.test(numbered);
   const base = (name) => (shortTitle ? name.replace(/\s+\d{1,4}$/u, '') : name);
-  if (spoken && requested.length >= 6) {
-    const key = spokenKey(phrase);
+  if ((spoken || shortTitle) && requested.length >= 6) {
+    const key = spoken ? spokenKey(phrase) : phrase;
     const matches = games.filter((game) => {
       const name = normalizeSteamTitle(game.name);
+      if (!spoken) return base(name) === key;
       return spokenKey(shortTitle ? base(name) : editionNumber(name)) === key;
     });
     if (matches.length) return unique(matches);

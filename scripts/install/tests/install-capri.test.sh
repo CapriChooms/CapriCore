@@ -130,7 +130,7 @@ entry="$(desktop_entry '/home/A B/.local/bin/capri' /x/icon.png)"
 check "desktop Exec is quoted" 'Exec="/home/A B/.local/bin/capri"' "$(grep ^Exec= <<<"$entry")"
 check "desktop escaped field code" '"/home/A%%B/capri"' "$(desktop_exec_path '/home/A%B/capri')"
 check "desktop Icon" "Icon=/x/icon.png" "$(grep ^Icon= <<<"$entry")"
-check "desktop matches released WM class" "StartupWMClass=capricore" "$(grep ^StartupWMClass= <<<"$entry")"
+check "desktop matches installed WM class" "StartupWMClass=capri" "$(grep ^StartupWMClass= <<<"$entry")"
 desktop_exec_path $'/a/b\nc' >/dev/null; notok "desktop command rejects newlines" $?
 
 # --- flags and release selection

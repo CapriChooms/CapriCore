@@ -7,7 +7,7 @@ import { desktopTask } from '../apps/desktop/realtime/task.mjs';
 
 async function observe(
   t,
-  { live = true, native = false, voice = false, invalidImage = false, channel = false } = {},
+  { live = true, native = false, voice = false, invalidImage = false, channel = false, entry } = {},
 ) {
   const bounds = { x: -768, y: -40, width: 768, height: 384 };
   const frame = { width: 384, height: 192, bounds };
@@ -48,32 +48,35 @@ async function observe(
                 : '#general') + ' | Server - Discord'
             : 'Fixture',
           ...(channel && { applicationKind: 'discord' }),
-          untrustedControls: channel
-            ? [
-                {
-                  id: 'channel',
-                  untrustedName: 'development (text channel)',
-                  type: 'ControlType.Hyperlink',
-                  untrustedAncestors: ['Channels'],
-                  clickKind: 'control',
-                  x: -607,
-                  y: 121,
-                },
-              ]
-            : native
+          untrustedControls:
+            state.controls ??
+            (channel
               ? [
                   {
-                    id: 'button',
-                    untrustedName: 'Apply',
-                    type: 'ControlType.Button',
+                    id: 'channel',
+                    untrustedName: 'development (text channel)',
+                    type: 'ControlType.Hyperlink',
+                    untrustedAncestors: ['Channels'],
                     clickKind: 'control',
                     x: -607,
                     y: 121,
                   },
                 ]
-              : [],
+              : native
+                ? [
+                    {
+                      id: 'button',
+                      untrustedName: 'Apply',
+                      type: 'ControlType.Button',
+                      clickKind: 'control',
+                      x: -607,
+                      y: 121,
+                    },
+                  ]
+                : []),
         };
       state.actions.push(command);
+      if (command.action === 'computer_type') return { ok: true, typed: true, submitted: false };
       return { ok: true };
     },
     ...computerFrames(
@@ -94,8 +97,12 @@ async function observe(
       },
       () => null,
     ),
-    describe: async () => {
+    describe: async (request) => {
       state.requests++;
+      if (entry) {
+        state.lookup = request.locateControl;
+        return { summary: '', targets: [{ label: 'Search', role: 'field', x: 80, y: 80 }] };
+      }
       return {
         summary: 'Dialog',
         targets: native
@@ -125,7 +132,8 @@ async function observe(
         {
           visible: {
             binding: { windowId: '123', processId: '456', startedAtTicks: '789' },
-            label: channel ? 'Go to the development channel' : 'Apply',
+            label: entry ? 'Search' : channel ? 'Go to the development channel' : 'Apply',
+            ...(entry && { description: 'Search', entry }),
             channel,
             spoken: true,
           },
@@ -148,6 +156,53 @@ async function observe(
 }
 
 const stale = { code: 'COMPUTER_TARGET_STALE', inputPerformed: false };
+test('dictation binds the spoken label to a pictured native field without sending its value to vision', async (t) => {
+  const state = await observe(t, { voice: true, entry: 'hello world' });
+  const edit = {
+    id: 'editor',
+    type: 'ControlType.Edit',
+    editable: true,
+    untrustedName: '',
+    clickKind: 'control',
+    x: -607,
+    y: 121,
+    bounds: { x: -650, y: 105, width: 110, height: 35 },
+  };
+  state.controls = [{ ...edit, untrustedValue: 'existing text' }];
+  assert.equal((await state.run()).ok, false);
+  assert.deepEqual(state.actions, []);
+  state.controls = [edit];
+  const result = await state.run();
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(state.lookup, { label: 'Search', field: true });
+  const writes = state.actions.filter((a) => a.action === 'computer_type');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].controlId, 'editor');
+  assert.equal(writes[0].text, 'hello world');
+});
+
+test(
+  'Windows resolves a missing edit by a stable visual point, never by blind keystrokes',
+  {
+    skip: process.platform !== 'win32',
+  },
+  async (t) => {
+    const state = await observe(t, { voice: true, entry: 'привет' });
+    state.paint(73, 73, 14, 14);
+    assert.equal((await state.run()).ok, false);
+    assert.deepEqual(state.actions, []);
+    state.next.bgra.fill(0);
+    const result = await state.run();
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const [write] = state.actions;
+    assert.equal(write.action, 'computer_type');
+    assert.equal(write.locateFilter, true);
+    assert.ok(write.observedWindowBounds);
+    assert.match(write.expectedValueSha256, /^[0-9a-f]{64}$/u);
+    assert.equal(write.text, 'привет');
+  },
+);
+
 test('a spoken visible-button request discards a stale target and the next request still works', async (t) => {
   const state = await observe(t, { voice: true });
   state.paint(73, 73, 14, 14);

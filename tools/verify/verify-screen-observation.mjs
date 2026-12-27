@@ -230,8 +230,30 @@ async function verifyShortcut(companion) {
 
   await button.click();
   await assertOff();
+  // Abort only after Chromium has granted the explicitly chosen fixture.
+  // Leave native capture, the IPC grant and the retry intact.
+  await companion.evaluate(() => {
+    const devices = navigator.mediaDevices;
+    const capture = devices.getDisplayMedia.bind(devices);
+    window.__watchAttempts = [];
+    devices.getDisplayMedia = async (options) => {
+      const stream = await capture(options);
+      window.__watchAttempts.push({ native: options.video === true, audio: options.audio });
+      if (window.__watchAttempts.length === 1) {
+        for (const track of stream.getTracks()) track.stop();
+        throw new DOMException('Simulated driver abort', 'AbortError');
+      }
+      devices.getDisplayMedia = capture;
+      return stream;
+    };
+  });
   await button.click();
   await waitForAnalysis();
+  assert.deepEqual(await companion.evaluate(() => window.__watchAttempts), [
+    { native: false, audio: false },
+    { native: true, audio: false },
+  ]);
+  report.abortedGrantRecoveredOnce = true;
   assert.equal(await menuState.evaluate((state) => state.opened), 2);
   assert.equal(analyses, 2);
   await button.click();

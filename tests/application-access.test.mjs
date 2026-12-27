@@ -33,6 +33,21 @@ test('pause persists before cancellation, blocks writes and preserves unrelated 
   assert.equal(new ApplicationAccess({ file }).enabled, true);
   await assert.rejects(access.set('true'));
 });
+test('Windows Notepad follows the skill and pause, ignoring old grants in both directions', async () => {
+  const file = path.join(mkdtempSync(path.join(parent, 'case-')), 'access.json');
+  const access = new ApplicationAccess({ file });
+  for (const notepad of [false, true]) {
+    const saved = { notepad, calculator: false };
+    assert.deepEqual(access.mask(saved, true, 'win32'), { notepad: true, calculator: false });
+    assert.equal(access.mask(saved, false, 'win32').notepad, false);
+    assert.equal(access.mask(saved, true, 'linux').notepad, false);
+    assert.equal(access.mask(saved, true, 'darwin').notepad, false);
+    await access.set(false);
+    assert.equal(access.mask(saved, true, 'win32').notepad, false);
+    await access.set(true);
+    assert.equal(saved.notepad, notepad);
+  }
+});
 test('a failed worker stop cannot restore permissions or suppress the paused event', async () => {
   const file = path.join(mkdtempSync(path.join(parent, 'case-')), 'access.json');
   let emitted;

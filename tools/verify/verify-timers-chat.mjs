@@ -102,6 +102,28 @@ try {
       ({ kind, state }) => kind === 'timer' && state === 'running',
     ),
   );
+  for (const [text, expected] of [
+    ['Сколько осталось времени по таймеру?', /^Time remaining: 00:0[12]:\d{2}/u],
+    ['Покажи список активных таймеров', /^Active timers:\n- .+ · 00:0[12]:\d{2}/u],
+    ['How much time is left on the timer?', /^Time remaining: 00:0[12]:\d{2}/u],
+    ['Show me the list of active timers', /^Active timers:\n- .+ · 00:0[12]:\d{2}/u],
+  ]) {
+    await prompt.fill(text);
+    await main.waitForFunction(() => !document.getElementById('send').disabled);
+    await submit.evaluate((button) => button.click());
+    await main.waitForFunction(async (text) => {
+      const { messages } = await window.capri.bootstrap();
+      const last = messages.at(-1);
+      return (
+        messages.at(-2)?.text === text && last?.role === 'assistant' && last.status === 'complete'
+      );
+    }, text);
+    const reply = await main.evaluate(async () => (await window.capri.bootstrap()).messages.at(-1));
+    assert.match(reply.text, expected, text);
+  }
+  report.checks.push(
+    'Offline timer list and remaining-time questions use the real composer in both languages',
+  );
   await expectReply('Cancel the timer', /Cancelled/u);
   report.checks.push(
     'Offline chat composer sends local timer commands and keeps model-dependent chat disabled',
@@ -133,6 +155,9 @@ try {
   assert.equal(await main.locator('#send').isEnabled(), true);
   await settings.evaluate(() => window.capri.setSkill({ id: 'capri.timers', enabled: false }));
   await main.waitForFunction(() => document.getElementById('send').disabled);
+  await main.locator('#message').fill('List active timers');
+  assert.equal(await main.locator('#send').isDisabled(), true);
+  assert.equal((await send('List active timers')).result.ok, false);
   const blocked = await send('Start a stopwatch');
   assert.equal(blocked.result.ok, false);
   assert.equal(

@@ -61,7 +61,12 @@ import { activeCharacterCopy } from './settings-copy.mjs';
 import { interferenceFrame } from './presence-model.mjs';
 import { CALL_VOICE_VOLUME_DEFAULT } from './call-audio-settings.mjs';
 import { dimmingFeatherRatio } from './dimming-settings.mjs';
-import { CAMERA_BACKGROUND_COLOR, CAMERA_HEIGHT, CAMERA_WIDTH } from '../call-camera-protocol.mjs';
+import { CAMERA_BACKGROUND_COLOR } from '../call-camera-protocol.mjs';
+import {
+  CameraPreview,
+  cameraBackgroundDraftFor,
+  cameraBackgroundPng,
+} from './call-camera-preview.mjs';
 
 let activeCharacterName = 'Capri';
 const raw = window.capri,
@@ -548,7 +553,6 @@ $('youtube-music-open').onclick = () => void runYouTubeMusic('open');
 $('youtube-music-check').onclick = () => void runYouTubeMusic('verify');
 $('youtube-music-preferred').onchange = ({ currentTarget }) =>
   void changeSkill(youtubeMusicSkill, { preferred: currentTarget.checked });
-const calculatorPermission = $('application-calculator').closest('label');
 const calculatorDisplay = document.createElement('label');
 calculatorDisplay.innerHTML =
   '<input id="calculator-show-window" type="checkbox"> <span>Show calculations in Windows Calculator</span>';
@@ -558,9 +562,6 @@ const calculatorCard = document.createElement('div');
 calculatorCard.className = 'settings-card';
 calculatorCard.append(calculatorDisplay);
 skillPanel('calculator', calculatorCard);
-calculatorPermission.nextElementSibling.remove();
-calculatorPermission.hidden = true;
-calculatorPermission.setAttribute('aria-hidden', 'true');
 $('application-access-pause').closest('.settings-card').hidden = true;
 $('application-access-pause').closest('.settings-card').setAttribute('aria-hidden', 'true');
 $('brain-enabled').closest('label').hidden = true;
@@ -744,7 +745,7 @@ function syncDraftActions() {
   $('settings-apply').textContent = ui.text(restarting ? 'Apply and restart' : 'Apply changes');
   const locked = applyingDraft || resettingSettings;
   for (const id of ['settings-discard', 'settings-apply', 'settings-window-close'])
-    $(id).disabled = locked;
+    $(id).disabled = locked || (id === 'settings-apply' && cameraBackgroundBusy);
   return changes;
 }
 function settingsChanged() {
@@ -801,7 +802,8 @@ async function finishClose() {
   lastPreview = undefined;
 }
 async function resolveDrafts(save) {
-  if (applyingDraft || resettingSettings) return;
+  if (applyingDraft || resettingSettings || (save && cameraBackgroundBusy)) return;
+  if (!save && cameraBackgroundBusy) cameraBackgroundVersion++;
   const changes = syncDraftActions();
   if (!changes.length) return;
   const closeAfterDiscard = closeRequested && !save;
@@ -925,12 +927,23 @@ const automaticMemoryHelp = document.createElement('p');
 automaticMemoryHelp.className = 'settings-help';
 automaticMemoryHelp.textContent =
   'The active model may check short statements about your preferences after a reply. You can edit or delete saved facts here.';
+const pastChats = document.createElement('label');
+pastChats.innerHTML =
+  '<input id="memory-past-chats" type="checkbox"> <span>Search past chats</span>';
+pastChats.querySelector('input').onchange = ({ currentTarget }) =>
+  void changeSkill(SKILL_BY_SECTION.dialogue, { searchPastChats: currentTarget.checked });
+const pastChatsHelp = document.createElement('p');
+pastChatsHelp.className = 'settings-help';
+pastChatsHelp.textContent =
+  'Search this character’s indexed chats. Your model provider may receive matching excerpts.';
 const savedMemory = groups.get('Saved memories');
 const memoryReadiness = document.createElement('p');
 memoryReadiness.className = 'settings-help';
 memoryReadiness.hidden = true;
 memoryReadiness.setAttribute('role', 'status');
-savedMemory.querySelector('h3').after(automaticMemory, automaticMemoryHelp, memoryReadiness);
+savedMemory
+  .querySelector('h3')
+  .after(automaticMemory, automaticMemoryHelp, pastChats, pastChatsHelp, memoryReadiness);
 function showMemoryReadiness(capabilities) {
   memoryReadiness.hidden = capabilities?.memory?.phase !== 'unavailable';
   memoryReadiness.textContent = memoryReadiness.hidden
@@ -1096,53 +1109,23 @@ let callCamera = {},
   cameraBackgroundBusy = false,
   cameraBackgroundDraft,
   cameraBackgroundVersion = 0;
-const cameraPreview = $('call-camera-preview');
-cameraPreview.width = CAMERA_WIDTH;
-cameraPreview.height = CAMERA_HEIGHT;
+const cameraPreview = new CameraPreview($('call-camera-preview'), raw);
 let settingsVisible = false,
-  cameraPreviewInView = false,
-  cameraPreviewRequested = false,
-  cameraPreviewRevision = 0;
+  cameraPreviewInView = false;
 
 function syncCameraPreview() {
-  const requested = settingsVisible && cameraPreviewInView && callCamera.supported === true;
-  if (requested === cameraPreviewRequested) return;
-  cameraPreviewRequested = requested;
-  cameraPreviewRevision++;
-  if (!requested) cameraPreview.width = CAMERA_WIDTH;
-  void raw.setCameraPreview(requested).catch(() => {});
+  const visible =
+    settingsVisible &&
+    cameraPreviewInView &&
+    callCamera.supported === true &&
+    skillState['capri.voice-calls']?.enabled === true;
+  cameraPreview.update(visible, cameraBackgroundDraft ?? callCamera.background ?? {});
 }
 
 new IntersectionObserver(([entry]) => {
   cameraPreviewInView = entry.isIntersecting;
   syncCameraPreview();
-}).observe(cameraPreview);
-
-async function drawCameraPreview(bytes) {
-  if (!cameraPreviewRequested || cameraBackgroundDraft) return;
-  const revision = ++cameraPreviewRevision;
-  const frame = await createImageBitmap(new Blob([bytes], { type: 'image/png' })).catch(() => null);
-  if (!frame) return;
-  if (revision === cameraPreviewRevision) cameraPreview.getContext('2d')?.drawImage(frame, 0, 0);
-  frame.close();
-}
-
-async function drawCameraBackgroundDraft() {
-  const draft = cameraBackgroundDraft;
-  if (!draft) return;
-  const revision = ++cameraPreviewRevision;
-  const context = cameraPreview.getContext('2d');
-  if (!context) return;
-  context.fillStyle = draft.color ?? callCamera.background?.color ?? CAMERA_BACKGROUND_COLOR;
-  context.fillRect(0, 0, CAMERA_WIDTH, CAMERA_HEIGHT);
-  if (!draft.image) return;
-  const image = await createImageBitmap(new Blob([draft.image], { type: 'image/png' })).catch(
-    () => null,
-  );
-  if (!image) return;
-  if (revision === cameraPreviewRevision) context.drawImage(image, 0, 0);
-  image.close();
-}
+}).observe($('call-camera-preview'));
 
 function showCallCamera() {
   const input = $('call-camera-enabled');
@@ -1173,7 +1156,6 @@ function showCallCamera() {
     !editable || (!hasImage && color === CAMERA_BACKGROUND_COLOR);
   $('call-camera-preview-panel').hidden = !callCamera.supported;
   syncCameraPreview();
-  void drawCameraBackgroundDraft();
 }
 
 $('call-camera-enabled').onchange = async (event) => {
@@ -1190,10 +1172,8 @@ $('call-camera-enabled').onchange = async (event) => {
 };
 
 function stageCameraBackground(draft) {
-  const { color = CAMERA_BACKGROUND_COLOR, imageRevision } = callCamera.background ?? {};
-  cameraBackgroundDraft = !imageRevision && draft.color === color ? undefined : draft;
+  cameraBackgroundDraft = cameraBackgroundDraftFor(callCamera.background, draft);
   cameraBackgroundVersion++;
-  if (!cameraBackgroundDraft) cameraPreview.width = CAMERA_WIDTH;
   showCallCamera();
   settingsChanged();
 }
@@ -1201,41 +1181,25 @@ function stageCameraBackground(draft) {
 async function stageCameraImage(file) {
   if (cameraBackgroundBusy) return;
   cameraBackgroundBusy = true;
+  const version = cameraBackgroundVersion;
   showCallCamera();
+  syncDraftActions();
   try {
     const color =
       cameraBackgroundDraft?.color ?? callCamera.background?.color ?? CAMERA_BACKGROUND_COLOR;
-    stageCameraBackground({ color, image: await cameraBackgroundPng(file) });
+    const image = await cameraBackgroundPng(file);
+    if (
+      version === cameraBackgroundVersion &&
+      settingsVisible &&
+      skillState['capri.voice-calls']?.enabled
+    )
+      stageCameraBackground({ color, image });
   } catch (error) {
-    notice(error.message);
+    if (version === cameraBackgroundVersion && settingsVisible) notice(error.message);
   } finally {
     cameraBackgroundBusy = false;
     showCallCamera();
-  }
-}
-
-async function cameraBackgroundPng(file) {
-  const invalid = 'Choose a valid PNG or JPEG image up to 12 MB.';
-  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 12 * 1024 * 1024)
-    throw new Error(invalid);
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    canvas.width = CAMERA_WIDTH;
-    canvas.height = CAMERA_HEIGHT;
-    const scale = Math.max(CAMERA_WIDTH / bitmap.width, CAMERA_HEIGHT / bitmap.height);
-    const width = bitmap.width * scale;
-    const height = bitmap.height * scale;
-    canvas
-      .getContext('2d')
-      .drawImage(bitmap, (CAMERA_WIDTH - width) / 2, (CAMERA_HEIGHT - height) / 2, width, height);
-    const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    return new Uint8Array(await png.arrayBuffer());
-  } catch {
-    throw new Error(invalid);
-  } finally {
-    bitmap?.close();
+    syncDraftActions();
   }
 }
 
@@ -1249,7 +1213,7 @@ $('call-camera-image-file').onchange = (event) => {
   if (file) void stageCameraImage(file);
 };
 $('call-camera-image-remove').onclick = () =>
-  stageCameraBackground({ color: callCamera.background.color });
+  stageCameraBackground({ color: cameraBackgroundDraft?.color ?? callCamera.background.color });
 $('call-camera-background-reset').onclick = () =>
   stageCameraBackground({ color: CAMERA_BACKGROUND_COLOR });
 
@@ -1742,7 +1706,6 @@ addDraft(
   },
   () => {
     cameraBackgroundDraft = undefined;
-    cameraPreview.width = CAMERA_WIDTH;
     showCallCamera();
   },
 );
@@ -2125,6 +2088,13 @@ function showSkillSettings() {
       $('memory-automatic').checked =
         (pendingSkills.get(skill.id)?.automatic ?? skillState[skill.id]?.automatic) === true;
       $('memory-automatic').disabled = !supported;
+      $('memory-past-chats').checked =
+        (pendingSkills.get(skill.id)?.searchPastChats ?? skillState[skill.id]?.searchPastChats) ===
+        true;
+      $('memory-past-chats').disabled =
+        !supported ||
+        skillState[skill.id]?.chatSearchSupported === false ||
+        !(pendingSkills.get(skill.id)?.enabled ?? skillState[skill.id]?.enabled);
     }
     if (skill.id === 'capri.web-search') {
       const options = pendingSkills.get(skill.id)?.search ?? skillState[skill.id]?.search;
@@ -2533,6 +2503,7 @@ async function navigate(id, focus = null, match = null) {
     avatarGallery?.setActive(id === 'avatar-gallery');
     charactersPanel?.setActive(id === 'characters' && settingsVisible);
     resourceMonitor?.setActive(id === 'resources' && settingsVisible);
+    clipping.library.setActive(id === 'clipping' && settingsVisible);
     if (id !== 'dialogue') companion.savedMemory.close();
     panelLoading(needsLoad ? panels : []);
     for (const candidate of document.querySelectorAll('.preferences-panel, #dimming-panel'))
@@ -2582,6 +2553,7 @@ async function navigate(id, focus = null, match = null) {
     queuePreview();
     panelLoading();
     restoreLocation();
+    if (id === 'clipping' && focus) clipping.library.reveal(focus);
     if (id === 'coding') coding.revealPending();
     if (id === 'credits' && credits) {
       credits.paintTeamRays();
@@ -2732,7 +2704,6 @@ function show(snapshot) {
   language.externalVoice = snapshot.voice.source === 'api';
   language.show(snapshot.languages);
   files.show(snapshot.fileAccess);
-  applications.show(snapshot.applications);
   initiative.show(snapshot.initiative);
   initiative.status(snapshot.awareness);
   speech.show(snapshot.speech);
@@ -2752,6 +2723,10 @@ function show(snapshot) {
 let savedLanguageRevision = 0;
 let languagePreviewRevision = 0;
 function event(value) {
+  if (value.type === 'clipping.exports') {
+    clipping.library.exports(value.jobs);
+    return;
+  }
   if (value.type === 'clipping.install') {
     clipping.installation(value.progress);
     return;
@@ -2835,11 +2810,13 @@ function event(value) {
       interfaceSounds.stop();
       settingsGuide.close({ restoreFocus: false });
       stopMicrophoneMonitor();
+      if (cameraBackgroundBusy) cameraBackgroundVersion++;
       companion.stopWakePreview();
       companion.stopTeleportPreviewSound();
       companion.stopDragLightningPreview();
     }
     settingsVisible = value.visible === true;
+    clipping.library.setActive(settingsVisible && current === 'clipping');
     if (opening) {
       if (current === 'mobile') void mobile.open();
       revealPanel($('companion'), { duration: 230 });
@@ -3007,7 +2984,7 @@ function event(value) {
     return;
   }
   if (value.type === 'call-camera.preview-frame') {
-    void drawCameraPreview(value.bytes);
+    void cameraPreview.frame(value.bytes);
     return;
   }
   if (value.type === 'settings.call-setup') {
@@ -3052,7 +3029,6 @@ function event(value) {
     'companion.settings': [companion, 'show'],
     'voice.effects': [effects, 'show'],
     'file-access': [files, 'show'],
-    applications: [applications, 'show'],
     'initiative.settings': [initiative, 'show'],
     'speech.settings': [speech, 'show'],
     'models.status': [models, 'show'],

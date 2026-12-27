@@ -164,6 +164,7 @@ export const SETTINGS_CHANNELS = [
   'call-camera',
   'call-camera-preview',
   'call-camera-background',
+  'call-camera-background-image',
   'call-audio-devices',
   'call-audio-setup',
   'speech-settings',

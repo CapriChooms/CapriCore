@@ -1,6 +1,6 @@
 # Fixed Windows application actions
 
-Settings → Application access grants access separately to Windows Notepad and Calculator. Both are off by default; Full computer access also authorizes these supported actions. A grant permits opening/focusing the selected app and reading bounded accessible control names, which may contain private information. Revoke individual grants in the same panel, or Full computer access in Settings → Computer control.
+On Windows, enabling Application access includes Notepad. Capri can open or focus its window and read accessible control names, which may contain private information. Pause application access to stop these actions. Calculator has its own skill. Full computer access also authorizes these supported actions.
 
 The language model interprets the request and selects `application_control`. Its typed interface offers status, launch, focus, controls and calculate. When Calculator is enabled, numerical questions use the calculation tool without requiring an explicit app command. A verified result becomes the short reply; generated arithmetic cannot replace it.
 

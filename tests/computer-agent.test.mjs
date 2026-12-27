@@ -990,14 +990,24 @@ async function assertSteamLaunch(
   installedGame = null,
   requestedName = 'алхими фактори',
   options,
+  {
+    observationError = 'COMPUTER_APPLICATION_UNAVAILABLE',
+    launchQuery = 'Steam',
+    catalogMiss = false,
+    requireHostPlan = false,
+    library,
+  } = {},
 ) {
   const gameTitle = installedGame?.name ?? 'Alchemy Factory';
   const visibleTitle = gameTitle.replace(/™/gu, '');
   const actions = [];
+  let lookups = 0,
+    plannerCalls = 0;
   let state = 'before',
     revision = 0;
   const f = fixture(async ({ currentObservation: view }, { review }) => {
-    if (state === 'before') return { action: 'launch', query: 'Steam' };
+    plannerCalls++;
+    if (state === 'before') return { action: 'launch', query: launchQuery };
     if (review || state === 'running')
       return {
         action: 'finish',
@@ -1012,16 +1022,21 @@ async function assertSteamLaunch(
       summary: 'Continue',
     };
   });
+  if (requireHostPlan)
+    f.agent.plan.outline = async () => {
+      plannerCalls++;
+    };
   f.agent.applications.findApplications = async (name) => {
     if (name === requestedName && !options?.applicationName) return [];
     assert.equal(name, 'Steam');
+    if (catalogMiss && ++lookups === 1) return [];
     return [{ name: 'Steam', id: 'steam', executable: 'C:\\Steam\\steam.exe' }];
   };
   if (installedGame) {
-    f.agent.resolveSteamGame = async (executable, name) => {
+    f.agent.resolveSteamGame = async (executable, name, _signal, _roots, lookup) => {
       assert.equal(executable, 'C:\\Steam\\steam.exe');
       assert.equal(name, requestedName);
-      return installedGame;
+      return library ? matchSteamTitle(name, library, lookup) : installedGame;
     };
   }
   f.agent.applications.execute = async (_id, payload) => {
@@ -1033,7 +1048,7 @@ async function assertSteamLaunch(
   f.control.execute = async (args) => {
     if (state === 'before')
       throw Object.assign(new Error('No application open'), {
-        code: 'COMPUTER_APPLICATION_UNAVAILABLE',
+        code: observationError,
       });
     if (args.action === 'observe') {
       assert.equal(args.vision, true);
@@ -1068,7 +1083,100 @@ async function assertSteamLaunch(
   const result = await f.agent.run(goal, options);
   assert.equal(result.verified, true, JSON.stringify({ result, ...f.agent.diagnostics() }));
   assert.deepEqual(actions, ['Steam', visibleTitle, 'Играть']);
+  if (catalogMiss) assert.equal(lookups, 2);
+  if (requireHostPlan) assert.equal(plannerCalls, 0);
 }
+
+test('ordinary chat can start an installed game with no foreground or model outline', async () => {
+  for (const [goal, name] of [
+    ['Use my pc and open cyberpunk 2077 from steam', 'Cyberpunk 2077'],
+    ['Используй мой ПК и открой Portal 2 из Steam', 'Portal 2'],
+  ]) {
+    await assertSteamLaunch(
+      goal,
+      { name, installed: true },
+      name,
+      {},
+      {
+        observationError: 'COMPUTER_OBSERVATION_CHANGED',
+        requireHostPlan: true,
+      },
+    );
+  }
+});
+
+test('typed launches can omit a unique Steam edition number without an active window', async () => {
+  for (const [goal, title, name] of [
+    ['launch cyberpunk', 'cyberpunk', 'Cyberpunk 2077'],
+    ['запусти киберпанк', 'киберпанк', 'Cyberpunk 2077'],
+    ['Open Portal from Steam', 'Portal', 'Portal 2'],
+  ]) {
+    const game = { name, appId: '42', installed: true };
+    await assertSteamLaunch(
+      goal,
+      game,
+      title,
+      {},
+      {
+        observationError: 'COMPUTER_FOREGROUND_CHANGED',
+        requireHostPlan: true,
+        library: [game],
+      },
+    );
+  }
+});
+
+test('typed Steam shortcuts respect edition numbers, exact matches and ambiguous libraries', () => {
+  const options = { allowShortTitle: true };
+  const game = { appId: '42', name: 'Portal 2' };
+  const exact = { appId: '43', name: 'Portal' };
+  assert.equal(matchSteamTitle('Portal', [game]), null);
+  assert.equal(matchSteamTitle('Portal', [game, exact], options), exact);
+  assert.equal(matchSteamTitle('Portal', [game, { appId: '44', name: 'Portal 3' }], options), null);
+  assert.equal(matchSteamTitle('Portal 3', [game], options), null);
+  assert.equal(matchSteamTitle('Portal', [{ ...game, name: 'Portal Stories' }], options), null);
+});
+
+test('a translated launch alias survives a changed foreground and an initial empty catalog', async () => {
+  await assertSteamLaunch(
+    'Open Alchemy Factory from Steam',
+    null,
+    'Alchemy Factory',
+    {},
+    {
+      observationError: 'COMPUTER_OBSERVATION_CHANGED',
+      launchQuery: ' Стим ',
+      catalogMiss: true,
+    },
+  );
+});
+
+test('refreshing an empty application catalog never launches a missing or ambiguous client', async () => {
+  for (const matches of [[], [{ id: 'one' }, { id: 'two' }]]) {
+    let lookups = 0,
+      dispatches = 0;
+    const f = fixture(async () => ({ action: 'launch', query: 'стим' }));
+    f.control.execute = async () => {
+      throw Object.assign(Error('Changed'), { code: 'COMPUTER_OBSERVATION_CHANGED' });
+    };
+    f.agent.applications.findApplications = async (name, _signal, options) => {
+      assert.equal(name, 'Steam');
+      assert.equal(options.exact, true);
+      return ++lookups === 1 ? [] : matches;
+    };
+    f.agent.applications.execute = async () => {
+      dispatches++;
+    };
+    const result = await f.agent.run('Open Portal 2 via Steam');
+    assert.equal(result.ok, false);
+    assert.equal(dispatches, 0);
+    assert.equal(lookups, 2);
+    assert.equal(
+      f.agent.diagnostics().actions.find((a) => a.action === 'launch')?.code,
+      matches.length ? 'application_ambiguous' : 'application_not_found',
+    );
+  }
+});
 
 test('a failed live name lookup checks installed games but never inspects an unrelated window', async () => {
   const f = fixture(async () => assert.fail('Unexpected planner call'));

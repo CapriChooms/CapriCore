@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isBrowser } from './commands.mjs';
+import { commandBody, isBrowser } from './commands.mjs';
 import { exactApplications } from '../application-target.mjs';
-import { lifecycleBody, namedDestination } from './desktop.mjs';
+import { lifecycleBody, namedDestination, windowOperations } from './desktop.mjs';
 import { identity, receipt, sameWindow, realtimeError } from './instant.mjs';
 import { selectedTab, tabTitle } from './surfaces.mjs';
 import { tabTarget } from './navigation.mjs';
@@ -115,12 +115,6 @@ export async function recoverTabView(s, control, command, signal) {
 
 // A small model can confuse "close" with "previous" or "stop listening".
 // A lifecycle request has a different postcondition from navigation.
-const operations = new Map([
-  ['close', /^(?:close|закрой|закрыть|ferme|cierra|fechar|feche|schließe|chiudi)\s+/iu],
-  ['minimize', /^(?:minimi[sz]e|roll up|сверни|свернуть|minimiza|réduis|minimiere)\s+/iu],
-  ['maximize', /^(?:maximi[sz]e|разверни|развернуть|maximiza|agrandis|maximiere)\s+/iu],
-  ['restore', /^(?:restore|восстанови|restaura|rétablis)\s+/iu],
-]);
 const tab = /(?:^|\s)(?:tab|вкладку|pestaña|onglet|aba|scheda)(?=\s|$)/iu;
 const windowName =
   /(?:^|\s)(?:window|app|application|окно|приложение|ventana|janela|fenêtre|fenster)(?=\s|$)/iu;
@@ -128,18 +122,23 @@ const key = (name) => name.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
 
 export function windowRequest(text) {
   text = lifecycleBody(text);
-  for (const [operation, verb] of operations) {
+  for (const [operation, verb] of windowOperations) {
     if (!verb.test(text)) continue;
-    const target = text
-      .replace(verb, '')
-      .replace(
-        /^(?:(?:the|this|current|active|my|эту|это|текущее|текущую|активное|активную|el|la|le|a|o|das|den) )+/iu,
-        '',
-      );
+    const target = commandBody(text.replace(verb, '')).replace(
+      /^(?:(?:the|this|current|active|my|эту|это|текущее|текущую|активное|активную|el|la|le|a|o|das|den) )+/iu,
+      '',
+    );
     const isTab = tab.test(target);
     if (isTab && operation !== 'close') return;
     if (/(?:^|\s)(?:and|then|except|all|и|кроме|все|затем|потом)(?:\s|$)/iu.test(target)) return;
-    const name = target.replace(isTab ? tab : windowName, ' ').trim();
+    const noun = isTab ? tab : windowName;
+    const label = target.replace(noun, ' ').trim();
+    // Only strip a title marker after a leading noun. Keep names such
+    // as "My Notes" and labels containing a literal preposition intact.
+    const name =
+      noun.exec(target)?.index === 0
+        ? label.replace(/^(?:of|de|named|called|titled|с названием|под названием) +/iu, '')
+        : label;
     if (!isTab && /^(?:it|that|его|её|ее|это|lo|la|le|es)$/iu.test(name))
       return { operation, previous: true };
     if (name && !/^[\p{L}\d +#.-]{1,80}$/u.test(name)) return;

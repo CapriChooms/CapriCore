@@ -308,8 +308,31 @@ export class ChatGPTPlanAuth {
       body: new URLSearchParams(parameters).toString(),
     });
   }
+  diagnostics() {
+    if (!this.signInTrace) return null;
+    const { code, started, elapsedMs } = this.signInTrace;
+    return { code, elapsedMs: elapsedMs ?? Math.max(0, this.now() - started) };
+  }
+  async waitForSignIn() {
+    const trace = this.signInTrace;
+    await this.signInDone;
+    const status = await this.status();
+    if (!trace || trace.code === 'CAPRI_CHATGPT_SIGNED_IN') return status;
+    const warning =
+      trace.code === 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
+        ? 'Sign-in cancelled.'
+        : trace.code === 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
+          ? 'ChatGPT sign-in cancelled or timed out.'
+          : trace.code === 'CAPRI_CHATGPT_CONSENT'
+            ? 'ChatGPT sign-in was declined or could not finish.'
+            : 'ChatGPT sign-in could not finish. Try again.';
+    return { ...status, warning };
+  }
   async signIn(profileId = null) {
     if (this.signingIn) throw problem('A ChatGPT sign-in is already running.');
+    const done = Promise.withResolvers();
+    this.signInDone = done.promise;
+    const trace = (this.signInTrace = { code: 'CAPRI_CHATGPT_STARTING', started: this.now() });
     this.signingIn = new AbortController();
     const controller = this.signingIn;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]);
@@ -391,6 +414,7 @@ export class ChatGPTPlanAuth {
         );
       });
       server.requestTimeout = 5000;
+      trace.code = 'CAPRI_CHATGPT_OPENING_LISTENER';
       await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', resolve);
@@ -417,11 +441,20 @@ export class ChatGPTPlanAuth {
         signal.throwIfAborted();
         // Windows can keep the browser-launch promise pending after delivering
         // the callback. OAuth completion (or cancellation) must not wait for it.
+        trace.code = 'CAPRI_CHATGPT_WAITING_CALLBACK';
         void Promise.resolve()
           .then(() => this.openBrowser(url.href))
-          .catch(() => rejectCallback(problem('ChatGPT sign-in could not finish. Try again.')));
+          .catch(() =>
+            rejectCallback(
+              problem(
+                'ChatGPT sign-in could not finish. Try again.',
+                'CAPRI_CHATGPT_BROWSER_FAILED',
+              ),
+            ),
+          );
         const result = await callback;
         signal.throwIfAborted();
+        trace.code = 'CAPRI_CHATGPT_EXCHANGING_CODE';
         await this.mutate((store) => {
           store.profiles.find((p) => p.id === profile.id).clientId = result.clientId;
         });
@@ -441,6 +474,7 @@ export class ChatGPTPlanAuth {
             'ChatGPT identity could not be verified. Sign in again.',
             'CAPRI_CHATGPT_IDENTITY',
           );
+        trace.code = 'CAPRI_CHATGPT_VERIFYING_IDENTITY';
         const identity = await this.identity(
           packet.id_token,
           { clientId: result.clientId, nonce, subject: profile.subject },
@@ -453,22 +487,40 @@ export class ChatGPTPlanAuth {
           Object.assign(target, identity, { clientId: result.clientId, credentials });
           store.selectedId = profile.id;
         });
+        trace.code = 'CAPRI_CHATGPT_SIGNED_IN';
         return { ...(await this.status()), signingIn: false };
       } finally {
         signal.removeEventListener('abort', aborted);
       }
     } catch (error) {
+      // Only fixed stage and error codes. Never retain callback URLs or account details.
+      trace.code = controller.signal.aborted
+        ? 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
+        : signal.aborted
+          ? 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
+          : error instanceof ChatGPTPlanError &&
+              [
+                'CAPRI_CHATGPT_BROWSER_FAILED',
+                'CAPRI_CHATGPT_CONSENT',
+                'CAPRI_CHATGPT_IDENTITY',
+                'CAPRI_CHATGPT_LIMIT',
+              ].includes(error.code)
+            ? error.code
+            : trace.code + '_FAILED';
       throw error instanceof ChatGPTPlanError
         ? error
         : problem('ChatGPT sign-in could not finish. Try again.');
     } finally {
+      trace.elapsedMs = Math.max(0, this.now() - trace.started);
       server?.closeAllConnections();
       server?.close();
-      if (this.signingIn === controller) this.signingIn = null;
       if (profile)
         await this.mutate((store) => {
           store.profiles = store.profiles.filter((p) => p.id !== profile.id || p.clientId);
         }).catch(() => {});
+      this.signingIn = null;
+      this.signInDone = null;
+      done.resolve();
     }
   }
   cancelSignIn() {
@@ -510,7 +562,7 @@ export class ChatGPTPlanAuth {
         const credentials = this.tokenSet(packet, current);
         await this.mutate((store) => {
           const target = store.profiles.find((p) => p.id === id);
-          if (this.revoking.has(id) || target?.credentials?.refreshToken !== current.refreshToken)
+          if (target?.credentials?.refreshToken !== current.refreshToken)
             throw problem('ChatGPT account changed. Try again.');
           target.credentials = credentials;
         });
@@ -526,7 +578,9 @@ export class ChatGPTPlanAuth {
       })().finally(() => this.refreshing.delete(id));
       this.refreshing.set(id, work);
     }
-    return this.refreshing.get(id);
+    const token = await this.refreshing.get(id);
+    if (this.revoking.has(id)) throw problem('ChatGPT account changed. Try again.');
+    return token;
   }
   async select(id) {
     await this.profile(id);
@@ -536,18 +590,21 @@ export class ChatGPTPlanAuth {
     return this.status();
   }
   async signOut(id) {
-    const profile = await this.profile(id);
     if (this.revoking.has(id)) throw problem('ChatGPT sign-out is already running.');
     this.revoking.add(id);
     try {
-      return await this.revokeProfile(id, profile);
+      for (const [controller, accountId] of this.controllers)
+        if (accountId === id) controller.abort();
+      // An in-flight refresh can rotate the server token even while its encrypted
+      // write is pending. Drain just this account's existing, time-limited request
+      // before selecting the credential to revoke. No new refresh can start.
+      await this.refreshing.get(id)?.catch(() => {});
+      return await this.revokeProfile(id, await this.profile(id));
     } finally {
       this.revoking.delete(id);
     }
   }
   async revokeProfile(id, profile) {
-    for (const [controller, accountId] of this.controllers)
-      if (accountId === id) controller.abort();
     let revoked = !profile.credentials?.refreshToken;
     if (!revoked) {
       try {

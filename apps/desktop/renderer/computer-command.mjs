@@ -5,8 +5,8 @@ export const mode = String.raw`(?:${russianMode}|${englishMode})`;
 export const prefix =
   /^(?:(?:hi|hey|hello|привет)[,\s]+)?(?:capr[ie]|капри|johnny(?:\s+silver\s*hand)?|джон+и(?:\s+сильверхенд)?)[,.!?！？\s:]+/iu;
 
-const polite =
-  /^(?:(?:please|пожалуйста)[,\s]+|(?:can|could|would)\s+you\s+(?:please\s+)?|(?:можешь|можете)\s+(?:пожалуйста\s+)?)/iu;
+export const polite =
+  /^(?:if you (?:could|would), +|(?:please|пожалуйста)[,\s]+|(?:can|could|would)\s+you\s+(?:please\s+)?|(?:можешь|можете)\s+(?:пожалуйста\s+)?)/iu;
 export const enable = new RegExp(
   String.raw`^(?:enable|activate|turn\s+on|switch\s+to|use|включи(?:ть)?|активируй|используй|задействуй|перейди\s+в)\s+(?:the\s+)?${mode}(?=$|[\s,.:;!?])`,
   'iu',

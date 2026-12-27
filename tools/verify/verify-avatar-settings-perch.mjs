@@ -363,7 +363,19 @@ try {
       if (point && Math.hypot(point.x - before.x, point.y - before.y) > 30) return point;
       await page.waitForTimeout(50);
     }
-    throw new Error('Capri did not teleport away from the former Settings perch');
+    const current = await app.evaluate(() => {
+      const avatar = globalThis.testPerchedAvatar;
+      return {
+        dock: avatar.session?.dock,
+        point: avatar.desktopPoint,
+        available: avatar.available,
+        moving: Boolean(avatar.operation),
+        visible: avatar.overlay?.isVisible(),
+      };
+    });
+    throw new Error(
+      'Avatar stayed on a lost perch ' + JSON.stringify({ before, oldDock, current }),
+    );
   }
   const beforeClose = await avatarPoint();
   await settings.locator('#settings-window-close').evaluate((button) => button.click());
@@ -533,7 +545,9 @@ try {
       `
 import { app, BrowserWindow } from 'electron';
 void app.whenReady().then(async () => {
-  const window = new BrowserWindow({ show: false, title: ${JSON.stringify(title)} });
+  // Keep the disposable host exposed even when a maximized app has focus.
+  // The actual avatar aborts a landing on an obscured edge.
+  const window = new BrowserWindow({ show: false, alwaysOnTop: true, title: ${JSON.stringify(title)} });
   await window.loadURL(${JSON.stringify('data:text/html,' + encodeURIComponent(`<title>${title}</title>`))});
   window.showInactive();
 });

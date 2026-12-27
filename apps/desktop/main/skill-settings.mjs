@@ -105,6 +105,7 @@ export class SkillSettings {
     search,
     showWindow,
     automatic,
+    searchPastChats,
     preferred,
   } = {}) {
     const changes = Object.entries({
@@ -115,6 +116,7 @@ export class SkillSettings {
       search,
       showWindow,
       automatic,
+      searchPastChats,
       preferred,
     }).filter(([, value]) => value !== undefined);
     if (
@@ -136,7 +138,7 @@ export class SkillSettings {
       }) ||
       (showComposer !== undefined && !Object.hasOwn(COMPOSER_SKILLS, id)) ||
       (showWindow !== undefined && id !== 'capri.calculator') ||
-      (automatic !== undefined && id !== 'capri.owner-memory') ||
+      ((automatic !== undefined || searchPastChats !== undefined) && id !== 'capri.owner-memory') ||
       (preferred !== undefined && id !== 'capri.youtube-music')
     )
       throw new SkillError('invalid_skill_input', 'Invalid skill setting.');

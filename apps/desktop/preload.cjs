@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld(
     discordStatus: () => ipcRenderer.invoke('capri:discord-status'),
     setDiscordPresence: (value) => ipcRenderer.invoke('capri:discord-configure', value),
     discordPortal: () => ipcRenderer.invoke('capri:discord-portal'),
+    conversationStatus: () => ipcRenderer.invoke('capri:conversation-status'),
     memoryStatus: () => ipcRenderer.invoke('capri:memory-status'),
     resourceMonitorSample: () => ipcRenderer.invoke('capri:resource-monitor-sample'),
     letterRecipient: () => ipcRenderer.invoke('capri:letter-recipient'),
@@ -314,6 +315,7 @@ contextBridge.exposeInMainWorld(
     endAvatarDrag: (value) => ipcRenderer.invoke('capri:avatar-drag-end', value),
     startDrag: (edge, origin) =>
       ipcRenderer.invoke('capri:drag-start', edge === undefined ? undefined : { edge, origin }),
+    watchResizeHover: (request) => ipcRenderer.invoke('capri:resize-hover', request),
     dragFrame: () => ipcRenderer.invoke('capri:drag-frame'),
     endDrag: (released) => ipcRenderer.invoke('capri:drag-end', released),
     onEvent: (callback) => {

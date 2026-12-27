@@ -26,6 +26,7 @@ test('a model classification cannot swallow a denial or invent a compound action
   assert.equal((await route("Next tab, but don't actually do that")).key, 'noAction');
 });
 import {
+  navigationPlan,
   resolveNavigation,
   navigationIntent,
   readingFollowUp,
@@ -308,6 +309,12 @@ test('model-selected navigation respects the requested axis, direction and targe
     ['Previous chap', 'nextTab'],
     ['Previous chap', 'previousTab'],
     ['Next chapter', 'nextTab'],
+    ['Move one tab', 'nextTab'],
+    ['Move by one browser tab', 'nextTab'],
+    ['Switch to the first browser tab', 'nextTab'],
+    ['Переключись на самую первую открытую вкладку', 'nextTab'],
+    ['Перейди на одну вкладку', 'previousTab'],
+    ['Jump over two browser tabs', 'nextTab'],
     ['Вправо до развилки', 'nextTab'],
     ['Предыдущая или следующая вкладка?', 'nextTab'],
     ['Up or down?', 'scrollUp'],
@@ -329,6 +336,15 @@ test('model-selected navigation respects the requested axis, direction and targe
   });
 });
 test('one misunderstood clause may map to a navigation intent, never arbitrary generated actions', async () => {
+  assert.deepEqual(navigationIntent('Go to the tab right before this one', 'nextTab'), {
+    kind: 'previousTab',
+  });
+  assert.deepEqual(navigationIntent('Перейди на вкладку после этой', 'previousTab'), {
+    kind: 'nextTab',
+  });
+  assert.deepEqual(navigationPlan('Go to the tab after this one and scroll down').steps[0], {
+    kind: 'nextTab',
+  });
   const goal = 'Jump over to the tab just before this one and then scroll down';
   const result = await resolveNavigation(goal, async (part) => {
     assert.doesNotMatch(part, /scroll/);

@@ -80,6 +80,12 @@ async function fixture(options, verify) {
         resident = resident.filter((model) => model.name !== body.model);
         return options.releaseResponse ?? { done: true };
       }
+      if (endpoint === options.failedEndpoint) {
+        const headers = { 'x-capri-model-error': options.warmupCode };
+        throw (
+          value.onHttpError?.(new Response(null, { status: 503, headers })) ?? new Error('HTTP 503')
+        );
+      }
       if (endpoint === '/api/embed') return { embeddings: [[0]] };
       if (endpoint === '/api/chat') {
         if (options.warmupFails) throw new Error('Synthetic model warmup timeout');
@@ -126,7 +132,9 @@ async function fixture(options, verify) {
           shortCircuit: true,
         };
       assert.ok(
-        ['node:path', 'node:crypto', './runner-policy.mjs'].includes(specifier),
+        ['node:path', 'node:crypto', './runner-policy.mjs', './model-residency.mjs'].includes(
+          specifier,
+        ),
         'Unmocked provider import: ' + specifier,
       );
       return next(specifier, context);
@@ -503,6 +511,32 @@ test('startup skips a redundant language warmup with a larger window already res
       await core.startCore(rt, { warmMemory: false });
       assert.ok(names().includes('/api/ps'));
       assert.ok(!names().includes('/api/chat'));
+    },
+  );
+});
+
+test('warmup preserves known local engine errors for chat and memory without exposing unknown headers', async () => {
+  const code = 'CAPRI_LLAMA_WINDOWS_DLL_MISSING';
+  for (const failedEndpoint of ['/api/chat', '/api/embed']) {
+    await fixture(
+      {
+        remote: { enabled: false },
+        installed: ['fixture-memory:latest', 'fixture-language:latest'],
+        failedEndpoint,
+        warmupCode: code,
+      },
+      async ({ core, rt }) => {
+        await assert.rejects(core.prewarmModels(rt), { code, message: /Visual C\+\+/ });
+        const stages = [];
+        await core.startCore(rt, { onStage: (...stage) => stages.push(stage) });
+        assert.deepEqual(stages.at(-1), ['models', 'failed', code]);
+      },
+    );
+  }
+  await fixture(
+    { failedEndpoint: '/api/embed', warmupCode: 'private-test-value' },
+    async ({ core, rt }) => {
+      await assert.rejects(core.prewarmEmbedding(rt), { message: 'HTTP 503' });
     },
   );
 });

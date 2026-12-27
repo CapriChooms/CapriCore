@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { commandBody } from '../command-wording.mjs';
 import { fieldMatches, labelKey } from './targets.mjs';
 import { unquote } from './literals.mjs';
 export { unquote };
@@ -121,9 +122,28 @@ export function controlRequest(text) {
   const state = states.find(([, re]) => re.test(instruction));
   const operation = state ?? operations.find(([, re]) => re.test(instruction));
   if (!operation) return null;
-  const operand = instruction
+  let operand = instruction
     .replace(operation[1], '')
     .replace(/^(?:on|на|в поле|у|sobre|sur|auf) /iu, '');
+  // Strip a courtesy qualifier only next to a named UI role. Never
+  // shorten arbitrary captions, quoted labels, or text supplied for entry.
+  if (state && !/["«»“”]/u.test(operand)) {
+    const adjusted = commandBody(operand.replace(/^(?:мне|нам)[, ]+/iu, '')).replace(
+      / (?:for me|for us)$/iu,
+      '',
+    );
+    if (adjusted && (checkbox.test(adjusted.split(' ')[0]) || role.test(adjusted)))
+      operand = adjusted;
+  }
+  // The text after a relative clause is still an explicit button label,
+  // not a second instruction. Keep the requested caption intact.
+  if (operation[0] === 'invoke' && press.test(instruction)) {
+    const named =
+      /^(?:(?:the|that|ту|эту|la|le) )?(?:button|кнопк[уа]|bouton|botón)[, ]+(?:that (?:says|reads)|где написано|на которой написано|qui (?:dit|indique)|que dice)[: ]+(.{1,100})$/iu.exec(
+        operand,
+      );
+    if (named) return { kind: 'invoke', label: unquote(named[1]), role: 'Button' };
+  }
   const label = controlLabel(operand);
   if (!label || label.length > 100) return null;
   if (

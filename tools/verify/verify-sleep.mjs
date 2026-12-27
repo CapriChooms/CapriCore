@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from './sandboxed-electron.mjs';
+import { settingsView } from './settings-view.mjs';
 import { root, runtime, initialize, environment } from '../../packages/runtime/src/index.mjs';
 const parent = path.join(root, '.runtime/sleep-verification');
 mkdirSync(parent, { recursive: true });
@@ -60,29 +61,12 @@ try {
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   assert.equal(await page.locator('#menu').count(), 0);
   assert.equal(await page.locator('#quick-actions #menu').count(), 0);
-  assert.equal(await page.locator('#screen-indicator').isVisible(), true);
-  assert.equal(await page.locator('#screen-indicator').getAttribute('aria-pressed'), 'false');
-  assert.equal(
-    await page.locator('#screen-indicator').evaluate((button) => {
-      const original = button.textContent;
-      try {
-        return ['OBS', 'REC', 'CLIP'].every((label) => {
-          button.textContent = label;
-          return button.scrollWidth <= button.clientWidth;
-        });
-      } finally {
-        button.textContent = original;
-      }
-    }),
-    true,
-    'OBS/REC/CLIP captions must fit their button',
-  );
-  const [settings] = await Promise.all([
-    application.waitForEvent('window'),
-    page.locator('#screen-indicator').click({ force: true }),
-  ]);
-  await settings.waitForURL('**/settings.html');
-  await settings.locator('[data-section="screen"][aria-current="page"]').waitFor();
+  // The screen shortcut is opt-in. The dedicated screen test exercises its
+  // source menu. No capture is started by a fresh profile or a sleep command.
+  const button = page.locator('#screen-indicator');
+  assert.equal(await button.isHidden(), true);
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  const settings = await settingsView(application, 'screen');
   await settings.locator('#settings-window-close').click();
   await page.locator('#message').fill('Capri, you can sleep.');
   await page.locator('#message').press('Enter');
@@ -96,12 +80,20 @@ try {
   await page.screenshot({ path: path.join(folder, 'sleep.png') });
   await page.locator('#message').fill('Are you awake?');
   await page.locator('#message').press('Enter');
+  await page.waitForFunction(() => document.body.dataset.phase === 'ready');
+  await page.locator('#history-toggle').click();
   await page.waitForFunction(
     () =>
-      document.body.dataset.phase === 'ready' &&
       document.querySelectorAll('.message[data-role="assistant"][data-status="complete"]')
         .length === 2,
+    undefined,
+    { timeout: 6500 },
   );
+  assert.match(
+    await page.locator('.message[data-role="assistant"]').last().innerText(),
+    /Awake and here/,
+  );
+  await page.locator('#history-toggle').click();
   assert.equal(requests, 1);
   assert.equal(await page.locator('#sleep-indicator').isVisible(), false);
   await assert.rejects(
@@ -130,15 +122,15 @@ try {
   await page.locator('#notice-report').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#notice').getAttribute('data-severity'), 'error');
   await page.locator('#notice-report').click({ force: true });
-  await settings.locator('[data-section="bug"][aria-current="page"]').waitFor();
-  assert.equal(await settings.locator('#bug-title').isVisible(), true);
+  const report = await settingsView(application, 'bug', async () => {});
+  assert.equal(await report.locator('#bug-title').isVisible(), true);
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
       passed: true,
       checks: [
         'single menu',
-        'persistent OBS toggle',
+        'screen observation stays off by default',
         'sleep without inference',
         'reclining pose and drifting Zs',
         'automatic wake and reply',

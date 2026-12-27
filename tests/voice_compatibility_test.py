@@ -17,6 +17,19 @@ spec.loader.exec_module(selection)
 
 
 class VoiceCompatibilityTests(unittest.TestCase):
+    def test_isolated_voice_build_matches_pinned_perth_backend(self):
+        # Perth ff1c8ac declares uv_build~=0.12.7 in build-system.requires.
+        # A dry-run sync resolves the runtime graph without building the Git packages.
+        config = ROOT / 'config'
+        source = (config / 'voice-build-requirements.in').read_text(encoding='utf-8')
+        lock = (config / 'voice-build-requirements.lock.txt').read_text(encoding='utf-8')
+        self.assertIn('uv-build~=0.12.7', source.splitlines())
+        pins = re.findall(r'^uv-build==(\d+)\.(\d+)\.(\d+)\s', lock, re.M)
+        self.assertEqual(len(pins), 1)
+        version = tuple(map(int, pins[0]))
+        self.assertGreaterEqual(version, (0, 12, 7))
+        self.assertLess(version, (0, 13, 0))
+
     def test_voice_lock_pins_every_distribution_and_only_reviewed_git_commits(self):
         commits = {
             'chatterbox-tts': 'https://github.com/resemble-ai/chatterbox.git@' +

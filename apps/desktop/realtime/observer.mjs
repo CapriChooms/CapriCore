@@ -134,18 +134,18 @@ export class WindowObserver {
     this.writing = false;
     this.schedule();
   }
-  async read({ force = false, poll = false } = {}) {
+  async read({ force = false, poll = false, invoked } = {}) {
     this.check();
     if (this.pending) {
       const inFlight = this.pending;
       const result = await awaitRead(this.readSignal(), () => inFlight);
       this.check();
       if (!force && !result?.targeted) return result;
-      return this.read({ force, poll });
+      return this.read({ force, poll, invoked });
     }
     const last = this.current;
     if (!poll && !force && last && !last.used && this.now() - last.at < 380) return last;
-    const pending = this.sample(force, this.readSignal());
+    const pending = this.sample(force, this.readSignal(), invoked);
     this.pending = pending;
     try {
       return await pending;
@@ -197,13 +197,13 @@ export class WindowObserver {
     // Never let an overlapping poll consume even the full fallback sample.
     return { ...view, targeted: true };
   }
-  async sample(force, signal) {
+  async sample(force, signal, invoked) {
     const previous = this.current;
     const preview = this.capture && this.preview();
     // A forced native verification always needs the tree. The preliminary
     // metadata sample is useful only for polling or binding a preview.
     const metadata = previous && !previous.sensitive && (!force || preview);
-    const read = (detail) => awaitRead(signal, () => this.reader.read(detail));
+    const read = (detail) => awaitRead(signal, () => this.reader.read(detail, invoked));
     let view = await read(metadata ? 'metadata' : 'snapshot');
     this.check();
     if (!sameWindow(view, this.binding)) throw realtimeError('COMPUTER_TARGET_STALE');

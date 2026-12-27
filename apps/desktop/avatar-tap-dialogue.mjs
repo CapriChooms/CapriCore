@@ -109,6 +109,9 @@ const apologies = [
   /^(?:pardon|désolé(?:e)?|je suis désolé(?:e)?|je m['’]excuse|excuse[- ]moi|perdón|lo siento|discúlpame|perdona(?:me)?|desculp[ae](?:-me)?|me desculp[ae]|sinto muito|scusa(?:mi)?|mi dispiace|entschuldigung|tut mir leid|es tut mir leid|przepraszam|özür dilerim|вибач(?:те)?(?: мені)?|перепрошую|不好意思|对不起|對不起|抱歉|ごめん(?:なさい)?|すみません|미안해(?:요)?|죄송합니다)$/iu,
 ];
 
+// Shared by the Android build. Only the literal expressions leave this module.
+export const avatarTapApologyPatterns = () => apologies.map((pattern) => pattern.source);
+
 export function avatarTapApology(text) {
   const phrase = text
     .normalize('NFKC')

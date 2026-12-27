@@ -2,13 +2,15 @@
 
 import hashlib
 import io
+import socket
+import ssl
 import tempfile
 import unittest
 import urllib.error
 from unittest.mock import patch
 from pathlib import Path
 
-from integrations.model_download import download_verified, ModelDownloadError
+from integrations.model_download import download_verified, ModelDownloadError, ModelNetworkError
 
 
 class Response(io.BytesIO):
@@ -147,6 +149,23 @@ class Downloads(unittest.TestCase):
         self.assertIn('host=huggingface.co; stage=connect; code=10054',message)
         self.assertNotIn('private',message)
         self.assertNotIn('token=',message)
+
+    def test_network_failure_classification_does_not_log_private_details_or_hide_io_errors(self):
+        for error, label in [
+            (ssl.SSLError(1, 'secret'), 'TLS connection failed'),
+            (ssl.SSLCertVerificationError(1, 'secret'), 'TLS certificate verification failed'),
+            (socket.gaierror(-2, 'secret'), 'DNS resolution failed'),
+        ]:
+            with self.subTest(label=label):
+                def unavailable(*args, **kwargs):
+                    raise urllib.error.URLError(error)
+                with self.assertRaisesRegex(ModelNetworkError, label) as caught:
+                    self.get(unavailable, attempts=1)
+                self.assertNotIn('secret', str(caught.exception))
+        with patch.object(Path, 'open', side_effect=OSError(5, 'disk error')):
+            with self.assertRaises(ModelDownloadError) as caught:
+                self.get(lambda *args, **kwargs: Response(self.data), attempts=1)
+            self.assertNotIsInstance(caught.exception, ModelNetworkError)
 
     def test_bad_fallback_or_permanent_http_failure_is_not_retried(self):
         with self.assertRaises(ValueError):

@@ -131,20 +131,22 @@ async function verifyPreview() {
   assert.equal(await toggle.isChecked(), false);
   await preview.waitFor({ state: 'visible' });
   await preview.scrollIntoViewIfNeeded();
-  await settings.waitForFunction(
-    ([selector, width, height]) => {
-      const canvas = document.querySelector(selector);
-      if (canvas.width !== width || canvas.height !== height) return false;
-      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-      let spritePixels = 0;
-      for (let i = 0; i < data.length; i += 16)
-        if (data[i] > 115 && data[i] > data[i + 1] * 1.8 && data[i] > data[i + 2] * 1.4)
-          spritePixels++;
-      return spritePixels > 500;
-    },
-    [previewSelector, CAMERA_WIDTH, CAMERA_HEIGHT],
-    { timeout: 12000, polling: 200 },
-  );
+  const expectSprite = () =>
+    settings.waitForFunction(
+      ([selector, width, height]) => {
+        const canvas = document.querySelector(selector);
+        if (canvas.width !== width || canvas.height !== height) return false;
+        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+        let spritePixels = 0;
+        for (let i = 0; i < data.length; i += 16)
+          if (data[i] > 115 && data[i] > data[i + 1] * 1.8 && data[i] > data[i + 2] * 1.4)
+            spritePixels++;
+        return spritePixels > 500;
+      },
+      [previewSelector, CAMERA_WIDTH, CAMERA_HEIGHT],
+      { timeout: 12000, polling: 200 },
+    );
+  await expectSprite();
   const expectPreviewBackground = async (left, right = left) => {
     await settings.locator('#companion[aria-busy="false"]').waitFor({ state: 'attached' });
     await preview.scrollIntoViewIfNeeded();
@@ -157,6 +159,14 @@ async function verifyPreview() {
   await expectPreviewBackground([11, 21, 29]);
   await color.fill('#267dba');
   await expectPreviewBackground([38, 125, 186]);
+  await expectSprite();
+  await file.setInputFiles(await cameraBackgroundPng(settings));
+  await remove.waitFor({ state: 'visible' });
+  await expectPreviewBackground([48, 194, 89], [38, 125, 186]);
+  await expectSprite();
+  await remove.click();
+  await expectPreviewBackground([38, 125, 186]);
+  await applyBackground();
   await file.setInputFiles(await cameraBackgroundPng(settings));
   await remove.waitFor({ state: 'visible' });
   await expectPreviewBackground([48, 194, 89], [38, 125, 186]);
@@ -388,6 +398,7 @@ async function verifyNativeCamera() {
   const png = await cameraBackgroundPng(settings);
   await file.setInputFiles(png);
   await remove.waitFor({ state: 'visible' });
+  await expectBackground(viewer, [38, 125, 186]);
   await applyBackground();
   await expectBackground(viewer, [48, 194, 89], [38, 125, 186]);
   await file.setInputFiles({ ...png, buffer: Buffer.from('broken png') });
@@ -451,7 +462,11 @@ async function verifyNativeCamera() {
   const reopened = await launchCapri();
   await reopened.locator('#call-camera-image-remove').waitFor({ state: 'visible' });
   assert.equal(await reopened.locator('#call-camera-enabled').isChecked(), false);
-  console.log('PASS The JPEG background survived a full Capri restart with the camera off.');
+  await reopened.locator('#call-camera-image-remove').click();
+  await reopened.locator('#settings-apply').click();
+  await reopened.locator('#settings-draft-actions').waitFor({ state: 'hidden' });
+  await reopened.locator('#call-camera-image-remove').waitFor({ state: 'hidden' });
+  console.log('PASS The JPEG survived restart, then could be removed from the camera-off preview.');
 }
 
 try {

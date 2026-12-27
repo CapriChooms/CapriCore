@@ -120,7 +120,7 @@ try {
     );
   };
   assert.equal(await page.locator('[data-memory="RAM"]').isHidden(), true);
-  const contextButton = page.locator('#handle #inference-label + #context-hud');
+  const contextButton = page.locator('#quick-actions #inference-label + #context-hud');
   assert.equal(await contextButton.isVisible(), true);
   const assertHeaderContextAndChartLayout = () =>
     page.evaluate(() => {
@@ -129,9 +129,11 @@ try {
       const telemetry = document.querySelector('.dock-telemetry').getBoundingClientRect();
       const composer = document.querySelector('.composer').getBoundingClientRect();
       const context = document.getElementById('context-hud').getBoundingClientRect();
-      const identity = document.querySelector('#handle .identity').getBoundingClientRect();
+      const readouts = document
+        .querySelector('#quick-actions .toolbar-readouts')
+        .getBoundingClientRect();
       return {
-        contextFits: context.right <= identity.right + 1,
+        contextFits: context.right <= readouts.right + 1,
         displayBesideCharts: display.x >= charts.right - 1,
         displayFits: display.top >= charts.top && display.bottom <= charts.bottom,
         chartsFit:
@@ -142,7 +144,7 @@ try {
         display: display.toJSON(),
         telemetry: telemetry.toJSON(),
         contextRight: context.right,
-        identityRight: identity.right,
+        readoutsRight: readouts.right,
       };
     });
   const layout = await assertHeaderContextAndChartLayout();
@@ -189,15 +191,14 @@ try {
   const sections = await settings
     .locator('#settings-navigation [data-section]')
     .evaluateAll((entries) => entries.map((entry) => entry.dataset.section));
-  assert.deepEqual(sections.slice(sections.indexOf('window'), sections.indexOf('window') + 3), [
-    'window',
-    'resources',
-    'models',
-  ]);
+  assert.deepEqual(
+    sections.slice(sections.indexOf('appearance'), sections.indexOf('appearance') + 3),
+    ['appearance', 'resources', 'models'],
+  );
   assert.equal(await page.locator('#process-graphs-hud').isVisible(), true);
   await settings.locator('#settings-window-close').click();
   report.checks.push(
-    'Pie chart shortcut opens Resource monitoring between Window and Language model',
+    'Pie chart shortcut opens Resource monitoring between Appearance and Language model',
   );
   const ramCurve = page.locator('[data-metric="RAM"] path');
   const segmentCount = async () => (await ramCurve.getAttribute('d')).match(/L/g)?.length ?? 0;

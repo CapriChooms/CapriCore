@@ -419,14 +419,43 @@ test(
   },
 );
 
+test(
+  'reopened settings can wait for and cancel an existing sign-in without another browser',
+  { timeout: 5000 },
+  async (t) => {
+    const opened = Promise.withResolvers();
+    const { auth, browsers } = fixture(t, { browser: () => opened.resolve() });
+    const attempt = auth.signIn();
+    await opened.promise;
+    assert.equal((await auth.status()).signingIn, true);
+    const pending = auth.diagnostics();
+    const resumed = auth.waitForSignIn();
+    auth.cancelSignIn();
+    await assert.rejects(attempt, /cancelled/);
+    assert.equal(pending.code, 'CAPRI_CHATGPT_WAITING_CALLBACK');
+    const final = await resumed;
+    assert.equal(final.signingIn, false);
+    assert.equal(final.warning, 'Sign-in cancelled.');
+    assert.deepEqual(final.profiles, []);
+    assert.equal(browsers.length, 1);
+    assert.equal(auth.diagnostics().code, 'CAPRI_CHATGPT_SIGN_IN_CANCELLED');
+    assert.deepEqual(await auth.waitForSignIn(), final);
+  },
+);
+
 test('browser-launch rejection recovers without exposing its error or leaving sign-in busy', async (t) => {
   const { auth } = fixture(t, {
     browser: async () => {
       throw new Error('private operating-system URL details');
     },
   });
-  await assert.rejects(auth.signIn(), { message: 'ChatGPT sign-in could not finish. Try again.' });
+  const attempt = auth.signIn();
+  const resumed = auth.waitForSignIn();
+  await assert.rejects(attempt, { message: 'ChatGPT sign-in could not finish. Try again.' });
+  assert.equal((await resumed).warning, 'ChatGPT sign-in could not finish. Try again.');
   assert.equal((await auth.status()).signingIn, false);
+  assert.equal(auth.diagnostics().code, 'CAPRI_CHATGPT_BROWSER_FAILED');
+  assert.doesNotMatch(JSON.stringify(auth.diagnostics()), /private|URL|http/);
 });
 
 test('cancelled sign-in closes its listener and encryption failure never opens a browser', async (t) => {
@@ -496,6 +525,57 @@ test('refreshes are serialized and replace rotating credentials atomically; sign
   assert.equal((await value.auth.profile(status.selectedId)).clientId, clientId);
   assert.equal((await value.auth.profile(status.selectedId)).credentials, null);
 });
+
+test(
+  'sign-out during a delayed refresh write revokes the rotated token and blocks all waiters',
+  {
+    timeout: 5000,
+  },
+  async (t) => {
+    const { auth, root, requests, transport } = fixture(t, { expiresIn: 30 });
+    const { selectedId: id } = await auth.signIn();
+    const writing = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    auth.storage = {
+      ...storage,
+      async encrypt(text) {
+        writing.resolve();
+        await release.promise;
+        return storage.encrypt(text);
+      },
+    };
+    auth.fetchImpl = (url, init) =>
+      url.endsWith('/oauth/token')
+        ? Response.json({
+            access_token: 'fixture-new-access',
+            refresh_token: 'fixture-new-refresh',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          })
+        : transport(url, init);
+    const waiters = Promise.allSettled([auth.accessToken(id), auth.accessToken(id)]);
+    await writing.promise;
+    const closing = auth.signOut(id);
+    try {
+      await assert.rejects(auth.accessToken(id), { code: 'CAPRI_CHATGPT_CONSENT' });
+      assert.equal(auth.planAccessGranted(id), false);
+    } finally {
+      release.resolve();
+    }
+    const results = await waiters;
+    const signedOut = await closing;
+    assert.deepEqual(
+      results.map((result) => result.status),
+      ['rejected', 'rejected'],
+    );
+    const revocations = requests.filter(({ url }) => url.endsWith('/oauth/revoke'));
+    assert.equal(revocations.length, 1);
+    assert.equal(new URLSearchParams(revocations[0].body).get('token'), 'fixture-new-refresh');
+    assert.equal(signedOut.profiles[0].connected, false);
+    const restored = new ChatGPTPlanAuth({ root, storage });
+    assert.equal((await restored.profile(id)).credentials, null);
+  },
+);
 
 test('Responses conversion preserves history, images and local tool results without hosted action tools', () => {
   const request = chatGPTResponsesRequest({

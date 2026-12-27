@@ -123,7 +123,7 @@ try {
       avatarDragTetherDeadZone: 90,
     });
   });
-  // A real framed drag must keep the music drawing, rigid motion and notes.
+  // The current rig moves the existing body to the beat, preserving the pose and notes.
   // Feed only a detector receipt; never open system audio or a microphone.
   await companion.emulateMedia({ reducedMotion: 'no-preference' });
   const emitMusic = (enabled) =>
@@ -150,7 +150,10 @@ try {
     const notes = [...document.querySelectorAll('#avatar-viewport canvas')].find(
       (canvas) => canvas.style.zIndex === '14',
     );
-    return document.getElementById('sprite').dataset.frame === 'music-floor' && !notes?.hidden;
+    return document.body.dataset.musicListening === 'true' && notes && !notes.hidden;
+  });
+  const musicPose = await companion.evaluate(() => {
+    return document.getElementById('sprite').dataset.frame;
   });
   await companion.evaluate(async () => {
     const sprite = document.getElementById('sprite');
@@ -219,7 +222,7 @@ try {
     };
   });
   assert(
-    musicDrag.frames.every((frame) => frame === 'music-floor'),
+    musicPose && musicDrag.frames.every((frame) => frame === musicPose),
     'Framed drag changed the music pose',
   );
   assert.equal(musicDrag.notesHidden, false, 'Framed drag hid the music notes');
@@ -231,9 +234,7 @@ try {
   );
   await emitMusic(false);
   await companion.emulateMedia({ reducedMotion: 'reduce' });
-  await companion.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame !== 'music-floor',
-  );
+  await companion.waitForFunction(() => document.body.dataset.musicListening === 'false');
   await companion.evaluate(() => window.capri.windowAction('reset-avatar'));
   console.log(
     'PASS framed music pose, moving notes and body rhythm survive hold, pan and release.',
@@ -357,7 +358,11 @@ try {
     app.windows().some((view) => view.url() === overlayUrl),
     false,
   );
-  assert.notEqual((await layout()).x, before.x);
+  // A return is centered in the home frame, even when dropped over the
+  // right-hand side of the compact dock. It must keep the original zoom.
+  const returned = await layout();
+  assert.ok(Math.abs(returned.x - 0.5) < 0.02);
+  assert.equal(returned.zoom, before.zoom);
   assert.deepEqual(errors, []);
   console.log(
     'PASS framed panning, configured 90-DIP drag dead zone (60/90 blocked, 91 teleports), floor seating and drag back onto the compact dock.',

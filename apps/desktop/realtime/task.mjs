@@ -75,8 +75,18 @@ export async function desktopTask(
     try {
       return await operation();
     } catch (error) {
-      if (!bound.aborted && (monitor || error?.code === 'COMPUTER_FOREGROUND_CHANGED'))
+      if (
+        !bound.aborted &&
+        !changed.signal.aborted &&
+        (monitor || error?.code === 'COMPUTER_FOREGROUND_CHANGED')
+      ) {
+        trace?.(
+          error?.code === 'COMPUTER_FOREGROUND_CHANGED'
+            ? 'foregroundChanged'
+            : 'foregroundCheckFailed',
+        );
         changed.abort();
+      }
       throw error;
     }
   };
@@ -122,7 +132,7 @@ export async function desktopTask(
     observationTrace: trace,
     describe: liveVision(async (input) => {
       const readText = frameText(input, parent.readSteamText);
-      const confirmed = await confirmedCaption(input, visible, readText);
+      const confirmed = !visible?.entry && (await confirmedCaption(input, visible, readText));
       if (confirmed) {
         trace?.('captionConfirmed');
         return confirmed;
@@ -136,7 +146,10 @@ export async function desktopTask(
             ? {
                 locateControl: {
                   label: visible.label,
-                  position: positionRequest(visible.description),
+                  ...(visible.entry
+                    ? { field: true }
+                    : { position: positionRequest(visible.description) }),
+                  ...(visible.buttonOnly && { buttonOnly: true }),
                 },
               }
             : { locateButton: visible.label })),

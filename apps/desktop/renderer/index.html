@@ -539,6 +539,7 @@
           </div>
           <div id="video-result" role="status" data-hit-region data-panel-cut="8" hidden>
             <span data-untranslated></span>
+            <button type="button" id="video-trim" hidden></button>
             <button type="button" id="video-settings">Clipping</button>
             <button type="button" id="video-dismiss" aria-label="Dismiss">×</button>
           </div>
@@ -721,6 +722,14 @@
               ×
             </button>
           </div>
+        </div>
+        <div id="history-budget" hidden>
+          <div class="history-pressure" hidden>
+            <label for="history-meter">Estimated context use</label>
+            <progress id="history-meter" max="100"></progress>
+            <span data-untranslated></span>
+          </div>
+          <div class="history-summary" role="status" hidden></div>
         </div>
         <div id="messages" role="log" aria-label="Conversation history" aria-live="off"></div>
         <p id="history-empty" hidden>No messages yet.</p>
@@ -1029,30 +1038,6 @@
           </button>
         </div>
         <div class="preferences-content">
-          <section class="settings-card" aria-label="Windows application">
-            <p class="settings-help">
-              Allow Capri to open, focus and inspect only the applications you select. Accessible
-              window labels may contain private information. Access is off by default.
-            </p>
-            <label class="dimming-switch" id="application-notepad-label"
-              ><input id="application-notepad" type="checkbox" /> Notepad</label
-            >
-            <p class="settings-help">
-              Open or focus one Notepad window and inspect its accessible controls. Editing, saving
-              and sending text are unavailable.
-            </p>
-            <label class="dimming-switch"
-              ><input id="application-calculator" type="checkbox" /> Calculator</label
-            >
-            <p class="settings-help">
-              Open, focus, inspect controls and perform a simple two-number calculation. A
-              calculation clears the current calculator entry.
-            </p>
-            <p class="settings-help" data-help-for="application-notepad-label">
-              Only supported Windows apps are available. Stop cancels remaining steps; completed
-              actions are not rolled back.
-            </p>
-          </section>
           <section class="settings-card" aria-labelledby="catalog-heading">
             <h3 id="catalog-heading">Custom applications</h3>
             <p class="settings-help">

@@ -368,14 +368,6 @@ export const skillGuides = {
       '#installed-app-search, #installed-app-results button',
     ),
     step(
-      '#application-notepad',
-      'Grant limited access to Notepad',
-      'Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.',
-      'Разреши ограниченный доступ к Блокноту',
-      'Разреши персонажу открыть Блокнот, вывести его на передний план и прочитать доступные элементы окна. Это разрешение даёт только просмотр. Отдельно включи Калькулятор, чтобы персонаж мог ввести в нём простой пример.',
-      '#application-notepad-label',
-    ),
-    step(
       '#catalog-add',
       'Add a custom application',
       'If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.',

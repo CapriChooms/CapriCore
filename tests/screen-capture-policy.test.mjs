@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ScreenCapturePolicy } from '../apps/desktop/screen-capture-policy.mjs';
-function fixture() {
+import { boundedScreenSources } from '../apps/desktop/screen-sources.mjs';
+function fixture(wayland = false) {
   let now = 1000,
     owner = { url: 'capri://desktop/index.html' };
   const calls = [],
@@ -11,6 +12,7 @@ function fixture() {
       { id: 'screen:0:0', name: 'Owned test monitor' },
     ];
   const policy = new ScreenCapturePolicy({
+    wayland,
     sources: async (options) => {
       calls.push(options);
       return native;
@@ -40,6 +42,130 @@ function fixture() {
     },
   };
 }
+
+test('a delegated Wayland source is consumed verbatim, without reopening the picker on start or sample', async () => {
+  for (const id of ['window:321:0:s', 'screen:456:0:s']) {
+    const f = fixture(true);
+    const portal = { id, name: '', display_id: '', thumbnail: { isEmpty: () => true } };
+    f.native.splice(0, 2, portal);
+    const [option] = await f.policy.discover();
+    assert.ok(option?.portal);
+    assert.ok(option.label);
+    assert.ok(!JSON.stringify(option).includes(id));
+    assert.equal(f.policy.capture, null);
+    const grant = f.policy.prepare(option.id, { mode: 'watch' });
+    await f.policy.consume({ ...f.request(), userGesture: false }, (v) => assert.deepEqual(v, {}));
+    await f.policy.consume(f.request(), (v) => assert.equal(v.video, portal));
+    f.advance(5000);
+    assert.equal(await f.policy.checkActive(grant.id), true);
+    assert.equal(f.calls.length, 1);
+    assert.ok(!JSON.stringify(f.policy.diagnostics()).includes(id));
+    f.replaceFrame();
+    assert.equal(await f.policy.checkActive(grant.id), false);
+    f.policy.clear();
+    assert.throws(() => f.policy.prepare(option.id), /available/);
+  }
+});
+
+test('Wayland can recover on explicit refresh with just the selected portal type', async () => {
+  for (const type of ['screen', 'window']) {
+    const f = fixture(true);
+    const portal = { id: type + ':46:0:s', name: 'Private title' };
+    const calls = [];
+    let choices = 0;
+    f.policy.choosePortalType = async () => {
+      choices++;
+      return type;
+    };
+    f.policy.sources = boundedScreenSources(
+      async (options) => {
+        calls.push(options.types);
+        assert.deepEqual(options.thumbnailSize, { width: 0, height: 0 });
+        if (options.types.length > 1) throw new Error('Failed to get sources.');
+        return [portal];
+      },
+      { platform: 'linux', wayland: true },
+    );
+    await assert.rejects(f.policy.discover(), { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED' });
+    assert.equal(choices, 0);
+    assert.equal(calls.length, 1);
+    assert.equal(f.policy.capture, null);
+    const [option] = await f.policy.discover();
+    assert.equal(choices, 1);
+    assert.equal(option.portal, true);
+    assert.equal(f.policy.capture, null);
+    const grant = f.policy.prepare(option.id, { mode: 'watch' });
+    await f.policy.consume(f.request(), (v) => assert.equal(v.video, portal));
+    f.advance(5000);
+    assert.equal(await f.policy.checkActive(grant.id), true);
+    assert.deepEqual(calls, [['window', 'screen'], [type]]);
+    f.policy.stop('source-unavailable');
+    const state = f.policy.diagnostics();
+    assert.equal(state.lastWatchFailure.captureType, type === 'screen' ? 'monitor' : 'window');
+    assert.doesNotMatch(JSON.stringify(state), /Private title|46:0/);
+    await assert.rejects(f.policy.discover(), { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED' });
+    assert.equal(choices, 1, 'a successful selection restores the normal picker');
+  }
+});
+
+test('dismissing or revoking a Wayland recovery choice never opens a new capture', async () => {
+  const f = fixture(true);
+  const choice = Promise.withResolvers();
+  let calls = 0;
+  f.policy.sources = async () => {
+    calls++;
+    throw Object.assign(new Error('Portal rejected'), { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED' });
+  };
+  await assert.rejects(f.policy.discover());
+  f.policy.choosePortalType = async () => null;
+  assert.deepEqual(await f.policy.discover(), []);
+  f.policy.choosePortalType = () => choice.promise;
+  const retry = f.policy.discover();
+  f.policy.clear();
+  choice.resolve('screen');
+  assert.deepEqual(await retry, []);
+  assert.equal(calls, 1);
+  assert.equal(f.policy.catalog.size, 0);
+  assert.equal(f.policy.capture, null);
+});
+
+test('a recovery request cannot switch to a different source type or an obsolete owner', async () => {
+  const f = fixture(true);
+  f.policy.choosePortalType = async () => 'window';
+  f.native.length = 0;
+  assert.deepEqual(await f.policy.discover(), []);
+  f.native.push({ id: 'screen:3:0:s' });
+  assert.deepEqual(await f.policy.discover(), []);
+  assert.deepEqual(f.calls[1].types, ['window']);
+  const pending = Promise.withResolvers();
+  f.policy.sources = () => pending.promise;
+  const retry = f.policy.discover();
+  await new Promise(setImmediate);
+  f.replaceFrame();
+  pending.resolve([{ id: 'window:9:0:s' }]);
+  assert.deepEqual(await retry, []);
+  assert.equal(f.policy.catalog.size, 0);
+});
+
+test('portal selection rejects malformed, mixed, non-Wayland and replaced sessions', async () => {
+  for (const wayland of [true, false]) {
+    const f = fixture(wayland);
+    f.native.splice(0, 2, { id: 'window:9:0:s:other' }, { id: 'screen:7:0:s' });
+    assert.deepEqual(await f.policy.discover(), []);
+    f.native.shift();
+    const [option] = await f.policy.discover();
+    if (!wayland) {
+      assert.equal(option, undefined);
+      continue;
+    }
+    const grant = f.policy.prepare(option.id, { mode: 'watch' });
+    f.native[0] = { id: 'screen:8:0:s' };
+    await f.policy.discover();
+    await f.policy.consume(f.request(), (v) => assert.deepEqual(v, {}));
+    assert.equal(await f.policy.checkActive(grant.id), false);
+    assert.throws(() => f.policy.prepare(option.id), /available/);
+  }
+});
 
 test('refresh retains the explicitly selected live source and an old stop cannot cancel its replacement', async () => {
   const f = fixture();

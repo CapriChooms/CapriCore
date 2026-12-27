@@ -14,16 +14,13 @@ export function screenSourcesError(error) {
 }
 
 export const IMAGE_WARNING = 'The active model cannot read images or video frames.';
+export const API_IMAGE_WARNING = 'Enable vision for a compatible API model before sharing images.';
+
 /** IPC may wrap a safe application message; never display arbitrary provider bodies. */
 export function screenImageWarning(value) {
   const message = String(value?.message ?? value ?? '').replace(
     /^Error invoking remote method 'capri:[a-z-]+': (?:Error: )?/,
     '',
   );
-  return [
-    IMAGE_WARNING,
-    'Enable vision for a compatible API model before sharing images.',
-  ].includes(message)
-    ? message
-    : null;
+  return [IMAGE_WARNING, API_IMAGE_WARNING].includes(message) ? message : null;
 }

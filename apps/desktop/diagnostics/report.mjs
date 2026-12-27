@@ -28,6 +28,16 @@ import { readModelDevices } from '../../../packages/runtime/src/model-device-set
 import { installedBreezeTts } from '../../../packages/installer/src/breeze-tts-install.mjs';
 import catalog from '../../shared/report-categories.json' with { type: 'json' };
 import { installedCharacterVoice } from '../../../packages/characters/src/voice-binding.mjs';
+import { isCharacterRevision } from '../../../packages/characters/src/contracts.mjs';
+
+// Legacy installs keep Capri's sprites under the app root. Modern installs
+// load a specific pack, and other rigs never require Capri's sprite catalog.
+function diagnosticAvatarCatalog(artwork) {
+  if (artwork?.mode === 'neutral') return null;
+  if (artwork?.mode !== 'character') return ACTIVE_AVATAR_CATALOG;
+  if (artwork.characterId !== 'capri' || !isCharacterRevision(artwork.packRevision)) return null;
+  return path.posix.join('Characters/Capri/revisions', artwork.packRevision, ACTIVE_AVATAR_CATALOG);
+}
 
 const run = promisify(execFile),
   KB = 1024;
@@ -234,6 +244,7 @@ export async function createDiagnosticReport({
   resourceProbe = async () => ({ available: false }),
 }) {
   const johnny = snapshot.voice?.characterId === 'johnny';
+  const avatarCatalog = diagnosticAvatarCatalog(snapshot.artwork);
   snapshot = diagnosticState(snapshot);
   const { includeCommands, ...problem } = validateReport(input),
     id = randomUUID(),
@@ -316,22 +327,19 @@ export async function createDiagnosticReport({
       return { file: relative, exists: false, code: e.code ?? e.name };
     }
   };
-  const avatarManifest = await meta(ACTIVE_AVATAR_CATALOG);
-  const avatarFiles = await Promise.all(
-    [
-      ACTIVE_AVATAR_CATALOG,
-      ...(Array.isArray(avatarManifest.sprites) && avatarManifest.sprites.length <= 128
-        ? avatarManifest.sprites
-            .filter((sprite) => /^[a-z0-9_-]+\.png$/i.test(sprite?.file))
-            .map((sprite) =>
-              path.posix.join(path.posix.dirname(ACTIVE_AVATAR_CATALOG), sprite.file),
-            )
-        : []),
-    ].map(fileInfo),
-  );
+  const avatarManifest = avatarCatalog ? await meta(avatarCatalog) : {};
+  const avatarPaths = avatarCatalog ? [avatarCatalog] : [];
+  if (Array.isArray(avatarManifest.sprites) && avatarManifest.sprites.length <= 128) {
+    const directory = path.posix.dirname(avatarCatalog);
+    for (const sprite of avatarManifest.sprites) {
+      if (typeof sprite?.file === 'string' && /^[a-z0-9_-]+\.png$/i.test(sprite.file))
+        avatarPaths.push(path.posix.join(directory, sprite.file));
+    }
+  }
+  const avatarFiles = await Promise.all(avatarPaths.map(fileInfo));
   const artwork = {
     runtime: snapshot.artwork ?? null,
-    expectedManifest: ACTIVE_AVATAR_CATALOG,
+    expectedManifest: avatarCatalog,
     manifest: pick(avatarManifest, ['schemaVersion', 'canvas', 'defaultSprite']),
     ...(avatarManifest.available === false ? { failure: avatarManifest } : {}),
     files: avatarFiles,

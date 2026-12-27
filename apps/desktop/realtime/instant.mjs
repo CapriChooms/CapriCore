@@ -31,6 +31,12 @@ const phrases = {
     'Не удалось однозначно определить цель в Discord. Покажи боковую панель и назови канал или сервер полностью.',
   ],
   pressed: ['Button clicked.', 'Кнопка нажата.'],
+  fieldClicked: ['Clicked the field.', 'Нажала на поле ввода.'],
+  written: ['Text entered without submitting.', 'Текст введён без отправки.'],
+  missingField: [
+    'I couldn’t verify one empty editable field. Click the intended field and try again.',
+    'Не удалось определить нужное пустое поле. Поставь в него курсор и повтори команду.',
+  ],
   missingButton: [
     'I couldn’t verify a single matching button in this window.',
     'Не удалось однозначно определить кнопку в этом окне.',
@@ -130,6 +136,9 @@ export function inputFailure(error, language, sent = false) {
     COMPUTER_INPUT_BUSY: 'busy',
     COMPUTER_SCROLL_EDGE: 'edge',
     COMPUTER_TARGET_STALE: 'changed',
+    COMPUTER_OBSERVATION_CHANGED: 'changed',
+    COMPUTER_FIELD_STALE: 'editFocus',
+    COMPUTER_FIELD_FOCUS_CHANGED: 'editFocus',
   }[error?.code];
   const uncertain = sent && error?.inputPerformed !== false;
   return receipt(uncertain ? 'uncertain' : (code ?? 'unsupported'), language, Number(uncertain));

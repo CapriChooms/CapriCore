@@ -14,6 +14,7 @@ import { realpath, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { restoreNativeFocus } from './native-tab-focus.mjs';
 import { prepareNativeHelper } from '../../apps/desktop/native-helper.mjs';
 import { youtubeMusicRequest } from '../../apps/desktop/youtube-music-request.mjs';
 import { YouTubeMusicService } from '../../integrations/youtube-music/service.mjs';
@@ -100,13 +101,19 @@ async function waitForFocus(page, focused) {
 }
 
 async function hideTab(page, selected) {
+  // The verifier owns this isolated profile. Navigating one music tab can
+  // have restored emulation while a duplicate was being opened.
+  await restoreNativeFocus(page.context().pages());
+  // A background media document may still report visible. Both pages
+  // belong to the same verified browser window, so check keyboard focus.
   const state = (tab) => tab.evaluate(() => document.hasFocus());
+  const settled = async () => (await state(selected)) && !(await state(page));
   for (let attempt = 0; attempt < 12; attempt++) {
     await selected.bringToFront();
     await delay(150);
-    if ((await state(selected)) && !(await state(page))) {
+    if (await settled()) {
       await delay(350);
-      return;
+      if (await settled()) return;
     }
   }
   assert.fail(`Expected ${page.url()} to become a background tab.`);
@@ -339,7 +346,8 @@ try {
   service.close();
   service = makeService();
   await service.execute('hidden-status', { action: 'status' });
-  assert.equal(await inactive.evaluate(() => document.hasFocus()), true);
+  await waitForFocus(inactive, true);
+  await waitForFocus(music, false);
   const opened = await service.execute('cold-open', { action: 'open' });
   assert.deepEqual(launched, [], 'The open action must not launch a duplicate tab.');
   assert.equal(opened.ok, true, JSON.stringify(opened));
@@ -491,11 +499,13 @@ try {
 
   // A track, an album and a playlist can have exactly the same title. Only
   // follow the link of the requested kind, then play from its own header.
+  let allowPublicSearch = false;
   const collections = new YouTubeMusicService({
     root: fixture,
     prepare: async () => helper,
     openExternal: async (url) => {
-      assert.match(url, /^https:\/\/music\.youtube\.com\/library\/(playlists|albums)$/u);
+      if (allowPublicSearch) assert.equal(url, 'https://music.youtube.com/search?q=Workout');
+      else assert.match(url, /^https:\/\/music\.youtube\.com\/library\/(playlists|albums)$/u);
       await music.goto(url);
     },
   });
@@ -507,7 +517,9 @@ try {
       ['Play the playlist Workout on YouTube Music', 'PLworkout'],
     ]) {
       const command = youtubeMusicRequest(text, state).command;
+      allowPublicSearch = command.collection === 'playlist';
       const result = await collections.execute(text, command);
+      allowPublicSearch = false;
       assert.equal(result.status, 'playing', JSON.stringify(result));
       assert.equal(result.track, 'From ' + id);
       assert.equal(await music.evaluate(() => document.body.dataset.wrong), undefined);

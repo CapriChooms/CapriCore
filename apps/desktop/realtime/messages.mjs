@@ -59,6 +59,10 @@ const messages = {
     'Не нашёл почтового клиента. Передал браузеру ссылку на Gmail.',
   ],
   navigationRequested: ['Sent the link to your browser.', 'Передал ссылку браузеру.'],
+  missingAction: [
+    'I heard a name. Say the action and the name together, like “Close Calculator”.',
+    'Слышу название. Скажи действие и название вместе, например «Закрой калькулятор».',
+  ],
   siteClarify: [
     'Please say “Open the website” followed by the address, for example “Open the website example dot com”.',
     'Скажи «Открой сайт», а затем адрес. Например, «Открой сайт example точка com».',

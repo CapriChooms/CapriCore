@@ -124,6 +124,24 @@ test('the explicit launch operation resolves the installed Portal 2 AppID withou
   assert.deepEqual(calls, ['steam://rungameid/620']);
 });
 
+test('only a play-only request can use an abbreviated local title', async (t) => {
+  const f = await fixture(t);
+  await f.manifest(4);
+  const calls = [];
+  const task = f.makeTask({
+    openExternal: async (uri) => calls.push(uri),
+    gameRunning: async () => calls.length > 0,
+    findStoreGame: async () => null,
+  });
+  const request = { name: 'Portal', installIfMissing: true };
+  assert.equal((await task(request, f.hooks)).status, 'steam_game_not_found');
+  assert.deepEqual(calls, []);
+  const launch = await task({ ...request, installIfMissing: false }, f.hooks);
+  assert.equal(launch.status, 'steam_started');
+  assert.equal(launch.name, 'Portal 2');
+  assert.deepEqual(calls, ['steam://rungameid/620']);
+});
+
 test('launch reports chosen game, rejects an unconfirmed process and never installs on a play-only request', async (t) => {
   const f = await fixture(t);
   const calls = [];

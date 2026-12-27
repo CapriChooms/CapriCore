@@ -98,6 +98,51 @@ test('Groq applies documented reasoning controls to probes, chat and explicit th
   }
 });
 
+test('provider status is scoped to the current desktop prompt and resets on success or disposal', async (t) => {
+  let status = 429;
+  const { api } = await fixture(t, async () =>
+    status
+      ? Response.json({ error: { message: 'private-provider-canary' } }, { status })
+      : Response.json({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }),
+  );
+  const submit = async (input, stream = true) => {
+    const reply = await api.localFetch(api.url + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [
+          { role: 'user', content: '[Sat 2026-12-26 13:15 GMT+3] ' + input + '\n\nDesktop data' },
+          { role: 'user', content: 'OpenClaw runtime context:\ndata' },
+        ],
+        stream,
+      }),
+    });
+    assert.doesNotMatch(await reply.text(), /private-provider-canary/);
+  };
+  const turn = api.watchProviderTurn('Explain a rainbow');
+  await submit('Explain a rainbow twice');
+  await submit('Explain a rainbow', false);
+  assert.equal(turn.status(), undefined);
+  await submit('Explain a rainbow');
+  assert.equal(turn.status(), 429);
+  status = 402;
+  await submit('Unrelated');
+  assert.equal(turn.status(), 429);
+  const duplicate = api.watchProviderTurn('Explain a rainbow');
+  await submit('Explain a rainbow');
+  assert.equal(duplicate.status(), undefined);
+  assert.equal(turn.status(), 429);
+  duplicate.close();
+  status = 0;
+  await submit('Explain a rainbow');
+  assert.equal(turn.status(), undefined);
+  status = 503;
+  await submit('Explain a rainbow');
+  assert.equal(turn.status(), 503);
+  turn.close();
+  assert.equal(turn.status(), undefined);
+  assert.doesNotMatch(JSON.stringify(api.diagnostics()), /private-provider-canary|rainbow/);
+});
+
 test('HTTP 413 retries an oversized text-only history once and preserves current instructions and input', async (t) => {
   const requests = [];
   const { api } = await fixture(
@@ -3171,4 +3216,76 @@ test('OpenCode Go probes and streamed turns carry separate opaque conversation I
     await api.upstream({ messages }, undefined, { ...config, baseUrl: other }, key);
     assert.equal(sessions.at(-1), undefined);
   }
+});
+
+test('one isolated phone excerpt or photo reaches only a permitted provider for this turn', async (t) => {
+  const { readProviderAttachment } = await import('../apps/desktop/scoped-attachment.mjs');
+  const seen = [];
+  const { api } = await fixture(
+    t,
+    async (_url, { body }) => {
+      seen.push(JSON.parse(body));
+      return Response.json({
+        choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+      });
+    },
+    { ...config, vision: true, tools: true },
+  );
+  const messages = [
+    { role: 'system', content: 'no tools' },
+    { role: 'user', content: 'describe' },
+  ];
+  const token = readProviderAttachment({ text: 'only this turn' }, 'text');
+  const options = {
+    api,
+    role: 'guest',
+    allowed: () => true,
+    pairedPhone: () => true,
+    scope: 'mobile:qa',
+    attachment: token,
+  };
+  const text = scopedDialogueProvider(options);
+  assert.equal(await text(messages), 'OK');
+  assert.ok(seen[0].messages.at(-1).content.includes('only this turn'));
+  assert.ok(!seen[0].tools);
+  assert.equal(messages.at(-1).content, 'describe');
+  // Small baseline JPEG header and dummy scan for the mock endpoint. No local image decoder.
+  const scan = Buffer.from(
+    'ffd8ffc00011080010001003012200021101031101ffda000c03010002110311003f0012ffd9',
+    'hex',
+  );
+  const jpeg = scan.toString('base64');
+  const image = readProviderAttachment({ jpeg }, 'vision');
+  for (const bad of [
+    null,
+    {},
+    { jpeg, text: 'text' },
+    { text: '\0' },
+    { text: '' },
+    { jpeg: 'https://remote.example/image.jpg' },
+    { jpeg: 'data:image/jpeg;base64,' + jpeg },
+    { jpeg: 'A'.repeat(327684) },
+    { jpeg: Buffer.concat([scan, scan]).toString('base64') },
+    { jpeg: jpeg.slice(0, -7) },
+  ])
+    assert.throws(() => readProviderAttachment(bad, 'vision'));
+  assert.throws(() => readProviderAttachment({ jpeg }, 'text'));
+  const enormous = Buffer.from(scan);
+  enormous.writeUInt16BE(1281, 7);
+  assert.throws(() => readProviderAttachment({ jpeg: enormous.toString('base64') }, 'vision'));
+  assert.equal(await scopedDialogueProvider({ ...options, attachment: image })(messages), 'OK');
+  assert.equal(seen[1].messages.at(-1).content[1].image_url.url, 'data:image/jpeg;base64,' + jpeg);
+  assert.equal(seen[1].messages.at(-1).content[0].text, 'describe');
+  assert.ok(!seen[1].tools);
+  for (const override of [
+    { role: 'owner' },
+    { pairedPhone: undefined },
+    { attachment: { ...token } },
+  ])
+    await assert.rejects(scopedDialogueProvider({ ...options, ...override })(messages));
+  await scopedDialogueProvider({ ...options, attachment: undefined })(messages);
+  assert.deepEqual(seen[2].messages, messages);
+  api.config = { ...api.config, vision: false };
+  await assert.rejects(scopedDialogueProvider({ ...options, attachment: image })(messages));
+  assert.equal(seen.length, 3);
 });

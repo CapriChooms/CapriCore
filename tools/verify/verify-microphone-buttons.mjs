@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Real CPU recognizer and renderer buttons; silent synthetic input, no physical microphone.
 import assert from 'node:assert/strict';
+import { enableVerificationSkills } from './verification-skills.mjs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +30,7 @@ try {
       gatewayPort: port,
     });
     initialize(rt);
-    mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+    enableVerificationSkills(folder, 'capri.microphone');
     writeFileSync(
       path.join(folder, 'desktop/languages.json'),
       JSON.stringify({
@@ -86,7 +87,7 @@ try {
             '-NoProfile',
             '-NonInteractive',
             '-Command',
-            `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq ${pid} -and $_.CommandLine -match 'integrations[.]asr_runtime[.]worker' } | Select-Object -ExpandProperty ProcessId)`,
+            `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq ${pid} -and $_.CommandLine -match 'integrations[\\\\/]asr_runtime[\\\\/]bootstrap[.]py' } | Select-Object -ExpandProperty ProcessId)`,
           ],
           { windowsHide: true, encoding: 'utf8' },
         ),

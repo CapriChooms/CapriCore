@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from 'node:crypto';
 import {
+  pageId,
+  sameWindow,
   scrollSurface,
   tabs as tabStrip,
   selectedTab,
@@ -414,6 +416,22 @@ export function verifiedPattern(op, field, after, result, before) {
   if (op.operation === 'invoke') {
     const from = calculatorDisplay(before),
       to = calculatorDisplay(after);
+    // Disappearance alone cannot prove a press. The native reader can
+    // distinguish a disabled button from one that has merely gone missing.
+    if (
+      field.role === 'Button' &&
+      field.id &&
+      !current &&
+      after.disabledButtonId === field.id &&
+      field.actions?.includes('invoke') &&
+      after.foreground &&
+      !after.sensitive &&
+      !after.loading &&
+      sameWindow(before, after) &&
+      before.stamp &&
+      pageId(before) === pageId(after)
+    )
+      return true;
     // Most apps have no general postcondition for Invoke. The native adapter
     // marks readouts only inside the verified Windows Calculator package.
     if (from && to && keypad(field.label))

@@ -106,7 +106,7 @@ export function registerScreenIpc(
       const capture =
         value.retryId === undefined
           ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
-          : capturePolicy.retryWatch(value.retryId, value.sourceId);
+          : capturePolicy.retryWatch(value.retryId, value.sourceId, value.retryReason);
       code = 'CAPRI_SCREEN_WATCH_ARMED';
       return capture;
     } finally {

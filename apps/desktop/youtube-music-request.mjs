@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  playerMention as spotify,
+  anotherPlayer,
+  quoted,
+  playbackPhrase as play,
+  cleanTrack,
+} from './music-wording.mjs';
+import {
   dedicatedMusicRequest,
   mentionsComputerMode,
   namedSpotifyPlay,
@@ -21,9 +28,6 @@ const inlineService = new RegExp(
   `\\s+(?:(?:in|on|of|for|в|на|sur|en)\\s+)?${service}(?=\\s|$)`,
   'iu',
 );
-const spotify = /\bspotify\b|спотиф/iu;
-const anotherPlayer = /\byoutube\b|\b(?:apple music|deezer|soundcloud|tidal)\b|ютуб/iu;
-const quoted = /"[^"\r\n]*"|“[^”\r\n]*”|«[^»\r\n]*»/gu;
 
 const commands = [
   [
@@ -48,8 +52,6 @@ const commands = [
   ],
 ];
 const open = /^(?:open|launch|открой|запусти|abre|ouvre|öffne|abra)$/iu;
-const play =
-  /^(?:play|put on|turn on|включи|поставь|воспроизведи|проиграй|joue|mets|reproduce|pon|toca|spiele)\s+(.+)$/iu;
 const search =
   /^(?:search(?: for)?|find|найди|поищи|cherche|recherche|busca|procure|suche)\s+(.+)$/iu;
 const genericMusic =
@@ -163,10 +165,9 @@ function namedCollection(subject) {
 }
 
 function trackQuery(value) {
-  const query = value
-    ?.replace(/^(?:me |мне )?(?:(?:the )?(?:song|track) |(?:песню|трек) )?/iu, '')
-    .replace(/^["«“]|["»”]$/gu, '')
-    .trim();
+  const query = cleanTrack(
+    value?.replace(/^(?:me |мне )?(?:(?:the )?(?:song|track) |(?:песню|трек) )?/iu, ''),
+  );
   return query && query.length <= 180 && !/[\x00-\x1f{}<>;`]/u.test(query) ? query : null;
 }
 

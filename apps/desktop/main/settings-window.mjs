@@ -338,7 +338,10 @@ export class SettingsWindow {
     this.requested = true;
     this.section = section;
     this.focusTarget =
-      section === 'models' && ['context', 'devices', 'model'].includes(focus) ? focus : null;
+      (section === 'models' && ['context', 'devices', 'model'].includes(focus)) ||
+      (section === 'clipping' && typeof focus === 'string' && /^[a-f0-9-]{36}$/.test(focus))
+        ? focus
+        : null;
     this.navigationRevision++;
     if (!this.window) {
       this.ready = false;

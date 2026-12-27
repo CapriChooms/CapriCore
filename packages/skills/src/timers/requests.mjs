@@ -96,10 +96,42 @@ export function normalizeTimeRequest(text) {
     .trim();
 }
 
-/** Match only a complete, explicitly requested local clock action. */
-export function standaloneTimeRequest(text) {
+const remaining =
+  /^(?:(?:(?:how much time|how long) (?:is )?(?:left|remaining) (?:on|for) (?:the|my) timer)|сколько (?:ещ[её] )?(?:времени )?осталось(?: времени)? (?:по|на) таймер[уе])$/u;
+const list =
+  /^(?:(?:show(?: me)? (?:the )?list of |show(?: me)? |list )(?:my |the )?(?:active )?timers|(?:покажи(?: мне)?|перечисли) (?:список )?(?:активных |активные )?таймер(?:ы|ов))$/u;
+const elapsed =
+  /^(?:how (?:much time has passed|long has it been)|(?:what is |what's )?the (?:elapsed|stopwatch|timer) time|сколько (?:времени )?прошло|сколько на секундомере|какое время на секундомере)$/u;
+const follow = /^(?:and now|what about now|now|а сейчас|и сейчас|а теперь|сейчас|теперь)$/u;
+
+function readMode(phrase) {
+  if (!phrase) return null;
+  if (remaining.test(phrase)) return 'remaining';
+  if (list.test(phrase)) return 'list';
+  if (elapsed.test(phrase)) return 'elapsed';
+  return follow.test(phrase) ? 'follow' : null;
+}
+
+export function clockReadRequest(text) {
+  return readMode(normalizeTimeRequest(text)?.toLowerCase());
+}
+
+// The composer and the host must agree on complete commands that work
+// without inference. Only the live conversation can resolve "and now?".
+export function explicitTimeRequest(text) {
   const phrase = normalizeTimeRequest(text);
   if (!phrase) return null;
+  const read = readMode(phrase.toLowerCase());
+  if (read) return read === 'follow' ? null : { read };
+  const command = parseAction(phrase);
+  return command ? { command } : null;
+}
+
+export function standaloneTimeRequest(text) {
+  return explicitTimeRequest(text)?.command ?? null;
+}
+
+function parseAction(phrase) {
   if (stopwatch.test(phrase)) return { action: 'stopwatch' };
   const cancelled = cancellation.exec(phrase)?.groups;
   if (cancelled)

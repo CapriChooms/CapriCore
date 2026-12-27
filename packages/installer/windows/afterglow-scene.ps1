@@ -25,7 +25,7 @@ function Build-SetupScene([string]$PageKey) {
         $f.finishMessage=New-SceneCaption
         $f.finishPaths=New-SceneCaption
         $f.finishPaths.Visible=$false
-        $f.routerWarning=New-SceneCaption (Text-Afterglow 'Install Microsoft Visual C++ Redistributable (x64) and rerun setup to enable the request classifier. Chat is available.' 'Для классификатора запросов установите Microsoft Visual C++ Redistributable (x64) и повторите установку. Чат доступен.')
+        $f.routerWarning=New-SceneCaption
         $f.routerWarning.ForeColor=[Drawing.Color]::FromArgb(255,196,94)
         foreach($key in @('launch','preloadOnFirstLaunch')){
             $c=New-Object Windows.Forms.CheckBox
@@ -81,6 +81,8 @@ function Sync-SetupScene {
     $f.scene.CharacterId=$options.characterId
     $f.reportStatus.Text=''
     if($script:page -eq 'progress'){
+        # The gallery is cached before the user chooses the app language.
+        $f.gallery.SetRussianInterface($installerLanguage -eq 'ru' -or $options.interfaceLanguage -eq 'ru')
         $bar=$script:fields.progress
         $script:fields.heading.Text=if($options.updating){(Text-Capri 'updatingTo') -f ('v'+$version)}else{$translations.$installerLanguage.pages[6]}
         $script:shownProgress=$script:installProgress
@@ -119,7 +121,12 @@ function Sync-SetupScene {
     $f.heading.Text=Text-Afterglow 'CapriCore is ready' 'CapriCore готов' (Text-Capri 'complete')
     $localCatalog=$options.inferenceMode -eq 'local' -and $options.modelSource -ne 'huggingface'
     $f.finishMessage.Text=if($options.inferenceMode -eq 'api'){Text-Capri 'inferenceSetup'}elseif($options.modelSource -eq 'huggingface'){Text-Capri 'inferenceHuggingFaceSetup'}elseif($script:result.modelsReady){Text-Capri 'ready'}else{Text-Capri 'deferred'}
-    $f.routerWarning.Visible=$script:result.PSObject.Properties['routerNativeLibraryUnavailable'] -and $script:result.routerNativeLibraryUnavailable
+    $f.routerWarning.Text=if($script:result.PSObject.Properties['routerNetworkUnavailable'] -and $script:result.routerNetworkUnavailable){
+        Text-Afterglow 'Chat is available. Setup could not download the optional request classifier. Check access to huggingface.co and rerun setup to enable it.' 'Чат доступен. Не удалось скачать дополнительный классификатор запросов. Проверьте доступ к huggingface.co и повторите установку, чтобы включить его.'
+    }elseif($script:result.PSObject.Properties['routerNativeLibraryUnavailable'] -and $script:result.routerNativeLibraryUnavailable){
+        Text-Afterglow 'Install Microsoft Visual C++ Redistributable (x64) and rerun setup to enable the request classifier. Chat is available.' 'Для классификатора запросов установите Microsoft Visual C++ Redistributable (x64) и повторите установку. Чат доступен.'
+    }else{''}
+    $f.routerWarning.Visible=[bool]$f.routerWarning.Text
     $f.finishPaths.Text=@($options.target,((Text-Capri 'dataLabel')+' · '+(Join-Path $options.target 'data')),((Text-Capri 'logsLabel')+' · '+(Join-Path $options.target 'logs'))) -join [Environment]::NewLine
     $f.launch.Checked=$script:launchOnFinish
     $f.preloadOnFirstLaunch.Checked=$localCatalog -and $script:preloadOnFirstLaunch

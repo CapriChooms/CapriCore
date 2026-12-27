@@ -109,10 +109,6 @@ try {
     await launchScope.getByRole('button', { name: 'Revoke folder access', exact: true }).click();
     await launchScope.waitFor({ state: 'detached' });
   }
-  assert.deepEqual((await page.evaluate(() => window.capri.bootstrap())).applications, {
-    notepad: false,
-    calculator: false,
-  });
   await application.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
       .find((w) => w.webContents.getURL() === 'capri://desktop/index.html')
@@ -120,14 +116,8 @@ try {
   );
   await page.waitForSelector('#applications-panel:not([hidden])');
   assert.equal(await page.locator('#file-access-panel').isHidden(), true);
-  await page.locator('#application-notepad').check();
-  await page.waitForFunction(async () => (await window.capri.bootstrap()).applications.notepad);
-  assert.deepEqual(
-    JSON.parse(readFileSync(path.join(folder, 'desktop/applications.json'), 'utf8')).settings,
-    { notepad: true, calculator: false },
-  );
-  await page.locator('#application-notepad').uncheck();
-  await page.waitForFunction(async () => !(await window.capri.bootstrap()).applications.notepad);
+  assert.equal(await page.locator('#application-notepad').count(), 0);
+  assert.ok(await page.locator('#installed-app-query').isVisible());
   await assert.rejects(
     page.evaluate(() =>
       window.capri.setApplications({ notepad: true, calculator: true, other: true }),

@@ -21,6 +21,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
+import { restoreNativeFocus } from './native-tab-focus.mjs';
 import { ComputerAgent } from '../../apps/desktop/computer-agent.mjs';
 import { ComputerControl } from '../../apps/desktop/computer-control.mjs';
 import { computerPlanner } from '../../apps/desktop/computer-planner.mjs';
@@ -162,7 +163,14 @@ function ownedWindow(view, processId, executable, selected) {
     String(view.processId) === String(processId) &&
     pathEqual(view.executable, executable) &&
     !view.modal &&
-    (!selected || ['windowId', 'startedAtTicks'].every((key) => selected[key] === view[key]))
+    (!selected ||
+      (selected.startedAtTicks === view.startedAtTicks &&
+        (selected.windowId === view.windowId ||
+          (selected.windowId &&
+            selected.windowId === view.browserFindOwner &&
+            view.untrustedControls?.length === 1 &&
+            view.untrustedControls[0].focused &&
+            findField(view.untrustedControls[0])))))
   );
 }
 
@@ -190,7 +198,13 @@ function canInput(action, view, fixture, goal) {
     return false;
   const field = view.untrustedControls.find(({ id }) => id === action.controlId);
   const focused = view.untrustedControls.find(({ focused }) => focused);
-  const pageControl = field?.pageContent && safeControl.test(field.type);
+  if (
+    view.browserFindOwner &&
+    action.action !== 'computer_type' &&
+    action.action !== 'computer_window_exists'
+  )
+    return false;
+  const pageControl = field?.pageContent === true && safeControl.test(field.type);
   switch (action.action) {
     case 'computer_window_exists':
       return true;
@@ -221,7 +235,13 @@ function canInput(action, view, fixture, goal) {
       return (
         Number.isInteger(action.amount) &&
         Math.abs(action.amount) <= 10 &&
-        view.untrustedControls.some((item) => item.hovered && item.pageContent)
+        (action.controlId || action.x !== undefined || action.y !== undefined
+          ? pageControl &&
+            field.x === action.x &&
+            field.y === action.y &&
+            Number.isInteger(action.x) &&
+            Number.isInteger(action.y)
+          : view.untrustedControls.some((item) => item.hovered && item.pageContent))
       );
     case 'computer_keys': {
       if (action.holdMs !== 0 || !Array.isArray(action.keys)) return false;
@@ -254,9 +274,19 @@ function canInput(action, view, fixture, goal) {
 
 async function prove(scenario, fixture, context, view) {
   const pages = context.pages().filter((page) => fixture.urls.has(page.url()));
+  // CDP auto-attachment emulates focus, so even background tabs can
+  // report "visible". Remove that override before measuring real focus.
+  // Never bring a tab to the front to prove the agent selected it.
+  const multiple = pages.length > 1;
+  if (multiple) await restoreNativeFocus(pages);
   const active = [];
   for (const page of pages) {
-    if (await page.evaluate(() => document.visibilityState === 'visible')) active.push(page);
+    const current = await page.evaluate(
+      (checkFocus) =>
+        document.visibilityState === 'visible' && (!checkFocus || document.hasFocus()),
+      multiple,
+    );
+    if (current) active.push(page);
   }
   assert.equal(active.length, 1, 'Expected one visible fixture page.');
   const [page] = active;
@@ -283,6 +313,7 @@ async function prove(scenario, fixture, context, view) {
       return (
         same('menu-musee.html') &&
         (await shown(label)) &&
+        view.browserFindMatches?.index > 0 &&
         view.untrustedControls.some((field) => findField(field) && field.untrustedValue === label)
       );
     }
@@ -522,7 +553,7 @@ async function run(scenario, { app, BrowserWindow, globalShortcut, protocol, scr
       const address = page.url();
       if (
         !fixture.urls.has(address) &&
-        !/^(?:about:blank|(?:chrome|edge):\/\/newtab\/?)(?:$)/u.test(address)
+        !/^(?:about:blank|(?:chrome|edge):\/\/newtab\/?|chrome:\/\/new-tab-page\/?)$/u.test(address)
       ) {
         cancel('page_outside_fixture');
         throw new Error('An unowned page appeared in the disposable browser.');
@@ -545,6 +576,9 @@ async function run(scenario, { app, BrowserWindow, globalShortcut, protocol, scr
     child = spawn(
       executable,
       [
+        // Keep Edge's compatibility bootstrap from replacing the disposable
+        // process. Native input must stay bound to the exact PID we started.
+        ...(appName === 'Microsoft Edge' ? ['--edge-skip-compat-layer-relaunch'] : []),
         '--user-data-dir=' + profile,
         '--remote-debugging-address=127.0.0.1',
         '--remote-debugging-port=0',
@@ -851,6 +885,19 @@ async function check() {
           },
         ],
       };
+      const anchor = { id: 'item', type: 'ControlType.Text', pageContent: true, x: 20, y: 35 };
+      const anchored = { ...view, untrustedControls: [anchor] };
+      const scroll = {
+        ...scope,
+        action: 'computer_scroll',
+        controlId: anchor.id,
+        amount: -5,
+        x: 20,
+        y: 35,
+      };
+      assert.equal(canInput(scroll, anchored, fixture, ''), true);
+      assert.equal(canInput({ ...scroll, x: 30 }, anchored, fixture, ''), false);
+      assert.equal(canInput({ ...scroll, controlId: 'address' }, view, fixture, ''), false);
       const type = { ...scope, action: 'computer_type', mode: 'replace', controlId: 'address' };
       assert.equal(canInput({ ...type, text: fixture.initial }, view, fixture, ''), true);
       assert.equal(

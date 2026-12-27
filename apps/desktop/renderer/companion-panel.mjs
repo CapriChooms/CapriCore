@@ -444,6 +444,7 @@ export class CompanionPanel {
             <p class="settings-help" id="johnny-desktop-size-help">Adjust Johnny’s size on the desktop.</p>
           </div>
           <label><input type="checkbox" id="minimized-chip">Show a restore chip when minimized</label>
+          <label><input type="checkbox" id="floating-status" checked>Show status above the desktop avatar</label>
           <label for="detached-style">Out-of-frame appearance</label><select id="detached-style"><option value="character">Character</option><option value="dialogue">Dialogue only</option></select>
           <div id="reply-visibility-settings" class="general-setting general-switch-row">
             <label class="general-toggle"><input id="reply-auto-hide" type="checkbox" role="switch" aria-describedby="reply-auto-hide-help"><span>Auto-hide completed replies</span><span class="general-switch-track" aria-hidden="true"></span></label>
@@ -1274,6 +1275,7 @@ export class CompanionPanel {
       replyAnimation: this.get('reply-animation').checked,
       replyAutoHide: this.get('reply-auto-hide').checked,
       minimizedChip: this.get('minimized-chip').checked,
+      floatingStatus: this.get('floating-status').checked,
       detachedStyle: this.get('detached-style').value,
       replyAutoHideSeconds: Number(this.get('reply-auto-hide-seconds').value),
       floatEnabled: this.get('companion-float-enabled').checked,
@@ -1742,6 +1744,7 @@ export class CompanionPanel {
     this.get('reply-animation').checked = value.replyAnimation === true;
     this.replyVisibilityControls();
     this.get('minimized-chip').checked = value.minimizedChip !== false;
+    this.get('floating-status').checked = value.floatingStatus !== false;
     this.get('detached-style').value = value.detachedStyle ?? 'character';
     this.get('reply-auto-hide-seconds').value = value.replyAutoHideSeconds ?? 8;
     this.get('companion-float-enabled').checked = value.floatEnabled === true;
@@ -1883,6 +1886,7 @@ export class CompanionPanel {
         'reply-animation',
         'reply-auto-hide',
         'minimized-chip',
+        'floating-status',
         'detached-style',
         'reply-auto-hide-seconds',
         'companion-float-enabled',

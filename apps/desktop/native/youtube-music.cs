@@ -234,7 +234,7 @@ static class YouTubeMusic
             tab.Url = CommittedUrl(tab, url);
             if (tab.Url == null || matches != null && !matches(tab.Url)) continue;
             tabs.Add(tab);
-            if (tabs.Count > 1) break;
+            if (tabs.Count > 2) break;
         }
         return tabs;
     }
@@ -331,11 +331,21 @@ static class YouTubeMusic
         var verified = PreferVisible(visible);
         status = "tab_not_found";
         if (verified != null) return verified;
-        if (visible.Count > 0) { status = "ambiguous_tab"; return null; }
+        // Chromium can report two background documents as visible while
+        // a different tab is active. Only an explicit navigation may select
+        // a tab, and only in that same browser window. Never guess a binding.
+        if (visible.Count > 0) {
+            status = "ambiguous_tab";
+            if (!allowSelection || binding != null || !OverlappingCopies(visible)) return null;
+        }
         if (!allowSelection) return null;
 
         bool incomplete;
         var background = BackgroundTabs(binding, out incomplete);
+        if (visible.Count > 0) {
+            background.RemoveAll(item => item.Window != visible[0].Window || item.Selection == null);
+            if (background.Count == 0) return null;
+        }
         if (background.Count == 0) {
             if (incomplete || visibleIncomplete) status = "control_unavailable";
             return null;
@@ -361,6 +371,37 @@ static class YouTubeMusic
         return null;
     }
 
+    // After selecting a Chromium tab, UIA may retain the previous document
+    // with an overlapping rectangle and the same URL. Probe the shared area
+    // without clicking. Split views and ambiguous hits remain ineligible.
+    static bool OverlappingCopies(List<Tab> tabs)
+    {
+        if (tabs.Count != 2 || tabs[0].Window != tabs[1].Window ||
+            tabs[0].Window != GetForegroundWindow() || !Equals(tabs[0].Url, tabs[1].Url)) return false;
+        var a = tabs[0].Document.Current.BoundingRectangle;
+        var b = tabs[1].Document.Current.BoundingRectangle;
+        var shared = System.Windows.Rect.Intersect(a, b);
+        return !shared.IsEmpty && shared.Width > 0 && shared.Height > 0 &&
+            shared.Width * shared.Height >= Math.Max(a.Width * a.Height, b.Width * b.Height) * 0.8;
+    }
+
+    static Tab SelectedDocument(List<Tab> tabs, BackgroundTab candidate)
+    {
+        if (tabs.Count == 1) return tabs[0];
+        if (candidate.Selection == null || !candidate.Selection.Current.IsSelected ||
+            !OverlappingCopies(tabs)) return null;
+        var shared = System.Windows.Rect.Intersect(tabs[0].Document.Current.BoundingRectangle,
+            tabs[1].Document.Current.BoundingRectangle);
+        if (shared.IsEmpty) return null;
+        var hit = AutomationElement.FromPoint(new System.Windows.Point(
+            shared.Left + shared.Width / 2, shared.Top + shared.Height / 2));
+        if (hit == null) return null;
+        bool first = Inside(hit, tabs[0].Document);
+        bool second = Inside(hit, tabs[1].Document);
+        if (first == second) return null;
+        return first ? tabs[0] : tabs[1];
+    }
+
     static Tab ActivateTab(BackgroundTab candidate, string binding, int milliseconds, out string status)
     {
         bool minimized = IsIconic(candidate.Window);
@@ -383,8 +424,8 @@ static class YouTubeMusic
             do {
                 if (candidate.Selection == null || candidate.Selection.Current.IsSelected) {
                     var current = VisibleTabs(candidate.Window, null);
-                    if (current.Count == 1) {
-                        var verified = current[0];
+                    var verified = SelectedDocument(current, candidate);
+                    if (verified != null) {
                         verified.Selection = candidate.Selection;
                         var url = CurrentUrl(verified);
                         if (url != null) {
@@ -397,8 +438,10 @@ static class YouTubeMusic
                             }
                         }
                     } else if (current.Count > 1) {
+                        // Chromium can expose both documents during a tab handoff.
+                        // Stay inside the original deadline and require a unique,
+                        // selected document with a verified origin before input.
                         status = "ambiguous_tab";
-                        return null;
                     }
                 }
                 Thread.Sleep(45);

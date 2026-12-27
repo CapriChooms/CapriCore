@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Only complete local owner utterances enter this grammar. Never feed screen text,
 // planner output, streaming hypotheses or a history summary into it.
+import { commandBody } from '../command-wording.mjs';
+export { commandBody, commandStructure } from '../command-wording.mjs';
 import { fillCommand } from './field-commands.mjs';
 import { number } from './sequence.mjs';
 import { prefix } from '../renderer/computer-command.mjs';
@@ -311,31 +313,6 @@ export function explicitNavigation(value) {
   return directions;
 }
 
-// Only trim courtesy phrases at the boundary of a command. Keep labels,
-// quoted text and values in the original utterance for actual input.
-const courtesy = /(?:please|пожалуйста|por favor|s['’]il te plaît|bitte)/iu;
-const leadingCourtesy = new RegExp('^' + courtesy.source + '[, ]+', 'iu');
-const trailingCourtesy = new RegExp('[, ]+' + courtesy.source + '$', 'iu');
-const parenthetical = new RegExp(', *' + courtesy.source + ' *,', 'giu');
-
-export function commandBody(text) {
-  return text
-    .trim()
-    .replace(/[.!。！]+$/u, '')
-    .trim()
-    .replace(leadingCourtesy, '')
-    .replace(trailingCourtesy, '');
-}
-
-// For classification only, after masking literals. Never derive field
-// values, captions or search terms from the normalized text.
-export function commandStructure(text) {
-  return commandBody(text.replace(/[?？]+$/u, ''))
-    .replace(/^(?:listen|слушай(?:те)?|послушай(?:те)?)[,!:]\s+/iu, '')
-    .replace(parenthetical, ' ')
-    .replace(/\s+/gu, ' ');
-}
-
 function phrase(value) {
   if (typeof value !== 'string' || value.length > 1024 || /[\p{Cc}\p{Cf}]/u.test(value)) return '';
   return commandBody(value.normalize('NFKC').trim().replace(prefix, ''))
@@ -363,9 +340,20 @@ export function instantCommand(value, { session = false, recent = false } = {}) 
     /^(scroll|go|jump) all the way (up|down)$/u,
     (_, verb, direction) => verb + ' to the ' + (direction === 'up' ? 'top' : 'bottom'),
   );
+  // “Show” is navigation only for an unquoted document boundary.
+  // “Show me where” and named UI elements still use read-only guidance.
+  key = key
+    .replace(
+      /^show me (?:the )?(?:very )?(?=(?:top|bottom) of (?:this |the )?(?:document|page)$)/u,
+      'go to ',
+    )
+    .replace(
+      /^покажи (?:мне )?(?=(?:сам(?:ый|ое) )?\S+ (?:этой |этого )?(?:страницы|документа)$)/u,
+      'перейди к ',
+    );
   let amount = 3;
   const boundary =
-    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:страницы|документа))?)$/u.exec(
+    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:этой |этого )?(?:страницы|документа))?)$/u.exec(
       key,
     );
   if (boundary) {
@@ -412,15 +400,7 @@ export function instantCommand(value, { session = false, recent = false } = {}) 
   return null;
 }
 
-export const browserKeys = Object.freeze({
-  nextTab: ['CTRL', 'TAB'],
-  previousTab: ['CTRL', 'SHIFT', 'TAB'],
-  newTab: ['CTRL', 'T'],
-  back: ['ALT', 'LEFT'],
-  forward: ['ALT', 'RIGHT'],
-  reload: ['CTRL', 'R'],
-  find: ['CTRL', 'F'],
-});
+export { browserKeys } from '../computer-browser-keys.mjs';
 export const isBrowser = (file) =>
   /(?:^|[\\/])(?:chrome|chromium|msedge|firefox|brave|vivaldi|opera|browser|mullvadbrowser|torbrowser|zen)\.exe$/iu.test(
     file ?? '',

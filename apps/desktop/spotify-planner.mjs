@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { LOCAL_RUNNER_POLICY } from '../../packages/runtime/src/providers/runner-policy.mjs';
 import { youtubeMusicCollections } from '../../integrations/youtube-music/service.mjs';
+import { groundedPlaybackQuery } from './music-wording.mjs';
 import { validateCommand } from '../../integrations/spotify/service.mjs';
 import { matchesPlannerSchema } from './planner-json.mjs';
 
@@ -18,7 +19,7 @@ const planFailure = (player, reason, httpStatus, cause) =>
   });
 export const SPOTIFY_PLAN_SCHEMA = {
   anyOf: [
-    ...['none', 'resume', 'pause', 'next', 'previous'].map((action) => shape(action)),
+    ...['start', 'none', 'resume', 'pause', 'next', 'previous'].map((action) => shape(action)),
     shape(
       'play',
       {
@@ -67,7 +68,12 @@ export function spotifyPlanner({
   const schema = youtubeMusic ? YOUTUBE_MUSIC_PLAN_SCHEMA : SPOTIFY_PLAN_SCHEMA;
   const instruction = youtubeMusic
     ? 'Translate one owner instruction concerning YouTube Music into matching JSON. YouTube Music has already been selected, so the owner need not name it. Understand any language. No prose or tool calls. Keep only the actual name in query, without quotes or request words. For a named playlist or album, set collection to playlist or album. For the owner’s own or saved playlists and albums use library_playlist or library_album instead. Omit collection for tracks and artists. Never invent a title. Use play for requested named playback (for example, "Play Hikari") and search to show results. A generic request to play music with no name means start. Use resume only when asked to continue existing playback. Use open to visit YouTube Music and status only for an actual question about what is currently playing. For the player volume, use volume with value for a target level ("set it to fifty percent") or delta for a signed change in percentage points ("increase it by ten percent"). For system volume return none. For a capability question, conversation, lyrics, comparison, games, videos, quoted, negated, hypothetical, unrelated or compound task return none. Do not substitute for Spotify, standard YouTube or generic desktop control. Only the latest owner text is supplied and music is never selected by guessing a query.'
-    : 'Translate ONE owner music playback request into JSON matching the supplied schema. Spotify is the default music player: the owner does not need to name Spotify. Understand any language. No tool calls or prose. Requests to turn on or play some good music, any music, or ordinary music without a named artist, song or genre mean {"action":"resume"}. Russian examples "Включи музыку" and "Поставь какую-нибудь хорошую музыку" also mean {"action":"resume"}. Do not invent a query for those generic requests. For a named artist/song/genre, use play and preserve the requested name. Only set type artist when an artist is requested; otherwise track by default. Pause, next, previous and volume require explicit requests. Return action none for music opinions, questions about preferences, quoted commands, negations, games, videos, other apps, screen/computer tasks or compound requests. This JSON does not execute anything or grant permissions.';
+    : `Translate the latest owner request in ANY language into one Spotify playback action. Output only matching JSON. The owner chooses the language; never translate a title.
+{"action":"start"} means play ANY music, some music, a song, any song, random music, turn music on. No specific title needed. If asked to open the player and play music, start.
+{"action":"resume"} means continue paused playback.
+{"action":"play","query":"TITLE"} requires a specific song/artist/album/genre or playlist name COPIED from the request. Strip verbs, player names, quotes and particles. "Play The Harbor on Spotify" → {"action":"play","query":"The Harbor"}. "Play a song" → {"action":"start"}. Only set type when requested.
+Use pause, next, previous, or player volume only on explicit request. Value is an absolute percent. Delta is a signed change.
+{"action":"none"} for conversation, negation, quotes, lyrics, comparisons, other players, games, videos, ambiguous references, hypothetical or multi-step requests. Merely opening an app is not playback. "Play that song" → {"action":"none"}.`;
   return async (text, { signal } = {}) => {
     const requestSignal = AbortSignal.any([
       ...(signal ? [signal] : []),
@@ -116,7 +122,12 @@ export function spotifyPlanner({
       const fenced = /^\s*```(?:json)?[ \t]*\r?\n(\{[\s\S]*\})\s*```\s*$/iu.exec(content);
       const plan = JSON.parse(fenced?.[1] ?? content);
       if (!matchesPlannerSchema(plan, schema)) throw new Error();
-      return plan.action === 'none' ? null : youtubeMusic ? plan : validateCommand(plan);
+      if (plan.action === 'none') return null;
+      if (youtubeMusic) return plan;
+      if (plan.action === 'play' && !groundedPlaybackQuery(text, plan.query)) throw new Error();
+      // Spotify resumes its current context for generic music. No search
+      // request leaves the app unless a title was given.
+      return validateCommand(plan.action === 'start' ? { action: 'resume' } : plan);
     } catch {
       requestSignal.throwIfAborted();
       throw planFailure(player, 'INVALID');

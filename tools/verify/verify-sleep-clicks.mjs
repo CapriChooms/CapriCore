@@ -42,7 +42,8 @@ writeFileSync(
   ].join('\n'),
 );
 const requests = [];
-const reply = 'Hey! I was asleep. Quit poking me awake.';
+// The companion deliberately drops recently delivered duplicates.
+const replies = ['Hey! I was asleep. Quit poking me awake.', 'Again? Let me finish my nap!'];
 let modelChecks = 0;
 const gateway = createServer(async (request, response) => {
   if (request.url === '/v1/models') {
@@ -56,7 +57,7 @@ const gateway = createServer(async (request, response) => {
   requests.push(JSON.parse(body));
   response
     .writeHead(200, { 'content-type': 'application/json' })
-    .end(JSON.stringify({ message: { content: reply } }));
+    .end(JSON.stringify({ message: { content: replies[requests.length - 1] } }));
 });
 await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
 const rt = runtime({
@@ -151,8 +152,8 @@ async function points(view, selector, attached) {
   );
   const result = {};
   for (const { point, u, v } of samples) {
-    const part = avatarBodyPartAt(u, v, () => true);
-    if (part === 'head' && v < 0.28 && u > 0.42 && u < 0.61) result.head ??= point;
+    const part = avatarBodyPartAt(u, v, () => true, { poseId: 'pose-sleep' });
+    if (part === 'head' && u > 0.26 && u < 0.36) result.head ??= point;
     if (['torso', 'left-arm', 'right-arm', 'left-hand', 'right-hand'].includes(part))
       result.body ??= point;
   }
@@ -195,7 +196,7 @@ async function assertAwakened(expected) {
         state.power.phase === 'awake' &&
         last?.origin?.kind === 'avatar-click' &&
         last.origin.awakened === true &&
-        last.text === reply &&
+        last.text === replies[expected - 1] &&
         requests.length === expected
       );
     },
@@ -235,7 +236,7 @@ try {
   await page.waitForFunction(() => document.body.dataset.presence === 'portrait');
   await sleep();
   await page.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame === 'idle-blink_closed',
+    () => document.getElementById('sprite').dataset.frame === 'pose-sleep',
   );
   await trackHearts(page);
   let target = await points(page, '#sprite', true);
@@ -257,7 +258,7 @@ try {
   await page.mouse.click(target.body.x, target.body.y);
   await assertAwakened(1);
   await assertNoHearts(page);
-  assert.equal(await page.locator('#subtitle-text').textContent(), reply);
+  assert.equal(await page.locator('#subtitle-text').textContent(), replies[0]);
 
   await page.waitForFunction(() => !document.getElementById('avatar-detach').disabled);
   await page.locator('#avatar-detach').click({ force: true });
@@ -267,7 +268,9 @@ try {
   overlay.on('pageerror', (error) => errors.push(error.message));
   await sleep();
   await overlay.waitForFunction(
-    () => document.querySelector('#parked-avatar img').naturalWidth > 0,
+    () =>
+      document.querySelector('#parked-avatar img').naturalWidth > 0 &&
+      document.querySelector('#parked-avatar').dataset.poseFrame === 'pose-sleep',
   );
   await trackHearts(overlay);
   target = await points(overlay, '#parked-avatar img', false);
@@ -283,7 +286,7 @@ try {
   await assertAwakened(2);
   await overlay.waitForFunction(
     (text) => document.getElementById('avatar-reply-text').textContent === text,
-    reply,
+    replies[1],
   );
   assert.equal(
     await app.evaluate(({ BrowserWindow }) =>

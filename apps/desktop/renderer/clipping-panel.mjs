@@ -10,6 +10,7 @@ import {
   memoryLimit,
 } from '../../../packages/skills/src/clipping/settings.mjs';
 import { clippingMessage } from './clipping-copy.mjs';
+import { createClipLibrary } from './clip-library.mjs';
 
 export function createClippingPanel({ host, ui, request, onDraftChange }) {
   const panel = document.createElement('section');
@@ -25,6 +26,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
         <button type="button" id="clipping-start"></button>
         <button type="button" id="clipping-stop"></button>
         <button type="button" id="clipping-save"></button>
+        <button type="button" id="clipping-trim" hidden></button>
         <button type="button" id="clipping-record"></button>
         <button type="button" id="clipping-stop-recording"></button>
       </div>
@@ -84,6 +86,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     </section>
   </div>`;
   host.append(panel);
+  const library = createClipLibrary(panel, ui, request);
   const el = (key) => panel.querySelector('#clipping-' + key);
   const t = (en, ru) => (ui.language === 'ru' ? ru : ui.text(en));
   const label = (key, text) => {
@@ -364,6 +367,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     return needsDisk;
   }
   function render() {
+    library.render(enabled);
     const active = state.phase !== 'off';
     const manual = active && state.mode === 'manual';
     const preparing = enabled && !active && installation;
@@ -442,6 +446,8 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     text('start', t('Start buffering', 'Включить буфер'));
     text('stop', t('Stop and clear', 'Остановить и очистить'));
     text('save', t('Save clip', 'Сохранить клип'));
+    text('trim', ui.text('Clip editor'));
+    el('trim').hidden = !enabled;
     text('record', t('Start recording', 'Начать запись'));
     text('stop-recording', t('Stop and save recording', 'Остановить и сохранить запись'));
     text('output-title', t('Save videos to', 'Папка для видео'));
@@ -582,7 +588,10 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
         outputFolder = result.outputFolder ?? outputFolder;
         defaultOutputFolder = result.defaultOutputFolder ?? defaultOutputFolder;
         issue = result.error ?? result.problem;
-        if (action === 'setFolder' && !issue) savedOutputFolder = outputFolder;
+        if (action === 'setFolder' && !issue) {
+          savedOutputFolder = outputFolder;
+          library.folderChanged();
+        }
       } else if (action === 'configure') {
         issue = result.error ?? result.problem;
         captureSaved = !issue;
@@ -622,6 +631,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     'choose-folder': 'selectFolder',
   };
   for (const [key, action] of Object.entries(actions)) el(key).onclick = () => void perform(action);
+  el('trim').onclick = () => library.reveal(state.editId);
   el('add-shortcut').onclick = () => {
     appendBinding().focus();
     shortcutSaved = false;
@@ -643,6 +653,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
   render();
   return {
     panel,
+    library,
     open,
     render,
     draft,
@@ -668,6 +679,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
       render();
     },
     changed(value) {
+      if (value.editId && value.editId !== state.editId) void library.refresh();
       state = value;
       unavailableShortcuts = value.unavailableShortcuts ?? unavailableShortcuts;
       const seconds = value.clipLength;

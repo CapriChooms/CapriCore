@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, mkdtemp, open, rename, rm, rmdir, stat } from 'node:fs/promises';
+import { constants, copyFile, link, mkdir, mkdtemp, open, rm, rmdir, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { bufferLimit, memoryLimit } from '../../packages/skills/src/clipping/settings.mjs';
+import { clipName } from '../../packages/skills/src/clipping/names.mjs';
 import { fragments, ReplayBuffer, room } from './buffer.mjs';
 import { processOptions, run, videoOptions } from './devices.mjs';
 import { connectAudio } from './audio.mjs';
@@ -128,18 +128,19 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
       channels.push('[' + (channels.length + 1) + ':a]');
     }
   }
+  const mix = channels.length === 2 && !cfg.split;
   for (const [i, source] of channels.entries()) {
     const level = audio[i].kind === 'output' ? cfg.systemVolume : cfg.microphoneVolume;
     audioFilters.push(
       source +
         'aresample=48000:async=1000:first_pts=0,aformat=channel_layouts=stereo' +
         (level === 100 ? '' : ',volume=' + level / 100) +
+        (level > 100 && !mix ? ',alimiter=limit=0.98:level=0:latency=1' : '') +
         '[track' +
         i +
         ']',
     );
   }
-  const mix = channels.length === 2 && !cfg.split;
   if (mix)
     audioFilters.push(
       '[track0][track1]amix=inputs=2:duration=shortest:normalize=1,alimiter=limit=0.95:latency=1[mix]',
@@ -202,13 +203,11 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
 export async function publishVideo(
   partial,
   cfg,
-  { tools, folder },
+  { tools, folder, onSaved, capture },
   signal,
   { duration, recording, window = false },
 ) {
   const type = recording ? 'Recording' : 'Clip';
-  const date = new Date().toISOString().replaceAll(':', '-');
-  const base = 'CapriCore-' + type + '-' + date + '-' + randomUUID();
   const { stdout } = await run(
     tools.ffprobe,
     [
@@ -242,26 +241,9 @@ export async function publishVideo(
   )
     throw Error('save');
   const { size: bytes } = await stat(partial);
-  signal.throwIfAborted();
-  const target = path.join(folder, base + '.mp4');
-  try {
-    await link(partial, target);
-  } catch (error) {
-    if (!['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) throw error;
-    // FAT-family volumes cannot create hard links. Publish the completed file
-    // with an atomic rename beside the staging directory and a fresh UUID.
-    const taken = await lstat(target).catch((failure) => {
-      if (failure.code !== 'ENOENT') throw failure;
-      return null;
-    });
-    if (taken) throw Error('save');
-    signal.throwIfAborted();
-    await rename(partial, target);
-  }
-  if (signal.aborted) {
-    await rm(target, { force: true });
-    signal.throwIfAborted();
-  }
+  const name = clipName(type, await capture);
+  const target = await commitVideo(partial, path.join(folder, name), signal);
+  await onSaved?.(target, tools);
   return {
     seconds: Math.round(seconds * 10) / 10,
     bytes,
@@ -269,7 +251,41 @@ export async function publishVideo(
   };
 }
 
-export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, seconds) {
+export async function commitVideo(partial, preferred, signal) {
+  // Claim the name exclusively, including concurrent same-second saves.
+  // On FAT, a check followed by rename could overwrite somebody else's file.
+  let hardLinks = true;
+  for (let i = 1; i <= 10000; i++) {
+    const target = i === 1 ? preferred : preferred.slice(0, -4) + ' (' + i + ').mp4';
+    signal.throwIfAborted();
+    try {
+      if (hardLinks) await link(partial, target);
+      else await copyFile(partial, target, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (error.code === 'EEXIST') continue;
+      if (!hardLinks || !['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code))
+        throw error;
+      hardLinks = false;
+      i--;
+      continue;
+    }
+    if (signal.aborted) {
+      await rm(target, { force: true });
+      signal.throwIfAborted();
+    }
+    return target;
+  }
+  throw Error('save');
+}
+
+export async function exportClip(
+  buffer,
+  cfg,
+  { tools, folder, onSaved, capture },
+  signal,
+  cut,
+  seconds,
+) {
   const pinned = buffer.snapshot(cut, seconds);
   let staging;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
@@ -322,7 +338,7 @@ export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, se
       if (proc.exitCode === null) proc.kill();
       await exited.catch(() => {});
     }
-    return await publishVideo(partial, cfg, { tools, folder }, timeout, {
+    return await publishVideo(partial, cfg, { tools, folder, onSaved, capture }, timeout, {
       duration: pinned.seconds,
     });
   } finally {
@@ -337,7 +353,7 @@ export async function exportClip(buffer, cfg, { tools, folder }, signal, cut, se
   }
 }
 
-export async function openRecording(cfg, { tools, folder }, signal) {
+export async function openRecording(cfg, { tools, folder, onSaved, capture }, signal) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await room(folder, 0);
   signal.throwIfAborted();
@@ -381,7 +397,10 @@ export async function openRecording(cfg, { tools, folder }, signal) {
       await file.sync();
       await file.close();
       file = undefined;
-      return publishVideo(partial, cfg, { tools, folder }, active, { duration, recording: true });
+      return publishVideo(partial, cfg, { tools, folder, onSaved, capture }, active, {
+        duration,
+        recording: true,
+      });
     },
     close,
   };
@@ -389,8 +408,30 @@ export async function openRecording(cfg, { tools, folder }, signal) {
 
 export async function record(
   cfg,
-  { tools, folder, cache, windowsAudio, mode = 'replay', signal, failed, progress, track },
+  {
+    tools,
+    folder,
+    cache,
+    windowsAudio,
+    mode = 'replay',
+    signal,
+    failed,
+    progress,
+    track,
+    onSaved,
+    captureApp,
+  },
 ) {
+  // Sample once per save/start, off the encoding path. Missing metadata must
+  // never stop a recording or cause a new permission prompt.
+  const context = async () => {
+    const date = new Date();
+    try {
+      return { date, app: await captureApp?.(cfg.screen, signal) };
+    } catch {
+      return { date };
+    }
+  };
   const replay = mode !== 'manual';
   const retention = cfg.retentionSeconds ?? cfg.seconds;
   const limit = replay ? bufferLimit({ ...cfg, seconds: retention }, cfg.mbps) : 0;
@@ -421,7 +462,7 @@ export async function record(
         await mkdir(folder, { recursive: true, mode: 0o700 });
         await room(folder, limit);
       } else {
-        writer = await openRecording(cfg, { tools, folder }, signal);
+        writer = await openRecording(cfg, { tools, folder, onSaved, capture: context() }, signal);
       }
       stop.throwIfAborted();
       const feed =
@@ -477,6 +518,7 @@ export async function record(
       }
       function save(saveSignal, durationSeconds = cfg.seconds) {
         if (performance.now() - last > 2000) throw Error('slow');
+        const capture = context();
         const active = AbortSignal.any([saveSignal, stop]);
         exporting = (async () => {
           // The newest keyframe fragment is still being encoded. Close at the
@@ -496,7 +538,14 @@ export async function record(
             }
           }
           active.throwIfAborted();
-          return exportClip(buffer, cfg, { tools, folder }, active, cut, durationSeconds);
+          return exportClip(
+            buffer,
+            cfg,
+            { tools, folder, onSaved, capture },
+            active,
+            cut,
+            durationSeconds,
+          );
         })();
         return exporting;
       }

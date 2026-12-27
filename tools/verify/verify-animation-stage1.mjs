@@ -1,5 +1,6 @@
 /** Record the existing desktop renderer against the Stage 1 synthetic 15-second scene. */
 import assert from 'node:assert/strict';
+import { avatarSelector } from './verification-avatar.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -122,38 +123,8 @@ try {
     win.webContents.setBackgroundThrottling(false);
     win.showInactive();
   });
-  // Capture the verification window's real AvatarState from the existing bootstrap IPC.
-  // Restore the prototype immediately so all measured selection/acknowledgement code is original.
-  await app.evaluate(
-    (_electron, file) => {
-      const load = process.getBuiltinModule('module').createRequire(file);
-      const { AvatarState } = load(file);
-      const original = AvatarState.prototype.snapshot;
-      AvatarState.prototype.snapshot = function capture() {
-        globalThis.__capriStage1Avatar = this;
-        AvatarState.prototype.snapshot = original;
-        return original.call(this);
-      };
-    },
-    path.join(root, 'apps/desktop/avatar-state.mjs'),
-  );
-  await page.evaluate(() => window.capri.bootstrap().then(() => undefined));
-  assert.ok(await app.evaluate(() => Boolean(globalThis.__capriStage1Avatar)));
-  const dispatch = (events, pose = null) =>
-    app.evaluate(
-      ({ BrowserWindow }, value) => {
-        const win = BrowserWindow.getAllWindows().find((item) =>
-          item.webContents.getURL().endsWith('/index.html'),
-        );
-        for (const event of value.events) win.webContents.send('capri:event', event);
-        if (value.pose) {
-          const selection = globalThis.__capriStage1Avatar.request(value.pose);
-          if (selection)
-            win.webContents.send('capri:event', { type: 'avatar.selection', selection });
-        }
-      },
-      { events, pose },
-    );
+  const select = await avatarSelector(app, page, root);
+  const dispatch = (events, pose = null) => select(pose, events);
   await dispatch([{ type: 'voice.settings', enabled: true, ready: true, language: 'en' }]);
   await page.evaluate(() => {
     document.body.style.background = '#0c121c';
@@ -196,6 +167,8 @@ try {
         return {
           atMs: Number(now.toFixed(1)),
           frame: sprite.dataset.frame ?? null,
+          faceRevision:
+            sprite.parentElement.querySelector('.avatar-mouth-plate')?.avatarTextureRevision ?? 0,
           avatar: sprite.dataset.avatar ?? null,
           activity: document.body.dataset.activity ?? null,
           state: document.body.dataset.signal ?? null,
@@ -221,8 +194,9 @@ try {
       const paint = () => {
         if (!active) return;
         const sample = read();
-        if (sample.visible && sample.frame !== lastFrame) {
-          lastFrame = sample.frame;
+        const paintKey = [sample.frame, sample.activity, sample.faceRevision].join(':');
+        if (sample.visible && paintKey !== lastFrame) {
+          lastFrame = paintKey;
           readback.push(sample);
         }
         requestAnimationFrame(paint);
@@ -335,7 +309,12 @@ try {
     );
     if (isPortrait) {
       assert.ok(
-        visibleFrameSamples.some((entry) => entry.frame?.startsWith('idle-wink')),
+        // The current rig blinks on a face layer without replacing the body sprite.
+        new Set(
+          visibleFrameSamples
+            .filter((entry) => entry.activity === 'wink')
+            .map((entry) => entry.faceRevision),
+        ).size > 1,
         'Wink was never shown',
       );
       assert.ok(

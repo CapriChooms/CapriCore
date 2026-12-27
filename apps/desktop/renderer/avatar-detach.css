@@ -163,9 +163,6 @@ body {
   box-sizing: border-box;
   flex: none;
   max-width: 100%;
-  padding: 4px 9px;
-  border: 1px solid currentColor;
-  background: var(--reply-surface, #091218);
   color: var(--avatar-signal, #8ef5ed);
   font:
     650 9px/10px 'Exo 2',
@@ -175,6 +172,30 @@ body {
     sans-serif;
   letter-spacing: 1.6px;
   overflow-wrap: anywhere;
+}
+
+#avatar-status > span {
+  display: block;
+  padding: 4px 9px;
+  border: 1px solid currentColor;
+  background: var(--reply-surface, #091218);
+  transform: scaleY(var(--crt-y, 1));
+}
+
+#avatar-status::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--crt-width, 0px);
+  height: max(var(--crt-thickness, 0px), calc(100% * var(--crt-y, 0)));
+  border-radius: var(--crt-thickness, 0px);
+  background: white;
+  box-shadow:
+    0 0 3px 1px currentColor,
+    0 0 9px currentColor;
+  opacity: var(--crt-glow, 0);
 }
 
 #avatar-reply {

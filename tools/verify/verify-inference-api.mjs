@@ -4,6 +4,9 @@ import path from 'node:path';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { InferenceApi } from '../../apps/desktop/inference-api.mjs';
+import { syncChatSearch } from '../../apps/desktop/main/memory-sources.mjs';
+import { ContextSampler } from '../../apps/desktop/context-usage.mjs';
+import { CompanionRpc } from '../../apps/desktop/gateway-rpc.mjs';
 import { ChatService } from '../../apps/desktop/chat-service.mjs';
 import { ActionBroker } from '../../apps/desktop/action-broker.mjs';
 import {
@@ -111,16 +114,16 @@ const report = {
 };
 let socialPhase = 'conversation',
   scopedPhase = null,
-  rejectLargeRequest = false;
+  providerRejection = 0;
 const options = {
   root: folder,
   storage,
   fetchImpl: async (_, options) => {
     const payload = JSON.parse(options.body);
     report.calls++;
-    if (rejectLargeRequest) {
+    if (providerRejection) {
       assert.equal((payload.tools ?? []).length, 0);
-      return Response.json({ error: { message: 'private-canary' } }, { status: 413 });
+      return Response.json({ error: { message: 'private-canary' } }, { status: providerRejection });
     }
     if (scopedPhase) {
       const expected = {
@@ -265,6 +268,7 @@ rt.remote = config;
 rt.inferenceUrl = api.url;
 rt.remoteProxyToken = api.proxyToken;
 initialize(rt);
+assert.ok(syncChatSearch(rt.configPath, { enabled: true, searchPastChats: true }).active);
 const gatewayConfig = JSON.parse(readFileSync(rt.configPath, 'utf8'));
 gatewayConfig.plugins.load.paths.push(path.join(root, 'integrations/spotify'));
 gatewayConfig.plugins.entries['capri-spotify'] = { enabled: true, config: {} };
@@ -398,7 +402,28 @@ try {
   assert.equal(report.scientificToolRoundTrip, true);
   assert.equal(report.desktopToolRoundTrip, true);
   assert.match(JSON.stringify(result), /Ready/);
-  rejectLargeRequest = true;
+  const metadata = new CompanionRpc({
+    url: rt.gatewayUrl,
+    token: () => readFileSync(rt.tokenPath, 'utf8').trim(),
+  });
+  try {
+    const { session } = await metadata.call('sessions.describe', { key: transitionSession });
+    assert.ok(Number.isSafeInteger(session.compactionCount) && session.compactionCount >= 0);
+    const sampler = new ContextSampler({
+      rpc: metadata,
+      sessionKey: transitionSession,
+      model: config.model,
+      contextTokens: config.contextTokens,
+    });
+    await sampler.sample();
+    const status = sampler.conversationStatus();
+    assert.equal(status.summaries, session.compactionCount);
+    assert.ok(Number.isFinite(status.percent));
+    report.conversationStatus = status;
+  } finally {
+    metadata.stop();
+  }
+  providerRejection = 413;
   const stored = new Map();
   const chat = new ChatService({
     gatewayUrl: rt.gatewayUrl,
@@ -409,7 +434,7 @@ try {
     store: { snapshot: () => [...stored.values()], put: (item) => stored.set(item.id, item) },
     interfaceState: () => ({ modelToolsAvailable: false }),
     externalInference: true,
-    externalRequestTooLargeSince: (startedAt) => api.requestTooLargeSince(startedAt),
+    watchProviderTurn: (text) => api.watchProviderTurn(text),
   });
   const events = [];
   await chat.send(
@@ -420,6 +445,19 @@ try {
   assert.match(events.at(-1).message, /HTTP 413.*request is too large/u);
   assert.doesNotMatch(JSON.stringify(events), /private-canary/u);
   report.providerSizeError = true;
+  // A gateway with a disabled inline key can reject the next turn locally,
+  // without a second upstream request. Never recycle the last provider status.
+  providerRejection = 402;
+  for (const [id, expected] of [
+    ['9632f042-510c-4c80-a5c5-c683dbc29bc3', /HTTP 402.*balance/u],
+    ['702a3933-c2a8-4599-a4ba-afb1ce7fe349', /paused.*key and balance.*min\./u],
+  ]) {
+    await chat.send({ id, text: 'Explain why the sky is blue.' }, (event) => events.push(event));
+    assert.equal(events.at(-1).type, 'turn.failed');
+    assert.match(events.at(-1).message, expected);
+  }
+  assert.doesNotMatch(JSON.stringify(events), /private-canary|sk-fixture/u);
+  report.providerBillingCooldown = true;
   report.passed = true;
 } finally {
   await stopManaged(rt.logPrefix);

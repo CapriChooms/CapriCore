@@ -16,6 +16,9 @@ const stopWords = new Set(
   ).split(' '),
 );
 
+// Immutable build-time input for the Android Local Brain index.
+export const brainStopTerms = Object.freeze([...stopWords]);
+
 const normalizeContextText = (text) => text.normalize('NFKC').toLowerCase();
 
 export function contextTerms(text, maximum = 20) {

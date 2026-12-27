@@ -55,7 +55,7 @@ function scenario(options = {}) {
     isLocalApiEndpoint,
     handle: (name, callback) => {
       assert.equal(name, 'capri:inference-api-save');
-      save = callback;
+      save = (value, role = 'settings') => callback(value, { role });
     },
     assertModelIdle: () => {
       events.push('idle');
@@ -102,6 +102,15 @@ function scenario(options = {}) {
         files.set('settings', JSON.stringify({ selected: id }));
         if (options.fail === 'select') throw new Error('select failed');
       },
+    },
+    settingsHost: { window: { isVisible: () => !options.hidden } },
+    modelSettingsDraft: ({ contextTokens }) => ({ contextTokens }),
+    persistModelSettings: (devices, tokens) => {
+      assert.equal(devices, undefined);
+      if (tokens === undefined) return;
+      events.push('model:' + tokens);
+      if (options.fail === 'model') throw new Error('model failed');
+      return () => events.push('restore:model');
     },
     shutdownForRestart: async () => {
       events.push('shutdown');
@@ -246,6 +255,31 @@ for (const fail of ['validation', 'storage', 'encryption']) {
   );
   assert.deepEqual(test.events, ['idle']);
   assert.deepEqual(test.snapshotReads, []);
+  checks++;
+}
+const combined = { ...payload, modelSettings: { contextTokens: 65536 } };
+for (const hidden of [true, false]) {
+  const test = scenario({ hidden });
+  await assert.rejects(
+    test.save(combined, hidden ? 'settings' : 'companion'),
+    /Open Language model/,
+  );
+  assert.deepEqual(test.events, ['idle']);
+  assertUnchanged(test);
+  checks++;
+}
+for (const fail of ['model', 'relaunch', undefined]) {
+  const test = scenario({ fail });
+  if (fail) {
+    await assert.rejects(test.save(combined), new RegExp(fail + ' failed'));
+    assertUnchanged(test);
+    assert(!test.events.includes('quit'));
+  } else {
+    assert.equal(await test.save(combined), 'active');
+    assert.equal(test.events.at(-1), 'quit');
+  }
+  assert(test.events.includes('model:65536'));
+  assert.equal(test.events.includes('restore:model'), fail === 'relaunch');
   checks++;
 }
 console.log(`${checks} isolated active-save transaction cases passed.`);

@@ -19,10 +19,12 @@ _STARTED_AT = time.perf_counter()
 
 from integrations.voice_training.dataset import ROOT
 from .startup_failure import VoiceStartupStatus
+from .startup_cache import configure_numba
 
 _startup = VoiceStartupStatus(ROOT) if __name__ == '__main__' else None
 if _startup:
     _startup.record('voice-imports')
+    configure_numba(ROOT)
 try:
     import torch
     from .model import settings

@@ -13,9 +13,16 @@ export function openMobileSession(session, ports, present = openPairing) {
   const current = () => session.current() && available();
   const phone = { grants, current };
   const owner = grants.includes('history');
+  const providerFiles = () =>
+    current() && grants.includes('inference') && skillEnabled('capri.attachment-viewer')
+      ? ports.vision?.() === true
+        ? 'vision'
+        : 'text'
+      : null;
   const sync = desktopSync({
     ...ports.sync,
     grants,
+    providerFiles,
     allowed: current,
     synthesize: (text, abort) => ports.synthesize(text, abort, current, mobileSpeech),
   });
@@ -47,6 +54,7 @@ export function openMobileSession(session, ports, present = openPairing) {
       providerHistory,
       providerProfile,
       menu,
+      attachment,
       approving,
     }) {
       if (!current() || (providerHistory && !grants.includes('inference'))) throw Error();
@@ -54,6 +62,15 @@ export function openMobileSession(session, ports, present = openPairing) {
         throw Error();
       const route = menu && mobileSkillRoute({ menu, id, actions, current, ru, approving });
       const shared = owner && !providerHistory;
+      let transport = route ? { ...phone, complete: route.complete } : phone;
+      if (attachment !== undefined) {
+        const permitted = () => {
+          const mode = providerFiles();
+          return Boolean(mode && (!attachment.jpeg || mode === 'vision'));
+        };
+        if (menu || !providerHistory || !permitted()) throw Error();
+        transport = { ...phone, current: permitted, attachment };
+      }
       const result = await dialogue(
         {
           source: 'mobile',
@@ -66,9 +83,9 @@ export function openMobileSession(session, ports, present = openPairing) {
           providerHistory,
           providerProfile,
         },
-        route ? { ...phone, complete: route.complete } : phone,
+        transport,
       );
-      if (!current() || !result.deliveryAllowed()) throw Error();
+      if (!transport.current() || !result.deliveryAllowed()) throw Error();
       return route ? route.finish(result.text) : result.text;
     },
   });

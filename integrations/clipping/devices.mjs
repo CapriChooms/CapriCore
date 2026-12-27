@@ -5,6 +5,43 @@ export { findTools, processOptions, run };
 const digest = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 
+export async function captureApplication(display, displayCount, signal, getHelper) {
+  const options = { ...processOptions(signal), timeout: 1000, maxBuffer: 2048 };
+  if (process.platform === 'win32') {
+    const helper = await getHelper();
+    const x = Math.floor(display.left + display.width / 2);
+    const y = Math.floor(display.top + display.height / 2);
+    const { stdout } = await run(
+      helper,
+      ['--app', String(x), String(y), String(process.pid)],
+      options,
+    );
+    return stdout.trim();
+  }
+  // A frontmost process alone can't identify a different monitor.
+  if (displayCount !== 1) return;
+  if (process.platform === 'darwin') {
+    const { stdout } = await run(
+      '/usr/bin/osascript',
+      [
+        '-l',
+        'JavaScript',
+        '-e',
+        "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js",
+      ],
+      options,
+    );
+    return stdout.trim();
+  }
+  if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE !== 'wayland') {
+    const active = await run('/usr/bin/xprop', ['-root', '_NET_ACTIVE_WINDOW'], options);
+    const id = active.stdout.match(/0x[0-9a-f]+/i)?.[0];
+    if (!id || id === '0x0') return;
+    const { stdout } = await run('/usr/bin/xprop', ['-id', id, 'WM_CLASS'], options);
+    return stdout.match(/"([^"]+)"\s*$/)?.[1];
+  }
+}
+
 export function videoOptions(encoder) {
   if (encoder.endsWith('_nvenc'))
     return ['-preset', 'p4', '-rc', 'vbr', '-zerolatency', '1', '-forced-idr', '1'];

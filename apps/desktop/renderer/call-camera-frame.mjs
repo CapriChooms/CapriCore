@@ -110,7 +110,8 @@ export class CameraFramePublisher {
     if (this.previewEnabled === enabled) return;
     this.previewEnabled = enabled;
     this.previewGeneration = (this.previewGeneration ?? 0) + 1;
-    this.previewFrame = null;
+    this.previewFrame = this.previous = null;
+    if (!enabled) this.foreground = null;
     this.update();
   }
 
@@ -129,7 +130,8 @@ export class CameraFramePublisher {
       this.stop();
       return;
     }
-    const { color = CAMERA_BACKGROUND_COLOR, imageRevision = null } = this.state?.background ?? {};
+    const { color = CAMERA_BACKGROUND_COLOR, imageRevision = null } =
+      (this.state?.enabled && this.state.background) || {};
     if (this.background?.color !== color || this.background?.imageRevision !== imageRevision) {
       const selection = { color, imageRevision };
       this.background = selection;
@@ -144,8 +146,17 @@ export class CameraFramePublisher {
       if (!this.context) return;
       this.timer = setInterval(() => void this.tick(), 75);
     }
-    if (this.state?.enabled) this.frame ??= new Uint8Array(CAMERA_FRAME_BYTES);
-    else this.frame = this.nativeFrame = null;
+    if (this.previewEnabled && !this.foreground) {
+      const canvas = document.createElement('canvas');
+      canvas.width = CAMERA_WIDTH;
+      canvas.height = CAMERA_HEIGHT;
+      this.foreground = canvas.getContext('2d');
+    }
+    if (this.state?.enabled && !this.frame) {
+      this.frame = new Uint8Array(CAMERA_FRAME_BYTES);
+      this.previous = null;
+    }
+    if (!this.state?.enabled) this.frame = this.nativeFrame = null;
     void this.tick();
   }
 
@@ -173,18 +184,20 @@ export class CameraFramePublisher {
   stop() {
     clearInterval(this.timer);
     this.timer = this.context = this.frame = this.background = null;
-    this.nativeFrame = this.previewFrame = null;
+    this.nativeFrame = this.previewFrame = this.foreground = null;
     this.replaceBackground(CAMERA_BACKGROUND_COLOR);
   }
 
   async publishPreview() {
-    if (!this.previewEnabled || this.previewPending || this.previewFrame === this.previous) return;
+    if (!this.foreground || this.previewPending || this.previewFrame === this.previous) return;
     const previous = this.previous;
     const generation = this.previewGeneration;
     const background = this.background;
     this.previewPending = true;
     try {
-      const png = await new Promise((resolve) => this.context.canvas.toBlob(resolve, 'image/png'));
+      const png = await new Promise((resolve) =>
+        this.foreground.canvas.toBlob(resolve, 'image/png'),
+      );
       if (!png) return;
       const bytes = new Uint8Array(await png.arrayBuffer());
       if (generation !== this.previewGeneration || background !== this.background) return;
@@ -215,11 +228,15 @@ export class CameraFramePublisher {
       const fittedHeight = height * scale;
       const stretchedHeight = fittedHeight * breath;
       const context = this.context;
-      context.fillStyle = this.color;
-      context.fillRect(0, 0, CAMERA_WIDTH, CAMERA_HEIGHT);
-      if (this.backgroundBitmap) context.drawImage(this.backgroundBitmap, 0, 0);
+      const sprite = this.foreground ?? context;
+      if (this.foreground) sprite.clearRect(0, 0, CAMERA_WIDTH, CAMERA_HEIGHT);
+      if (!this.foreground || this.frame) {
+        context.fillStyle = this.color;
+        context.fillRect(0, 0, CAMERA_WIDTH, CAMERA_HEIGHT);
+        if (this.backgroundBitmap) context.drawImage(this.backgroundBitmap, 0, 0);
+      }
       drawCharacter(
-        context,
+        sprite,
         image,
         (CAMERA_WIDTH - width * scale) / 2,
         (CAMERA_HEIGHT - fittedHeight) / 2 - (stretchedHeight - fittedHeight) * 0.93,
@@ -227,6 +244,7 @@ export class CameraFramePublisher {
         stretchedHeight,
         motion,
       );
+      if (this.frame && this.foreground) context.drawImage(this.foreground.canvas, 0, 0);
       this.previous = { image, revision, breath, motion: motion?.key ?? null };
     }
     void this.publishPreview();

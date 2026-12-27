@@ -214,9 +214,7 @@ export class CompanionActions {
     if (
       args.action !== 'request' ||
       (args.value !== undefined && args.value !== true) ||
-      !['screenObservation', 'notepad', 'calculator', 'spotify', 'languages', 'models'].includes(
-        args.setting,
-      )
+      !['screenObservation', 'calculator', 'spotify', 'languages', 'models'].includes(args.setting)
     )
       throw new Error('That setting needs its dedicated controls.');
     if (args.setting === 'screenObservation' && this.settings?.().screenObservation === true)

@@ -26,6 +26,7 @@ test('a model classification cannot swallow a denial or invent a compound action
   assert.equal((await route("Next tab, but don't actually do that")).key, 'noAction');
 });
 import {
+  navigationPlan,
   resolveNavigation,
   navigationIntent,
   readingFollowUp,
@@ -308,6 +309,12 @@ test('model-selected navigation respects the requested axis, direction and targe
     ['Previous chap', 'nextTab'],
     ['Previous chap', 'previousTab'],
     ['Next chapter', 'nextTab'],
+    ['Move one tab', 'nextTab'],
+    ['Move by one browser tab', 'nextTab'],
+    ['Switch to the first browser tab', 'nextTab'],
+    ['Переключись на самую первую открытую вкладку', 'nextTab'],
+    ['Перейди на одну вкладку', 'previousTab'],
+    ['Jump over two browser tabs', 'nextTab'],
     ['Вправо до развилки', 'nextTab'],
     ['Предыдущая или следующая вкладка?', 'nextTab'],
     ['Up or down?', 'scrollUp'],
@@ -329,6 +336,15 @@ test('model-selected navigation respects the requested axis, direction and targe
   });
 });
 test('one misunderstood clause may map to a navigation intent, never arbitrary generated actions', async () => {
+  assert.deepEqual(navigationIntent('Go to the tab right before this one', 'nextTab'), {
+    kind: 'previousTab',
+  });
+  assert.deepEqual(navigationIntent('Перейди на вкладку после этой', 'previousTab'), {
+    kind: 'nextTab',
+  });
+  assert.deepEqual(navigationPlan('Go to the tab after this one and scroll down').steps[0], {
+    kind: 'nextTab',
+  });
   const goal = 'Jump over to the tab just before this one and then scroll down';
   const result = await resolveNavigation(goal, async (part) => {
     assert.doesNotMatch(part, /scroll/);
@@ -460,6 +476,47 @@ test('a timed-out browser strip is read again before selecting the last visible 
   const empty = { ...partial, controls: [] };
   assert.equal((await run(view, { kind: 'previousTab' }, empty)).verified, true);
   assert.deepEqual(writes, ['c', 'c', 'c']);
+});
+
+test('a stale fast tab read gets a final full check without dispatching the shortcut twice', async () => {
+  const updated = structuredClone(view);
+  updated.controls[0].selected = false;
+  updated.controls[1].selected = true;
+  for (const [result, verified] of [
+    [updated, true],
+    [view, false],
+    [{ ...updated, windowId: 'other' }, false],
+    [{ ...updated, foreground: false }, false],
+    [{ ...updated, sensitive: true }, false],
+  ]) {
+    let writes = 0,
+      snapshots = 0;
+    const instant = new InstantControl({
+      control: {
+        execute() {
+          writes++;
+          return { ok: true, undisturbed: true, windowId: view.windowId };
+        },
+      },
+      wait: async () => {},
+    });
+    const response = await instant.run(
+      { kind: 'nextTab' },
+      {
+        view,
+        signal: new AbortController().signal,
+        capability: { valid: () => true, matches: (v) => v.windowId === view.windowId },
+        read: async () => view,
+        snapshot: async () => {
+          snapshots++;
+          return result;
+        },
+      },
+    );
+    assert.equal(response.verified, verified);
+    assert.equal(writes, 1);
+    assert.equal(snapshots, 1);
+  }
 });
 
 test('a recovered tab strip is the origin and result of a trip, even on a no-op step', async () => {

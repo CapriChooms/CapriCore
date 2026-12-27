@@ -668,7 +668,14 @@ export function skillPreferences(value) {
         ...(id === 'capri.web-search' ? { search } : {}),
         ...(id === 'capri.calculator' ? { showWindow: value?.[id]?.showWindow === true } : {}),
         ...(id === 'capri.youtube-music' ? { preferred: value?.[id]?.preferred === true } : {}),
-        ...(id === 'capri.owner-memory' ? { automatic: value?.[id]?.automatic === true } : {}),
+        ...(id === 'capri.owner-memory'
+          ? {
+              automatic: value?.[id]?.automatic === true,
+              ...(typeof value?.[id]?.searchPastChats === 'boolean'
+                ? { searchPastChats: value[id].searchPastChats }
+                : {}),
+            }
+          : {}),
       },
     ]),
   );

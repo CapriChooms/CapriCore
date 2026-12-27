@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { commandBody } from './command-wording.mjs';
+import {
+  playerMention,
+  playerCandidate,
+  playbackPhrase,
+  indefiniteTrack,
+  cleanTrack,
+} from './music-wording.mjs';
 import { cyberpunkSteamLaunch } from './steam-game-launch.mjs';
 import { edgerunnersTeaserRequest } from './edgerunners-teaser.mjs';
 import { callTaskRequest } from './call-computer-task.mjs';
@@ -210,12 +218,11 @@ export function ownerAppLaunch(text) {
   )
     return null;
   if (!launchPrefix.test(command) || computerAppReference(command)) return null;
-  const remainder = command.replace(launchPrefix, '');
+  const remainder = commandBody(command.replace(launchPrefix, '').replace(/[?？]+$/u, ''));
   const leading = applicationClause(remainder);
   let name = leading.name
-    .replace(/[.!?]+$/u, '')
     .replace(/^мне\s+/iu, '')
-    .replace(/(?:\s+(?:please|for me)|,?\s+(?:пожалуйста|s['’]il (?:te|vous) plaît))$/iu, '')
+    .replace(/\s+for me$/iu, '')
     .trim()
     .replace(
       /^(?:"([^"]+)"|«([^»]+)»|“([^”]+)”)$/u,
@@ -295,7 +302,12 @@ export function exactClickLabel(text) {
 
 function musicRequestScope(text) {
   const value = String(text).normalize('NFKC');
-  if (mentionsComputerMode(value) || rejectsDesktopAction(value)) return null;
+  if (
+    mentionsComputerMode(value) ||
+    personalComputerCommand(requestText(value)) ||
+    rejectsDesktopAction(value)
+  )
+    return null;
   const gui =
     /\b(?:click|press|drag|cursor|mouse|keyboard|button|search\s+bar|address\s+bar|type|write|clipboard)\b|нажми|кликни|перетащи|курсор|мыш[ьи]|клавиш|кнопк|строк[ауе]\s+поиска|введи|напиши/iu.test(
       value,
@@ -311,6 +323,9 @@ function musicRequestScope(text) {
 export function spotifyPlaybackCandidate(text) {
   const scoped = musicRequestScope(text);
   if (scoped === null) return false;
+  const candidate = playerCandidate(scoped);
+  if (candidate === false) return false;
+  if (candidate === true) return !ownerAppLaunch(scoped)?.single;
   return /^(?:play|put\s+on|turn\s+on|resume|pause|skip|next|previous|включи|поставь|воспроизведи|продолжи|приостанови|останови)(?=\s|[.!?]|$)/iu.test(
     requestText(scoped),
   );
@@ -355,6 +370,8 @@ export function explicitSpotifyControl(text) {
   )
     return { action: 'status' };
   const subject = /^(.*?)\s+(?:(?:in|on|в|на)\s+)?(?:spotify|спотифа[йе])$/iu.exec(request)?.[1];
+  const track = subject && playbackPhrase.exec(subject)?.[1];
+  if (track && indefiniteTrack.test(track)) return { action: 'resume' };
   const match = subject && spotifyPlaybackControls.find(([, pattern]) => pattern.test(subject));
   return match ? { action: match[0] } : null;
 }
@@ -375,7 +392,8 @@ export function namedSpotifyPlay(text) {
   query = query.replace(spotify, '').replace(/^(?:me\s+|мне\s+)/iu, '');
   const named = /^(?:the\s+)?(?:song|track|песню|трек)\s+/iu;
   if (!explicit && !named.test(query) && !/\s[-–—]\s/u.test(query)) return null;
-  query = query.replace(named, '').trim();
+  if (indefiniteTrack.test(query) || playerCandidate(request) === false) return null;
+  query = cleanTrack(query.replace(named, ''));
   // Ambiguous references, compound tasks and quoted tool output stay on the
   // normal language-model route. Never repair/execute assistant text here.
   if (
@@ -399,9 +417,10 @@ export function dedicatedMusicContext(text) {
   const value = musicRequestScope(text);
   return (
     value !== null &&
-    /\b(?:spotify|music|songs?|tracks?|playlists?|volume|shuffle|quieter|louder)\b|спотиф|музык|песн|трек|плейлист|громк|потише|погромче/iu.test(
-      value,
-    )
+    (playerMention.test(value) ||
+      /\b(?:music|songs?|tracks?|playlists?|volume|shuffle|quieter|louder)\b|музык|песн|трек|плейлист|громк|потише|погромче/iu.test(
+        value,
+      ))
   );
 }
 

@@ -5,7 +5,13 @@ import {
 } from '../../../integrations/desktop-actions/calculator.mjs';
 import { standaloneCalculationRequest } from '../task-route.mjs';
 import { sectionDestination } from '../computer-mode-request.mjs';
-import { desktopDestination, desktopTarget, namedDestination, spokenRequest } from './desktop.mjs';
+import {
+  desktopDestination,
+  desktopTarget,
+  missingAppAction,
+  namedDestination,
+  spokenRequest,
+} from './desktop.mjs';
 import { actionSeparator, clauses, connectors, maskLiterals } from './sequence.mjs';
 import { action, requestText } from '../renderer/computer-command.mjs';
 import {
@@ -19,6 +25,7 @@ import {
 } from './commands.mjs';
 import {
   maxNavigationSteps,
+  mentionsTab,
   navigationPlan,
   navigationIntent,
   resolveNavigation,
@@ -41,6 +48,10 @@ const explanation =
 // Evaluate the masked request so that quoted captions remain literal.
 const denial =
   /(?:^|[\s,])(?:i (?:do not|don['’]?t|never|did not|didn['’]?t)|(?:nobody|no one) (?:asked|told)|(?:i (?:asked|told) you |(?:please )?)not to|(?:я|мы|ты|вы|мне|нам|никто|просил[аи]?|сказал[аи]?) не)(?=\s|$)|^not\s/iu;
+// A final retraction cancels the preceding instruction, even when a
+// classifier recognizes the instruction and misses the change of mind.
+const retracted =
+  /(?:^|[\s,])(?:i(?:'ve| have)? changed my mind|never ?mind|forget (?:it|that)|я передумал[аи]?|отбой|не надо)[.!?…\s]*$/iu;
 const routingText = (goal) => commandStructure(maskLiterals(requestText(goal)));
 // An explicit "nothing else" sets an upper bound. Only a complete, purely
 // navigational prefix may run under it. A denial of the action itself, an
@@ -65,6 +76,29 @@ function limitedNavigation(goal, request) {
 function localAction(goal, request) {
   if (conditional.test(request)) return conditionalSwitch(goal) ?? formPlan(goal, request);
   return actionSeparator.test(request) ? formPlan(goal, request) : sessionCommand(goal);
+}
+
+// A location can precede the action with no conjunction (for example
+// “in the third tab press …”). Parse the trailing operation through the
+// existing form/control parser before permitting the switch.
+function locatedOperation(goal) {
+  const request = maskLiterals(goal);
+  const scope =
+    /^(?:in|on|within|в|на|en|sur|dans|im|na|no) (?:[\p{L}\d.-]+ ){0,3}(?:tab|вкладке|pestaña|onglet|aba)[ ,]+/iu.exec(
+      request,
+    );
+  if (!scope) return;
+  const index = tabPosition(scope[0].trim());
+  const tail = goal.slice(scope[0].length);
+  if (!index || !tail) return;
+  const command = !guardedRequest(tail) && localAction(tail, maskLiterals(tail));
+  if (!command || (!editable(command) && !['invoke', 'select', 'double'].includes(command.kind)))
+    return { kind: 'task', withinWindow: true };
+  return {
+    kind: 'navigation',
+    steps: [{ kind: 'tab', index }],
+    follow: { goal: tail, command: { ...command, review: true } },
+  };
 }
 
 // Compile the owner's terminal goal in full before the first navigation.
@@ -167,6 +201,7 @@ export function readOnlyRequest(goal) {
   return (
     negative.test(text) ||
     denial.test(text) ||
+    retracted.test(text) ||
     explanation.test(text) ||
     limitFurtherAction.test(text)
   );
@@ -182,20 +217,25 @@ export function guardedRequest(goal) {
 // through the same provider/operand checks used for model decisions.
 export function spokenSearch(goal) {
   const text = commandBody(spokenRequest(goal));
-  if (text.length > 512 || guardedRequest(text) || needsWholeTask(text) || tabRestricted(text))
-    return;
+  if (text.length > 512 || guardedRequest(text) || tabRestricted(text)) return;
+  // A recognizer can insert a pause immediately after the service.
+  // Ignore only that boundary. Extra actions and conditions still need
+  // the complete task, never an outbound search containing the next step.
+  if (actionSeparator.test(maskLiterals(text))) return;
   if (/[;!?]|\.\s/u.test(maskLiterals(text))) return;
   // Require a preposition or an unambiguous search verb. A product name
   // such as "Google Chrome" by itself is not a query.
   const request = /^(?:search(?: for)?|find|look up|найди|поищи|ищи)\s+(.+)$/iu.exec(text)?.[1];
   const prefix = request
-    ? (/^(?:on|in|via|using|на|в)\s+(\p{L}+)\s+(?:for\s+)?(.+)$/iu.exec(request) ??
+    ? (/^(?:on|in|via|using|на|в)\s+(\p{L}+)[,:，]?\s+(?:for\s+)?(.+)$/iu.exec(request) ??
       /^(\p{L}+)\s+for\s+(.+)$/iu.exec(request))
     : /^(google)\s+((?:the|a|an|how|what|when|where|why)\s+.+)$/iu.exec(text);
   const suffix = request && /^(.+?)\s+(?:on|in|via|using|на|в)\s+(\p{L}+)$/iu.exec(request);
   const target = prefix?.[1] ?? suffix?.[2];
   if (!target || !searchService(target)) return;
-  const reply = unquote(prefix?.[2] ?? suffix[1]);
+  const topic = prefix?.[2] ?? suffix[1];
+  if (needsWholeTask(topic)) return;
+  const reply = unquote(topic);
   if (!reply.trim()) return;
   const route = modelAction(text, { intent: 'search', target, reply });
   if (route.kind === 'destination') return route.destination;
@@ -266,6 +306,7 @@ function explicitTask(goal) {
 export async function modelRoute({
   goal,
   previous,
+  applications,
   interpret,
   valid,
   onEvent,
@@ -282,13 +323,22 @@ export async function modelRoute({
     onEvent('intent_task');
     return direct;
   }
+  const fragment = () => {
+    if (!valid()) return null;
+    if (previous?.outcome === 'clarify') return { kind: 'task' };
+    return { kind: 'notice', key: 'missingAction' };
+  };
+  if (!display && missingAppAction(goal, applications)) return fragment();
   const position = tabPosition(goal);
-  const decision = await interpret({ goal, previous, position, onEvent, ...options });
+  const tabRequest = !display && mentionsTab(goal) && !conditional.test(maskLiterals(goal));
+  const decision = await interpret({ goal, previous, position, tabRequest, onEvent, ...options });
   signal.throwIfAborted();
   if (!decision || !valid()) return null;
   onDecision?.(decision);
   const { intent, reply } = decision;
   onEvent(intent === 'ignore' ? 'ignored' : 'intent_' + intent);
+  if (intent === 'launch' && !display && missingAppAction(goal, null, decision.target))
+    return fragment();
   if (intent === 'recall') return { kind: 'recall' };
   if (['answer', 'clarify', 'ignore'].includes(intent)) return { kind: intent, reply };
   const compound =
@@ -312,7 +362,7 @@ export async function modelRoute({
   }
   // An uncompiled condition must never degenerate into an unconditional
   // window command, shortcut or free-form click.
-  if (intent !== 'screen' && conditional.test(maskLiterals(goal)))
+  if (intent !== 'screen' && conditional.test(maskLiterals(requestText(goal))))
     return { kind: 'notice', key: 'conditionUnknown' };
   // Session controls must be grounded in speech, never inferred from an
   // app name, a hesitation or a command to stop something else.
@@ -324,15 +374,31 @@ export async function modelRoute({
   }
   if (intent !== 'screen' && windowRequest(spokenRequest(goal)))
     return { kind: 'task', withinWindow: true };
+  if (intent === 'activate' && !actionSeparator.test(maskLiterals(goal))) {
+    const caption = sessionCommand(spokenRequest(goal));
+    if (
+      caption?.kind === 'invoke' &&
+      caption.role === 'Button' &&
+      caption.label.toLowerCase() === decision.target?.toLowerCase()
+    )
+      return { ...caption, semantic: true, review: true };
+  }
+  if (position && !['screen', 'readPosition'].includes(intent)) {
+    const interaction = locatedOperation(spokenRequest(goal));
+    if (interaction) return interaction;
+  }
   if (!position && !compound) {
     if (['nextTab', 'previousTab', 'newTab', 'reload', 'back', 'forward'].includes(intent)) {
       const label = pressedLabel(commandBody(spokenRequest(goal)));
       if (label) return modelAction(goal, { intent: 'activate', target: label });
     }
+    if ((intent === 'back' || intent === 'forward') && mentionsTab(goal))
+      return { kind: 'task', withinWindow: true };
+    if (intent === 'selectTitle' && !tabRequest) return { kind: 'notice', key: 'noAction' };
     const operation = modelAction(goal, decision);
     if (operation) return operation;
   }
-  if (position && (intent === 'selectPosition' || intent === 'readPosition'))
+  if (position && ((!compound && intent === 'selectPosition') || intent === 'readPosition'))
     return {
       kind: 'navigation',
       steps: [{ kind: 'tab', index: position }],
@@ -354,9 +420,7 @@ export async function modelRoute({
     signal.throwIfAborted();
     return plan ?? { kind: 'task', ...(intent === 'windowTask' && { withinWindow: true }) };
   }
-  const relative =
-    position === 1 && /\bone tab\b/iu.test(goal) && ['previousTab', 'nextTab'].includes(intent);
-  const step = position && !relative && intent !== 'screen' ? null : navigationIntent(goal, intent);
+  const step = position && intent !== 'screen' ? null : navigationIntent(goal, intent);
   if (!step) {
     onEvent('direction_unclear');
     return { kind: 'notice', key: 'unclearDirection' };

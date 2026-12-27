@@ -136,7 +136,10 @@ async function prepare() {
     }
     globalThis.resizeFixture = state;
     screen.getCursorScreenPoint = () => state.cursor;
-    win.setIgnoreMouseEvents(false);
+    // Chromium receives simulated pointer gestures directly. A native
+    // mouse move synthesized when the test window passes under the real
+    // cursor has no pressed button and would cancel that simulated drag.
+    win.setIgnoreMouseEvents(true);
     win.showInactive();
     return win.getNativeWindowHandle().readUInt32LE();
   });
@@ -202,7 +205,9 @@ try {
       const win = globalThis.resizeFixture.win;
       const area = screen.getDisplayMatching(win.getBounds()).workArea;
       win.setBounds({ ...size, x: area.x + 100, y: area.y + 95 });
-      return win.getBounds();
+      // A frameless HWND can round its outer and client rectangles in
+      // opposite directions at fractional DPI. Compare client to client.
+      return win.getContentBounds();
     }, size);
     await waitForViewport(initial).catch(async (error) => {
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
@@ -261,7 +266,11 @@ try {
       await waitForViewport(expected);
       const current = await bounds();
       if (anchored) {
-        assert.ok(current.host.x <= expected.x && current.host.y <= expected.y);
+        assert.ok(
+          current.host.x <= expected.x && current.host.y <= expected.y,
+          'Host exceeds requested origin ' +
+            JSON.stringify({ initial, edge, step, current, expected }),
+        );
         assert.ok(current.host.x + current.host.width >= expected.x + expected.width);
         assert.ok(current.host.y + current.host.height >= expected.y + expected.height);
       }
@@ -393,6 +402,15 @@ try {
   if (!forcedScale && !detachedOnly) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const grip = page.locator('[data-resize-edge="e"]');
+    const waitForOpacity = (opacity) =>
+      page.waitForFunction(
+        (expected) =>
+          Number(
+            getComputedStyle(document.querySelector('[data-resize-edge="e"]'), '::before').opacity,
+          ) === expected,
+        opacity,
+        { timeout: 3000 },
+      );
     const animation = () =>
       grip.evaluate((el) => {
         const style = getComputedStyle(el, '::before');
@@ -400,21 +418,40 @@ try {
       });
     await page.mouse.move(2, 1);
     assert.equal((await animation()).opacity, 0);
+    const box = await grip.boundingBox();
+    const view = displayed(await bounds());
+    const overEdge = {
+      x: view.x + Math.round((box.x + box.width / 2) / pixelRatio),
+      y: view.y + Math.round((box.y + box.height / 2) / pixelRatio),
+    };
+    await position(overEdge);
+    await grip.hover();
+    await page.waitForTimeout(50);
+    assert.equal((await animation()).opacity, 0, 'A brief pass should not flash the grip');
+    await page.mouse.move(2, 1);
+    await page.waitForTimeout(220);
+    assert.equal((await animation()).opacity, 0, 'Leaving cancels the pending highlight');
+
+    // Simulate leaving through transparent desktop pixels with no Chromium pointerleave.
+    await position({ x: view.x - 20, y: view.y - 20 });
+    await grip.hover();
+    await page.waitForTimeout(280);
+    assert.equal((await animation()).opacity, 0, 'Stale DOM hover must not light the edge');
+    await page.mouse.move(2, 1);
+    await position(overEdge);
     await grip.hover();
     assert.notEqual((await animation()).duration, '0s');
-    await page.waitForFunction(
-      () =>
-        Number(
-          getComputedStyle(document.querySelector('[data-resize-edge="e"]'), '::before').opacity,
-        ) === 1,
-    );
+    await waitForOpacity(1);
+    // Invalidate a lit edge from the native side without a DOM pointerleave.
+    await application.evaluate(() => {
+      globalThis.resizeFixture.win.emit('move');
+    });
+    await waitForOpacity(0);
+    assert.ok(await grip.evaluate((el) => el.matches(':hover')));
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 5);
+    await waitForOpacity(1);
     await page.mouse.move(2, 1);
-    await page.waitForFunction(
-      () =>
-        Number(
-          getComputedStyle(document.querySelector('[data-resize-edge="e"]'), '::before').opacity,
-        ) === 0,
-    );
+    await waitForOpacity(0);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal((await animation()).duration, '0s');
   }

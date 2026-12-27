@@ -44,7 +44,7 @@ const stages = {
   first_paint: 'First text painted',
   voice_text: 'First text sent to interface',
   voice_queued: 'Voice',
-  voice_wait_expired: 'Capri’s voice is loading…',
+  voice_wait_expired: 'Capri’s voice could not start. Text replies are still available.',
   voice_synthesis: 'Generating tokens',
   voice_audio: 'Ready',
   completed: 'Completed',

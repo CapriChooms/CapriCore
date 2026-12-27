@@ -72,8 +72,8 @@ $form.Add_KeyDown({param($sender,$eventArgs)
         $form.Close()
     }
 })
-$releaseLabel.TextAlign='MiddleCenter'
-$releaseLabel.BorderStyle='FixedSingle'
+$releaseLabel.TextAlign='MiddleLeft'
+$releaseLabel.ForeColor=[Drawing.Color]::FromArgb(202,225,230)
 $brand.AccessibleDescription='by Overyx'
 foreach($area in @($sidebar,$brand,$releaseLabel)){[Capri.Setup.Cyberpunk.SetupWindow]::DragFrom($area)}
 $setupLanguage=New-Object Capri.Setup.Cyberpunk.ComboBox
@@ -117,7 +117,7 @@ function Sync-SetupProgressActions([bool]$Paused){
 }
 function Set-SetupFonts {
     $form.Font=New-CapriFont 10
-    $releaseLabel.Font=New-CapriFont 9
+    $releaseLabel.Font=New-CapriFont 12 'Bold' 'Bahnschrift'
     $setupLanguage.Font=New-CapriFont 10
     $setupSteps.Font=New-CapriFont 10 'Bold'
     $pageTitle.Font=New-CapriFont 26 'Bold' 'Bahnschrift'
@@ -149,7 +149,7 @@ function Layout-CapriWizard {
         $script:shellGeometry=$geometry
         $sidebar.SetBounds(0,0,$form.ClientSize.Width,(D $headerHeight))
         Set-CapriBounds $brand 28 (($headerHeight-32)/2) 175 32
-        Set-CapriBounds $releaseLabel 219 (($headerHeight-24)/2) 84 24
+        Set-CapriBounds $releaseLabel 213 (($headerHeight-32)/2) 120 32
         Set-CapriBounds $setupLanguage ($wide-328) (($headerHeight-32)/2) 166 32
         $setupLanguage.DropDownWidth=D 294
         Set-CapriBounds $pageHelp ($wide-147) (($headerHeight-35)/2) 35 35

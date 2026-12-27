@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from integrations.model_download import download_verified
+from integrations.model_download import download_verified, ModelNetworkError
 
 ROOT = Path(__file__).resolve().parents[2]
 config = json.loads((ROOT / 'config/request-router.json').read_text(encoding='utf-8'))
@@ -32,7 +32,11 @@ for item in upstream['files'].values():
     if valid(target, item):
         continue
     url = f"https://huggingface.co/{upstream['model']}/resolve/{upstream['revision']}/{item['file']}"
-    download_verified(url, target, item)
+    try:
+        download_verified(url, target, item)
+    except ModelNetworkError as error:
+        print(f'CAPRI_ROUTER_NETWORK_UNAVAILABLE {error}', flush=True)
+        raise SystemExit(23) from None
 (folder / 'ATTRIBUTION.txt').write_text(
     'all-MiniLM-L6-v2 by Sentence Transformers. Apache-2.0.\n'
     'https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2\n'

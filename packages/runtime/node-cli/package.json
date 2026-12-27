@@ -1,0 +1,7 @@
+{
+  "name": "@capri/node-cli",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "Use the npm CLI shipped with the supported Node distribution."
+}

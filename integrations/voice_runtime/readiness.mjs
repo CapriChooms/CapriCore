@@ -1,11 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+export const VOICE_STARTUP_TIMEOUT_MS = 600000;
+
 /** Cold model loading can exceed three minutes on an ordinary Windows disk. */
 export async function waitForVoiceReady({
   health,
   isRunning,
   signal,
-  timeout = 600000,
+  timeout = VOICE_STARTUP_TIMEOUT_MS,
   interval = 1000,
   now = Date.now,
   sleep = (ms) => delay(ms, undefined, { signal }),

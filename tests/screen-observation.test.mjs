@@ -765,7 +765,9 @@ test('foreground image rejection publishes a safe warning while ordinary text ch
       {
         enabled: true,
         capturePolicy: { capture: { id: 'lease', mode: 'watch' }, checkActive: async () => true },
-        clipFrames: { request: async () => Buffer.from('local frame') },
+        clipFrames: {
+          request: async () => assert.fail('A suspended lease must not copy more frames'),
+        },
         validImage: () => true,
         observer: f.observer,
       },
@@ -773,7 +775,12 @@ test('foreground image rejection publishes a safe warning while ordinary text ch
       signal,
     ),
     {
-      screenObservation: { active: true, current: false, observation: null },
+      screenObservation: {
+        active: true,
+        current: false,
+        observation: null,
+        imagesUnsupported: true,
+      },
     },
   );
 });

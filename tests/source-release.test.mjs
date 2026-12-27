@@ -96,6 +96,7 @@ test('source export includes its own tooling and every Node command, excluding i
   assert.ok(files.includes('packages/runtime/bin/capri.mjs'));
   assert.ok(files.includes('config/core.local.schema.json'));
   assert.ok(files.includes('assets/default/screenshot-capture.mp3'));
+  assert.ok(files.includes('assets/default/clip-saved.mp3'));
   assert.ok(files.includes('packages/characters/catalog.json'));
   assert.ok(files.includes('packages/characters/previews/capri.webp'));
   assert.ok(files.includes('packages/characters/previews/johnny.png'));

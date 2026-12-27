@@ -151,11 +151,13 @@ try {
     window.musicGateSamples = [];
     window.musicGateStatusAt = performance.now();
   });
+  // Current rigs animate their existing pose. Verify actual motion and
+  // notes rather than waiting for the retired replacement sprites.
+  const frame = await page.locator('#sprite').getAttribute('data-frame');
   await classify(120, 0.8);
-  await page.waitForFunction(
-    () => document.getElementById('sprite').dataset.frame === 'music-floor',
-  );
+  await page.waitForFunction(() => document.body.dataset.musicListening === 'true');
   await assertMoving(page);
+  assert.equal(await page.locator('#sprite').getAttribute('data-frame'), frame);
   assert(
     (await musicSettings.locator('#music-listening-status').textContent()).endsWith('BPM 120'),
   );
@@ -170,11 +172,11 @@ try {
   });
   assert(report.homeStart.motionMs < 400, 'A reliable BPM must start movement without waiting');
   assert(report.homeStart.notesMs < 1000, 'Notes must start on the next beat');
-  report.checks.push('First reliable BPM starts the home music pose, sway and notes');
+  report.checks.push('First reliable BPM starts sway and notes without replacing the home pose');
   for (let i = 0; i < 5; i++) await classify();
   await page.waitForTimeout(1100);
   await assertMoving(page);
-  assert.equal(await page.locator('#sprite').getAttribute('data-frame'), 'music-floor');
+  assert.equal(await page.locator('#sprite').getAttribute('data-frame'), frame);
   report.checks.push('Uncertain estimates keep the acquired BPM and animation running');
   for (let i = 0; i < 3; i++) await classify(0, 0, 0);
   await assertOrdinary(page, '#sprite');
@@ -205,13 +207,12 @@ try {
   await assertOrdinary(overlay, '#parked-avatar img');
   report.checks.push('A Settings perch keeps its normal sitting pose before BPM is acquired');
   await classify(120, 0.8);
-  await overlay.waitForFunction(() =>
-    document.querySelector('#parked-avatar img').src.endsWith('/music-window.png'),
-  );
   await assertMoving(overlay);
-  report.checks.push(
-    'First BPM updates an already perched avatar to the fully animated music pose',
+  assert.match(
+    await overlay.locator('#parked-avatar img').getAttribute('src'),
+    /\/pose-sit-edge\.png$/u,
   );
+  report.checks.push('First BPM animates the perched avatar without replacing its sitting pose');
   assert.equal(modelRequests, 0);
   assert.deepEqual(report.errors, []);
   report.passed = true;

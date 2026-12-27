@@ -125,10 +125,20 @@ export function desktopSync({
   canSpeak,
   synthesize,
   cachedSpeech = () => null,
+  providerFiles,
   canWrite = () => true,
   status = () => null,
 }) {
   const has = (key) => grants.includes(key);
+  const files = () => {
+    if (!providerFiles || !has('inference')) return [];
+    const mode = providerFiles();
+    return [
+      'phone-attachment-v1',
+      ...(mode ? ['phone-document-v1'] : []),
+      ...(mode === 'vision' ? ['phone-vision-v1'] : []),
+    ];
+  };
   const capabilities = () => [
     'chat',
     'sync',
@@ -142,6 +152,7 @@ export function desktopSync({
             : true,
     ),
     ...(has('inference') ? ['phone-personality'] : []),
+    ...files(),
   ];
   const available = (key) => allowed() && capabilities().includes(key);
   const sharedRows = () => mobilePairs(history()).slice(-100);

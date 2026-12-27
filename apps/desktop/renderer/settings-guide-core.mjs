@@ -6,6 +6,28 @@ const localizedStep = (target, title, description, russianTitle, russianDescript
   { interfaceCopy: true, ...options },
 ];
 
+export function captureSoundStep(panel, kind) {
+  const id = '#' + panel + '-' + kind + '-cue';
+  const options = { help: id + '-volume', spotlight: id + '-card' };
+  return kind === 'video'
+    ? localizedStep(
+        id,
+        'Clip saved sound',
+        'Adjust or mute the sound that plays when a clip is saved. This does not change the recorded audio.',
+        'Звук сохранения клипа',
+        'Настрой громкость звука при сохранении клипа или отключи его. На звук в записи это не повлияет.',
+        options,
+      )
+    : localizedStep(
+        id,
+        'Screenshot saved sound',
+        'Adjust or mute the sound that plays when a screenshot is saved.',
+        'Звук сохранения скриншота',
+        'Настрой громкость звука при сохранении скриншота или отключи его.',
+        options,
+      );
+}
+
 export const coreGuides = {
   characters: [
     localizedStep(
@@ -372,6 +394,8 @@ export const coreGuides = {
       'Громкость звуков интерфейса',
       'Настрой звуки кнопок и тумблеров отдельно от озвучки ответов. Нулевая громкость отключает звуки интерфейса.',
     ),
+    captureSoundStep('audio-routing-panel', 'video'),
+    captureSoundStep('audio-routing-panel', 'screenshot'),
     [
       '#audio-routing-refresh',
       [

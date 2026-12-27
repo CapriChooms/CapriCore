@@ -42,6 +42,7 @@ export class PointerController {
   }
   beginWindow(resize, frameDriven = false, pressedAt) {
     if (this.drag) return false;
+    this.resizeHover = null;
     this.endAvatar();
     const sampled = this.screen.getCursorScreenPoint();
     // At fractional scale Chromium and the native mouse can round the same
@@ -64,7 +65,7 @@ export class PointerController {
       lastCursor: cursor,
       last: bounds,
     };
-    if (this.timer && !frameDriven) this.scheduleTick(activePointerInterval);
+    this.scheduleTick();
     return true;
   }
   endWindow(commit = false) {
@@ -77,6 +78,7 @@ export class PointerController {
       this.window.isVisible();
     if (released) this.updateWindowDrag(this.screen.getCursorScreenPoint());
     this.drag = null;
+    this.scheduleTick();
     this.invalidateHitTest();
     return this.onEnd?.(drag, released);
   }
@@ -92,7 +94,7 @@ export class PointerController {
     const kind = mesh ? meshPart : spritePressKind(point, sprite, mask, headpat);
     if (!kind && !spriteDragHit(point, sprite, mask)) return false;
     this.avatarPress = { at: this.now(), point, sprite, mask, kind, headpat, mesh };
-    if (this.timer) this.scheduleTick(activePointerInterval);
+    this.scheduleTick();
     return true;
   }
   endAvatar(point, onClick) {
@@ -118,13 +120,34 @@ export class PointerController {
     return true;
   }
   cancel() {
+    this.clearResizeHover();
     this.orbit.until = 0;
     this.drag = null;
     this.endAvatar();
     this.invalidateHitTest();
+    this.scheduleTick();
   }
   invalidateHitTest() {
     this.hitTest = null;
+  }
+  // A transparent window can stop receiving mouse events before Chromium
+  // reports pointerleave. Reuse the native hit-test loop while a grip is lit.
+  watchResizeHover(rect, onLeave) {
+    this.resizeHover = null;
+    if (this.drag || this.window.isDestroyed() || !this.window.isVisible()) return false;
+    if (!this.clickThrough) return true;
+    const { x, y } = this.window.getContentBounds();
+    const target = { ...rect, x: x + rect.x, y: y + rect.y };
+    if (!pointInRect(this.screen.getCursorScreenPoint(), target)) return false;
+    // The pointer can return to its previous sampled position between two ticks.
+    this.invalidateHitTest();
+    this.resizeHover = { target, onLeave };
+    return true;
+  }
+  clearResizeHover() {
+    const hover = this.resizeHover;
+    this.resizeHover = null;
+    hover?.onLeave();
   }
   updateWindowDrag(cursor) {
     const { cursor: origin, bounds: start, resize, last, lastCursor } = this.drag;
@@ -170,6 +193,10 @@ export class PointerController {
         return;
       }
     }
+    const previous = this.hitTest;
+    const moved = previous?.x !== cursor.x || previous.y !== cursor.y;
+    if (moved && this.resizeHover && !pointInRect(cursor, this.resizeHover.target))
+      this.clearResizeHover();
     const regions = this.getRegions();
     if (!regions) {
       if (forceNative) this.setInteractive(false, true);
@@ -181,12 +208,10 @@ export class PointerController {
       this.setInteractive(true, forceNative);
       return;
     }
-    const previous = this.hitTest;
     if (
       !forceNative &&
       !this.avatarPress &&
-      previous?.x === cursor.x &&
-      previous.y === cursor.y &&
+      !moved &&
       previous.regions === regions &&
       previous.mask === mask
     )
@@ -205,26 +230,33 @@ export class PointerController {
       forceNative,
     );
   }
-  scheduleTick(delay) {
+  scheduleTick() {
     clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.running || (!this.clickThrough && !this.drag && !this.avatarPress)) return;
+    // Frame-driven gestures already sample the cursor on actual renderer movement.
+    // Only keep the lost-release watchdog until that gesture ends.
+    if (this.drag?.frameDriven) {
+      this.timer = setTimeout(() => this.endWindow(), gestureTimeout + 1);
+      this.timer.unref();
+      return;
+    }
+    const delay = this.drag || this.avatarPress ? activePointerInterval : idlePointerInterval;
     this.timer = setTimeout(() => {
+      this.timer = undefined;
       this.tick();
-      this.scheduleTick(
-        (this.drag && !this.drag.frameDriven) || this.avatarPress
-          ? activePointerInterval
-          : idlePointerInterval,
-      );
+      if (!this.timer) this.scheduleTick();
     }, delay);
     this.timer.unref();
   }
   start() {
     // Showing or restoring the native window can invalidate its click-through state.
+    this.running = !this.verification;
     this.tick(true);
-    if (!this.timer && !this.verification) this.scheduleTick(idlePointerInterval);
+    if (!this.timer) this.scheduleTick();
   }
   stop() {
-    clearTimeout(this.timer);
-    this.timer = undefined;
+    this.running = false;
     this.cancel();
   }
 }

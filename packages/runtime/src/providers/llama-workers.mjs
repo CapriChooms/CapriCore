@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { noLinks } from '../huggingface/artifacts.mjs';
 import { isQwen4Model } from '../config/context-policy.mjs';
+import { EMBEDDING_BATCH_TOKENS } from './llama-embeddings.mjs';
 import { readResponseJson } from '../http.mjs';
 
 function allocatePort() {
@@ -214,7 +215,15 @@ export class LlamaWorkers {
       ...(model.templateFile ? ['--chat-template-file', model.templateFile] : []),
       ...(role === 'embedding'
         ? // Non-causal BGE inputs must fit in one physical batch, even with an 8K context.
-          ['--embeddings', '--pooling', 'cls', '--batch-size', '2048', '--ubatch-size', '2048']
+          [
+            '--embeddings',
+            '--pooling',
+            'cls',
+            '--batch-size',
+            String(EMBEDDING_BATCH_TOKENS),
+            '--ubatch-size',
+            String(EMBEDDING_BATCH_TOKENS),
+          ]
         : [
             '--flash-attn',
             'on',

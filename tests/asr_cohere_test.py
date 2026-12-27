@@ -9,13 +9,27 @@ import unittest
 from unittest.mock import Mock, patch
 
 from integrations.asr_runtime.cohere import (
-    COHERE_MODELS, CohereRecognizer, aligned_boundaries, verified_cohere_folder,
+    COHERE_MODELS, CohereRecognizer, aligned_boundaries, verified_cohere_folder, inference_device,
 )
 from integrations.asr_runtime.alignment import remove_wake_prefix
 from integrations.asr_runtime.model import english_wake_model, settings
 
 
 class CohereTests(unittest.TestCase):
+    def test_device_selection_rechecks_visibility_before_mixed_precision(self):
+        torch = SimpleNamespace(cuda=Mock(), float32=32, float16=16, bfloat16='bf16')
+        cuda = torch.cuda
+        self.assertEqual(inference_device(torch, True), ('cpu', 32))
+        cuda.is_available.assert_not_called()
+        cuda.is_available.return_value = True
+        cuda.device_count.return_value = 0
+        self.assertEqual(inference_device(torch, False), ('cpu', 32))
+        cuda.is_bf16_supported.assert_not_called()
+        cuda.device_count.return_value = 1
+        cuda.is_bf16_supported.side_effect = [True, False, AssertionError('Invalid device id')]
+        for expected in [('cuda', 'bf16'), ('cuda', 16), ('cpu', 32)]:
+            self.assertEqual(inference_device(torch, False), expected)
+
     def test_selects_optional_model_only_for_its_languages(self):
         for selected in COHERE_MODELS:
             spec = {'id': selected, 'languages': ['en', 'fr', 'pt']}

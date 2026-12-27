@@ -38,9 +38,27 @@ export function mobileActions({
   // duration of a confirmed countdown for a follow-up in this pairing.
   let timer;
   let activity;
+  let approval;
   function endPresence() {
     activity?.stop();
     activity = undefined;
+    approval = undefined;
+  }
+  // An old in-flight heartbeat or Stop may only affect that one approved status.
+  // This method cannot initiate an activity, publish text or extend the deadline.
+  function presenceLease(id, keep) {
+    if (!approval || approval.id !== id || !activity?.active()) return { remaining: 0 };
+    if (keep !== true || !current() || !enabled('capri.discord-presence')) {
+      endPresence();
+      return { remaining: 0 };
+    }
+    const remaining = approval.until - now();
+    if (remaining <= 0 || remaining > 900000) {
+      endPresence();
+      return { remaining: 0 };
+    }
+    activity.keep();
+    return { remaining: activity.active() ? remaining : 0 };
   }
   function keepPresence() {
     if (activity && current() && enabled('capri.discord-presence')) activity.keep();
@@ -145,6 +163,7 @@ export function mobileActions({
     if (answer.response !== 1) throw new MobileActionDeclined('Denied');
     if (action === 'discordShow') {
       activity = presence.start();
+      approval = { id, until: now() + 900000 };
       return { ok: true };
     }
     // Namespace deduplication keys independently of Desktop and Telegram command IDs.
@@ -194,5 +213,5 @@ export function mobileActions({
     if (action === 'timer') timer = { seconds, at: now() };
     return { ok: true };
   }
-  return { available, run, recentTimer, keepPresence, endPresence };
+  return { available, run, recentTimer, keepPresence, endPresence, presenceLease };
 }

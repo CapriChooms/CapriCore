@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { VOICE_STARTUP_TIMEOUT_MS } from '../../integrations/voice_runtime/readiness.mjs';
 import {
   currentResponseTiming,
   markResponseTiming,
@@ -18,7 +19,7 @@ const VOICE_SPEECH_LIMIT = 'CAPRI_VOICE_SPEECH_LIMIT';
 const VOICE_LANGUAGE_WARNING =
   'The English voice cannot read this response language. Text replies remain available.';
 const VOICE_START_WARNING = 'Capri’s voice could not start. Text replies are still available.';
-const VOICE_START_WAIT_MS = 30000;
+const VOICE_FALLBACK_WAIT_MS = 30000;
 const MAX_VOICE_SEGMENTS = 100;
 const MAX_SPLIT_SPEECH_LENGTH = 480;
 const MIN_SPEECH_RETRY_LENGTH = 160;
@@ -248,6 +249,7 @@ export class VoiceService {
       running: this.running,
       preparing: Boolean(this.prepareController),
       queuedSentences: this.turn?.queue.length ?? 0,
+      lastStartupWait: this.lastStartupWait ?? null,
       lastFailure: this.lastFailure ?? null,
     };
   }
@@ -284,7 +286,10 @@ export class VoiceService {
     const controller = (this.prepareController = new AbortController()),
       language = this.language;
     const requestId = `prepare:${language}:${Date.now()}`;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]);
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(VOICE_STARTUP_TIMEOUT_MS),
+    ]);
     this.setReady(false);
     let adapter;
     try {
@@ -352,6 +357,7 @@ export class VoiceService {
     this.error = null;
     this.emit({ type: 'voice.settings', ...this.snapshot() });
     if (value) {
+      this.#finishStartupWait('CAPRI_VOICE_WAIT_READY');
       clearTimeout(this.turn?.startupTimer);
       this.pump().catch(() => {});
     }
@@ -369,6 +375,7 @@ export class VoiceService {
     this.enabled = value;
     if (!value) {
       this.idle = false;
+      this.#finishStartupWait('CAPRI_VOICE_WAIT_MUTED');
       this.cancel();
     }
     this.emit({ type: 'voice.settings', ...this.snapshot() });
@@ -392,9 +399,20 @@ export class VoiceService {
         .then((response) => response.body?.cancel())
         .catch(() => {});
   }
+  // Keep one outcome for cold starts only. A later stop or replay must not
+  // overwrite the reason why a queued reply never reached synthesis.
+  #finishStartupWait(code) {
+    const turn = this.turn;
+    if (turn?.waitStart === undefined) return;
+    this.lastStartupWait = { code, elapsedMs: Math.round(performance.now() - turn.waitStart) };
+    delete turn.waitStart;
+  }
   cancel() {
     const turn = this.turn;
     if (turn) {
+      this.#finishStartupWait(
+        this.error ? 'CAPRI_VOICE_WAIT_FAILED' : 'CAPRI_VOICE_WAIT_CANCELLED',
+      );
       clearTimeout(turn.startupTimer);
       turn.controller.abort();
       this.turn = null;
@@ -415,6 +433,7 @@ export class VoiceService {
     this.pruneReplyCache();
   }
   beginTurn(turnId, preview = false) {
+    this.#finishStartupWait('CAPRI_VOICE_WAIT_REPLACED');
     this.cancel();
     if (this.error && !this.ready) return;
     if ((this.enabled || preview) && this.language !== 'off') {
@@ -454,6 +473,7 @@ export class VoiceService {
             // A busy installer or another temporary blocker can make the host
             // decline startup. Complete only this turn's voice path so the next
             // reply can try again without requiring a speaker toggle.
+            this.#finishStartupWait('CAPRI_VOICE_WAIT_UNAVAILABLE');
             this.cancel();
             this.emit({ type: 'voice.error', turnId: turn.id, message: VOICE_START_WARNING });
           }
@@ -586,17 +606,27 @@ export class VoiceService {
       if (queued.timing)
         markResponseTiming('voice_queued', { cold: this.ready ? 0 : 1 }, { turn: queued.timing });
       if (!this.ready) {
-        queued.startupTimer = setTimeout(() => {
-          if (this.turn !== queued || this.ready) return;
-          if (queued.timing) markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
-          // Keep warming the shared service, but never play an expired reply later.
-          this.cancel();
-          this.emit({
-            type: 'voice.warning',
-            turnId: queued.id,
-            message: 'Capri’s voice is loading…',
-          });
-        }, VOICE_START_WAIT_MS);
+        // A managed local cold start can outlast the fallback wait. Readiness drains
+        // only the current turn. Failure, cancellation and replacement clear it.
+        const managedStartup =
+          !queued.external && Boolean(this.ensureReady || this.prepareController);
+        queued.waitStart = performance.now();
+        queued.startupTimer = setTimeout(
+          () => {
+            if (this.turn !== queued || this.ready) return;
+            if (queued.timing)
+              markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
+            // Keep warming the shared service, but never play an expired reply later.
+            this.#finishStartupWait('CAPRI_VOICE_WAIT_EXPIRED');
+            this.cancel();
+            this.emit({
+              type: 'voice.warning',
+              turnId: queued.id,
+              message: VOICE_START_WARNING,
+            });
+          },
+          managedStartup ? VOICE_STARTUP_TIMEOUT_MS : VOICE_FALLBACK_WAIT_MS,
+        );
         queued.startupTimer.unref();
       }
     }

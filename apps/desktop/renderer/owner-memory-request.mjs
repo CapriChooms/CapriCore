@@ -184,6 +184,15 @@ export function ownerRecallRequest(value, characterId) {
   return { asksPreference, asksOverview, key, explicit };
 }
 
+// A question about shared experience is different from a request to list saved notes.
+export function conversationalRecall(value, characterId) {
+  const question = prompt(value, characterId);
+  if (compound.test(question) || sensitive.test(question)) return false;
+  return /^(?:(?:do|did|can|could) you (?:still )?(?:remember|recall)|(?:ты )?(?:помнишь|припоминаешь|помните)|(?:voc[eê] )?(?:se )?lembra|(?:te )?acuerdas|recuerdas|(?:tu )?te souviens|erinnerst du dich|ti ricordi)(?=[\s,?!.]|$)|^(?:覚えて|还记得|你还记得|기억나)/iu.test(
+    question,
+  );
+}
+
 export function explicitOwnerRecall(value, characterId) {
   return ownerRecallRequest(value, characterId)?.explicit === true;
 }

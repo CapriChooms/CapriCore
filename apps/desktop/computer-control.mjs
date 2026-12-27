@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { pointerPath } from './computer-pointer-path.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clientRepainted, sampleClient } from './computer-frames.mjs';
 import {
@@ -13,6 +13,7 @@ import { isBrowser } from './realtime/commands.mjs';
 import { liveInputPolicy } from './realtime/turns.mjs';
 import { cachedVision } from './realtime/live-vision.mjs';
 import { visualGuard } from './realtime/visual-guard.mjs';
+import { pointerArea, resolvePointerPosition } from './realtime/pointer-position.mjs';
 import { isCyberpunkLauncherWindow, isCyberpunkPlayLabel } from './steam-game-launch.mjs';
 import { normalizeSteamTitle } from './steam-library.mjs';
 import { steamListViewport, steamTextPoint } from './steam-screen-text.mjs';
@@ -68,6 +69,7 @@ const sameLabel = (left, right) =>
   left.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase() ===
     right.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
 const boundsKeys = ['x', 'y', 'width', 'height'];
+const emptyFieldHash = createHash('sha256').update('').digest('hex');
 
 function steamFilterArea(window, x, y) {
   return (
@@ -133,6 +135,7 @@ export class ComputerControl {
     canStart,
     bridge,
     capture,
+    focusFrame,
     decodeFrame,
     describe,
     readSteamText,
@@ -163,6 +166,7 @@ export class ComputerControl {
       canStart,
       bridge,
       capture,
+      focusFrame,
       decodeFrame,
       describe,
       readSteamText,
@@ -592,6 +596,7 @@ export class ComputerControl {
       capability,
       preferNative = false,
       windowOnly = false,
+      spokenEntry,
     } = {},
   ) {
     if (args.action === 'control_status') return { ok: true, ...this.snapshot() };
@@ -824,7 +829,10 @@ export class ComputerControl {
                   ...(steamGame && { steamGame }),
                 }),
               )
-              .catch(() => null);
+              .catch(() => {
+                if (live && session.spokenCaption) visionStatus = 'failed';
+                return null;
+              });
           [scene, steamText] = await Promise.all([
             nativeLauncher ? null : describeScene(),
             (steamGame || cyberpunkLauncher) && this.readSteamText
@@ -1191,6 +1199,10 @@ export class ComputerControl {
                   (target) =>
                     target.surface?.windowId === surface?.windowId &&
                     !target.browserDocumentAddress &&
+                    // A decorative child cannot consume a spoken visual hit.
+                    // Without a clickable parent the point stays vision-only
+                    // and must survive the live frame check before dispatch.
+                    !(session.spokenCaption && target.clickKind === 'text') &&
                     !target.duplicateCaption &&
                     sameLabel(target.label, point.label) &&
                     (target.clickKind === 'candidate'
@@ -1202,6 +1214,7 @@ export class ComputerControl {
             const [target] = matches;
             target.visualConfirmed = true;
             target.actionRole = point.role;
+            if (session.spokenCaption && point.role === 'field') target.visualLabel = point.label;
             if (steamGame && !surface && point.steamRole) target.steamRole = point.steamRole;
             if (target.clickKind === 'candidate') target.clickKind = 'visual-caption';
             continue;
@@ -1249,6 +1262,10 @@ export class ComputerControl {
         !cyberpunkLauncher &&
         after.applicationKind !== 'discord' &&
         hasBounds(after);
+      if (live && windowOnly && checkForeground && !session.spokenCaption) {
+        const area = pointerArea(after, isBrowser(after.executable));
+        if (area) targets.set(observationId + '-pointer', area);
+      }
       session.target = {
         pointerPaths,
         ...after,
@@ -1309,10 +1326,18 @@ export class ComputerControl {
           ...(typeof after.fullscreen === 'boolean' ? { fullscreen: after.fullscreen } : {}),
           ...(after.pointerConfined === true && { pointerConfined: true }),
           ...(after.modal === true ? { modal: true } : {}),
+          ...(after.browserFindOwner && {
+            browserFindOwner: after.browserFindOwner,
+            ...(after.browserFindMatches && { browserFindMatches: after.browserFindMatches }),
+          }),
           ...(steamClient && { applicationKind: 'steam' }),
         },
         ...(pointerPaths && { pointerPaths }),
         scene: scene?.summary ?? null,
+        ...(session.spokenCaption &&
+          scene?.uniqueMatch === true &&
+          scene.targets?.length === 1 &&
+          !scene.visualPeerCount && { uniqueVisualMatch: true }),
         ...(scene?.visualPeerCount && { visualPeerCount: scene.visualPeerCount }),
         ...(steamList && { steamListKey: steamList.key }),
         ...(steamGame &&
@@ -1335,6 +1360,7 @@ export class ComputerControl {
             : {}),
           ...(value.source ? { source: value.source } : {}),
           ...(value.visualConfirmed ? { visualConfirmed: true } : {}),
+          ...(value.visualLabel && { visualLabel: value.visualLabel }),
           ...(value.value !== undefined ? { untrustedValue: value.value } : {}),
           ...(value.role ? { role: value.role } : {}),
           ...(value.actionRole ? { actionRole: value.actionRole } : {}),
@@ -1419,6 +1445,7 @@ export class ComputerControl {
       });
     let calculatorResult;
     let visualPoints;
+    const pointerPosition = resolvePointerPosition(target, args);
     const multi =
       args.pathTargetIds !== undefined || (args.action === 'drag' && args.button !== undefined);
     let path;
@@ -1621,7 +1648,7 @@ export class ComputerControl {
           : {}),
       });
     } else if (['move_pointer', 'click'].includes(args.action)) {
-      const point = target.targets.get(args.targetId);
+      const point = pointerPosition ?? target.targets.get(args.targetId);
       if (!point || point.browserDocumentAddress || point.actionRole === 'dragPoint')
         throw new Error('Use an actual targetId from the latest observation.');
       if (this.liveObservation && point.source === 'vision') visualPoints = [point];
@@ -1653,8 +1680,10 @@ export class ComputerControl {
         action: args.action === 'click' ? 'computer_click' : 'computer_pointer',
         x: point.x,
         y: point.y,
-        button: args.button ?? 'left',
-        clickCount: args.clickCount ?? 1,
+        ...(!pointerPosition && {
+          button: args.button ?? 'left',
+          clickCount: args.clickCount ?? 1,
+        }),
         durationMs: this.pointerDuration(),
         ...(point.nativeId ? { controlId: point.nativeId } : {}),
         ...(point.observedWindowBounds ? { observedWindowBounds: point.observedWindowBounds } : {}),
@@ -1732,17 +1761,51 @@ export class ComputerControl {
       });
     } else if (args.action === 'enter_text') {
       const field = target.targets.get(args.targetId);
-      const locateFilter =
-        field?.filterQuery &&
-        field.filterQuery === args.text &&
+      // Only the live dictation path can bind the original text to a pictured
+      // field. Windows resolves the hit back to an empty Edit at input time.
+      const dictation = spokenEntry !== undefined;
+      if (
+        dictation &&
+        !(
+          this.liveObservation &&
+          session.liveInput?.realtime &&
+          session.spokenCaption &&
+          spokenEntry === args.text &&
+          args.mode === 'replace' &&
+          field?.actionRole === 'field' &&
+          (field.visualConfirmed || field.source === 'vision') &&
+          !field.surface &&
+          !field.value &&
+          !field.browserAddress &&
+          !field.browserDocumentAddress &&
+          !target.modal &&
+          !target.sensitive &&
+          target.applicationKind !== 'discord' &&
+          (!isBrowser(target.executable) || field.pageContent === true)
+        )
+      )
+        throw Object.assign(Error('Observe an empty field again.'), {
+          code: 'COMPUTER_FIELD_STALE',
+          inputPerformed: false,
+        });
+      const visualEdit =
+        dictation &&
+        process.platform === 'win32' &&
+        field.source === 'vision' &&
         !field.nativeId &&
-        (args.mode ?? 'replace') === 'replace' &&
-        !target.modal &&
-        isSteamClient(target.executable) &&
         field.observedWindowBounds;
+      const locateFilter =
+        visualEdit ||
+        (field?.filterQuery &&
+          field.filterQuery === args.text &&
+          !field.nativeId &&
+          (args.mode ?? 'replace') === 'replace' &&
+          !target.modal &&
+          isSteamClient(target.executable) &&
+          field.observedWindowBounds);
       if (
         (!field?.nativeId && !locateFilter) ||
-        !field.editable ||
+        (!field.editable && !visualEdit) ||
         typeof args.text !== 'string' ||
         !args.text ||
         args.text.length > 4000 ||
@@ -1750,8 +1813,16 @@ export class ComputerControl {
         (args.mode !== undefined && !['append', 'replace'].includes(args.mode))
       )
         throw new Error('Choose a real editable target and bounded text.');
+      if (visualEdit) visualPoints = [field];
       Object.assign(command, {
         action: 'computer_type',
+        ...(dictation &&
+          process.platform === 'win32' && {
+            expectedValueSha256: emptyFieldHash,
+            dictationField: true,
+            x: field.x,
+            y: field.y,
+          }),
         ...(locateFilter
           ? {
               locateFilter: true,

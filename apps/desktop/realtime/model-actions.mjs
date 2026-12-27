@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { spokenTitle } from './navigation.mjs';
 import { browserSearchUrl } from '../browser-search-state.mjs';
 import {
   applicationAliases,
@@ -159,6 +160,11 @@ export function spokenEntry(goal, { intent, target, reply }) {
 
 export function modelAction(goal, { intent, target, reply }) {
   switch (intent) {
+    case 'selectTitle': {
+      const title = literal(goal, target);
+      const name = title && spokenTitle(title);
+      return name ? { kind: 'navigation', steps: [{ kind: 'tab', name }] } : fallback;
+    }
     case 'back':
     case 'forward':
     case 'reload':

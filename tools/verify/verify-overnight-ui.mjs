@@ -8,12 +8,14 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { _electron } from './sandboxed-electron.mjs';
 import { settingsView } from './settings-view.mjs';
+import { enableVerificationSkills } from './verification-skills.mjs';
 const root = process.cwd(),
   parent = path.join(root, '.runtime/overnight-ui');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-')),
   require = createRequire(import.meta.url),
   report = { checks: [], errors: [] };
+enableVerificationSkills(folder, 'capri.coding');
 const entry = path.join(folder, 'main.mjs');
 writeFileSync(
   entry,
@@ -56,9 +58,11 @@ try {
   await settings.screenshot({ path: path.join(folder, 'coding-settings.png') });
   assert.equal(
     await settings
-      .locator('#coding-panel button[data-code]')
-      .evaluateAll((buttons) =>
-        buttons.some((button) => button.getBoundingClientRect().width < 20),
+      .locator('#coding-panel button[data-code]:visible')
+      .evaluateAll(
+        (buttons) =>
+          buttons.length === 0 ||
+          buttons.some((button) => button.getBoundingClientRect().width < 20),
       ),
     false,
   );

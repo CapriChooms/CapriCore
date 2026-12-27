@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 
-test('one unreadable display may retry only the same active selection and deadline', async (t) => {
+test('a transient capture failure can retry once with the same grant and deadline, never a denial', async (t) => {
   const handlers = new Map();
   const frame = { url: 'capri://desktop/index.html' };
   let now = 100;
@@ -86,9 +86,20 @@ test('one unreadable display may retry only the same active selection and deadli
   assert.throws(() => prepare(retry));
   watch.stop();
   assert.throws(() => prepare(retry));
+  const nextDeadline = now + options.durationMs;
+  failure = 'AbortError';
+  assert.equal(await watch.start(options), true);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.at(-1), { audio: false, video: true });
+  assert.equal(capturePolicy.capture.expiresAt, nextDeadline);
+  assert.equal(
+    capturePolicy.diagnostics().lastWatchFailure.code,
+    'CAPRI_SCREEN_WATCH_CAPTURE_ABORTED',
+  );
+  watch.stop();
   failure = 'NotAllowedError';
   assert.equal(await watch.start(options), false);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   assert.equal(capturePolicy.capture, null);
 });
 
@@ -249,6 +260,10 @@ test('a clean installation supplies the bundled screenshot cue without a private
   const handlers = new Map();
   registerScreenIpc((name, handler) => handlers.set(name, handler), { root: folder });
   assert.deepEqual(Buffer.from(handlers.get('capri:clip-sound')()), readFileSync(bundled));
+  const clip = path.join(folder, 'assets/default/clip-saved.mp3');
+  copyFileSync(path.join(root, 'assets/default/clip-saved.mp3'), clip);
+  assert.deepEqual(Buffer.from(handlers.get('capri:clip-sound')('video')), readFileSync(clip));
+  assert.notDeepEqual(readFileSync(clip), readFileSync(bundled));
 });
 
 test('screen IPC checks the current capture lease and conversation availability on every request', () => {

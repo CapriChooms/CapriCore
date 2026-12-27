@@ -166,6 +166,7 @@ const screenStartupFailure =
 // destinations, message text or model-provided prose under these field names.
 const CONTROL_VALUES = {
   captureType: new Set(['window', 'monitor', 'monitors', 'unknown']),
+  discoveryStep: new Set(['picker', 'electron', 'catalog', 'settings']),
   captureStep: new Set(['prepare', 'lookup', 'capture', 'first-frame', 'sample', 'stream']),
   id: new Set(['core', 'models', 'recognition', 'voice']),
   coreStartupStep: coreStartupSteps,

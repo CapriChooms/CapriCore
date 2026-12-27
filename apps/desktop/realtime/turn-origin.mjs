@@ -66,7 +66,7 @@ export async function recoverScrollView(s, command, signal) {
 
 // Keep only native identity evidence while the interpreter runs. No page
 // content, text or screenshots are sent to the intent model.
-async function reference(s, signal, failedRead) {
+async function reference(s, signal, failedRead, discovered) {
   const discover = () => s.instant.view(null, signal);
   let view;
   try {
@@ -80,6 +80,7 @@ async function reference(s, signal, failedRead) {
     throw error;
   }
   if (!view.foreground || view.sensitive || !s.capability.valid()) throw changed();
+  discovered?.();
   // A bounded scan of a native window can expire without ever seeing
   // a tab. Do not demand proof of a tab strip that need not exist.
   const requiresTabs =
@@ -108,25 +109,61 @@ async function reference(s, signal, failedRead) {
 export function prepareOrigin(s, signal, restricted) {
   if (!restricted && (!s.observation || s.scope.bound)) return;
   const controller = new AbortController();
+  const nativeBudget = AbortSignal.timeout(1800);
+  let discovering = true;
   let unavailable;
-  const reading = reference(s, AbortSignal.any([signal, controller.signal]), (code) => {
-    unavailable = code;
-  }).catch((error) => {
-    if (!controller.signal.aborted && !signal.aborted)
-      s.ticket?.stage(
-        unavailable ??
-          (error?.code === 'COMPUTER_FOREGROUND_CHANGED' ? 'originChanged' : 'originUnavailable'),
-      );
-    return null;
-  });
+  const reading = reference(
+    s,
+    AbortSignal.any([signal, controller.signal]),
+    (code) => {
+      unavailable = code;
+    },
+    () => {
+      discovering = false;
+    },
+  )
+    .catch((error) => {
+      if (!controller.signal.aborted && !signal.aborted)
+        s.ticket?.stage(
+          unavailable ??
+            (error?.code === 'COMPUTER_FOREGROUND_CHANGED' ? 'originChanged' : 'originUnavailable'),
+        );
+      return null;
+    })
+    .finally(() => {
+      discovering = false;
+    });
   return {
     // A reply, cancellation or explicit launch never waits for a page.
     [Symbol.dispose]: () => controller.abort(),
     // A failed UIA tree is not evidence that the foreground changed. Use
     // the independent identity reader only for supported single-window routes.
     // Never recover from a failed tab, sensitive field, or foreground epoch check.
-    async nativeTarget(single) {
+    async nativeTarget(single, allowTimeout = single) {
       if (restricted || !s.turn?.checkForeground || !s.observation?.readState) return;
+      // Classification and discovery share a budget. A stuck native tree
+      // must not delay a fresh, pinned screenshot by a full UIA timeout.
+      // Never abandon an in-progress page check or a browser tab binding.
+      if (allowTimeout && discovering) {
+        try {
+          await awaitRead(AbortSignal.any([signal, nativeBudget]), () => reading);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!nativeBudget.aborted) throw error;
+          const current = await foregroundIdentity(s, signal);
+          if (
+            discovering &&
+            current.executable &&
+            !isBrowser(current.executable) &&
+            current.applicationKind !== 'discord' &&
+            s.scope.matchesWindow(current)
+          ) {
+            controller.abort();
+            s.ticket?.stage('originReadTimeout');
+            return { binding: identity(current), executable: current.executable, kind: 'surface' };
+          }
+        }
+      }
       const source = await reading;
       // Resolve the target against a fresh view of the same application.
       if (source?.nativeSurface && !source.page?.tab && s.scope.matchesWindow(source.window)) {

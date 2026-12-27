@@ -16,6 +16,11 @@ import {
   bitrates,
   bufferBytes,
   clipDefaults,
+  clipVolumeDb,
+  clipVolumePercent,
+  clipVolumeText,
+  maxClipVolume,
+  silentDb,
   validClipSettings,
   resolveClip,
 } from '../packages/skills/src/clipping/settings.mjs';
@@ -193,11 +198,21 @@ test('capture audio volume is bounded and older saved settings use unity gain', 
   assert.equal(resolved.microphoneVolume, 100);
   assert.doesNotMatch(captureArgs(resolved, 'win32').join(' '), /volume=/);
   for (const field of ['systemVolume', 'microphoneVolume']) {
-    for (const value of [-1, 101, 50.5, '50', null, NaN, Infinity])
+    for (const value of [-1, maxClipVolume + 0.0001, '50', null, NaN, Infinity])
       assert.throws(() => resolveClip({ ...legacy, [field]: value }, devices), {
         message: 'options',
       });
   }
+});
+test('capture gain sliders keep unity, silence, old preferences and the +5 dB ceiling', () => {
+  for (let level = 0; level <= 100; level++)
+    assert.equal(clipVolumePercent(clipVolumeDb(level), level), level);
+  for (let tenth = -401; tenth <= 50; tenth++)
+    assert.equal(clipVolumeDb(clipVolumePercent(tenth / 10)), tenth / 10);
+  assert.equal(clipVolumePercent(0), 100);
+  assert.equal(clipVolumePercent(silentDb), 0);
+  assert.equal(clipVolumeText(clipVolumeDb(maxClipVolume), 'дБ'), '+5 дБ');
+  assert.equal(clipVolumeText(silentDb, 'dB'), '−∞ dB');
 });
 test('Clipping applies each source level before mapping separate tracks or mixing', () => {
   const twoSources = {
@@ -213,6 +228,15 @@ test('Clipping applies each source level before mapping separate tracks or mixin
   }
   for (const platform of ['win32', 'darwin', 'linux']) {
     const mixed = graph(twoSources, platform, false);
+    const boosted = graph(
+      { ...twoSources, split: true, microphoneVolume: maxClipVolume },
+      platform,
+      true,
+    );
+    assert.match(
+      boosted,
+      /volume=1\.778279[0-9]+,alimiter=limit=0\.98:level=0:latency=1\[track1\]/,
+    );
     assert.match(mixed, /volume=0\.25\[track0\]/);
     assert.match(mixed, /volume=0\.6\[track1\];\[track0\]\[track1\]amix/);
     const separate = graph({ ...twoSources, split: true }, platform, true);
@@ -572,3 +596,71 @@ test('audio warmup drops obsolete pre-roll but still detects a stalled live feed
   for (let i = 1; i <= 26; i++) push(data, start + i * 100);
   assert.deepEqual(failures, ['CAPRI_CLIP_AUDIO_QUEUE']);
 });
+
+for (const tracks of [1, 2]) {
+  test(
+    'a brief PCM stall resumes sample-accurately with ' + tracks + ' stereo source(s)',
+    async (t) => {
+      const start = 1_798_123_456_000;
+      t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: start });
+      t.mock.method(performance, 'now', () => Date.now() - start);
+      const controller = new AbortController();
+      t.after(() => controller.abort());
+      const errors = [],
+        pushes = [],
+        received = [];
+      const feed = await connectAudio(
+        Array.from({ length: tracks }, (_, route) => ({ route })),
+        {
+          async capture(i, { onPacket }) {
+            pushes[i] = onPacket;
+          },
+        },
+        { signal: controller.signal, failed: (error) => errors.push(error.code) },
+      );
+      const pcm = {
+        writableLength: 0,
+        writableNeedDrain: false,
+        write(data) {
+          assert.equal(data.length, 38400 * tracks);
+          assert.equal(this.writableNeedDrain, false);
+          const firstFrame = Array.from({ length: 2 * tracks }, (_, c) => data.readFloatLE(c * 4));
+          received.push(firstFrame);
+          if (received.length === 1) {
+            this.writableLength = data.length;
+            this.writableNeedDrain = true;
+            return false;
+          }
+          return true;
+        },
+      };
+      feed(pcm, start);
+      for (let block = 1; block <= 14; block++) {
+        for (let i = 0; i < tracks; i++) {
+          const data = Buffer.alloc(38400);
+          data.writeFloatLE(block + 100 * i, 0);
+          data.writeFloatLE(-block - 100 * i, 4);
+          pushes[i](data, start + block * 100);
+        }
+        t.mock.timers.tick(100);
+      }
+      assert.deepEqual(errors, []);
+      assert.equal(received.length, 1);
+      pcm.writableNeedDrain = false;
+      pcm.writableLength = 0;
+      t.mock.timers.tick(25);
+      for (let i = 1; i <= 13; i++) {
+        const expected = tracks === 1 ? [i, -i] : [i, -i, 100 + i, -100 - i];
+        assert.deepEqual(received[i - 1], expected);
+      }
+      assert.equal(received.length, 13);
+      // A real stall still trips the finite backlog guard exactly once.
+      pcm.writableNeedDrain = true;
+      pcm.writableLength = 38400 * tracks;
+      t.mock.timers.tick(2200);
+      t.mock.timers.tick(500);
+      assert.deepEqual(errors, ['CAPRI_CLIP_AUDIO_PIPE']);
+      assert.equal(received.length, 13);
+    },
+  );
+}

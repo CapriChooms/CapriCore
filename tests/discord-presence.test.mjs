@@ -207,3 +207,45 @@ test('oversized or malformed RPC input cannot enter activity, logs or configurat
   assert.equal(f.presence.snapshot().applicationId, '123456789012345678');
   f.presence.close();
 });
+
+test('lightweight renewals bind only to one approved phone activity and cannot create it', async () => {
+  const { presence, sockets } = fixture();
+  let time = 0;
+  let active = true;
+  const actions = mobileActions({
+    current: () => active,
+    enabled: (id) => id === 'capri.discord-presence',
+    now: () => time,
+    presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
+    dialog: {
+      async showMessageBox() {
+        return { response: 1 };
+      },
+    },
+  });
+  const start = (id) =>
+    actions.run({ id, signal: new AbortController().signal, action: 'discordShow' });
+  presence.start();
+  try {
+    sockets[0].emit('data', discordFrame(1, { evt: 'READY' }));
+    assert.equal(actions.presenceLease('a', true).remaining, 0);
+    await start('a');
+    time = 10000;
+    assert.equal(actions.presenceLease('a', true).remaining, 890000);
+    assert.equal(actions.presenceLease('b', false).remaining, 0);
+    assert.equal(actions.presenceLease('a', true).remaining, 890000);
+    assert.equal(actions.presenceLease('a', false).remaining, 0);
+    assert.equal(actions.presenceLease('a', true).remaining, 0);
+    await start('b');
+    actions.presenceLease('a', false);
+    assert.equal(actions.presenceLease('b', true).remaining, 900000);
+    time += 900001;
+    assert.equal(actions.presenceLease('b', true).remaining, 0);
+    await start('c');
+    active = false;
+    assert.equal(actions.presenceLease('c', true).remaining, 0);
+    assert.equal(presence.canShowPhone(), true);
+  } finally {
+    presence.close();
+  }
+});

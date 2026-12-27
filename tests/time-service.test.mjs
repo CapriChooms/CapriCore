@@ -10,6 +10,8 @@ import { TimeConversation } from '../apps/desktop/time-conversation.mjs';
 import { confirmedReceiptRetentionMs } from '../packages/runtime/src/operation-receipts.mjs';
 import {
   standaloneTimeRequest,
+  explicitTimeRequest,
+  clockReadRequest,
   resolveTimeRequest,
 } from '../packages/skills/src/timers/requests.mjs';
 const parent = path.resolve('.runtime/time-unit');
@@ -288,6 +290,29 @@ test('standalone timer parsing handles natural numeric units and does not invent
     'Напомни мне про экзамен завтра утром',
   ])
     assert.equal(standaloneTimeRequest(text), null, text);
+});
+
+test('the offline composer and host share clock reads without treating a follow-up as a command', () => {
+  for (const [phrase, read] of [
+    ['Сколько осталось времени по таймеру?', 'remaining'],
+    ['How much time is left on the timer?', 'remaining'],
+    ['Покажи список активных таймеров', 'list'],
+    ['Capri, show me the list of active timers.', 'list'],
+    ['Сколько времени прошло?', 'elapsed'],
+  ]) {
+    assert.deepEqual(explicitTimeRequest(phrase), { read }, phrase);
+    assert.equal(clockReadRequest(phrase), read);
+    assert.equal(standaloneTimeRequest(phrase), null);
+  }
+  for (const phrase of ['And now?', 'А сейчас?']) {
+    assert.equal(clockReadRequest(phrase), 'follow');
+    assert.equal(explicitTimeRequest(phrase), null);
+  }
+  for (const text of ['How are you?', 'List timers then restart', 'What is a timer?', '', null])
+    assert.equal(explicitTimeRequest(text), null);
+  assert.deepEqual(explicitTimeRequest('Поставь таймер на 5 минут'), {
+    command: { action: 'timer', seconds: 300 },
+  });
 });
 
 test('timer chat reads the local clock in Russian and English and sets a colloquial reminder', async () => {

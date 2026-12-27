@@ -533,6 +533,28 @@
           "after": "lookup(instance) {\n\t\t// Late background work must use ordinary admission, never a released binding.\n\t\tif (this.closed) return void 0;\n\t\tconst binding = this.bindings.get(instance);"
         }
       ]
+    },
+    {
+      "file": "dist/session-row-prepared-read-BTKgUJ3H.mjs",
+      "beforeSha256": "e9e09ebdb89b094bf031937da68ddf39b5299a801e1639b20ca7a93c7c09497f",
+      "afterSha256": "090fe7972f040ed5f7f2e4de1484049f5899e25ed8edf1b7854ec643d0680da1",
+      "edits": [
+        {
+          "before": "\t\tcontextBudgetStatus: resolveProjectedSessionContextBudgetStatus({",
+          "after": "\t\tcompactionCount: entry?.compactionCount ?? 0,\n\t\tcontextBudgetStatus: resolveProjectedSessionContextBudgetStatus({"
+        }
+      ]
+    },
+    {
+      "file": "dist/systemd-service-files-_xHrTFuA.mjs",
+      "beforeSha256": "3210a3fd7c1049275ed8745607e73767b1ea12344a83f8d448267043ffe781ea",
+      "afterSha256": "4fca0fa3f8d4f9bd74b81e987d39c43ffd97dd6e32dfae0f91cc1dad0ad4506c",
+      "edits": [
+        {
+          "before": "part instanceof RegExp && part.test(entry)",
+          "after": "typeof part?.test === \"function\" && part.test(entry)"
+        }
+      ]
     }
   ]
 }

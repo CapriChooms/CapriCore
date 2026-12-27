@@ -166,9 +166,8 @@ import {
 import { publishLaunchReceipt } from '../../packages/runtime/src/host/launch-receipt.mjs';
 import { CompanionActions } from './companion-actions.mjs';
 import { factualActionReply } from './action-replies.mjs';
-import { clockReadRequest } from '../../packages/skills/src/timers/conversation.mjs';
 import {
-  standaloneTimeRequest,
+  explicitTimeRequest,
   resolveTimeRequest,
 } from '../../packages/skills/src/timers/requests.mjs';
 import { DesktopCatalog } from './desktop-catalog.mjs';
@@ -297,10 +296,12 @@ import {
   resourceMonitorNeedsProcessLoad,
 } from './renderer/resource-metrics.mjs';
 import { ContextSampler } from './context-usage.mjs';
+import { syncChatSearch } from './main/memory-sources.mjs';
 import { MutedVoiceResidency } from './voice-residency.mjs';
 import {
   ensureLanguageModelReady,
   modelLoadBudget,
+  modelPreparationErrors,
 } from '../../packages/runtime/src/providers/model-residency.mjs';
 import { localRunnerOptions } from '../../packages/runtime/src/providers/runner-policy.mjs';
 import { conversationBudget } from './conversation-budget.mjs';
@@ -495,7 +496,7 @@ import { initiativeGenerator } from './initiative-generator.mjs';
 import { CompanionRpc } from './gateway-rpc.mjs';
 import { ensureAwareness } from '../../integrations/awareness/provision.mjs';
 import { ScreenCapturePolicy } from './screen-capture-policy.mjs';
-import { boundedScreenSources } from './screen-sources.mjs';
+import { boundedScreenSources, chooseWaylandSourceType } from './screen-sources.mjs';
 import { applyLinuxDesktopName } from './main/linux-identity.mjs';
 import { VisualService, snapshotBytes } from './visual-service.mjs';
 import { AttachmentDrafts } from './attachments.mjs';
@@ -506,6 +507,7 @@ import { screenObserverModel } from './screen-observer-model.mjs';
 import { createWindowsPlaybackReader } from '../../integrations/perception/windows-playback.mjs';
 import { CLIP_SAVED_REPLY, clipIntent, isClipCommand } from './clip-command.mjs';
 import { registerClipping } from './main/clipping.mjs';
+import { createClipEditor } from './main/clip-editor.mjs';
 import { avatarTapsSleeping, isSleepCommand, SleepService } from './sleep-service.mjs';
 import { ScreenshotFiles } from './screenshot-files.mjs';
 import { ScreenClipFrames } from './screen-clip-frames.mjs';
@@ -663,6 +665,10 @@ app.setPath('userData', path.join(state, 'profile'));
 app.setPath('sessionData', path.join(state, 'profile'));
 app.setPath('crashDumps', path.join(state, 'crashes'));
 protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'capri-clip',
+    privileges: { standard: true, secure: true, stream: true, corsEnabled: true },
+  },
   {
     scheme: 'capri',
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
@@ -1096,6 +1102,17 @@ async function initializeDesktop() {
   if (!Number.isInteger(rt.gatewayPort) || rt.gatewayPort < 1024 || rt.gatewayPort > 65535)
     throw new Error('Invalid local Gateway port');
   initialize(rt);
+  function syncMemorySearch(preference = skillSettings.preferences.value['capri.owner-memory']) {
+    return syncChatSearch(rt.configPath, preference);
+  }
+  let chatSearch = syncMemorySearch();
+  function publicSkills() {
+    const snapshot = skillSettings.publicSnapshot();
+    const memory = snapshot['capri.owner-memory'];
+    memory.searchPastChats ??= chatSearch.active;
+    memory.chatSearchSupported = chatSearch.supported;
+    return snapshot;
+  }
 
   const rendererUrl = 'capri://desktop/index.html';
   function letterRecipient() {
@@ -1790,6 +1807,8 @@ async function initializeDesktop() {
       if (computerAgent.running || computerControl.session) await emergencyComputerStop();
     },
   });
+  const applicationPermissions = () =>
+    applicationAccess.mask(applications.snapshot(), skillEnabled('capri.applications'));
   function characterBrain(current) {
     const legacy = current.characterId === 'capri';
     const service = new BrainKnowledge({
@@ -1887,6 +1906,29 @@ async function initializeDesktop() {
     audioRoutingPreferences,
   );
   const windowsAudio = new WindowsAudioEndpoints({ root });
+  const clippingAvailable = () =>
+    !sessionLocked &&
+    !shuttingDown &&
+    !quitting &&
+    !maintenance &&
+    powerMonitor.getSystemIdleState(1) !== 'locked';
+  const clipEditor = createClipEditor({
+    shell,
+    async chooseVideo(defaultPath) {
+      const owner = settingsHost?.window;
+      if (!owner || owner.isDestroyed() || !owner.isVisible()) return;
+      const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
+        defaultPath,
+        filters: [{ name: 'MP4', extensions: ['mp4'] }],
+        properties: ['openFile'],
+      });
+      if (!canceled && owner === settingsHost?.window && !owner.isDestroyed() && owner.isVisible())
+        return filePaths[0];
+    },
+    navigate: (id) => settingsHost.open('clipping', id),
+    notify: (jobs) => settingsHost?.send({ type: 'clipping.exports', jobs }),
+    available: () => clippingAvailable() && skillEnabled('capri.clipping'),
+  });
   const clipping = registerClipping({
     skills,
     root,
@@ -1896,6 +1938,7 @@ async function initializeDesktop() {
     globalShortcut,
     shell,
     verification,
+    clipEditor,
     folder: () => path.join(app.getPath('videos'), 'CapriCore'),
     async chooseDirectory(defaultPath) {
       const owner = settingsHost?.window;
@@ -1909,12 +1952,7 @@ async function initializeDesktop() {
       if (!canceled) return filePaths[0];
     },
     enabled: () => skillEnabled('capri.clipping'),
-    available: () =>
-      !sessionLocked &&
-      !shuttingDown &&
-      !quitting &&
-      !maintenance &&
-      powerMonitor.getSystemIdleState(1) !== 'locked',
+    available: clippingAvailable,
     visible: () => settingsHost?.window?.isVisible() && !settingsHost.window.isMinimized(),
     changed: (next, previous) => {
       if (
@@ -1937,7 +1975,8 @@ async function initializeDesktop() {
   }
   function showClippingResult({ problem, last }) {
     const reaction = !problem && last?.mode === 'replay' ? CLIP_SAVED_REPLY : undefined;
-    emit({ type: 'clipping.result', problem, last, reaction });
+    const editId = !problem && last ? clipEditor.id : undefined;
+    emit({ type: 'clipping.result', problem, last, reaction, editId });
     if (reaction) {
       void speakLocalReply(reaction).catch((error) =>
         console.warn('Clip confirmation audio failed:', error?.name ?? 'Error'),
@@ -2160,6 +2199,15 @@ async function initializeDesktop() {
     });
   const avatarReplyCue = () =>
     skillEnabled('capri.avatar-interaction') ? avatarClickReactions?.replyCue() : null;
+  const musicPlanner = (player) =>
+    spotifyPlanner({
+      player,
+      url: rt.inferenceUrl,
+      model: nativeNpu?.model ?? (rt.remote.enabled ? rt.remote.model : settings.model),
+      params: auxiliaryRunnerParams,
+      modelCapabilities: settings.modelCapabilities,
+      ...inferenceOptions,
+    });
   const chat = new ChatService({
     skills,
     avatarReplyCue,
@@ -2176,7 +2224,7 @@ async function initializeDesktop() {
     freshContext: () => companionPreferences.value.freshContext === true,
     resetContext: resetFreshContext,
     localTools: () => localToolsFor(skillEnabled('capri.user-tools'), userTools.tools),
-    externalRequestTooLargeSince: (startedAt) => inferenceApi.requestTooLargeSince(startedAt),
+    watchProviderTurn: (text) => inferenceApi.watchProviderTurn(text),
     styleChangedAt: () => readCommunicationSelection(rt.workspace).changedAt,
     firstTextTimeoutMs: responseTiming.firstTextTimeoutMs,
     timeoutMs: responseTiming.timeoutMs,
@@ -2199,10 +2247,7 @@ async function initializeDesktop() {
       reasoningEffort: skillSettings.preferences.value['capri.reasoning']?.effort,
       activeSkills: new Set(Object.keys(skillSettings.snapshot()).filter(skillEnabled)),
       applications: {
-        notepad:
-          process.platform === 'win32' &&
-          skillEnabled('capri.applications') &&
-          applicationAccess.mask(applications.snapshot()).notepad,
+        notepad: applicationPermissions().notepad,
         calculator: skillEnabled('capri.calculator'),
       },
       spotify: {
@@ -2230,6 +2275,10 @@ async function initializeDesktop() {
       wakePhrase: microphone.snapshot().wakePhrase,
       screenObservation: skillEnabled('capri.screen') ? media.screen.context() : null,
       screenVisionAvailable: skillEnabled('capri.screen') && screenVisionAvailable,
+      ...(!screenVisionAvailable &&
+        skillEnabled('capri.screen') && {
+          screenVisionBlock: rt.remote.enabled ? 'api' : 'model',
+        }),
       modelToolsAvailable: rt.nativeNpu
         ? false
         : rt.remote.enabled
@@ -2371,21 +2420,8 @@ async function initializeDesktop() {
       companionActions.execute('spotify_control', input.id, args, signal),
     localYouTubeMusic: (input, args, signal) =>
       companionActions.execute('youtube_music_control', input.id, args, signal),
-    prepareMusic: spotifyPlanner({
-      url: rt.inferenceUrl,
-      model: settings.model,
-      params: auxiliaryRunnerParams,
-      modelCapabilities: settings.modelCapabilities,
-      ...inferenceOptions,
-    }),
-    prepareYouTubeMusic: spotifyPlanner({
-      url: rt.inferenceUrl,
-      model: rt.remote.enabled ? rt.remote.model : settings.model,
-      params: auxiliaryRunnerParams,
-      modelCapabilities: settings.modelCapabilities,
-      ...inferenceOptions,
-      player: 'YouTube Music',
-    }),
+    prepareMusic: musicPlanner('Spotify'),
+    prepareYouTubeMusic: musicPlanner('YouTube Music'),
     computerTask: async (goal, options) => {
       chat.assertToolAllowed('desktop_control', { action: 'run_task' });
       applicationAccess.assertAllowed('desktop_control', { action: 'run_task' });
@@ -2873,9 +2909,9 @@ async function initializeDesktop() {
       instantControl?.parse(input.text);
     if (!instant) instantControl?.clear();
     const executableLaunch = input.mode !== 'coding' && ownerExecutableLaunch(input.text);
-    const timeRequest = !input.mode && standaloneTimeRequest(input.text);
-    const clockRead = !input.mode && clockReadRequest(input.text);
-    const explicitClockRead = clockRead && clockRead !== 'follow';
+    const clock = !input.mode ? explicitTimeRequest(input.text) : null;
+    const timeRequest = clock?.command;
+    const explicitClockRead = clock?.read;
     const memoryRequest = !input.mode && explicitOwnerMemory(input.text, profile.characterId);
     const tappingBoundary =
       avatarClickReactions.level &&
@@ -2975,6 +3011,10 @@ async function initializeDesktop() {
       !currentChatTask &&
       !chat.active &&
       temporal?.read(input.text);
+    // Elapsed time can be ambiguous if several clocks are running. Never
+    // forward an offline command to an unavailable model.
+    if (explicitClockRead && !timeReply && backendState.phase !== 'ready')
+      timeReply = timeSettingsPath(languages.value.conversation);
     if (timeRequest) {
       const { time } = companionActions;
       const command =
@@ -3843,6 +3883,7 @@ async function initializeDesktop() {
         dialog,
         ru: languages.value.interface === 'ru',
         dialogue: (turn, phone) => runScopedDialogue(turn, false, phone),
+        vision: () => screenVisionAvailable === true && !rt.nativeNpu,
         sync: {
           name: selected.name,
           workspace: rt.workspace,
@@ -4003,7 +4044,7 @@ async function initializeDesktop() {
           },
           approvedApp: (app) =>
             (app !== 'calculator' || skillEnabled('capri.calculator')) &&
-            Boolean(applications.snapshot()[app]),
+            Boolean(applicationPermissions()[app]),
           async clock(id, args, signal) {
             const result = await companionActions.time.execute(id, args, {
               source: 'mobile',
@@ -4016,7 +4057,7 @@ async function initializeDesktop() {
             const checkAccess = () => {
               check();
               applicationAccess.assertAllowed('application_control', args);
-              if (!applications.snapshot()[args.app]) throw Error('App not approved');
+              if (!applicationPermissions()[args.app]) throw Error('App not approved');
             };
             checkAccess();
             return companionActions.applications.execute(
@@ -4163,6 +4204,7 @@ async function initializeDesktop() {
       scopedDialogueProvider({
         progress: mobile && !selection ? turn.progress : undefined,
         pairedPhone: mobile ? allowed : undefined,
+        attachment: mobile && !selection && turn.providerHistory ? phone?.attachment : undefined,
         api: pilot ? pilotInference : inferenceApi,
         role: turn.role,
         scope: turn.role === 'guest' ? turn.source + ':' + turn.scope : undefined,
@@ -4172,6 +4214,7 @@ async function initializeDesktop() {
                 url: rt.inferenceUrl,
                 model: settings.model,
                 contextTokens: settings.contextTokens,
+                vision: screenVisionAvailable === true && !rt.nativeNpu,
               },
               prepareLocal: (signal) =>
                 prepareLocalModel(
@@ -4405,6 +4448,14 @@ async function initializeDesktop() {
   const displayPixels = (display) => screen.dipToScreenRect(null, display.bounds);
   let lastScreenSourceFailure = null;
   const capturePolicy = new ScreenCapturePolicy({
+    choosePortalType: () => {
+      const owner = settingsHost?.window?.isVisible() ? settingsHost.window : window;
+      if (!owner || owner.isDestroyed()) return null;
+      return chooseWaylandSourceType(
+        (options) => dialog.showMessageBox(owner, options),
+        (text) => uiText(text, languages.value.interface),
+      );
+    },
     sources: boundedScreenSources((options) => desktopCapturer.getSources(options), {
       permission: () => systemPreferences.getMediaAccessStatus?.('screen') ?? 'unknown',
       onFailure: (failure) => {
@@ -5644,6 +5695,7 @@ async function initializeDesktop() {
       case 'capri.voice-calls':
         if (enabled) callSetup.onSkillEnabled();
         else {
+          setCameraPreview(false);
           await callCamera.stop();
           resetCallAudio();
           if (window && !window.isDestroyed())
@@ -6335,9 +6387,9 @@ async function initializeDesktop() {
                 if (id !== 'memory' || status.phase === 'off' || skillEnabled('capri.owner-memory'))
                   setCoreCapability(id, status);
               },
-              onStage: (key, status) => {
+              onStage: (key, status, code) => {
                 if (status === 'running') startup.begin(key);
-                else startup.end(key, status === 'failed');
+                else startup.end(key, status === 'failed', code);
                 if (key === 'models') setModelMemory(status === 'running' ? 'loading' : status);
               },
             },
@@ -7019,7 +7071,7 @@ async function initializeDesktop() {
     if (!canTeleport() || !stillAllowed()) return false;
     const contact = dock && windowDockContact(target, dock);
     if (contact && visibleAvatarDock(dock, contact, display.workArea)) {
-      const landed = await perchOn(target, null, dock, grab, stillAllowed);
+      const landed = await perchOn(target, null, dock, grab, stillAllowed, { pointerDrop: true });
       if (landed || !johnny || !stillAllowed()) return landed;
     }
     if (screenDock) return perchAtEdge(screenDock);
@@ -7157,6 +7209,7 @@ async function initializeDesktop() {
     dock = defaultSeat,
     grab,
     stillAllowed = () => true,
+    { pointerDrop = false } = {},
   ) {
     const surface = dock.surface;
     const johnny = profile.characterId === 'johnny';
@@ -7240,26 +7293,33 @@ async function initializeDesktop() {
         !(johnny && attempt.stopTracking) &&
         !(await avatarContactVisible(record, dock, seat, allowed))
       ) {
-        const latest = johnny && allowed() && (await avatarWindow(record).catch(() => null));
+        // The host can move or disappear while either character is travelling.
+        // Re-anchor only to the same window and never click through a lost target.
+        const latest = !surface && allowed() && (await avatarWindow(record).catch(() => null));
         const point = latest && windowDockContact(latest, dock);
+        const nextDisplay = point && screen.getDisplayNearestPoint(point);
         if (
           !point ||
           (point.x === seat.x && point.y === seat.y) ||
-          !johnnyDockFits(dock, point, screen.getDisplayNearestPoint(point)) ||
+          !visibleAvatarDock(dock, point, nextDisplay.workArea) ||
+          (johnny && !johnnyDockFits(dock, point, nextDisplay)) ||
+          (lease && !captureIncludesDisplay(lease, nextDisplay.id)) ||
           !(await avatarContactVisible(record, dock, point, allowed))
         ) {
-          await finishPerch(attempt);
-          return false;
+          const lost = allowed() && canTeleport() && !surface;
+          await finishPerch(attempt, lost);
+          // A drop already landed. Replaying it at the old cursor would
+          // immediately send the avatar back to the vanished window.
+          return pointerDrop && lost;
         }
         attempt.pending = { ...latest, state: 'visible' };
       }
       if (!allowed()) return false;
       attempt.seated = true;
-      if (johnny && record) {
+      if (record && !surface) {
+        if (!johnny) watchPerchWindow(attempt);
         attempt.nextCheck = Date.now() + 1800;
         await followPerch(attempt);
-      } else if (record && !surface) {
-        watchPerchWindow(attempt);
       }
       return allowed();
     } finally {
@@ -7927,6 +7987,10 @@ async function initializeDesktop() {
         return id;
       },
       interfaceVolume: validateVoiceVolume,
+      captureLevels: (levels) => ({
+        video: validateVoiceVolume(levels?.video),
+        screenshot: validateVoiceVolume(levels?.screenshot),
+      }),
       skillOptions: (changes) => {
         const saved = skillSettings.publicSnapshot();
         if (!Array.isArray(changes) || changes.length > Object.keys(saved).length * 9)
@@ -7977,8 +8041,9 @@ async function initializeDesktop() {
       send('audio-routing.changed', { routes: audioRoutes.snapshot().routes });
     if (changed('interfaceVolume'))
       send('settings.interface-volume-preview', { volume: next.interfaceVolume ?? null });
-    if (changed('skillOptions'))
-      send('skills.settings', { settings: skillSettings.publicSnapshot() });
+    if (changed('captureLevels'))
+      send('settings.capture-levels', { levels: next.captureLevels ?? null });
+    if (changed('skillOptions')) send('skills.settings', { settings: publicSkills() });
     if (changed('interface'))
       send('languages', {
         settings: {
@@ -8235,7 +8300,10 @@ async function initializeDesktop() {
     selectCharacterContext(rt, runtimeCharacter(profile));
     inferenceApi.resetProviderSession();
     chatSessionKey = rt.sessionKey;
-    if (workspaceChanged) initialize(rt);
+    if (workspaceChanged) {
+      initialize(rt);
+      chatSearch = syncMemorySearch();
+    }
     Object.assign(chat, {
       store,
       sessionKey: chatSessionKey,
@@ -9240,7 +9308,6 @@ async function initializeDesktop() {
       if (tool === 'settings_control' && args?.action === 'request') {
         const id = {
           screenObservation: 'capri.screen',
-          notepad: 'capri.applications',
           calculator: 'capri.calculator',
           spotify: 'capri.spotify',
         }[args.setting];
@@ -9290,7 +9357,7 @@ async function initializeDesktop() {
       showCalculatorWindow: () =>
         skillSettings.preferences.value['capri.calculator']?.showWindow === true,
       permissionSnapshot: () => ({
-        ...applicationAccess.mask(applications.snapshot()),
+        ...applicationPermissions(),
         calculator: skillEnabled('capri.calculator'),
         ...(fullComputerAccess.enabled && applicationAccess.enabled
           ? { notepad: true, calculator: true }
@@ -9351,7 +9418,7 @@ async function initializeDesktop() {
     desktop: desktopCatalog,
     settings: () => ({
       ...companionPreferences.snapshot(),
-      applications: applications.snapshot(),
+      applications: applicationPermissions(),
       screenObservation: screenObservation.snapshot().active,
       fullComputerAccess: fullComputerAccess.enabled && applicationAccess.enabled,
       spotify:
@@ -9366,17 +9433,14 @@ async function initializeDesktop() {
       return settings[key];
     },
     requestSetting: (setting, approvals) => {
-      if (['notepad', 'calculator'].includes(setting))
+      if (setting === 'calculator')
         return approvals.propose({
           title: 'Allow this application?',
           detail: uiText(
             'Allow Capri to open {application}, bring it to the front and read its accessible controls. Revoke this grant in Application access.',
             languages.value.interface,
             {
-              application: uiText(
-                setting === 'notepad' ? 'Notepad' : 'Calculator',
-                languages.value.interface,
-              ),
+              application: uiText('Calculator', languages.value.interface),
             },
           ),
           kind: 'permission',
@@ -9851,6 +9915,20 @@ async function initializeDesktop() {
       } else throw new Error('Invalid monitor display action');
       return true;
     });
+    handle('capri:conversation-status', async (_value, { role }) => {
+      if (
+        role !== 'companion' ||
+        shuttingDown ||
+        sessionLocked ||
+        characterChanging ||
+        !window?.isVisible() ||
+        window.isMinimized() ||
+        backendState.phase !== 'ready'
+      )
+        return null;
+      await contextSampler.sample();
+      return sessionLocked || characterChanging ? null : contextSampler.conversationStatus();
+    });
     handle('capri:memory-status', async () => {
       const settings = liveCompanionSettings();
       const display = resourceMonitorDisplay(settings);
@@ -9881,7 +9959,7 @@ async function initializeDesktop() {
       return characterManager.request(request);
     });
     handle('capri:skill-settings', async (change, { role }) => {
-      if (change === undefined) return skillSettings.publicSnapshot();
+      if (change === undefined) return publicSkills();
       const musicShortcut =
         role === 'companion' &&
         change?.id === 'capri.music' &&
@@ -9897,8 +9975,25 @@ async function initializeDesktop() {
       )
         throw Error('Music listening could not start. Try again from Settings.');
       const before = skillEnabled(change?.id);
+      const previous = change?.id === 'capri.owner-memory' ? skillSettings.snapshot() : null;
+      if (
+        previous &&
+        change.enabled === false &&
+        chatSearch.active &&
+        previous[change.id].searchPastChats === undefined &&
+        change.searchPastChats === undefined
+      )
+        change = { ...change, searchPastChats: true };
       skillSettings.set(change);
-      const settings = skillSettings.publicSnapshot();
+      if (previous) {
+        try {
+          chatSearch = syncMemorySearch();
+        } catch (error) {
+          skillSettings.replace(previous);
+          throw error;
+        }
+      }
+      const settings = publicSkills();
       if (
         change.id === 'capri.owner-memory' &&
         (change.enabled === false || change.automatic === false)
@@ -9913,7 +10008,7 @@ async function initializeDesktop() {
       });
       if (typeof change.enabled === 'boolean' && before !== change.enabled)
         await applySkillActivation(change.id, change.enabled);
-      return skillSettings.publicSnapshot();
+      return publicSkills();
     });
     handle('capri:settings-open', async (section) => {
       if (focusMode) return false;
@@ -9943,6 +10038,15 @@ async function initializeDesktop() {
     handle('capri:settings-preview', (value, { role }) => {
       if (role !== 'settings') throw new Error('Settings frame required');
       return updateSettingsPreview(value);
+    });
+    handle('capri:capture-sound-preview', (kind, { role }) => {
+      if (
+        role !== 'settings' ||
+        !settingsHost?.requested ||
+        !['video', 'screenshot'].includes(kind)
+      )
+        throw new Error('Invalid capture sound preview.');
+      emit({ type: 'settings.capture-preview', kind });
     });
     let resettingDesktopSettings = false;
     handle('capri:settings-reset', async (_value, { role }) => {
@@ -9979,6 +10083,9 @@ async function initializeDesktop() {
     });
     async function resetDesktopSettings() {
       const previousSkills = skillSettings.snapshot();
+      const previousSearch = chatSearch.active;
+      const defaultSkills = skillPreferences();
+      defaultSkills['capri.owner-memory'].searchPastChats = false;
       const previousLoginStartup = startAtLogin.snapshot();
       const changes = [
         [
@@ -10006,8 +10113,16 @@ async function initializeDesktop() {
       changes.push(
         {
           previous: previousSkills,
-          value: skillPreferences(),
-          write: (next) => skillSettings.replace(next),
+          value: defaultSkills,
+          write: (next) => {
+            skillSettings.replace(next);
+            const memory = next['capri.owner-memory'];
+            chatSearch = syncMemorySearch(
+              memory.searchPastChats === undefined
+                ? { enabled: true, searchPastChats: previousSearch }
+                : memory,
+            );
+          },
         },
         {
           previous: saved.alwaysOnTop !== false,
@@ -10063,7 +10178,7 @@ async function initializeDesktop() {
       }
       await updateSettingsPreview({});
       voice.setReplyCacheSize(voiceReplay.value.count);
-      emit({ type: 'skills.settings', settings: skillSettings.publicSnapshot() });
+      emit({ type: 'skills.settings', settings: publicSkills() });
       for (const [id, value] of Object.entries(previousSkills))
         if (value.enabled && skillSettings.supported(id)) await applySkillActivation(id, false);
       emit({ type: 'voice.settings', ...voiceSnapshot() });
@@ -10219,7 +10334,15 @@ async function initializeDesktop() {
       settingsHost?.send({ type: 'settings.glitch', ...value });
       return true;
     });
-    handle('capri:screen-form-command', async (command) => {
+    handle('capri:screen-form-command', async (command, { role }) => {
+      if (command?.action === 'sources-shown') {
+        if (
+          role !== 'settings' ||
+          Object.keys(command).some((key) => !['action', 'revision', 'count'].includes(key))
+        )
+          throw new Error('Invalid screen source confirmation');
+        return capturePolicy.recordSourcesShown(command.revision, command.count);
+      }
       if (
         !command ||
         !['state', 'refresh', 'select', 'start', 'stop', 'capture', 'ask'].includes(
@@ -11038,6 +11161,7 @@ async function initializeDesktop() {
         throw new Error('Open API connections in Settings.');
       const { action, accountId, model } = value;
       if (action === 'status') return chatgpt.status();
+      if (action === 'wait-for-sign-in') return chatgpt.waitForSignIn();
       if (action === 'cancel-sign-in') {
         chatgpt.cancelSignIn();
         return true;
@@ -11169,7 +11293,7 @@ async function initializeDesktop() {
             await work();
             startup.end(stage);
           } catch (error) {
-            startup.end(stage, true);
+            startup.end(stage, true, error?.code);
             throw error;
           }
         };
@@ -11199,8 +11323,16 @@ async function initializeDesktop() {
           shouldContinue: () =>
             !shuttingDown && !characterChanging && sleepService.phase === 'awake',
         });
-        if (results.some(({ status }) => status === 'rejected'))
-          throw new Error('Some models could not be loaded. Check model settings.');
+        if (results.some(({ status }) => status === 'rejected')) {
+          const code = results.find(({ reason }) =>
+            Object.hasOwn(modelPreparationErrors, reason?.code),
+          )?.reason.code;
+          throw new Error(
+            code
+              ? modelPreparationErrors[code]
+              : 'Some models could not be loaded. Check model settings.',
+          );
+        }
         return true;
       })().finally(() => {
         modelWarmup = null;
@@ -12033,6 +12165,7 @@ async function initializeDesktop() {
         artwork: installedAvatar.diagnostics,
         response: chat.diagnostics(),
         inferenceTransport: inferenceApi.diagnostics(),
+        chatgptSignIn: chatgpt.diagnostics(),
         inferenceBudget: contextSampler.diagnostics(),
         visualResponse,
         modelStartup: { sequential: responseTiming.sequentialModels },
@@ -12075,13 +12208,15 @@ async function initializeDesktop() {
           },
         },
         chess: chess?.diagnosticState(),
-        screenCapture: {
-          ...capturePolicy.diagnostics(),
-          lastSourceFailure: lastScreenSourceFailure,
-        },
+        screenCapture: capturePolicy.diagnostics(lastScreenSourceFailure),
         screenObservation: (() => {
           const { source, ...state } = screenObservation.snapshot();
-          return { ...state, lastForegroundAttempt: lastScreenForegroundAttempt };
+          return {
+            ...state,
+            visionAvailable: screenVisionAvailable,
+            apiConnection: rt.remote.enabled,
+            lastForegroundAttempt: lastScreenForegroundAttempt,
+          };
         })(),
         voice: {
           ...voice.diagnostics(),
@@ -12185,10 +12320,7 @@ async function initializeDesktop() {
       const activeDisplay = role === 'companion' ? companionDisplay() : null;
       return {
         attachmentVision: screenVisionAvailable,
-        skills:
-          role === 'companion'
-            ? liveSkillPresentation(skillSettings.publicSnapshot())
-            : skillSettings.publicSnapshot(),
+        skills: role === 'companion' ? liveSkillPresentation(publicSkills()) : publicSkills(),
         thinking: { enabled: callSkill('capri.reasoning', 'mode') },
         coding: { enabled: callSkill('capri.coding', 'enabled') },
         internet: { enabled: callSkill('capri.web-search', 'mode') },
@@ -12310,7 +12442,10 @@ async function initializeDesktop() {
         allowModelCallAudio: callAudioPolicy.value.allowModel,
         callVoiceVolume:
           role === 'companion' ? liveCallVoiceVolume() : callAudioPolicy.value.callVoiceVolume,
-        ...(role === 'companion' && { interfaceVolumePreview: settingsPreview.interfaceVolume }),
+        ...(role === 'companion' && {
+          interfaceVolumePreview: settingsPreview.interfaceVolume,
+          captureLevels: settingsPreview.captureLevels,
+        }),
         languages: languages.snapshot(),
         languagePacks: LANGUAGE_PACKS,
         speechPlatform: process.platform,
@@ -12321,7 +12456,7 @@ async function initializeDesktop() {
         speechInstallation: speechInstaller.snapshot(),
         voiceAccelerationInstalling: voiceCatalog.installingAcceleration(),
         fileAccess: fileAccessSnapshot(),
-        applications: applications.snapshot(),
+        applications: applicationPermissions(),
         applicationAccess: applicationAccess.snapshot(),
         initiative: initiativeSettings.snapshot(),
         awareness: { ...observer.snapshot(), scheduling: initiative.snapshot() },
@@ -12953,7 +13088,12 @@ async function initializeDesktop() {
     handle('capri:call-camera-preview', (enabled, { role }) => {
       if (role !== 'settings' || typeof enabled !== 'boolean') return false;
       const visible = settingsHost?.window?.isVisible();
-      setCameraPreview(enabled && visible === true && callCamera.platform === 'win32');
+      setCameraPreview(
+        enabled &&
+          visible === true &&
+          callCamera.platform === 'win32' &&
+          skillEnabled('capri.voice-calls'),
+      );
       return cameraPreview;
     });
     const publishCameraPreview = (bytes) => {
@@ -12983,11 +13123,15 @@ async function initializeDesktop() {
       callCamera.background.set(value);
       return callCamera.publishState();
     });
-    handle('capri:call-camera-background-image', (revision, { role }) =>
-      role === 'companion' && !sessionLocked && (cameraPreview || callCamera.snapshot().enabled)
-        ? callCamera.background.image(revision)
-        : null,
-    );
+    handle('capri:call-camera-background-image', (revision, { role }) => {
+      if (sessionLocked || shuttingDown || !Number.isSafeInteger(revision)) return null;
+      const showingPreview = cameraPreview && settingsHost?.window?.isVisible();
+      const allowed =
+        role === 'settings'
+          ? showingPreview
+          : role === 'companion' && callCamera.snapshot().enabled;
+      return allowed ? callCamera.background.image(revision) : null;
+    });
     ipcMain.handle(
       'capri:avatar-camera-frame',
       (event, bytes) =>
@@ -12998,9 +13142,7 @@ async function initializeDesktop() {
       (event, bytes) => avatarDetach?.ownsCameraSource(event) && publishCameraPreview(bytes),
     );
     ipcMain.handle('capri:avatar-camera-background-image', (event, revision) =>
-      !sessionLocked &&
-      avatarDetach?.ownsCameraSource(event) &&
-      (cameraPreview || callCamera.snapshot().enabled)
+      !sessionLocked && avatarDetach?.ownsCameraSource(event) && callCamera.snapshot().enabled
         ? callCamera.background.image(revision)
         : null,
     );
@@ -13365,7 +13507,11 @@ async function initializeDesktop() {
       avatarDetach.sendStatus({
         text: value.text,
         color: value.color,
+        state: typeof value.state === 'string' && value.state.length <= 32 ? value.state : '',
+        enabled: value.enabled !== false,
         sleeping: avatarSleeping(),
+        sleepLabel: uiText('SLEEPING', language),
+        unloadedLabel: uiText('MODELS UNLOADED', language),
         motion: ['idle', 'listen', 'think', 'talk'].includes(value.motion)
           ? value.motion
           : undefined,
@@ -13449,11 +13595,20 @@ async function initializeDesktop() {
       const first = !regions;
       const previous = windowFootprint;
       const bounds = window.getContentBounds();
+      const zoom = window.webContents.getZoomFactor();
+      // A frame measured before a native resize can arrive after it. The
+      // renderer publishes fresh regions on resize, without a retry timer.
+      if (
+        value?.viewport &&
+        (value.viewport.width * zoom > bounds.width + 2 ||
+          value.viewport.height * zoom > bounds.height + 2)
+      )
+        return false;
       const useResizedPlacement =
         resizedPlacement &&
         ['x', 'y', 'width', 'height'].every((key) => bounds[key] === resizedPlacement[key]);
       resizedPlacement = undefined;
-      regions = validateRegions(value, bounds, window.webContents.getZoomFactor());
+      regions = validateRegions(value, bounds, zoom);
       windowFootprint = regions.footprint;
       if (useResizedPlacement) {
         // The new footprint describes the completed gesture. An old viewport
@@ -13563,6 +13718,27 @@ async function initializeDesktop() {
         }
       }
       return true;
+    });
+    handle('capri:resize-hover', (request, { role }) => {
+      if (role !== 'companion' || !Number.isSafeInteger(request?.id) || !pointer) return false;
+      const { id, x, y, width, height } = request;
+      if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return false;
+      const bounds = window.getContentBounds();
+      const zoom = window.webContents.getZoomFactor();
+      if (
+        x < 0 ||
+        y < 0 ||
+        (x + width) * zoom > bounds.width + 2 ||
+        (y + height) * zoom > bounds.height + 2
+      )
+        return false;
+      const contents = window.webContents;
+      return pointer.watchResizeHover(
+        { x: x * zoom, y: y * zoom, width: width * zoom, height: height * zoom },
+        () => {
+          if (!contents.isDestroyed()) contents.send('capri:event', { type: 'resize.leave', id });
+        },
+      );
     });
     handle('capri:drag-start', (request) => {
       if (pointer.drag || resizeSurface?.active) return false;
@@ -13814,11 +13990,15 @@ async function initializeDesktop() {
         if (!value) setCameraPreview(false);
         if (!value) microphoneMonitorGrant = undefined;
         if (!value) privateMemory.lock();
-        if (!value) clipping.clearFolderPreview();
+        if (!value) {
+          clipping.clearFolderPreview();
+          clipEditor.leaveLibrary();
+        }
         if (!value && Object.keys(settingsPreview).length)
           void updateSettingsPreview({}).catch((error) => console.error(error.message));
       },
       onRendererLost: () => {
+        clipEditor.leaveLibrary();
         if (!realtimeControl?.desktop) void realtimeControl?.stop();
         emit({ type: 'settings.renderer-lost' });
       },
@@ -13983,6 +14163,7 @@ async function initializeDesktop() {
       saveWindow();
     });
     const updateWindowGeometry = () => {
+      pointer.clearResizeHover();
       pointer.invalidateHitTest();
       syncAvatarDisplayScale();
     };
@@ -14338,6 +14519,7 @@ async function initializeDesktop() {
           },
           { useSystemPicker: false },
         );
+        protocol.handle('capri-clip', (req) => clipEditor.stream(req));
         protocol.handle('capri', (req) =>
           resourceResponse(req, allowedResources, {
             attachments: attachmentHistory,
@@ -14379,6 +14561,7 @@ async function initializeDesktop() {
           void reminders.pump();
         });
         powerMonitor.on('lock-screen', () => {
+          clipEditor.close({ forget: false });
           clipping.stop();
           sessionLocked = true;
           if (mobilePairing?.paired) mobilePairing.pause();

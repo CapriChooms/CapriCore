@@ -215,7 +215,9 @@ if (values.private) {
     .flatMap((r) =>
       r.assets.map((a) => ({
         release: r,
-        version: a.name.match(/^CapriCore-Mobile-(\d+\.\d+\.\d+)-Android\.apk$/)?.[1],
+        version: a.name.match(
+          /^CapriCore-Mobile-(\d+\.\d+\.\d+(?:E[1-9]\d{0,3})?)-Android\.apk$/,
+        )?.[1],
       })),
     )
     .filter(

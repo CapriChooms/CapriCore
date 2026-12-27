@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { API_IMAGE_WARNING, IMAGE_WARNING } from '../renderer/screen-source-errors.mjs';
+
 /** Only bounded form metadata crosses to settings; media tracks stay with the owner. */
 export function screenFormState(value) {
   const text = (v, limit) => typeof v === 'string' && v.length <= limit;
   const statusFlags = ['blocked', 'active', 'analysing', 'skipped', 'changed'];
   if (
     !value ||
+    (value.discoveryRevision !== undefined &&
+      (!Number.isSafeInteger(value.discoveryRevision) || value.discoveryRevision < 1)) ||
     !Array.isArray(value.sources) ||
     value.sources.length > 300 ||
     !value.sources.every(
@@ -23,15 +27,12 @@ export function screenFormState(value) {
     !Number.isFinite(value.interval) ||
     !Number.isFinite(value.duration) ||
     (value.error != null && !text(value.error, 2000)) ||
-    (value.warning != null &&
-      ![
-        'The active model cannot read images or video frames.',
-        'Enable vision for a compatible API model before sharing images.',
-      ].includes(value.warning)) ||
+    (value.warning != null && ![IMAGE_WARNING, API_IMAGE_WARNING].includes(value.warning)) ||
     (value.png != null && (!text(value.png, 500) || !value.png.startsWith('blob:capri://desktop/')))
   )
     throw new Error('Invalid screen form state');
   return {
+    ...(value.discoveryRevision !== undefined && { discoveryRevision: value.discoveryRevision }),
     sources: value.sources.map(({ id, kind, label }) => ({ id, kind, label })),
     sourceId: value.sourceId,
     status: {

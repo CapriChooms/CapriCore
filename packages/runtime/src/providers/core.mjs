@@ -14,6 +14,7 @@ import { ensureNativeLanguageModel } from './native-model.mjs';
 import { ensureEmbeddingModel } from './embedding-model.mjs';
 import { responsiveness } from '../hardware/responsiveness.mjs';
 import { localRunnerOptions, residentLanguageMatches } from './runner-policy.mjs';
+import { modelPreparationErrors, preparationHttpError } from './model-residency.mjs';
 
 const unavailable = (error, fallback) => ({
   phase: 'unavailable',
@@ -146,12 +147,14 @@ export async function startCore(
       else if (!rt.remote?.enabled) await prewarmAgentRuntime(rt, { signal });
       signal?.throwIfAborted();
       onStage('models', 'ready');
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
       // The service and model inventory were already verified. The first real
       // request may load the model lazily even if optional priming failed.
       console.warn('CAPRI_MODEL_WARMUP_FAILED: models will load on demand.');
-      onStage('models', 'failed');
+      if (Object.hasOwn(modelPreparationErrors, error?.code))
+        onStage('models', 'failed', error.code);
+      else onStage('models', 'failed');
     }
   }
   return local ?? { available: false };
@@ -230,6 +233,7 @@ export async function prewarmEmbedding(rt = runtime(), { signal, models } = {}) 
     return;
   await request(`${rt.ollamaUrl}/api/embed`, {
     method: 'POST',
+    onHttpError: preparationHttpError,
     timeout: 180000,
     signal,
     headers: { 'content-type': 'application/json' },
@@ -271,6 +275,7 @@ export async function prewarmModels(rt = runtime(), { signal, inventory, warmMem
       ? undefined
       : request(`${rt.ollamaUrl}/api/chat`, {
           method: 'POST',
+          onHttpError: preparationHttpError,
           timeout: 180000,
           signal,
           headers: { 'content-type': 'application/json' },

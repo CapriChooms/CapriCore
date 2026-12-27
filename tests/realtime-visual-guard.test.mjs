@@ -2,12 +2,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ComputerControl } from '../apps/desktop/computer-control.mjs';
-import { computerFrames } from '../apps/desktop/computer-frames.mjs';
+import { computerFrames, focusWindowFrame } from '../apps/desktop/computer-frames.mjs';
 import { desktopTask } from '../apps/desktop/realtime/task.mjs';
 
 async function observe(
   t,
-  { live = true, native = false, voice = false, invalidImage = false, channel = false } = {},
+  {
+    live = true,
+    native = false,
+    voice = false,
+    invalidImage = false,
+    channel = false,
+    entry,
+    description,
+  } = {},
 ) {
   const bounds = { x: -768, y: -40, width: 768, height: 384 };
   const frame = { width: 384, height: 192, bounds };
@@ -48,32 +56,35 @@ async function observe(
                 : '#general') + ' | Server - Discord'
             : 'Fixture',
           ...(channel && { applicationKind: 'discord' }),
-          untrustedControls: channel
-            ? [
-                {
-                  id: 'channel',
-                  untrustedName: 'development (text channel)',
-                  type: 'ControlType.Hyperlink',
-                  untrustedAncestors: ['Channels'],
-                  clickKind: 'control',
-                  x: -607,
-                  y: 121,
-                },
-              ]
-            : native
+          untrustedControls:
+            state.controls ??
+            (channel
               ? [
                   {
-                    id: 'button',
-                    untrustedName: 'Apply',
-                    type: 'ControlType.Button',
+                    id: 'channel',
+                    untrustedName: 'development (text channel)',
+                    type: 'ControlType.Hyperlink',
+                    untrustedAncestors: ['Channels'],
                     clickKind: 'control',
                     x: -607,
                     y: 121,
                   },
                 ]
-              : [],
+              : native
+                ? [
+                    {
+                      id: 'button',
+                      untrustedName: 'Apply',
+                      type: 'ControlType.Button',
+                      clickKind: 'control',
+                      x: -607,
+                      y: 121,
+                    },
+                  ]
+                : []),
         };
       state.actions.push(command);
+      if (command.action === 'computer_type') return { ok: true, typed: true, submitted: false };
       return { ok: true };
     },
     ...computerFrames(
@@ -94,8 +105,13 @@ async function observe(
       },
       () => null,
     ),
-    describe: async () => {
+    describe: async (request) => {
       state.requests++;
+      if (state.describe) return state.describe(request);
+      if (entry) {
+        state.lookup = request.locateControl;
+        return { summary: '', targets: [{ label: 'Search', role: 'field', x: 80, y: 80 }] };
+      }
       return {
         summary: 'Dialog',
         targets: native
@@ -120,12 +136,24 @@ async function observe(
         signal,
         {
           applications: { operation: (_id, _args, run) => run() },
+          plan: Object.assign(async () => assert.fail('unexpected plan'), {
+            selectVisible: async () => {
+              state.selections = (state.selections ?? 0) + 1;
+              return 0;
+            },
+          }),
         },
         null,
         {
           visible: {
             binding: { windowId: '123', processId: '456', startedAtTicks: '789' },
-            label: channel ? 'Go to the development channel' : 'Apply',
+            label: entry
+              ? 'Search'
+              : channel
+                ? 'Go to the development channel'
+                : description || 'Apply',
+            ...(description && { description }),
+            ...(entry && { description: 'Search', entry }),
             channel,
             spoken: true,
           },
@@ -148,6 +176,143 @@ async function observe(
 }
 
 const stale = { code: 'COMPUTER_TARGET_STALE', inputPerformed: false };
+test('a visual lookup uses the active client at capture resolution and projects once to the guard grid', () => {
+  const input = {
+    png: Buffer.from('scaled'),
+    width: 1280,
+    height: 720,
+    ocrPng: Buffer.from('original'),
+    ocrWidth: 3840,
+    ocrHeight: 2160,
+    bounds: { x: -2560, y: -200, width: 2560, height: 1440 },
+    native: { x: -1920, y: 120, width: 800, height: 400 },
+  };
+  const image = (width, height) => ({
+    getSize: () => ({ width, height }),
+    toPNG: () => Buffer.from(width + 'x' + height),
+    crop: (box) => image(box.width, box.height),
+    resize: (size) => image(size.width, size.height),
+  });
+  const api = {
+    createFromBuffer: (png) => {
+      assert.equal(png, input.ocrPng);
+      return image(3840, 2160);
+    },
+  };
+  let focused = focusWindowFrame(input, api);
+  assert.deepEqual(focused.frame.bounds, input.native);
+  assert.equal(focused.frame.png.toString(), '1200x600');
+  const point = (x, y) => focused.project({ targets: [{ x, y }] }).targets[0];
+  assert.deepEqual(point(600, 300), { x: 520, y: 260 });
+  assert.throws(() => point(1200, 600));
+  input.native = { x: -3000, y: -320, width: 1720, height: 840 };
+  focused = focusWindowFrame(input, api);
+  assert.equal(focused.frame.ocrPng.toString(), '1920x1080');
+  assert.equal(focused.frame.png.toString(), '1280x720');
+  assert.deepEqual(point(640, 360), { x: 320, y: 180 });
+  assert.equal(focusWindowFrame({ ...input, native: input.bounds }, api), undefined);
+});
+test('a visual match for the requested function survives a different caption without a second model', async (t) => {
+  for (const [description, label, role] of [
+    ['search bar', 'Найти по названию', 'field'],
+    ['фотографию', 'Landscape thumbnail', 'image'],
+    ['layout options', 'Affichage', 'menuitem'],
+  ]) {
+    const state = await observe(t, { voice: true, description });
+    state.describe = async ({ locateControl }) => {
+      assert.equal(locateControl.label, description);
+      return { summary: '', uniqueMatch: true, targets: [{ label, role, x: 80, y: 80 }] };
+    };
+    const result = await state.run();
+    assert.ok(result.verified, JSON.stringify(result));
+    assert.equal(state.selections ?? 0, 0);
+    const inputs = () =>
+      state.actions.filter((x) => x.action !== 'computer_release').map((x) => x.action);
+    assert.deepEqual(inputs(), ['computer_click']);
+    state.paint(73, 73, 14, 14);
+    assert.equal((await state.run()).ok, false);
+    assert.deepEqual(inputs(), ['computer_click']);
+  }
+});
+
+test('a visual lookup error is distinct from an absent control', async (t) => {
+  const state = await observe(t, { voice: true, description: 'profile picture' });
+  state.describe = async () => {
+    throw Object.assign(Error('upstream'), { httpStatus: 502 });
+  };
+  assert.equal((await state.run()).reason, 'visionFailed');
+  state.describe = async () => ({ summary: '', targets: [] });
+  assert.equal((await state.run()).reason, 'missingButton');
+  assert.deepEqual(state.actions, []);
+});
+test('a decorative text node cannot absorb the visual hit on the actual control', async (t) => {
+  const state = await observe(t, { voice: true, description: 'Apply' });
+  const text = {
+    id: 'text',
+    type: 'ControlType.Text',
+    clickKind: 'text',
+    untrustedName: 'Apply',
+    x: -607,
+    y: 121,
+    bounds: { x: -645, y: 100, width: 90, height: 40 },
+  };
+  state.controls = [text];
+  assert.equal((await state.run()).ok, true);
+  const clicks = state.actions.filter((a) => a.action === 'computer_click');
+  assert.equal(clicks.length, 1);
+  assert.equal(clicks[0].controlId, undefined);
+  assert.ok(state.captures.some((c) => c.format !== 'png'));
+  state.paint(60, 60, 40, 40);
+  assert.equal((await state.run()).ok, false);
+  assert.equal(state.actions.filter((a) => a.action === 'computer_click').length, 1);
+});
+test('dictation binds the spoken label to a pictured native field without sending its value to vision', async (t) => {
+  const state = await observe(t, { voice: true, entry: 'hello world' });
+  const edit = {
+    id: 'editor',
+    type: 'ControlType.Edit',
+    editable: true,
+    untrustedName: '',
+    clickKind: 'control',
+    x: -607,
+    y: 121,
+    bounds: { x: -650, y: 105, width: 110, height: 35 },
+  };
+  state.controls = [{ ...edit, untrustedValue: 'existing text' }];
+  assert.equal((await state.run()).ok, false);
+  assert.deepEqual(state.actions, []);
+  state.controls = [edit];
+  const result = await state.run();
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(state.lookup, { label: 'Search', field: true });
+  const writes = state.actions.filter((a) => a.action === 'computer_type');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].controlId, 'editor');
+  assert.equal(writes[0].text, 'hello world');
+});
+
+test(
+  'Windows resolves a missing edit by a stable visual point, never by blind keystrokes',
+  {
+    skip: process.platform !== 'win32',
+  },
+  async (t) => {
+    const state = await observe(t, { voice: true, entry: 'привет' });
+    state.paint(73, 73, 14, 14);
+    assert.equal((await state.run()).ok, false);
+    assert.deepEqual(state.actions, []);
+    state.next.bgra.fill(0);
+    const result = await state.run();
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const [write] = state.actions;
+    assert.equal(write.action, 'computer_type');
+    assert.equal(write.locateFilter, true);
+    assert.ok(write.observedWindowBounds);
+    assert.match(write.expectedValueSha256, /^[0-9a-f]{64}$/u);
+    assert.equal(write.text, 'привет');
+  },
+);
+
 test('a spoken visible-button request discards a stale target and the next request still works', async (t) => {
   const state = await observe(t, { voice: true });
   state.paint(73, 73, 14, 14);

@@ -713,7 +713,7 @@ async function transactionFixture({
   selectedProfile,
   languageDeviceChoice,
   languageUpgrade,
-  routerNativeFailure = false,
+  routerFailure,
   russianAdapter,
 } = {}) {
   const qwen = voiceMode === 'qwen' || voiceMode === 'qwen-ru';
@@ -877,11 +877,8 @@ async function transactionFixture({
     }
     if (args.some((arg) => arg.endsWith('setup-request-router.ps1'))) {
       speechSetupCalls.push('router');
-      if (routerNativeFailure)
-        throw Object.assign(new Error('Component exited 22'), {
-          exitCode: 22,
-          outputTail: 'CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE',
-        });
+      if (routerFailure)
+        throw Object.assign(new Error('Component exited ' + routerFailure.exitCode), routerFailure);
     }
     if (args.some((arg) => arg.endsWith('setup-qwen-tts.ps1'))) {
       assert.ok(args.includes('-DependenciesOnly'));
@@ -977,7 +974,7 @@ async function transactionFixture({
         characterRevision: selection.revision,
         characterSha256: selection.artifact.sha256,
       }),
-      ...(routerNativeFailure && { router: true }),
+      ...(routerFailure && { router: true }),
       voicePack: (includedReference && voiceMode !== 'bundled') || repairReference ? '' : voicePack,
       ...(includedReference ? { bundledVoicePack: voicePack } : {}),
       ...(repairReference ? { bundledVoicePack: cachedVoice } : {}),
@@ -1080,12 +1077,14 @@ async function transactionFixture({
     await assert.rejects(running, /A required model is not ready: capri-embed/);
   else if (fail || cancel || cancelModels || failLlamaPromotion) await assert.rejects(running);
   else await running;
-  if (routerNativeFailure) {
+  if (routerFailure) {
     assert.ok(speechSetupCalls.includes('router'));
+    const complete = events.find((event) => event.type === 'complete');
     assert.equal(
-      events.find((event) => event.type === 'complete')?.routerNativeLibraryUnavailable,
-      true,
+      complete?.routerNativeLibraryUnavailable,
+      routerFailure.exitCode === 22 || undefined,
     );
+    assert.equal(complete?.routerNetworkUnavailable, routerFailure.exitCode === 23 || undefined);
     assert.equal(json(path.join(target, 'config/request-router.json')).enabled, false);
   }
   if (selectedProfile) {
@@ -1167,10 +1166,7 @@ async function transactionFixture({
         ? [{ name: json(path.join(target, 'config/core.local.json')).model }]
         : []),
     ]);
-    assert.equal(
-      json(path.join(target, 'config/request-router.json')).enabled,
-      !routerNativeFailure,
-    );
+    assert.equal(json(path.join(target, 'config/request-router.json')).enabled, !routerFailure);
     assert.equal(speechSetupCalls[0], 'router');
     if (previousVoice) {
       const active = json(path.join(target, 'config/companion-voice.json')).profileDir;
@@ -1725,7 +1721,27 @@ test(
   'a native ONNX loader failure leaves an upgraded installation usable without the optional classifier',
   { skip: process.platform !== 'win32' },
   async () => {
-    await transactionFixture({ routerNativeFailure: true });
+    await transactionFixture({
+      routerFailure: { exitCode: 22, outputTail: 'CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE' },
+    });
+  },
+);
+
+test(
+  'Setup completes in API mode when the optional request encoder exhausts network retries',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    await transactionFixture({
+      inferenceMode: 'api',
+      routerFailure: { exitCode: 23, outputTail: 'CAPRI_ROUTER_NETWORK_UNAVAILABLE' },
+    });
+    await assert.rejects(
+      transactionFixture({
+        inferenceMode: 'api',
+        routerFailure: { exitCode: 23, outputTail: 'Model download checksum mismatch' },
+      }),
+      /Component exited 23/,
+    );
   },
 );
 

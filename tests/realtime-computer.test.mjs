@@ -6,6 +6,8 @@ import { RealtimeComputer } from '../apps/desktop/realtime/session.mjs';
 import { WindowObserver, changedTiles } from '../apps/desktop/realtime/observer.mjs';
 import { realtimeAdvisor } from '../apps/desktop/realtime/advisor.mjs';
 import { sameWindow, InstantControl } from '../apps/desktop/realtime/instant.mjs';
+import { verifiedPattern } from '../apps/desktop/realtime/targets.mjs';
+import { WindowsReader } from '../apps/desktop/realtime/windows-reader.mjs';
 import { computerSkill } from '../packages/skills/src/computer.mjs';
 
 const bounds = { x: 0, y: 0, width: 960, height: 540 };
@@ -28,6 +30,47 @@ const sample = () => ({
 });
 const pixels = () => ({ bounds, width: 120, height: 80, bgra: Buffer.alloc(120 * 80 * 4) });
 const signal = () => new AbortController().signal;
+
+test('a button becoming disabled confirms just that press on the same visible surface', () => {
+  const view = { ...sample(), documentId: '4.9', documentKey: 'b'.repeat(64) };
+  const result = { ok: true, undisturbed: true, windowId: view.windowId };
+  const after = { ...view, controls: [], disabledButtonId: button.id };
+  const verified = (change = {}, native = {}) =>
+    verifiedPattern(
+      { operation: 'invoke' },
+      button,
+      { ...after, ...change },
+      { ...result, ...native },
+      view,
+    );
+  assert.equal(verified(), true);
+  for (const change of [
+    { disabledButtonId: undefined },
+    { disabledButtonId: '2' },
+    { controls: [button] },
+    { processId: '19' },
+    { startedAtTicks: '6' },
+    { foreground: false },
+    { loading: true },
+    { sensitive: true },
+    { stamp: 'c'.repeat(64) },
+    { documentId: '4.10' },
+    { documentKey: 'd'.repeat(64) },
+  ])
+    assert.equal(verified(change), false, JSON.stringify(change));
+  assert.equal(verified({}, { ok: false }), false);
+  assert.equal(verified({}, { undisturbed: false }), false);
+});
+
+test('the Windows read-only button check accepts only runtime IDs in a full snapshot', async () => {
+  const read = WindowsReader.prototype.read.bind({ request: (message) => message });
+  assert.equal(await read('snapshot', '42.-7.9'), 'button:42.-7.9');
+  assert.equal(await read('metadata', '42.-7.9'), 'metadata');
+  assert.equal(await read('snapshot'), 'snapshot');
+  for (const id of ['', 'bad', '1\nsnapshot', '1.'.repeat(33) + '1', '9'.repeat(181), null]) {
+    await assert.rejects(read('snapshot', id), { code: 'COMPUTER_TARGET_STALE' });
+  }
+});
 
 test('native observations do not pay for a preview or a redundant metadata read', async (t) => {
   const reads = [];

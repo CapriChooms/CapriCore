@@ -87,12 +87,16 @@ export function screenshotShutterSamples(rate) {
   return samples;
 }
 
-export function playScreenshotShutter(context) {
+export function screenshotShutterBuffer(context) {
   const samples = screenshotShutterSamples(context.sampleRate),
     buffer = context.createBuffer(1, samples.length, context.sampleRate);
   buffer.copyToChannel(samples, 0);
+  return buffer;
+}
+
+export function playScreenshotShutter(context) {
   const source = context.createBufferSource();
-  source.buffer = buffer;
+  source.buffer = screenshotShutterBuffer(context);
   source.connect(context.destination);
   source.onended = () => source.disconnect();
   source.start();

@@ -215,6 +215,9 @@ export function windowMessages({ state, view, history, schema, reviewing }) {
         authority +
         ' ' +
         (reviewing ? review : decide) +
+        (targets.some((t) => t.role === 'pointerArea')
+          ? ' Only for an explicit request to move the pointer to a location, use move_pointer with the pointerArea targetId and pointerPosition {relativeTo:"display" or "window",x,y}. Use integer percentages 0–100 from the top left. Stay inside the foreground content. Never click, drag or type at a position. For hovering a control use its own targetId without pointerPosition. Verify the final pointerArea value against the requested location.'
+          : '') +
         ' Use the language of originalOwnerGoal for the summary, even when all labels are in another language. Preserve evidence verbatim.',
     },
     {

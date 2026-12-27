@@ -47,13 +47,19 @@ export function mobileJobs({ lifetime, execute, now = Date.now, claim = mobileRe
     if (row.status === 'failed') result.reason = row.reason;
     return result;
   }
-  function submit(id, text, providerHistory, providerProfile, menu) {
+  function submit(id, text, providerHistory, providerProfile, menu, attachment) {
     lifetime.throwIfAborted();
     expire();
     // Keep only a replay checksum for large conversation profiles.
     const input = createHash('sha256')
       .update(
-        JSON.stringify([text, providerHistory ?? null, providerProfile ?? null, menu ?? null]),
+        JSON.stringify([
+          text,
+          providerHistory ?? null,
+          providerProfile ?? null,
+          menu ?? null,
+          attachment ?? null,
+        ]),
       )
       .digest('hex');
     if (receipts.has(id)) return receipts.get(id).input === input ? read(id) : null;
@@ -86,6 +92,7 @@ export function mobileJobs({ lifetime, execute, now = Date.now, claim = mobileRe
           providerHistory,
           providerProfile,
           menu,
+          attachment,
           signal,
           approving() {
             if (!signal.aborted && row.status === 'running' && menu?.target === 'pc')

@@ -38,6 +38,28 @@ export class ContextSampler {
   peekSession() {
     return this.session ? structuredClone(this.session) : null;
   }
+  conversationStatus() {
+    // Pre-prompt pressure is measured against the budget *after* reserving
+    // space for inference. CTX and the number of stored messages are unrelated.
+    const count = this.session?.compactionCount;
+    const budget = this.diagnostics();
+    const used = budget?.estimatedPromptTokens;
+    const reserve = budget?.effectiveReserveTokens;
+    const valid =
+      this.session?.sessionId &&
+      Number.isSafeInteger(used) &&
+      used >= 0 &&
+      Number.isSafeInteger(this.contextTokens) &&
+      Number.isSafeInteger(reserve) &&
+      reserve >= 0 &&
+      this.contextTokens > reserve;
+    return {
+      summaries: Number.isSafeInteger(count) && count > 0 ? count : 0,
+      percent: valid
+        ? Math.min(100, Math.floor((100 * used) / (this.contextTokens - reserve)))
+        : null,
+    };
+  }
   diagnostics() {
     const budget = this.session?.contextBudgetStatus;
     if (
@@ -69,6 +91,7 @@ export class ContextSampler {
               ? {
                   model: session.model,
                   sessionId: session.sessionId,
+                  compactionCount: session.compactionCount,
                   totalTokens: session.totalTokens,
                   totalTokensFresh: session.totalTokensFresh,
                   ...(session.contextBudgetStatus

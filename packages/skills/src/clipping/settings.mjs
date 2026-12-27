@@ -1,5 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Shared by the settings renderer and trusted host. No platform, capture or model imports.
+// Stored levels are linear percentages. The lowest slider step is digital silence.
+export const silentDb = -40.1;
+export const maxClipDb = 5;
+export const clipVolumeDb = (level) =>
+  level > 0 ? Math.max(-40, Math.round(200 * Math.log10(level / 100)) / 10) : silentDb;
+export function clipVolumePercent(db, original) {
+  // Keep old integer percentages exact when editing another setting.
+  if (original !== undefined && db === clipVolumeDb(original)) return original;
+  return db <= silentDb ? 0 : 100 * 10 ** (db / 20);
+}
+export const maxClipVolume = clipVolumePercent(maxClipDb);
+// Live capture controls input gain. An editor fader targets a measured sample
+// peak instead. Bound amplification even for near-silent or malformed files.
+export const editorSilenceDb = -96.1;
+export const maxEditorVolume = 100 * 10 ** (96 / 20);
+export const clipVolumeText = (db, unit) =>
+  (db <= silentDb ? '−∞' : (db > 0 ? '+' : '') + db) + ' ' + unit;
+
 export const clipDefaults = Object.freeze({
   display: '',
   seconds: 60,
@@ -59,7 +77,7 @@ const id = (value) =>
   typeof value === 'string' && value.length <= 512 && !/[\x00-\x1f\x7f]/u.test(value);
 // Missing levels are valid for capture settings saved before the controls were added.
 const validVolume = (value) =>
-  value === undefined || (Number.isInteger(value) && value >= 0 && value <= 100);
+  value === undefined || (Number.isFinite(value) && value >= 0 && value <= maxClipVolume);
 export const validClipLength = (seconds) =>
   Number.isInteger(seconds) && seconds >= 15 && seconds <= 600 && seconds % 15 === 0;
 export function validClipSettings(v) {

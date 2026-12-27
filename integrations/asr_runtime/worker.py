@@ -98,11 +98,14 @@ def run():
                     raise ValueError('Inactive capture session')
                 pause = validate_pause(command['trailingSilenceSeconds'])
                 live = command.get('realtime') is True
+                entering_live = live and not session.realtime
                 early = live and command.get('adaptiveEndpoint') is True
                 session.configure_pause(detector.session(pause, early=early), pause, realtime=live,
                                         decode_pause=detector.live_decode_pause if early else None,
                                         reset_turn=command.get('resetTurn') is True)
                 config['trailingSilenceSeconds'] = pause
+                if entering_live:
+                    queue.prefetch()
             elif kind == 'short-endpoint':
                 if session is not None and command.get('sessionId') == session_id:
                     session.short_endpoint(command.get('utterance'), command.get('revision'))

@@ -168,6 +168,8 @@ export class UserToolsPanel {
           test = document.createElement('button'),
           output = document.createElement('pre');
         label.textContent = this.ui.text('Test parameters (JSON)');
+        parameters.id = 'tool-parameters-' + row.id;
+        label.htmlFor = parameters.id;
         parameters.rows = 2;
         parameters.value = '{}';
         test.type = 'button';

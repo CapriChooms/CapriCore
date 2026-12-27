@@ -6,7 +6,7 @@ import { assertPrivatePath, writePrivateBytesAtomic } from '../safe-file.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
-/** Verified upstream backports, including npm's otherwise immutable bundled deps. */
+/** Verify pinned entry points and preflight any reviewed backports before writing. */
 export function applyDependencySecurityPatches(workspace, { manifest, verifyOnly = false } = {}) {
   const base = path.resolve(workspace);
   manifest ??= JSON.parse(
@@ -81,7 +81,7 @@ export function applyDependencySecurityPatches(workspace, { manifest, verifyOnly
       upstreamVersion: installed.version,
       advisories: patch.advisories ?? [patch.advisory],
       sha256: patch.afterSha256,
-      status: 'backported',
+      status: patch.edits.length ? 'backported' : 'verified',
     });
   }
   // Preflight the whole set before modifying any file. Never relabel a package

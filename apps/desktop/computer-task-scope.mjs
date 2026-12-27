@@ -143,6 +143,20 @@ export class ComputerTaskScope {
     });
   }
 
+  // The execution guard below only permits a taskbar click for a requested
+  // application in a bound native task. Do not spend the model's target
+  // budget on unrelated open windows, pinned apps or tray notifications.
+  planningView(view) {
+    if (this.web || !this.window || !view.targets?.some((t) => t.surface === 'taskbar'))
+      return view;
+    const targets = view.targets.filter((t) => {
+      if (t.surface !== 'taskbar') return true;
+      const name = taskbarApplication(t);
+      return name && this.requestedApplication(name);
+    });
+    return targets.length === view.targets.length ? view : { ...view, targets };
+  }
+
   bind(app, receipt) {
     if (!receipt?.windowId || receipt.focused !== true || receipt.windowVerified === false) return;
     this.window = {
@@ -183,6 +197,15 @@ export class ComputerTaskScope {
     if (!bound) return false;
     const sameInstance = sameProcess(identity, bound);
     if (view.window?.windowId === bound.windowId) return !bound.startedAtTicks || sameInstance;
+    // The browser's focused find edit can live in a separate native
+    // widget. The bridge checks ownership, focus and process identity.
+    if (
+      view.window?.browserExecutable &&
+      view.window.browserFindOwner === bound.windowId &&
+      bound.startedAtTicks &&
+      sameInstance
+    )
+      return true;
     // A modal can have its own HWND. Require the original process instance.
     return view.window?.modal === true && Boolean(bound.startedAtTicks) && sameInstance;
   }

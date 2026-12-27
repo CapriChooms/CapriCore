@@ -36,8 +36,14 @@ export class ApplicationAccess {
       { code: 'APPLICATION_ACCESS_PAUSED' },
     );
   }
-  mask(value) {
-    return this.enabled ? { ...value } : { ...value, notepad: false, calculator: false };
+  mask(value, applicationsEnabled, platform = process.platform) {
+    // Older profiles store a separate Notepad grant. Neither its presence nor
+    // its absence should override the current skill or the global pause.
+    return {
+      ...value,
+      notepad: this.enabled && platform === 'win32' && applicationsEnabled === true,
+      calculator: this.enabled && value.calculator,
+    };
   }
   set(value) {
     const task = Promise.resolve(this.pending)

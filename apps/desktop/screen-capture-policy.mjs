@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isWaylandSession } from './screen-sources.mjs';
 
 const desktopUrl = 'capri://desktop/index.html';
 const noThumbnail = { width: 0, height: 0 };
@@ -8,6 +9,23 @@ const monitorFrameBytes = 5 * 1024 * 1024;
 const monitorSampleBytes = 24 * 1024 * 1024;
 const windowId = /^window:\d+:\d+$/;
 const monitorId = /^screen:\d+:\d+$/;
+// Chromium DesktopMediaID::ToString appends :s for a native picker session.
+// PipeWire issues a new session on each getSources(), even for the same window.
+const portalId = /^(?:window|screen):\d+:\d+:s$/;
+const discoveryErrors = new Set([
+  'CAPRI_SCREEN_SOURCES_BUSY',
+  'CAPRI_SCREEN_SOURCES_TIMEOUT',
+  'CAPRI_SCREEN_SOURCE_LIST_EMPTY',
+  'CAPRI_SCREEN_SOURCE_LIST_FAILED',
+]);
+function captureType(capture) {
+  if (capture?.allMonitors) return 'monitors';
+  const id = capture?.nativeId;
+  if (windowId.test(id)) return 'window';
+  if (monitorId.test(id)) return 'monitor';
+  if (portalId.test(id)) return id.startsWith('screen:') ? 'monitor' : 'window';
+  return 'unknown';
+}
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const watchFailureSteps = new Map([
   ['CAPRI_SCREEN_WATCH_DISABLED', 'prepare'],
@@ -66,13 +84,17 @@ function boundedMonitorPng(png) {
 export class ScreenCapturePolicy {
   constructor({
     sources,
+    wayland = isWaylandSession(),
+    choosePortalType,
     displays = () => [],
     sampleMonitor,
     ownerFrame,
     onChange = () => {},
     now = () => Date.now(),
   }) {
-    Object.assign(this, { sources, displays, sampleMonitor, ownerFrame, onChange, now });
+    Object.assign(this, { sources, wayland, displays, sampleMonitor, ownerFrame, onChange, now });
+    this.choosePortalType = choosePortalType;
+    this.portalRetry = false;
     this.catalog = new Map();
     this.epoch = 0;
     this.displayEpoch = 0;
@@ -82,11 +104,30 @@ export class ScreenCapturePolicy {
     this.lastWatchStart = null;
     this.lastWatchFailure = null;
   }
-  diagnostics() {
+  diagnostics(lastSourceFailure = null) {
     const { source, ...state } = this.snapshot();
+    const trace = this.lastDiscovery;
+    if (trace) {
+      if (
+        lastSourceFailure?.at < trace.at ||
+        (!trace.code && trace.acceptedCount > 0 && lastSourceFailure?.at === trace.at)
+      )
+        lastSourceFailure = null;
+      if (trace.code) {
+        lastSourceFailure = {
+          ...(lastSourceFailure?.code === trace.code && lastSourceFailure),
+          at: trace.at,
+          wayland: true,
+          discoveryStep: trace.discoveryStep,
+          code: trace.code,
+        };
+      }
+    }
     // Window titles and visual content do not belong in a diagnostic report.
     return {
       ...state,
+      lastSourceFailure,
+      ...(trace && { lastDiscovery: { ...trace } }),
       lastStop: this.lastStop ? { ...this.lastStop } : null,
       lastWatchStart: this.lastWatchStart ? { ...this.lastWatchStart } : null,
       lastWatchFailure: this.lastWatchFailure ? { ...this.lastWatchFailure } : null,
@@ -103,13 +144,7 @@ export class ScreenCapturePolicy {
     this.lastWatchFailure = {
       code,
       captureStep,
-      captureType: capture?.allMonitors
-        ? 'monitors'
-        : windowId.test(capture?.nativeId)
-          ? 'window'
-          : monitorId.test(capture?.nativeId)
-            ? 'monitor'
-            : 'unknown',
+      captureType: captureType(capture),
       timestampMs: this.now(),
     };
   }
@@ -203,23 +238,119 @@ export class ScreenCapturePolicy {
   }
   async discover() {
     const epoch = ++this.epoch;
+    // Keep only this attempt. Older portal promises may settle after a new refresh.
+    const trace = {
+      at: this.now(),
+      discoveryStep: 'picker',
+      returnedCount: null,
+      acceptedCount: null,
+      shownCount: null,
+    };
+    if (this.wayland) this.lastDiscovery = trace;
+    try {
+      const result = await this.#listSources(epoch, trace);
+      if (trace.acceptedCount === null) trace.code = 'CAPRI_SCREEN_SOURCE_CANCELLED';
+      return result;
+    } catch (error) {
+      if (epoch !== this.epoch) trace.code = 'CAPRI_SCREEN_SOURCE_CANCELLED';
+      else {
+        this.catalog.clear();
+        if (trace.discoveryStep === 'electron') {
+          trace.code = discoveryErrors.has(error?.code)
+            ? error.code
+            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+          if (trace.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY') trace.returnedCount = 0;
+          if (this.wayland && trace.code !== 'CAPRI_SCREEN_SOURCES_BUSY') this.portalRetry = true;
+        } else {
+          trace.code ??=
+            trace.discoveryStep === 'picker'
+              ? 'CAPRI_SCREEN_PICKER_FAILED'
+              : 'CAPRI_SCREEN_CATALOG_FAILED';
+        }
+      }
+      throw error;
+    }
+  }
+  recordSourcesShown(revision, count) {
+    const trace = this.lastDiscovery;
+    if (
+      !trace ||
+      revision !== this.epoch ||
+      trace.acceptedCount === null ||
+      trace.shownCount !== null ||
+      trace.discoveryStep === 'settings'
+    )
+      return false;
+    if (count !== null && (!Number.isSafeInteger(count) || count < 0 || count > 200)) return false;
+    trace.shownCount = count;
+    if (!trace.code) {
+      trace.discoveryStep = 'settings';
+      if (count === null) trace.code = 'CAPRI_SCREEN_RENDER_FAILED';
+      else if (count !== trace.acceptedCount) trace.code = 'CAPRI_SCREEN_SOURCE_COUNT_MISMATCH';
+    }
+    return true;
+  }
+  async #listSources(epoch, trace) {
     const displayEpoch = this.displayEpoch;
     const previous = [...this.catalog.entries()];
     this.catalog.clear();
     this.stop();
+    // Electron uses a different PipeWire capturer for a combined request.
+    // A native rejection can also be Cancel. Offer the narrower request only
+    // on a later user action, never by opening a second portal automatically.
+    let types = ['window', 'screen'];
+    const recovering = this.wayland && this.portalRetry && Boolean(this.choosePortalType);
+    const owner = recovering ? this.ownerFrame() : null;
+    const ownerChanged = () => owner !== this.ownerFrame() || owner?.url !== desktopUrl;
+    if (recovering) {
+      if (owner?.url !== desktopUrl) return [];
+      const choice = await this.choosePortalType();
+      if (epoch !== this.epoch || ownerChanged() || !choice) return [];
+      if (choice !== 'both') {
+        if (!types.includes(choice)) return [];
+        types = [choice];
+      }
+    }
     // Enumeration must never request thumbnails from unselected user windows.
-    const sources = await this.enumerate(['window', 'screen']);
+    trace.singleType = types.length === 1;
+    trace.discoveryStep = 'electron';
+    const sources = await this.enumerate(types);
+    if (Array.isArray(sources)) trace.returnedCount = sources.length;
     if (epoch !== this.epoch) throw new Error('Screen source selection was cancelled');
-    if (!Array.isArray(sources) || sources.length > 200)
+    if (recovering && ownerChanged()) return [];
+    trace.discoveryStep = 'catalog';
+    if (!Array.isArray(sources) || sources.length > 200) {
+      trace.code = 'CAPRI_SCREEN_INVALID_SOURCE_LIST';
       throw new Error('Screen source list is unavailable');
-    if (sources.some((s) => s.thumbnail && !s.thumbnail.isEmpty()))
+    }
+    if (sources.length === 1) {
+      const id = sources[0]?.id;
+      trace.portal = typeof id === 'string' && portalId.test(id);
+      trace.validId =
+        typeof id === 'string' &&
+        (windowId.test(id) || monitorId.test(id) || (this.wayland && trace.portal));
+      trace.captureType = trace.validId ? captureType({ nativeId: id }) : 'unknown';
+    }
+    trace.unexpectedThumbnail = sources.some(
+      (s) => s?.thumbnail && (typeof s.thumbnail.isEmpty !== 'function' || !s.thumbnail.isEmpty()),
+    );
+    if (trace.unexpectedThumbnail) {
+      trace.code = 'CAPRI_SCREEN_UNEXPECTED_THUMBNAIL';
       throw new Error('Screen source enumeration must not include image thumbnails');
+    }
     this.catalog.clear();
     for (const source of sources) {
-      if (typeof source.id !== 'string' || !(windowId.test(source.id) || monitorId.test(source.id)))
+      const portal = this.wayland && sources.length === 1 && trace.portal;
+      if (
+        typeof source?.id !== 'string' ||
+        (!portal && !windowId.test(source.id) && !monitorId.test(source.id))
+      ) {
+        trace.invalidIdCount = (trace.invalidIdCount ?? 0) + 1;
         continue;
+      }
+      if (types.length === 1 && !source.id.startsWith(types[0] + ':')) continue;
       const displayId = String(source.display_id ?? '');
-      const label = String(source.name ?? 'Selected source')
+      const label = String(portal && !source.name ? 'PipeWire' : (source.name ?? 'Selected source'))
         .replace(/[\x00-\x1f]/g, '')
         .slice(0, 160);
       const token =
@@ -232,11 +363,21 @@ export class ScreenCapturePolicy {
         )?.[0] ?? randomUUID();
       this.catalog.set(token, {
         nativeId: source.id,
+        ...(portal && { portalSource: source }),
         displayId,
         label,
       });
     }
-    const layout = displayEpoch === this.displayEpoch ? this.monitorLayout(sources, true) : null;
+    trace.acceptedCount = this.catalog.size;
+    if (!trace.acceptedCount)
+      trace.code = sources.length
+        ? 'CAPRI_SCREEN_SOURCE_LIST_FILTERED'
+        : 'CAPRI_SCREEN_SOURCE_LIST_EMPTY';
+    if (this.wayland) this.portalRetry = this.catalog.size === 0;
+    const layout =
+      displayEpoch === this.displayEpoch && types.includes('screen')
+        ? this.monitorLayout(sources, true)
+        : null;
     if (layout) {
       const layoutKey = JSON.stringify(layout);
       const token =
@@ -254,7 +395,8 @@ export class ScreenCapturePolicy {
     return [...this.catalog.entries()].map(([id, s]) => ({
       id,
       label: s.label,
-      type: s.allMonitors ? 'monitors' : s.nativeId.startsWith('window:') ? 'window' : 'monitor',
+      ...(s.portalSource && { portal: true }),
+      type: captureType(s),
     }));
   }
   prepare(token, { mode = 'one-shot', durationMs = 600000, intervalMs = 30000 } = {}) {
@@ -277,6 +419,7 @@ export class ScreenCapturePolicy {
     this.capture = {
       id,
       nativeId: selected.nativeId,
+      ...(selected.portalSource && { portalSource: selected.portalSource }),
       displayId: selected.displayId,
       label: selected.label,
       ...(selected.allMonitors && {
@@ -302,10 +445,11 @@ export class ScreenCapturePolicy {
   // Chromium can refuse a constrained stream after the source has been granted.
   // Reuse that selection only. consume() still checks the user gesture, frame
   // and current source, and the original observation deadline cannot move.
-  retryWatch(id, token) {
+  retryWatch(id, token, reason = 'NotReadableError') {
     const capture = this.capture;
     const source = this.catalog.get(token);
     if (
+      !['NotReadableError', 'AbortError'].includes(reason) ||
       !capture ||
       capture.id !== id ||
       capture.mode !== 'watch' ||
@@ -320,7 +464,12 @@ export class ScreenCapturePolicy {
       this.now() >= capture.expiresAt
     )
       throw new Error('Screen capture retry expired');
-    this.recordWatchFailure('CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE', capture);
+    this.recordWatchFailure(
+      reason === 'AbortError'
+        ? 'CAPRI_SCREEN_WATCH_CAPTURE_ABORTED'
+        : 'CAPRI_SCREEN_WATCH_CAPTURE_NOT_READABLE',
+      capture,
+    );
     capture.watchDeadline = capture.expiresAt;
     capture.expiresAt = Math.min(capture.watchDeadline, capture.checkedAt + 5000);
     capture.phase = 'armed';
@@ -377,9 +526,11 @@ export class ScreenCapturePolicy {
     const capture = this.capture;
     capture.phase = 'resolving';
     try {
-      const sources = await this.enumerate([
-        capture.nativeId.startsWith('window:') ? 'window' : 'screen',
-      ]);
+      // Only a native picker session can supply the actual grant. Never substitute
+      // another source or issue a second portal prompt while consuming it.
+      const sources = capture.portalSource
+        ? [capture.portalSource]
+        : await this.enumerate([capture.nativeId.startsWith('window:') ? 'window' : 'screen']);
       if (this.capture !== capture || capture.expiresAt <= this.now())
         throw new Error('Screen capture was cancelled');
       const source = capture.allMonitors
@@ -495,6 +646,13 @@ export class ScreenCapturePolicy {
       this.stop('frame-changed');
       return false;
     }
+    // The portal owns the live stream. Revocation ends the selected track;
+    // ScreenWatch stops its lease on 'ended'. Listing again would open a new picker.
+    if (capture.portalSource) {
+      if (capture.portalSource.id === capture.nativeId) return true;
+      this.stop('source-unavailable');
+      return false;
+    }
     if (!capture.allMonitors && this.now() - capture.checkedAt < 4000) return true;
     // The background sample and a foreground question can validate the same
     // active grant concurrently. Never share validation with a replacement grant.
@@ -545,6 +703,7 @@ export class ScreenCapturePolicy {
   }
   clear(reason = 'cancelled') {
     this.epoch++;
+    this.portalRetry = false;
     this.catalog.clear();
     this.stop(reason);
   }

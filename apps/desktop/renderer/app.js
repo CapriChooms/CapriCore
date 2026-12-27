@@ -7,6 +7,7 @@ import {
 } from './new-year/santa.mjs';
 import { SubtitleController } from './subtitle-controller.mjs';
 import { AttachmentComposer } from './attachment-composer.mjs';
+import { conversationDetails, messageClock } from './conversation-details.mjs';
 import { HistoryAttachments } from './history-attachments.mjs';
 import { VoicePlayer } from './voice-player.mjs';
 import { bindAudioOutput, createAudioOutputContext } from './local-audio-output.mjs';
@@ -75,9 +76,10 @@ import { characterWakeAddress } from './wake-phrase.mjs';
 import { clippingMessage } from './clipping-copy.mjs';
 import { executableDraftIsLocal } from './computer-command.mjs';
 import { explicitOwnerMemory } from './owner-memory-request.mjs';
-import { standaloneTimeRequest } from '../../../packages/skills/src/timers/requests.mjs';
+import { explicitTimeRequest } from '../../../packages/skills/src/timers/requests.mjs';
 import { avatarTapsSleeping, isSleepCommand, visuallySleeping } from './sleep-service.mjs';
-import { WakeFeedback, playScreenshotShutter } from './wake-feedback.mjs';
+import { WakeFeedback } from './wake-feedback.mjs';
+import { CaptureSounds } from './capture-sounds.mjs';
 import { PresenceModel, SIGNAL_STATES } from './presence-model.mjs';
 import { SignalFX } from './signal-fx.mjs';
 import {
@@ -440,6 +442,7 @@ const companionPanel = new CompanionPanel({
   onOpen: (open) => preferencesOpened('companion-settings', open),
   onChange: (value) => {
     companionSettings = value;
+    publishDesktopStatus();
     applyWindowPresentation(value);
     updateAvatarScale();
     applyAvatarPalette(value.avatarColors);
@@ -956,7 +959,8 @@ subtitleController = new SubtitleController({
 let voiceBusy = false;
 let microphoneClient, screenPanel;
 let savedScreenshotId = null;
-let screenshotAudioContext, screenshotSample;
+let screenshotAudioContext;
+const captureSounds = new CaptureSounds(api, cueAudioContext);
 let audioPlaybackDevice = '';
 async function cueAudioContext() {
   const deviceId = audioPlaybackDevice;
@@ -965,29 +969,6 @@ async function cueAudioContext() {
   const context = screenshotAudioContext;
   await bindAudioOutput(context, deviceId);
   return audioPlaybackDevice === deviceId && context.state !== 'closed' ? context : null;
-}
-async function screenshotSound() {
-  try {
-    const context = await cueAudioContext();
-    if (!context) return;
-    if (context.state === 'suspended') await context.resume();
-    screenshotSample ??= api
-      .screenshotSound()
-      .then((bytes) =>
-        bytes?.length ? context.decodeAudioData(Uint8Array.from(bytes).buffer) : null,
-      )
-      .catch(() => null);
-    const buffer = await screenshotSample;
-    if (buffer) {
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      source.onended = () => source.disconnect();
-      source.start();
-    } else playScreenshotShutter(context);
-  } catch {
-    /* Saving succeeds even if the system audio device is unavailable. */
-  }
 }
 let microphoneText = '',
   publishedCallAudio = '',
@@ -1615,13 +1596,17 @@ function updateAvatarDetachPhase(phase) {
 
 function publishDesktopStatus() {
   if (avatarDetachPhase === 'attached') return;
-  const { label, color } = SIGNAL_STATES[presence.snapshot().state];
+  const { state } = presence.snapshot();
+  const { label, color } = SIGNAL_STATES[state];
+  const enabled = companionSettings?.floatingStatus !== false;
   const text = signalLabel(label);
   const sleeping = avatarTapsSleeping(power.phase, backend.phase);
   const motion = characterRig === 'mesh3d' ? meshDialogueMode() : undefined;
   const speaking = characterRig === 'mesh3d' && presence.speaking;
   if (
     desktopStatus?.text === text &&
+    desktopStatus.state === state &&
+    desktopStatus.enabled === enabled &&
     desktopStatus.color === color &&
     desktopStatus.language === ui.language &&
     desktopStatus.sleeping === sleeping &&
@@ -1629,8 +1614,17 @@ function publishDesktopStatus() {
     desktopStatus.speaking === speaking
   )
     return;
-  desktopStatus = { text, color, language: ui.language, sleeping, motion, speaking };
-  void api.avatarStatus({ text, color, motion, speaking }).catch(() => {});
+  desktopStatus = {
+    text,
+    color,
+    state,
+    enabled,
+    language: ui.language,
+    sleeping,
+    motion,
+    speaking,
+  };
+  void api.avatarStatus({ text, color, state, enabled, motion, speaking }).catch(() => {});
 }
 function signalLabel(label, microphone = microphoneClient.state) {
   if (label !== 'Say {name}') return ui.text(label);
@@ -1983,6 +1977,14 @@ function stepSubtitle(direction) {
   subtitleController.step(direction);
 }
 
+let renderMessageTime = messageClock();
+const historyDetails = conversationDetails(
+  document.getElementById('history-budget'),
+  ui,
+  () => api.conversationStatus(),
+  scheduleRegions,
+);
+
 async function setHistory(open) {
   if (open && !(await mayLeaveSettings(null))) return false;
   replyVisibility.hold('history', open);
@@ -1992,6 +1994,8 @@ async function setHistory(open) {
   if (open) document.getElementById('dimming-panel').hidden = true;
   if (open) for (const p of document.querySelectorAll('.preferences-panel')) p.hidden = true;
   elements['history-panel'].hidden = !open;
+  if (open) renderMessageTime = messageClock();
+  historyDetails.visible(open);
   elements['history-toggle'].setAttribute('aria-expanded', String(open));
   elements['history-toggle'].setAttribute(
     'aria-label',
@@ -2688,6 +2692,7 @@ function refreshInterface() {
   if (initiativePanel.currentStatus) initiativePanel.status(initiativePanel.currentStatus);
   screenPanel?.refreshLocale();
   memoryHUD.refreshLocale();
+  historyDetails.refreshLocale();
   for (const id of messageViews.keys()) renderHistoryMessage(messages.get(id), true);
   controls();
   updateAvatarDetachButton();
@@ -2736,7 +2741,7 @@ function controls() {
       !isSleepCommand(draft) &&
       !explicitOwnerMemory(draft, languagePanel.characterId) &&
       !localExecutable &&
-      !(!codingEnabled && skillState['capri.timers']?.enabled && standaloneTimeRequest(draft))) ||
+      !(!codingEnabled && skillState['capri.timers']?.enabled && explicitTimeRequest(draft))) ||
     (!draft && !attachmentComposer?.items.length) ||
     draft.length > 8000;
   if (attachmentComposer) {
@@ -3018,7 +3023,11 @@ function renderHistoryMessage(message, refreshLocale = false) {
         notice('Could not copy the message.', 'warning');
       }
     };
-    heading.append(label, copy);
+    const time = document.createElement('time');
+    time.dataset.untranslated = '';
+    time.dir = 'auto';
+    renderMessageTime(time, message.createdAt);
+    heading.append(label, time, copy);
     const text = document.createElement('p');
     text.className = 'message-text';
     text.dir = 'auto';
@@ -3052,7 +3061,7 @@ function renderHistoryMessage(message, refreshLocale = false) {
     message.status === 'interrupted'
       ? 'Stopped'
       : message.status === 'error'
-        ? 'Response incomplete'
+        ? message.failure || 'Response incomplete'
         : '',
   );
 }
@@ -3060,6 +3069,18 @@ function renderHistoryMessage(message, refreshLocale = false) {
 let interfaceLanguageRevision = 0;
 const clipIndicator = document.getElementById('clipping-indicator');
 const videoResult = document.getElementById('video-result');
+const videoTrim = document.getElementById('video-trim');
+let savedVideoId;
+videoTrim.onclick = async () => {
+  const id = savedVideoId;
+  videoTrim.disabled = true;
+  const opened = await api.clipping('edit', id).catch(() => false);
+  if (!opened && id === savedVideoId)
+    notice(
+      ui.text('Could not open this clip. Check that the file is still in its original folder.'),
+    );
+  videoTrim.disabled = false;
+};
 const clippingMenu = new ClippingMenu({
   button: clipIndicator,
   api,
@@ -3074,6 +3095,10 @@ document.getElementById('video-dismiss').onclick = () => {
   scheduleRegions();
 };
 function showClipping(state) {
+  if (!state.enabled || (savedVideoId && state.editId !== savedVideoId)) {
+    savedVideoId = undefined;
+    videoTrim.hidden = true;
+  }
   clippingMenu.show(state);
   scheduleRegions();
 }
@@ -3087,15 +3112,26 @@ function onEvent(event) {
     interfaceSounds.setVolume(event.volume ?? readInterfaceSoundVolume());
     return;
   }
+  if (event.type === 'settings.capture-levels') return captureSounds.setPreview(event.levels);
+  if (event.type === 'settings.capture-preview') return void captureSounds.play(event.kind);
   if (event.type === 'clipping.status') return showClipping(event.state);
   if (event.type === 'clipping.result') {
+    if (!event.problem && event.last) void captureSounds.play('video');
+    savedVideoId = event.editId;
+    videoTrim.hidden = !savedVideoId;
+    videoTrim.textContent = ui.text('Clip editor');
     videoResult.querySelector('span').textContent = clippingMessage(event, ui);
     videoResult.hidden = false;
     sizeInput();
     scheduleRegions();
     return;
   }
+  if (event.type === 'resize.leave') {
+    if (resizeHover?.id === event.id) clearResizeHover();
+    return;
+  }
   if (event.type === 'companion.visibility') {
+    if (!event.visible) clearResizeHover();
     holidayDecor.setNativeVisible(event.visible === true);
     return;
   }
@@ -3487,10 +3523,6 @@ function onEvent(event) {
     applicationsPanel.open(true);
     return;
   }
-  if (event.type === 'applications') {
-    applicationsPanel.show(event.settings);
-    return;
-  }
   if (event.type === 'open-initiative') {
     initiativePanel.open(true);
     return;
@@ -3589,7 +3621,7 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'screen.clip-saved') {
-    void screenshotSound();
+    void captureSounds.play('screenshot');
     savedScreenshotId = event.screenshot.id;
     const result = document.getElementById('clip-result');
     result.hidden = false;
@@ -3873,7 +3905,11 @@ function onEvent(event) {
     if (event.type === 'turn.completed' && event.assistant?.text?.trim())
       presence.text(event.turnId);
     presence.finish(event.turnId);
-    putMessage(event.assistant);
+    putMessage(
+      event.type === 'turn.failed'
+        ? { ...event.assistant, failure: event.message }
+        : event.assistant,
+    );
     showSubtitles(event.assistant);
     activeTurnId = null;
     activeAssistantId = null;
@@ -3975,6 +4011,42 @@ async function send() {
 
 const visualRegionSelector = '#handle, #input-dock, #subtitle-stage, .resource-warning';
 const resizeGrips = document.querySelector('.window-resize');
+const resizeHoverDelay = 160;
+let resizeHover;
+let resizeHoverId = 0;
+function clearResizeHover() {
+  if (!resizeHover) return;
+  clearTimeout(resizeHover.timer);
+  resizeHover.grip.removeAttribute('data-resize-hover');
+  resizeHover = undefined;
+}
+function hoverResizeGrip(event) {
+  const grip = event.currentTarget;
+  if (
+    event.buttons ||
+    event.pointerType === 'touch' ||
+    dragPointer !== null ||
+    spriteDrag ||
+    resizeHover?.grip === grip
+  )
+    return;
+  clearResizeHover();
+  const hover = { grip, id: ++resizeHoverId };
+  resizeHover = hover;
+  hover.timer = setTimeout(async () => {
+    const { x, y, width, height } = grip.getBoundingClientRect();
+    const inside = await api
+      .watchResizeHover({ id: hover.id, x, y, width, height })
+      .catch(() => false);
+    // A leave, another edge or a drag can supersede this request during IPC.
+    if (resizeHover !== hover) return;
+    if (!inside || document.hidden || !grip.matches(':hover')) return clearResizeHover();
+    grip.setAttribute('data-resize-hover', '');
+  }, resizeHoverDelay);
+}
+function leaveResizeGrip(event) {
+  if (resizeHover?.grip === event.currentTarget) clearResizeHover();
+}
 
 function pinResizeInsets({ x, y, width, height }) {
   const right = innerWidth - x - width;
@@ -4032,6 +4104,7 @@ function publishRegions() {
     !newYearLetter.expanded &&
     (Boolean(dragMotion?.edge) || detached || (mode === 'portrait' && !compact));
   document.body.toggleAttribute('data-window-resizable', resizable);
+  if (!resizable) clearResizeHover();
   const replyHidden = document.body.dataset.replyHidden === 'true';
   if (
     (wasVertical && !verticalPortrait && (replySlide || replySlidePending)) ||
@@ -4205,6 +4278,7 @@ function publishRegions() {
   if (!dragMotion?.edge)
     api
       .setRegions({
+        viewport,
         controls,
         sprite,
         footprint,
@@ -4230,6 +4304,7 @@ function scheduleRegions() {
 function startDrag(event) {
   if (event.button !== 0 || event.target.closest('button') || spriteDrag || dragPointer !== null)
     return;
+  clearResizeHover();
   const edge = event.currentTarget.dataset.resizeEdge;
   if (edge) {
     // Keep the grip anchored to the edge pressed by the user, even as the dock
@@ -4298,6 +4373,12 @@ function endDrag(event) {
 }
 
 for (const element of [elements.handle, ...document.querySelectorAll('[data-resize-edge]')]) {
+  if (element.dataset.resizeEdge) {
+    element.addEventListener('pointerenter', hoverResizeGrip);
+    element.addEventListener('pointermove', hoverResizeGrip);
+    element.addEventListener('pointerleave', leaveResizeGrip);
+    element.addEventListener('pointercancel', leaveResizeGrip);
+  }
   element.addEventListener('pointerdown', startDrag);
   element.addEventListener('pointermove', moveDrag);
   element.addEventListener('pointerup', endDrag);
@@ -4344,12 +4425,15 @@ elements['sprite-region'].addEventListener(
   },
   { passive: false },
 );
+window.addEventListener('resize', clearResizeHover);
 window.addEventListener('blur', () => {
+  clearResizeHover();
   endDrag({});
   endSpriteDrag();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    clearResizeHover();
     endDrag({});
     endSpriteDrag();
   } else {
@@ -4657,6 +4741,7 @@ window.addEventListener(
 
 function configureCompanionScene(value) {
   companionSettings = value;
+  publishDesktopStatus();
   applyWindowPresentation(value);
   updateAvatarScale();
   applyAvatarPalette(value.avatarColors);
@@ -4696,6 +4781,7 @@ function clearConversationView() {
   if (elements['history-panel'].contains(document.getSelection()?.anchorNode))
     document.getSelection().removeAllRanges();
   messages.clear();
+  historyDetails.visible(!elements['history-panel'].hidden);
   messageViews.clear();
   latestMessageId = activeAssistantId = null;
   elements.messages.replaceChildren();
@@ -4919,6 +5005,7 @@ try {
   const snapshot = await api.bootstrap();
   if (Number.isFinite(snapshot.interfaceVolumePreview))
     interfaceSounds.setVolume(snapshot.interfaceVolumePreview);
+  captureSounds.setPreview(snapshot.captureLevels ?? null);
   holidayDecor.setNativeVisible(snapshot.companionVisible !== false);
   setCharacterIdentity(snapshot);
   if (snapshot.portraitFallback) signalFx.crt.disableForSession();
@@ -4979,7 +5066,6 @@ try {
   applyCharacterLabels();
   renderInferenceLabel(inference, ui);
   updateNotification.refresh();
-  applicationsPanel.show(snapshot.applications);
   initiativePanel.show(snapshot.initiative);
   initiativePanel.status(snapshot.awareness);
   screenPanel.status(snapshot.screen);

@@ -96,7 +96,6 @@ export class ActionBroker {
             'glitchStrength',
             'screenObservation',
             'fullComputerAccess',
-            'notepad',
             'calculator',
             'spotify',
             'languages',

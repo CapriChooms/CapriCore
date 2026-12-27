@@ -98,7 +98,7 @@ export function resourceResponse(request, resources, { attachments, avatarRecolo
         'content-type': type,
         'content-security-policy':
           url.pathname === '/settings.html'
-            ? UI_SOUND_CSP.replace(
+            ? UI_SOUND_CSP.replace('media-src blob:', 'media-src blob: capri-clip:').replace(
                 'connect-src ',
                 'connect-src capri://desktop/index.html capri://desktop/hall-of-fame.json ',
               )

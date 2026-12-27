@@ -176,6 +176,7 @@ test('Phone provider jobs require inference permission and retain no replay audi
     remember: (id) => audio.push(id),
   };
   let time = Date.now();
+  const leases = [];
   const host = await listenMobile({
     ip,
     bind: '127.0.0.1',
@@ -183,6 +184,14 @@ test('Phone provider jobs require inference permission and retain no replay audi
     sync,
     now: () => time,
     confirm: () => true,
+    actions: {
+      available: () => [],
+      endPresence() {},
+      presenceLease(id, keep) {
+        leases.push({ id, keep });
+        return { remaining: keep ? 10000 : 0 };
+      },
+    },
     chat: async (turn) => {
       turns.push(turn);
       return 'done';
@@ -215,7 +224,14 @@ test('Phone provider jobs require inference permission and retain no replay audi
       req.end(JSON.stringify({ v: 1, ...args }));
     });
   const nonce = host.invitation.split('|')[4];
+  const lease = { id: randomUUID(), keep: true };
+  assert.equal((await send('discord-lease', lease)).code, 403);
   assert.equal((await send('pair', { nonce })).code, 200);
+  assert.ok((await send('hello')).features.includes('discord-lease'));
+  assert.equal((await send('discord-lease', { ...lease, text: 'hello' })).code, 400);
+  assert.equal((await send('discord-lease', { ...lease, keep: 1 })).code, 400);
+  assert.equal((await send('discord-lease', lease)).remaining, 10000);
+  assert.deepEqual(leases, [lease]);
   const payload = {
     id: randomUUID(),
     text: 'hi',

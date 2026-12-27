@@ -5,6 +5,8 @@ import json
 import os
 import http.client
 import re
+import socket
+import ssl
 import stat
 import time
 import urllib.error
@@ -16,6 +18,10 @@ from pathlib import Path
 
 class ModelDownloadError(OSError):
     """A bounded network failure with enough information to resume setup."""
+
+
+class ModelNetworkError(ModelDownloadError):
+    """Network retries exhausted. Integrity and local file errors never use this type."""
 
 
 class _DownloadPaused(Exception):
@@ -49,6 +55,12 @@ def _reason(error):
     if isinstance(error, urllib.error.HTTPError):
         return f'HTTP {error.code}'
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return 'TLS certificate verification failed'
+    if isinstance(reason, ssl.SSLError):
+        return 'TLS connection failed'
+    if isinstance(reason, socket.gaierror):
+        return 'DNS resolution failed'
     if isinstance(reason, ConnectionResetError) or getattr(reason, 'winerror', None) == 10054:
         return 'remote server closed the connection'
     if isinstance(reason, TimeoutError):
@@ -250,7 +262,12 @@ def download_verified(
         reason = _reason(failure)
         detail = _network_detail(failure, sources[source_index], stage)
         if attempt == attempts:
-            raise ModelDownloadError(
+            network_failure = isinstance(failure, (
+                urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError,
+                socket.gaierror, http.client.IncompleteRead,
+            ))
+            error_type = ModelNetworkError if network_failure else ModelDownloadError
+            raise error_type(
                 f"Could not download {target.name} after {attempts} attempts: {reason} ({detail}). "
                 f"Saved {saved / 1e6:.1f}/{expected / 1e6:.1f} MB; retry setup to resume. "
                 "Already verified models are preserved."

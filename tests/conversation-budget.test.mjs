@@ -4,9 +4,22 @@ import assert from 'node:assert/strict';
 import { windowsX64Emulation } from '../packages/runtime/src/hardware/responsiveness.mjs';
 import {
   conversationBudget,
+  localAgentDeadline,
   readConversationBudget,
 } from '../apps/desktop/conversation-budget.mjs';
 const base = { model: 'capri-qwen3.5:9b', contextTokens: 32768 };
+test('only an unmeasured slow local agent turn gets extra prefill time', () => {
+  const unknown = conversationBudget({ ...base, residentBytes: 1024, residentGpuBytes: 0 });
+  assert.equal(localAgentDeadline(unknown, 120000, 300000), 180000);
+  assert.equal(localAgentDeadline(unknown, 120000, 180000), 150000);
+  assert.equal(localAgentDeadline(unknown, 120000, 130000), 120000);
+  assert.equal(localAgentDeadline(unknown, 30000, 180000), 30000);
+  assert.equal(
+    localAgentDeadline({ source: 'gateway-usage', promptTokens: 3000 }, 120000, 300000),
+    120000,
+  );
+  assert.equal(localAgentDeadline(undefined, 120000, 300000), 120000);
+});
 const session = {
   model: base.model,
   sessionId: 'existing',

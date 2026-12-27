@@ -251,8 +251,12 @@ foreach($language in $verificationIds){
             -not $links.ClientRectangle.Contains($link.Bounds)){throw 'Invalid setup shortcut.'}
     }
     $play=$gallery.Controls['play']
+    $afterglowUrl='https://www.youtube.com/watch?v=XhzAQodCP8o'
+    $capriSite='https://capri-core.com/#media/watch-trailer'
+    $capriYoutube='https://www.youtube.com/watch?v=IkLp7tqWEq4'
+    $capriUrl=if($language -eq 'ru'){$capriSite}else{$capriYoutube}
     if($gallery.SelectedIndex -ne 0 -or $play.AccessibleName -notlike '*Afterglow 1.5.0' -or
-        $play.AccessibleDescription -ne 'https://capri-core.com/#media/watch-trailer-150'){
+        $play.AccessibleDescription -cne $afterglowUrl){
         throw 'Setup must open the gallery on Afterglow 1.5.0.'
     }
     $poster=[Drawing.Image]::FromFile((Join-Path $sourceRoot 'docs/readme/trailer-afterglow.jpg'))
@@ -291,20 +295,28 @@ foreach($language in $verificationIds){
         }
     }
     $gallery.Controls['play'].Controls['next'].PerformClick()
-    if($gallery.SelectedIndex -ne 1 -or $gallery.Controls['play'].AccessibleDescription -ne 'https://capri-core.com/#media/watch-trailer-140'){
+    if($gallery.SelectedIndex -ne 1 -or $play.AccessibleDescription -cne 'https://www.youtube.com/watch?v=IqrKC5lBw5c'){
         throw 'The second slide is not linked to the Johnny trailer.'
     }
     $play.Controls['next'].PerformClick()
-    if($gallery.SelectedIndex -ne 2 -or $play.AccessibleDescription -ne 'https://capri-core.com/#media/watch-trailer'){
+    if($gallery.SelectedIndex -ne 2 -or $play.AccessibleDescription -cne $capriUrl){
         throw 'The third slide is not linked to the Capri trailer.'
     }
     $play.Controls['next'].PerformClick()
-    if($gallery.SelectedIndex -ne 0 -or $play.AccessibleDescription -ne 'https://capri-core.com/#media/watch-trailer-150'){
+    if($gallery.SelectedIndex -ne 0 -or $play.AccessibleDescription -cne $afterglowUrl){
         throw 'Next must wrap to the Afterglow trailer.'
     }
     $play.Controls['previous'].PerformClick()
-    if($gallery.SelectedIndex -ne 2 -or $play.AccessibleDescription -ne 'https://capri-core.com/#media/watch-trailer'){
+    if($gallery.SelectedIndex -ne 2 -or $play.AccessibleDescription -cne $capriUrl){
         throw 'Previous must wrap to the Capri trailer.'
+    }
+    if($language -in 'en','ru'){
+        $options.interfaceLanguage=if($language -eq 'en'){'ru'}else{'en'}
+        Render-CapriPage
+        if($play.AccessibleDescription -cne $capriSite){throw 'Mixed Russian interface missed the website trailer.'}
+        $options.interfaceLanguage=$language
+        Render-CapriPage
+        if($play.AccessibleDescription -cne $capriUrl){throw 'The cached gallery retained a stale trailer link.'}
     }
     $script:fields.details.PerformClick()
     if(-not $script:fields.log.Visible -or $gallery.Visible -or $links.Visible){throw 'Details failed to replace the gallery and shortcuts.'}

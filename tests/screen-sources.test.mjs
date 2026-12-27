@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boundedScreenSources } from '../apps/desktop/screen-sources.mjs';
+import { boundedScreenSources, chooseWaylandSourceType } from '../apps/desktop/screen-sources.mjs';
 import {
   SCREEN_PERMISSION_MESSAGE,
   SCREEN_PORTAL_MESSAGE,
@@ -19,6 +19,31 @@ test('screen sources are listed when the desktop answers', async () => {
   );
   assert.deepEqual(await sources({ types: ['screen'] }), [{ id: 'screen:1:0' }]);
   assert.deepEqual(calls, [{ types: ['screen'] }]);
+});
+
+test('the Wayland recovery dialog localizes the types and treats closing as cancellation', async () => {
+  for (const [response, expected] of [
+    [0, 'screen'],
+    [1, 'window'],
+    [2, 'both'],
+    [3, null],
+    [-1, null],
+  ]) {
+    const type = await chooseWaylandSourceType(
+      async (options) => {
+        assert.deepEqual(options.buttons, [
+          't:Monitor',
+          't:Window',
+          't:Refresh sources',
+          't:Cancel',
+        ]);
+        assert.equal(options.cancelId, 3);
+        return { response };
+      },
+      (text) => 't:' + text,
+    );
+    assert.equal(type, expected);
+  }
 });
 
 test('a screen sharing portal that never answers fails with guidance instead of hanging', async () => {
@@ -45,9 +70,31 @@ test('other Linux failures are passed through unchanged', async () => {
     async () => {
       throw new Error('boom');
     },
-    { platform: 'linux' },
+    { platform: 'linux', wayland: false },
   );
   await assert.rejects(sources({}), { message: 'boom' });
+});
+
+test('Wayland rejection gives actionable guidance, no second prompt and a bounded diagnostic', async () => {
+  const failures = [];
+  let calls = 0;
+  const sources = boundedScreenSources(
+    async () => {
+      calls++;
+      if (calls === 1) throw 'Failed to get sources.';
+      if (calls === 2) throw new Error('private window title');
+      return [{ id: 'window:31:0:s' }];
+    },
+    { platform: 'linux', wayland: true, onFailure: (failure) => failures.push(failure) },
+  );
+  const options = { types: ['window', 'screen'] };
+  await assert.rejects(sources(options), { message: SCREEN_PORTAL_MESSAGE });
+  assert.equal(calls, 1);
+  assert.equal(failures[0].nativeRejection, true);
+  await assert.rejects(sources(options), { message: SCREEN_PORTAL_MESSAGE });
+  assert.equal(failures[1].nativeRejection, false);
+  assert.doesNotMatch(JSON.stringify(failures), /private|window title/);
+  assert.equal((await sources(options))[0].id, 'window:31:0:s');
 });
 
 test('an empty Wayland picker shows guidance and records a bounded failure', async () => {
@@ -116,11 +163,28 @@ test('Windows source timeouts never display Linux portal instructions or schedul
   }
 });
 
+test('a different pending Wayland request reports busy without opening a second portal', async () => {
+  const pending = Promise.withResolvers();
+  const failures = [];
+  const list = boundedScreenSources(() => pending.promise, {
+    platform: 'linux',
+    wayland: true,
+    onFailure: (failure) => failures.push(failure),
+  });
+  const first = list({ types: ['screen'] });
+  await assert.rejects(list({ types: ['window', 'screen'] }), {
+    code: 'CAPRI_SCREEN_SOURCES_BUSY',
+  });
+  assert.deepEqual(failures, [{ code: 'CAPRI_SCREEN_SOURCES_BUSY', wayland: true }]);
+  pending.resolve([{ id: 'secret' }]);
+  assert.equal((await first).length, 1);
+});
+
 test('a stuck portal cannot substitute a thumbnail request or block a manual retry', async () => {
   let calls = 0;
   const sources = boundedScreenSources(
     (options) => (++calls === 1 ? new Promise(() => {}) : Promise.resolve(options)),
-    { platform: 'linux', timeoutMs: 20 },
+    { platform: 'linux', wayland: false, timeoutMs: 20 },
   );
   const enumeration = sources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
   const preview = { types: ['screen'], thumbnailSize: { width: 8, height: 8 } };

@@ -1194,6 +1194,34 @@ test('ordinary music and unqualified artist requests use an isolated plan and ve
   );
 });
 
+test('multilingual Spotify passes a single request to its own model without allowing an application launch or quoted order', async () => {
+  const planned = [],
+    played = [];
+  const service = client({
+    interfaceState: () => ({ spotify: { enabled: true, prepared: true } }),
+    prepareMusic: async (text) => {
+      planned.push(text);
+      return text.includes('Luz del mar')
+        ? { action: 'play', query: 'Luz del mar' }
+        : { action: 'resume' };
+    },
+    localMusic: async (_input, args) => {
+      played.push(args);
+      return { ok: true, data: { playing: true } };
+    },
+    fetchImpl: () => response('Normal conversation.'),
+  });
+  const requests = ['Reproduce alguna cancion de Spotify', 'Pon Luz del mar en Spotify'];
+  for (const text of [
+    ...requests,
+    'Abre Spotify, por favor',
+    'Dile a Pedro «reproduce algo de Spotify»',
+  ])
+    await service.send({ id: randomUUID(), text }, () => {});
+  assert.deepEqual(planned, requests);
+  assert.deepEqual(played, [{ action: 'resume' }, { action: 'play', query: 'Luz del mar' }]);
+});
+
 test('explicit Spotify controls execute once even if the model cannot plan', async () => {
   const calls = [],
     events = [];
@@ -1976,6 +2004,35 @@ test('chat waits for current screen context and never silently substitutes a sta
   const events = [];
   await service.send({ id: randomUUID(), text: 'Again' }, (event) => events.push(event));
   assert.equal(events.at(-1).type, 'turn.failed');
+});
+
+test('screen questions explain disabled API vision and actual frame rejection without guessing from stale data', async () => {
+  const cases = [
+    [
+      { screenVisionBlock: 'api', screenVisionAvailable: false },
+      'Enable vision for a compatible API model before sharing images.',
+    ],
+    [
+      { screenVisionBlock: 'model', screenVisionAvailable: false },
+      'The active model cannot read images or video frames.',
+    ],
+    [{ screenVisionBlock: 'api' }, 'Screen observation is off.'],
+    [
+      { screenObservation: { active: true, imagesUnsupported: true } },
+      'The active model cannot read images or video frames.',
+    ],
+    [{ screenVisionAvailable: false }, 'Screen observation is off.'],
+  ];
+  for (const [state, expected] of cases) {
+    const service = client({
+      interfaceState: () => ({ ...state, languages: { conversation: 'en' } }),
+      prepareContext: () => ({ screenObservation: null }),
+      fetchImpl: async () =>
+        assert.fail('A missing frame must not be sent as current visual evidence'),
+    });
+    await service.send({ id: randomUUID(), text: 'What do you see on my screen?' }, () => {});
+    assert.equal(service.store.snapshot().at(-1).text, expected);
+  }
 });
 
 test('polite and repeated screen follow-ups analyse new frames without selecting tools or leaking into other topics', async () => {
@@ -2965,6 +3022,59 @@ test('external chat preserves provider HTTP 404 without exposing its response bo
     assert.equal(service.diagnostics().lastFailure.httpStatus, 404);
     assert.doesNotMatch(JSON.stringify(events), /private-canary/u);
   }
+});
+
+test('gateway wrapper codes and billing cooldowns display only actionable, localized metadata', async () => {
+  for (const [message, expected, status] of [
+    ['402 API provider returned HTTP 402. private-detail', /HTTP 402.*balance/, 402],
+    ['401 API provider returned HTTP 401. private-detail', /HTTP 401.*key/, 401],
+    ['502 API provider returned HTTP 503. private-detail', /HTTP 503/, 503],
+    ['HTTP 429 private-detail', /HTTP 429.*rate limit/, 429],
+    [
+      'Inline API key for provider "private-detail" is temporarily disabled after a provider auth/billing failure. Retry after about 10 minutes, or switch to a different auth profile/API key.',
+      /key and balance.*10 min/,
+      undefined,
+    ],
+    ['private-detail HTTP 402', /provider could not/, undefined],
+  ]) {
+    const service = client({
+      externalInference: true,
+      fetchImpl: async () =>
+        response('', 'data: ' + JSON.stringify({ error: { message } }) + '\n\n'),
+    });
+    const events = [];
+    await service.send({ id: randomUUID(), text: 'Hello' }, (event) => events.push(event));
+    assert.match(events.at(-1).message, expected);
+    assert.equal(service.diagnostics().lastFailure.httpStatus, status);
+    assert.doesNotMatch(
+      JSON.stringify({ events, failure: service.diagnostics().lastFailure }),
+      /private-detail/,
+    );
+  }
+});
+
+test('a provider rejection lost to a gateway timeout stays with its own turn', async () => {
+  let closed = 0;
+  let attempt = 0;
+  const service = client({
+    externalInference: true,
+    watchProviderTurn: () => {
+      const current = ++attempt;
+      return { status: () => (current === 1 ? 429 : undefined), close: () => closed++ };
+    },
+    fetchImpl: async () => {
+      throw new DOMException('private-detail', 'TimeoutError');
+    },
+  });
+  const events = [];
+  for (const expected of [/HTTP 429.*rate limit/, /too long/]) {
+    await service.send({ id: randomUUID(), text: 'What time is it?' }, (event) =>
+      events.push(event),
+    );
+    assert.match(events.at(-1).message, expected);
+    assert.equal(service.diagnostics().lastFailure.errorName, 'TimeoutError');
+  }
+  assert.equal(closed, 2);
 });
 
 test('input, output and endpoints are bounded; output overflow still finalizes the turn', async () => {
@@ -4718,5 +4828,131 @@ test('local prefill learns from silent SSE after headers without replaying the r
     assert.equal(failure.replyDeadlineKind, 'first-text');
     assert.equal(calls, 1);
     assert.ok(service.prefillRate.tokensPerSecond > 0);
+  }
+});
+
+test('open-ended recall goes to the character, scoped to memory, without owner-note or desktop shortcuts', async () => {
+  for (const text of ['Do you remember my favorite tree?', 'Капри, ты помнишь нашу поездку?']) {
+    let request;
+    const service = client({
+      ownerMemory: { recall: () => assert.fail('owner notes must not finish this turn') },
+      interfaceState: () => ({
+        activeSkills: new Set(['capri.owner-memory', 'capri.computer', 'capri.web-search']),
+        fullComputerAccess: true,
+        modelToolsAvailable: true,
+      }),
+      selectWebSearch: () => assert.fail('no web search'),
+      selectComputerTool: () => assert.fail('no desktop control'),
+      directLocalDialogue: () => assert.fail('no tool-free shortcut'),
+      fetchImpl: async (_url, init) => {
+        request = init;
+        return response('I remember the oak.');
+      },
+    });
+    const events = [];
+    await service.send({ id: randomUUID(), text }, (e) => events.push(e));
+    assert.equal(events.at(-1).type, 'turn.completed', JSON.stringify(events.at(-1)));
+    assert.equal(request.headers['x-capri-tools-once'], 'conversation');
+    const { messages } = JSON.parse(request.body);
+    assert.match(messages[0].content, /Use memory_search/);
+    assert.equal(messages.at(-1).content, text);
+  }
+});
+
+test('an empty notebook does not terminate a personal question with a canned lookup miss', async () => {
+  const events = [];
+  const service = client({
+    ownerMemory: { recall: () => null },
+    interfaceState: () => ({ activeSkills: new Set() }),
+    fetchImpl: async (_url, init) => {
+      assert.equal(init.headers['x-capri-tools-once'], 'dialogue');
+      return response('We talked about the oak.');
+    },
+  });
+  await service.send({ id: randomUUID(), text: 'Do you remember my favorite tree?' }, (e) =>
+    events.push(e),
+  );
+  assert.equal(events.at(-1).assistant.text, 'We talked about the oak.');
+});
+
+test('chat failures distinguish context, provider, transport and malformed replies without exposing payloads', async () => {
+  const failure = (error) =>
+    new Response('data: ' + JSON.stringify({ error }) + '\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  for (const [externalInference, fetchImpl, expected] of [
+    [false, () => new Response('private-detail', { status: 413 }), /context window/],
+    [false, () => failure({ message: 'maximum context length private-detail' }), /context window/],
+    [
+      true,
+      () => failure({ code: 'context_length_exceeded', message: 'private-detail' }),
+      /context window/,
+    ],
+    [true, () => new Response('private-detail', { status: 503 }), /local core is unavailable/],
+    [true, () => failure({ status: 503, message: 'private-detail' }), /provider returned HTTP 503/],
+    [true, () => failure({ message: 'private-detail' }), /provider could not/],
+    [false, () => response('partial', ''), /Connection lost/],
+    [
+      false,
+      () => {
+        throw Object.assign(new Error('private-detail'), { cause: { code: 'ECONNREFUSED' } });
+      },
+      /local core/,
+    ],
+    [false, () => new Response('private-detail'), /Invalid response/],
+  ]) {
+    const events = [];
+    const service = client({ externalInference, fetchImpl: async () => fetchImpl() });
+    await service.send({ id: randomUUID(), text: 'Tell me a story.' }, (e) => events.push(e));
+    const last = events.at(-1);
+    assert.equal(last.type, 'turn.failed');
+    assert.match(last.message, expected);
+    assert.doesNotMatch(last.message, /private-detail/);
+  }
+});
+
+test('tool completion preserves the prepared reply window and never trains prompt speed', async () => {
+  for (const firstTextTimeoutMs of [15, 500]) {
+    const events = [];
+    let requests = 0;
+    const service = client({
+      firstTextTimeoutMs,
+      timeoutMs: 1200,
+      interfaceState: () => ({ modelToolsAvailable: true }),
+      prepareModel: async () => ({
+        conversationBudget: {
+          firstTextTimeoutMs: 500,
+          promptTokens: 3762,
+          source: 'gateway-usage',
+        },
+      }),
+      fetchImpl: async () => {
+        requests++;
+        const encoder = new TextEncoder();
+        const body = new ReadableStream({
+          async start(controller) {
+            for (const phase of ['start', 'result']) {
+              const capri = { type: 'tool', phase, name: 'time_control', callId: 'clock-2' };
+              controller.enqueue(encoder.encode('data: ' + JSON.stringify({ capri }) + '\n\n'));
+            }
+            await new Promise((resolve) => setTimeout(resolve, 70));
+            controller.enqueue(encoder.encode(packet('Here is the result.') + 'data: [DONE]\n\n'));
+            controller.close();
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    await service.send(
+      { id: randomUUID(), text: 'The acoustic tracks are my favorite part of the game.' },
+      (event) => events.push(event),
+    );
+    assert.equal(requests, 1);
+    assert.deepEqual(
+      events.filter((e) => e.type === 'turn.tool').map((e) => e.phase),
+      ['start', 'result'],
+    );
+    assert.equal(events.at(-1).type, 'turn.completed');
+    assert.equal(service.prefillRate.tokensPerSecond, null);
   }
 });

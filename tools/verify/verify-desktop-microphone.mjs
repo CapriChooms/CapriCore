@@ -1,5 +1,6 @@
 /** Real CPU ASR + AudioWorklet + IPC + TTS, with a fake microphone and isolated history. */
 import assert from 'node:assert/strict';
+import { enableVerificationSkills } from './verification-skills.mjs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from 'node:fs';
@@ -101,7 +102,7 @@ const rt = runtime({
   gatewayPort: port,
 });
 initialize(rt);
-mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+enableVerificationSkills(folder, 'capri.voice-output', 'capri.microphone');
 writeFileSync(path.join(folder, 'desktop/voice.json'), JSON.stringify({ enabled: true }));
 if (russian)
   writeFileSync(
@@ -159,11 +160,13 @@ try {
   await page.waitForFunction(() => document.body.dataset.phase === 'ready', null, {
     timeout: 60000,
   });
-  await application.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((win) => win.webContents.getURL() === 'capri://desktop/index.html')
-      .webContents.setBackgroundThrottling(false),
-  );
+  await application.evaluate(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows().find(
+      (win) => win.webContents.getURL() === 'capri://desktop/index.html',
+    );
+    webContents.setBackgroundThrottling(false);
+    webContents.setAudioMuted(true);
+  });
   assert.equal(await page.locator('#microphone-toggle').getAttribute('aria-pressed'), 'false');
   const permission = await page.evaluate(async () => {
     try {
@@ -201,16 +204,16 @@ try {
         window.__micEvents.push({ ...event, at: performance.now() });
     });
   });
-  await page.waitForFunction(
-    () => !document.querySelector('#voice-toggle').title.includes('loading'),
-    null,
-    { timeout: 180000 },
-  );
+  // Skip-start verification loads the voice service at the first response.
+  // The conversation DOM is built lazily when the history is open.
+  await page.locator('#history-toggle').click();
+  await page.locator('#history-panel').waitFor({ state: 'visible' });
   await page.locator('#message').fill('microphone interruption test');
   await page.locator('#message').press('Enter');
   await page.waitForFunction(() => document.body.dataset.speaking === 'true', null, {
     timeout: 90000,
   });
+  assert.equal((await page.evaluate(() => window.capri.bootstrap())).voice.ready, true);
   await page.locator('#message').fill('Keep this typed draft.');
   await page.locator('#microphone-toggle').click({ force: true });
   await page.waitForFunction(() => document.body.dataset.microphone === 'listening', null, {

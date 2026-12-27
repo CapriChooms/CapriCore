@@ -237,7 +237,7 @@ export async function install(
     delete env[inherited];
   mkdirSync(env.TEMP, { recursive: true });
   let currentStep = '';
-  let routerNativeLibraryUnavailable = false;
+  let routerWarning;
   const activity = (action, component) =>
     emit({ type: 'activity', step: currentStep, action, component });
   // Multi-GB speech/model downloads can legitimately exceed one hour. Their
@@ -878,14 +878,14 @@ export async function install(
           );
         } catch (error) {
           signal?.throwIfAborted();
-          if (
-            error.exitCode !== 22 ||
-            !String(error.outputTail ?? '').includes('CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE')
-          )
-            throw error;
+          const output = String(error.outputTail ?? '');
+          if (error.exitCode === 22 && output.includes('CAPRI_ROUTER_NATIVE_LIBRARY_UNAVAILABLE'))
+            routerWarning = 'routerNativeLibraryUnavailable';
+          else if (error.exitCode === 23 && output.includes('CAPRI_ROUTER_NETWORK_UNAVAILABLE'))
+            routerWarning = 'routerNetworkUnavailable';
+          else throw error;
           const file = path.join(root, 'config/request-router.json');
           writeJsonAtomic(file, { ...readJson(file), enabled: false });
-          routerNativeLibraryUnavailable = true;
         }
       });
     if (qwen) {
@@ -1138,7 +1138,7 @@ export async function install(
       modelSource: plan.modelSource,
       modelSetupRequired: plan.modelSetupRequired,
       voiceInstalled: Boolean(needsVoice),
-      ...(routerNativeLibraryUnavailable && { routerNativeLibraryUnavailable }),
+      ...(routerWarning && { [routerWarning]: true }),
     });
     return { target: root, modelsReady: plan.downloadModels };
   } catch (error) {

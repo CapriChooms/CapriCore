@@ -1987,6 +1987,18 @@ body[data-wake-burst='true'] #portrait-panel {
 #video-result > span,
 #clip-result > span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#video-result #video-trim {
+  background: var(--ui-accent, #8ef5ed);
+  color: #041518;
+  font-weight: 700;
+  max-width: 38%;
+  overflow-wrap: anywhere;
+}
+#video-result #video-trim:hover {
+  filter: brightness(1.13);
 }
 #video-result button,
 #clip-result button {
@@ -4739,7 +4751,7 @@ body[data-window-resizable] .window-resize {
   pointer-events: none;
   transition: opacity 180ms ease-out;
 }
-.window-resize > div:is(:hover, [data-resize-active])::before {
+.window-resize > div:is([data-resize-hover], [data-resize-active])::before {
   opacity: 1;
 }
 .window-resize

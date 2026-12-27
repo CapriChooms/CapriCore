@@ -192,24 +192,45 @@ try {
   const setSkill = (id, enabled) =>
     settings.evaluate(({ id, enabled }) => window.capri.setSkill({ id, enabled }), { id, enabled });
   const skill = (id) => settings.locator('[data-skill="' + id + '"]');
+  await navigate('dialogue');
+  const memorySkill = skill('capri.owner-memory');
+  const pastChats = settings.locator('#memory-past-chats');
+  assert.equal(await pastChats.isChecked(), false);
+  assert.equal(await pastChats.isEnabled(), false);
+  await memorySkill.check();
+  await pastChats.check();
+  const searchEnabled = () =>
+    settings.evaluate(
+      async () => (await window.capri.bootstrap()).skills['capri.owner-memory'].searchPastChats,
+    );
+  assert.equal(await searchEnabled(), false);
+  await saveSettings(settings);
+  assert.equal(await searchEnabled(), true);
+  await pastChats.uncheck();
+  await memorySkill.uncheck();
+  await saveSettings(settings);
+  assert.equal(await searchEnabled(), false);
+  record('Past chat search is opt-in and follows Apply');
   assert.equal(await skill('capri.coding').isChecked(), false);
   assert.deepEqual(
     await page
       .locator('#quick-actions [data-skill-button]:not([hidden])')
       .evaluateAll((buttons) => buttons.map((button) => button.dataset.skillButton)),
-    ['capri.microphone', 'capri.voice-output'],
+    [],
   );
   await navigate('coding');
   assert.equal(await settings.locator('[data-code="folder"]').isEnabled(), true);
   await settings.locator('#skill-show-button').check();
-  await page.waitForSelector('#coding-toggle:not([hidden])', { state: 'attached' });
+  await saveSettings(settings);
   assert.equal(await skill('capri.coding').isChecked(), false);
-  await page.evaluate(() => document.getElementById('coding-toggle').click());
-  await settings.waitForSelector('[data-section="coding"][aria-current="page"]');
+  assert.equal(await settings.locator('#skill-show-button').isChecked(), true);
+  assert.equal(await page.locator('#coding-toggle').isVisible(), false);
   assert.equal(await settings.locator('#skill-settings-title').textContent(), 'Coding mode');
   await skill('capri.coding').check();
   await saveSettings(settings);
-  await page.waitForSelector('#coding-toggle[data-skill-enabled="true"]', { state: 'attached' });
+  await page.waitForSelector('#coding-toggle[data-skill-enabled="true"]:not([hidden])', {
+    state: 'visible',
+  });
   await page.waitForFunction(
     () => document.getElementById('coding-toggle').dataset.skillEnabled === 'true',
   );
@@ -290,9 +311,9 @@ try {
   await settings.locator('#skill-show-button').uncheck();
   await saveSettings(settings);
   await page.waitForSelector('#coding-toggle[hidden]', { state: 'attached' });
-  record('Disabled skills remain configurable and toolbar visibility is independent');
+  record('Disabled skills keep their toolbar preference and only appear once enabled');
   const skillsGroup = settings.locator('[data-settings-group="skills"]');
-  const newSkills = ['telegram', 'mobile', 'clipping'];
+  const newSkills = ['computer', 'telegram', 'mobile', 'clipping'];
   assert.equal(await skillsGroup.locator('.beta-badge').count(), 0);
   assert.equal(await skillsGroup.locator('.new-badge').count(), newSkills.length);
   for (const [section, , panel] of SETTINGS_GROUPS.find(({ id }) => id === 'skills').sections) {

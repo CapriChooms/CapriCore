@@ -64,3 +64,36 @@ test('the first-text deadline follows the measured speed up to the turn budget',
     120000,
   );
 });
+
+test('mid-sized prompts use the local observation after a deadline, not just above 4K', () => {
+  const rate = new PrefillRate();
+  for (const promptTokens of [2048, 3762, 4096]) {
+    const session = { model: base.model, totalTokens: promptTokens };
+    const plan = (speed) =>
+      conversationBudget({ ...base, ...cpu, session, prefillTokensPerSecond: speed });
+    const first = plan(null);
+    assert.equal(first.firstTextTimeoutMs, 120000);
+    rate.missed({ ...first, deadlineMs: first.firstTextTimeoutMs });
+    const next = plan(rate.tokensPerSecond);
+    assert.ok(next.firstTextTimeoutMs >= 165000, 'the same prompt needs a longer next attempt');
+    assert.ok(next.firstTextTimeoutMs <= base.timeoutMs - 30000);
+    assert.equal(plan(2000).firstTextTimeoutMs, 120000);
+  }
+  const short = { model: base.model, totalTokens: 256 };
+  assert.equal(
+    conversationBudget({ ...base, session: short, prefillTokensPerSecond: 1 }).firstTextTimeoutMs,
+    30000,
+  );
+});
+
+test('impossible duration and usage values cannot poison a valid local measurement', () => {
+  const rate = new PrefillRate();
+  const observation = { source: 'gateway-usage', promptTokens: 3000, elapsedMs: 30000 };
+  rate.observe(observation);
+  for (const invalid of [NaN, Infinity, -Infinity, -1, 0, '4096']) {
+    rate.observe({ ...observation, promptTokens: invalid });
+    rate.observe({ ...observation, elapsedMs: invalid });
+    rate.missed({ ...observation, deadlineMs: invalid });
+    assert.equal(rate.tokensPerSecond, 100);
+  }
+});

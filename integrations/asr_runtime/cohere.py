@@ -56,6 +56,19 @@ def aligned_boundaries(text, chunks, sample_count):
     return boundaries if not text[cursor:].strip() else []
 
 
+def inference_device(torch, safe_startup):
+    """CUDA availability may be true even when the worker cannot see a device."""
+    cuda = torch.cuda
+    if not safe_startup:
+        try:
+            if cuda.is_available() and cuda.device_count() > 0:
+                return 'cuda', torch.bfloat16 if cuda.is_bf16_supported() else torch.float16
+        except (AssertionError, RuntimeError):
+            # A device may disappear between enumeration and capability lookup.
+            pass
+    return 'cpu', torch.float32
+
+
 class CohereRecognizer:
     def __init__(self, config, root, wake_engine_factory):
         folder = verified_cohere_folder(root, config['cohereModel'])
@@ -74,11 +87,9 @@ class CohereRecognizer:
         torch.set_num_threads(config['cpuThreads'])
         self.processor = AutoProcessor.from_pretrained(
             folder, local_files_only=True, trust_remote_code=False)
-        self.provider = 'cuda' if torch.cuda.is_available() and not config['safeStartup'] else 'cpu'
+        self.provider, self.dtype = inference_device(torch, config['safeStartup'])
 
         def load():
-            self.dtype = torch.bfloat16 if self.provider == 'cuda' and torch.cuda.is_bf16_supported() else (
-                torch.float16 if self.provider == 'cuda' else torch.float32)
             return AutoModelForSpeechSeq2Seq.from_pretrained(
                 folder, local_files_only=True, trust_remote_code=False, use_safetensors=True,
                 dtype=self.dtype, attn_implementation='sdpa').to(self.provider).eval()
@@ -89,7 +100,7 @@ class CohereRecognizer:
         except torch.OutOfMemoryError:
             if self.provider != 'cuda':
                 raise
-        self.provider = 'cpu'
+        self.provider, self.dtype = 'cpu', torch.float32
         torch.cuda.empty_cache()
         self.model = load()
 

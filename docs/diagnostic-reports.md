@@ -86,6 +86,13 @@ release state. These contain no prompt text. A prepared model is not a promise o
 measured latency, and a captured memory snapshot cannot establish the sole cause
 of an earlier timeout.
 
+On Wayland, `screenCapture.lastDiscovery` describes the latest source request.
+`returnedCount` counts Electron sources, `acceptedCount` counts valid sources
+and `shownCount` counts selectable sources rendered in Settings. A null count
+means the stage did not report a result. The toolbar picker does not report a
+Settings count. An empty list has a count of zero. The trace uses fixed stage
+and error codes, with no window names, source IDs or images.
+
 Voice diagnostics check the profile, adapter checksum, required base-weight files
 and receipt, installed Python packages, PyTorch/CUDA availability and GPU compute
 capability. The Python probe runs separately with a 15-second limit; it does not

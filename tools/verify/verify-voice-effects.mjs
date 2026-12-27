@@ -1,5 +1,6 @@
 /** Real Electron/Web Audio DSP and selected voice, isolated settings, no microphone. */
 import assert from 'node:assert/strict';
+import { enableVerificationSkills } from './verification-skills.mjs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ const port = server.address().port,
     gatewayPort: port,
   });
 initialize(rt);
-mkdirSync(path.join(folder, 'desktop'), { recursive: true });
+enableVerificationSkills(folder, 'capri.voice-output');
 writeFileSync(
   path.join(folder, 'desktop/voice.json'),
   JSON.stringify({ schemaVersion: 1, enabled: false }),
@@ -91,8 +92,12 @@ try {
       if (e.type === 'voice.preview-started') window.__fxPreview = e.effects;
     });
   });
-  await page.locator('#voice-effects-preview').click({ force: true });
-  assert.equal(await page.locator('#voice-effects-preview').isDisabled(), true);
+  // A warm engine can acknowledge the IPC before Playwright's next round trip.
+  const pending = await page.locator('#voice-effects-preview').evaluate((button) => {
+    button.click();
+    return button.disabled;
+  });
+  assert.equal(pending, true);
   await companion.waitForFunction(() => window.__fxAudio.length > 0, null, { timeout: 60000 });
   assert.equal(await companion.evaluate(() => window.__fxPreview?.preset), 'holographic');
   assert.equal(savedEffects(), beforePreview);
@@ -107,8 +112,15 @@ try {
     const { VoiceEffects } = await import('./voice-effects.mjs');
     const { VOICE_EFFECT_PRESETS, VOICE_EFFECT_LIMITS } =
       await import('./voice-effects-settings.mjs');
-    const raw = Uint8Array.from(atob(window.__fxAudio[0].pcm), (c) => c.charCodeAt(0));
-    const pcm = new Float32Array(raw.buffer),
+    const { pcm: raw, sampleRate } = window.__fxAudio[0];
+    if (
+      sampleRate !== 24000 ||
+      !(raw instanceof Uint8Array) ||
+      !raw.byteLength ||
+      raw.byteLength % 4
+    )
+      throw new Error('Expected 24 kHz float32 PCM in a byte array');
+    const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4),
       frames = pcm.length + 48000;
     const render = async (preset, split = false) => {
       const c = new OfflineAudioContext(1, frames, 24000),
@@ -183,7 +195,7 @@ try {
   await page.locator('#voice-effects-reset').click({ force: true });
   await page.waitForFunction(() => !document.querySelector('#voice-effects-enabled').checked);
   assert.equal(savedEffects(), beforePreview);
-  const history = await page.evaluate(() => window.capri.bootstrap());
+  const history = await companion.evaluate(() => window.capri.bootstrap());
   assert.equal(history.messages.length, 0);
   assert.equal(requests, 0);
   assert.deepEqual(errors, []);

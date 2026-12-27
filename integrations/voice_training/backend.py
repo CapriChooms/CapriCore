@@ -6,6 +6,7 @@ The English BPE vocabulary, voice encoder, decoder and watermark stay unchanged.
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,14 @@ from .dataset import ROOT, digest, write_json
 
 
 def local_environment():
+    # These settings are process-local to the speech worker. It accepts no
+    # image expressions or general Python objects from model checkpoints.
+    for module in ("PIL.ImageMath", "PIL._imagingmath"):
+        if sys.modules.get(module) is not None:
+            raise RuntimeError("Unexpected image arithmetic in the speech worker")
+        sys.modules[module] = None
+    os.environ.pop("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", None)
+    os.environ["TORCH_FORCE_WEIGHTS_ONLY_LOAD"] = "1"
     os.environ["HF_HOME"] = str(ROOT / "data/speech/hf-cache")
     os.environ["TORCH_HOME"] = str(ROOT / "data/speech/torch-cache")
     os.environ["HF_HUB_OFFLINE"] = "1"

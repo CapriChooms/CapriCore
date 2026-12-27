@@ -188,8 +188,11 @@ try {
         name + ' animates the reply height',
       );
       const shown = open ? after : before;
-      assert.ok(shown.slotHeight < 148, name + ' uses less than the full reply reserve');
-      assert.ok(Math.abs(shown.slotHeight - shown.stageHeight - 22) <= 1, name + ' fits the reply');
+      const height = await owner.evaluate(() =>
+        Number(document.getElementById('subtitle-resize').getAttribute('aria-valuenow')),
+      );
+      assert.equal(shown.slotHeight, height, name + ' respects the selected reply height');
+      assert.ok(Math.abs(shown.slotHeight - shown.stageHeight - 16) <= 1, name + ' fits the reply');
       assert.ok(
         frames.every(({ portraitTop }) => Math.abs(portraitTop - before.portraitTop) <= 1),
         name + ' keeps the portrait anchored',
@@ -352,10 +355,14 @@ try {
     const { AvatarDragTether } = await import('./avatar-drag-tether.mjs');
     const tether = new AvatarDragTether();
     try {
-      tether.applyAppearance();
+      tether.applyAppearance({ style: 'classic', intensity: 100 });
       const bolt = tether.paths.find(({ key, role }) => key === 'bolt' && role === 'stroke').path;
       const red = getComputedStyle(bolt).stroke;
-      tether.applyAppearance({ teleportColor: companion.avatarDragTetherColor });
+      tether.applyAppearance({
+        style: 'classic',
+        intensity: 100,
+        effects: { teleportColor: companion.avatarDragTetherColor },
+      });
       return { red, selected: getComputedStyle(bolt).stroke, teleport: companion.teleportColor };
     } finally {
       tether.svg.remove();

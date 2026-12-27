@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { chooseVisible, groundedChoice, positionRequest } from './control-choice.mjs';
+import {
+  addressFocus,
+  nativeAddress,
+  chooseVisible,
+  groundedChoice,
+  positionRequest,
+} from './control-choice.mjs';
 import { canClickTarget, hasVisualEvidence } from '../computer-click-target.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { channelWords, nativeNavigation } from './discord-navigation.mjs';
@@ -92,10 +98,15 @@ export async function activateVisible(
   session.spokenCaption = request.spoken && !request.channel && !!request.description;
   session.nativeOnlyApplications = ['discord'];
   if (request.launcher) session.steamGame = { name: 'Cyberpunk 2077', play: true };
-  const observe = { action: 'observe', vision: !request.channel, visualWindow: request.binding };
+  const toolbar = addressFocus(request);
+  const observe = {
+    action: 'observe',
+    vision: !request.channel && !toolbar,
+    visualWindow: request.binding,
+  };
   let view = await control.execute(observe, signal, {
     windowOnly: true,
-    preferNative: !!request.description,
+    preferNative: !!request.description && !request.entry,
   });
   signal.throwIfAborted();
   const channel = request.channel === true;
@@ -106,11 +117,27 @@ export async function activateVisible(
     )
       return;
     if (channel) return request.spoken && nativeNavigation(view, request.label, request.caption);
-    const hit = visibleButton(view, session.target, request) ?? groundedChoice(view, request);
+    if (toolbar) {
+      const field = nativeAddress(view);
+      trace?.(field ? 'nativeAddressMatched' : 'nativeAddressMissing');
+      return field;
+    }
+    if (view.window.controlsTruncated && !view.screenAvailable) trace?.('nativeTreePartial');
+    // A matched native edit must retain its identity as an edit. A
+    // similarly named button or a different suggestion is not equivalent.
+    if (request.fieldOnly || view.uniqueVisualMatch) {
+      const target = groundedChoice(view, request);
+      if (view.uniqueVisualMatch) trace?.(target ? 'visualChoice' : 'visualFiltered');
+      return target;
+    }
+    const hit =
+      (request.entry ? undefined : visibleButton(view, session.target, request)) ??
+      groundedChoice(view, request);
     if (hit || view.visualPeerCount) return hit;
     // Never ask the selector to recount a partial visual group. A bare
     // number can also be part of a title missing from the native tree.
     if (
+      !request.entry &&
       positionRequest(request.description) &&
       (view.screenAvailable || /(?:^|\s)\d+(?:\s|$)/u.test(request.description))
     )
@@ -132,6 +159,7 @@ export async function activateVisible(
   // or failed dispatch as a request to click a second time.
   if (
     !target &&
+    !toolbar &&
     !channel &&
     request.description &&
     view.visionStatus === 'native' &&
@@ -144,7 +172,12 @@ export async function activateVisible(
     if (view.screenAvailable) target = await choose();
   }
   if (view.screenAvailable) trace?.(target ? 'visualMatched' : 'visualMiss');
-  if (!target) return receipt(channel ? 'channelMissing' : 'missingButton', language);
+  if (!target && view.visionStatus === 'failed') return receipt('visionFailed', language);
+  if (!target)
+    return receipt(
+      channel ? 'channelMissing' : request.entry ? 'missingField' : 'missingButton',
+      language,
+    );
   const selected = (current) => {
     const state = discordObservation(current);
     if (target.kind === 'server')
@@ -156,11 +189,11 @@ export async function activateVisible(
   await capability.waitForSpeech(signal);
   signal.throwIfAborted();
   const action = {
-    action: 'click',
     targetId: target.targetId,
     observationId: view.observationId,
-    button: 'left',
-    clickCount: 1,
+    ...(request.entry
+      ? { action: 'enter_text', mode: 'replace', text: request.entry }
+      : { action: 'click', button: 'left', clickCount: 1 }),
   };
   try {
     const result = await applications.operation(
@@ -169,10 +202,18 @@ export async function activateVisible(
       async () => {
         signal.throwIfAborted();
         capability.phase?.('acting');
-        const observed = await control.execute(action, signal, {
-          exactClickLabel: target.untrustedLabel.trim(),
-        });
-        return { ok: observed?.ok === true };
+        const observed = await control.execute(
+          action,
+          signal,
+          request.entry
+            ? { spokenEntry: request.entry }
+            : { exactClickLabel: target.untrustedLabel?.trim() },
+        );
+        return {
+          ok:
+            observed?.ok === true &&
+            (!request.entry || (observed.typed === true && observed.submitted === false)),
+        };
       },
       signal,
     );
@@ -190,9 +231,16 @@ export async function activateVisible(
       }
       return receipt('uncertain', language, 1);
     }
-    return { ...receipt('pressed', language, 1, true), reason: 'completed' };
+    const outcome = request.entry
+      ? 'written'
+      : target.editable || target.actionRole === 'field'
+        ? 'fieldClicked'
+        : 'pressed';
+    return { ...receipt(outcome, language, 1, true), reason: 'completed' };
   } catch (error) {
     signal.throwIfAborted();
+    if (error.inputPerformed === false)
+      trace?.(/^COMPUTER_[A-Z_]{1,48}$/u.test(error.code) ? error.code : 'inputPreflightRejected');
     return inputFailure(error, language, true);
   }
 }

@@ -11,6 +11,24 @@ import { settingsView } from './settings-view.mjs';
 const parent = path.join(root, '.runtime/0.6.2/visual');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
+// Exercise the actual feature views with explicit grants in this empty profile.
+// Optional skills are not assumed to be installed or shown in the toolbar.
+mkdirSync(path.join(folder, 'desktop'));
+writeFileSync(
+  path.join(folder, 'desktop/skills.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    settings: {
+      'capri.applications': { enabled: true, showButton: true },
+      'capri.owner-memory': { enabled: true },
+      'capri.brain': { enabled: true },
+      'capri.private-memory': { enabled: true },
+      'capri.user-tools': { enabled: true },
+      'capri.computer': { enabled: true },
+      'capri.workflows': { enabled: true },
+    },
+  }),
+);
 const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json');
   res.end('{"data":[]}');
@@ -37,7 +55,9 @@ try {
   application.on('window', (page) =>
     page.on('pageerror', (error) => report.errors.push(error.message)),
   );
-  const page = await application.firstWindow();
+  const page =
+    application.windows().find((win) => win.url().endsWith('/index.html')) ??
+    (await application.firstWindow());
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await page.locator('[data-quick="applications"]').click();
   await page.waitForFunction(
@@ -86,6 +106,7 @@ try {
   await settings
     .locator('#knowledge-panel')
     .screenshot({ path: path.join(folder, 'knowledge.png') });
+  await settingsView(application, 'private-memory');
   await settings.locator('#private-password').fill('visual-test-password');
   await settings.locator('#private-unlock').click();
   await settings.locator('#private-open').waitFor({ state: 'visible' });
@@ -99,6 +120,7 @@ try {
   await settings.locator('#private-open').waitFor({ state: 'hidden' });
   assert.equal(await settings.locator('#private-notes').innerText(), '');
   report.checks.push('Private memory controls create, encrypt, save and clear on lock');
+  await settingsView(application, 'knowledge');
   writeFileSync(
     path.join(folder, 'brain/Recipe.txt'),
     'A synthetic cloudberry cake needs 210 grams of flour.',
@@ -182,10 +204,10 @@ try {
       document.querySelector('#user-tools-list article button').getAttribute('aria-pressed') ===
       'true',
   );
-  await settings
-    .locator('#user-tools-list article textarea')
+  await tool
+    .getByLabel('Test parameters (JSON)', { exact: true })
     .fill('{"text":"Synthetic visual tool test"}');
-  await settings.locator('#user-tools-list article button').last().click();
+  await tool.locator('[data-guide-user-tool="test"]').click();
   await settings.waitForFunction(() =>
     document
       .querySelector('#user-tools-list pre')

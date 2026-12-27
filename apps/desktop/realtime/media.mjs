@@ -39,6 +39,7 @@ export function windowMedia({ canSave, save, canRecord, record, capture }) {
       let channel;
       try {
         return await record({
+          app: view.executable,
           seconds: command.seconds,
           signal,
           validate: verify,

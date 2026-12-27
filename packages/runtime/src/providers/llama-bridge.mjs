@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { modelPreparationErrors } from './model-residency.mjs';
+import { embedLocalText, isEmbeddingBatchError } from './llama-embeddings.mjs';
 import { assistantChoice } from './chat-reply.mjs';
 import { isLfm3Model, LFM3_CHAT_SAMPLING } from '../config/context-policy.mjs';
 
@@ -301,7 +302,7 @@ async function legacyStream(upstream, res, model, signal, generate) {
 
 // Native error bodies can contain the prompt. Inspect only a short JSON
 // response, and export a fixed category rather than any provider text.
-async function rejectionReason(response) {
+async function rejectionReason(response, embedding) {
   const reader = response.body?.getReader();
   if (!reader) return 'request_rejected';
   let timer;
@@ -316,12 +317,14 @@ async function rejectionReason(response) {
       if (!part) break;
       if (part.done) {
         const error = JSON.parse(Buffer.concat(chunks).toString('utf8')).error;
+        if (embedding && isEmbeddingBatchError(error)) return 'embedding_batch';
         if (
-          error?.type === 'exceed_context_size_error' ||
-          (Number.isSafeInteger(error?.n_ctx) &&
-            error.n_ctx > 0 &&
-            Number.isSafeInteger(error.n_prompt_tokens) &&
-            error.n_prompt_tokens > error.n_ctx)
+          response.status === 400 &&
+          (error?.type === 'exceed_context_size_error' ||
+            (Number.isSafeInteger(error?.n_ctx) &&
+              error.n_ctx > 0 &&
+              Number.isSafeInteger(error.n_prompt_tokens) &&
+              error.n_prompt_tokens > error.n_ctx))
         )
           return 'context_limit';
         break;
@@ -353,7 +356,11 @@ async function nativeRequest(worker, endpoint, body, signal) {
     throw unavailable('llama.cpp stopped while processing the request.');
   }
   if (!response.ok) {
-    const rejection = response.status === 400 ? await rejectionReason(response) : undefined;
+    const embedding = endpoint === '/v1/embeddings';
+    const rejection =
+      response.status === 400 || (embedding && response.status === 500)
+        ? await rejectionReason(response, embedding)
+        : undefined;
     if (!rejection) await response.body?.cancel();
     throw Object.assign(
       new Error(
@@ -465,13 +472,11 @@ export function createLlamaBridge({ store, workers, config, version, configurati
           input,
           signal,
           async (worker, active) => {
-            const upstream = await nativeRequest(
-              worker,
-              '/v1/embeddings',
-              { model: model.name, input: source },
-              active,
-            );
-            const packet = await upstream.json();
+            const packet = await embedLocalText(model.name, source, async (endpoint, body) => {
+              active.throwIfAborted();
+              const upstream = await nativeRequest(worker, endpoint, body, active);
+              return upstream.json();
+            });
             if (route === '/v1/embeddings') return json(res, packet);
             const embeddings = packet.data.map((entry) => entry.embedding);
             return json(

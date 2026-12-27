@@ -17,6 +17,57 @@ spec.loader.exec_module(selection)
 
 
 class VoiceCompatibilityTests(unittest.TestCase):
+    def test_qwen_compatibility_preflights_both_sources_and_never_repairs_unknown_bytes(self):
+        from hashlib import sha256
+        import tempfile
+        from integrations.voice_runtime import qwen_compat as compat
+
+        with tempfile.TemporaryDirectory() as tmp:
+            core = Path(tmp)
+            raw = b'self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]'
+            hashes = {}
+            for name in (compat.TALKER, compat.CODEC):
+                (core / name).parent.mkdir(parents=True)
+                (core / name).write_bytes(raw)
+                updated = compat.adapt(name, raw)
+                self.assertIn(b'def default_rope', updated)
+                hashes[name] = sha256(raw).hexdigest(), sha256(updated).hexdigest()
+            with patch.object(compat, 'HASHES', hashes):
+                (core / compat.CODEC).write_bytes(b'unexpected')
+                with self.assertRaises(RuntimeError):
+                    compat.apply_compatibility(core)
+                self.assertEqual((core / compat.TALKER).read_bytes(), raw)
+                (core / compat.CODEC).write_bytes(raw)
+                with self.assertRaises(RuntimeError):
+                    compat.apply_compatibility(core, verify_only=True)
+                self.assertEqual(compat.apply_compatibility(core), 2)
+                self.assertEqual(compat.apply_compatibility(core, verify_only=True), 0)
+                (core / compat.CODEC).write_bytes(raw)
+                self.assertEqual(compat.apply_compatibility(core), 1)
+
+    def test_qwen_gpu_reuse_rejects_stale_inference_dependencies(self):
+        from integrations.voice_runtime import qwen_gpu_setup
+        lock = (ROOT / 'config/requirements-qwen-tts.lock').read_text(encoding='utf-8')
+        pins = dict(re.findall(r'^([a-z-]+)==([^\s]+)', lock, re.MULTILINE))
+        with patch.object(qwen_gpu_setup, 'version', side_effect=pins.__getitem__):
+            qwen_gpu_setup.verify_inference_packages(ROOT)
+            for package in ('accelerate', 'transformers'):
+                with patch.dict(pins, {package: '0.0.1'}), self.assertRaisesRegex(RuntimeError, package):
+                    qwen_gpu_setup.verify_inference_packages(ROOT)
+
+    def test_isolated_voice_build_matches_pinned_perth_backend(self):
+        # Perth ff1c8ac declares uv_build~=0.12.7 in build-system.requires.
+        # A dry-run sync resolves the runtime graph without building the Git packages.
+        config = ROOT / 'config'
+        source = (config / 'voice-build-requirements.in').read_text(encoding='utf-8')
+        lock = (config / 'voice-build-requirements.lock.txt').read_text(encoding='utf-8')
+        self.assertIn('uv-build~=0.12.7', source.splitlines())
+        pins = re.findall(r'^uv-build==(\d+)\.(\d+)\.(\d+)\s', lock, re.M)
+        self.assertEqual(len(pins), 1)
+        version = tuple(map(int, pins[0]))
+        self.assertGreaterEqual(version, (0, 12, 7))
+        self.assertLess(version, (0, 13, 0))
+
     def test_voice_lock_pins_every_distribution_and_only_reviewed_git_commits(self):
         commits = {
             'chatterbox-tts': 'https://github.com/resemble-ai/chatterbox.git@' +

@@ -11,6 +11,8 @@ import {
   screenObservationText,
 } from '../apps/desktop/renderer/screen-panel.mjs';
 import { screenFormState } from '../apps/desktop/main/screen-form-state.mjs';
+import { ScreenCapturePolicy } from '../apps/desktop/screen-capture-policy.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 test('detailed screen frames keep 1080p and oversized PNGs fall back to the background size', async (t) => {
   const previous = globalThis.document;
@@ -192,6 +194,14 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   assert.equal(watch.run?.id, 'selected-window');
   assert.equal(watch.run?.ready, true);
   assert.equal(video.srcObject, stream);
+
+  watch.stop(false);
+  video.play = async () => {
+    track.readyState = 'ended';
+  };
+  assert.equal(await watch.start({ sourceId: 'source' }), false);
+  assert.equal(watch.run, null);
+  assert.equal(stopped.at(-1).failure.stage, 'stream');
 });
 
 test('a transient screen frame or IPC failure retries the same grant without stopping observation', async (t) => {
@@ -382,7 +392,107 @@ test('transient grabFrame failure waits for a fresh frame and cannot revive a re
   assert.equal(drawn, 1);
 });
 
-test('local text-only models block observation before picking a source and keep screenshots available', (t) => {
+test('one Wayland option reaches Settings, and only explicit selection and Start arm observation', async (t) => {
+  const old = globalThis.document;
+  t.after(() => (globalThis.document = old));
+  const controls = {
+    'screen-source': {
+      value: '',
+      options: [],
+      replaceChildren() {
+        this.options = [];
+        this.value = '';
+      },
+      append(option) {
+        this.options.push(option);
+      },
+    },
+  };
+  globalThis.document = {
+    getElementById: (id) => (controls[id] ??= { value: '30', reportValidity: () => true }),
+    createElement: () => ({ dataset: {} }),
+  };
+  const handlers = new Map();
+  const capturePolicy = new ScreenCapturePolicy({
+    wayland: true,
+    sources: async () => [{ id: 'window:531:0', name: 'Private title' }],
+  });
+  t.after(() => capturePolicy.clear());
+  registerScreenIpc((key, fn) => handlers.set(key, fn), {
+    capturePolicy,
+    screenPreviews: new Map(),
+  });
+  const panel = Object.assign(Object.create(ScreenPanel.prototype), {
+    ui: { text: (key) => key },
+    api: { screenSources: handlers.get('capri:screen-sources'), setScreenSettings: async () => {} },
+    panel: { hidden: true },
+    ready: true,
+    busy: false,
+    generation: 1,
+    clear() {},
+    onFormChange() {},
+    watch: { stop() {}, start: handlers.get('capri:screen-watch-prepare') },
+  });
+  const form = screenFormState(await panel.formCommand({ action: 'state' }));
+  const options = form.sources.filter((s) => s.id);
+  assert.equal(options.length, 1);
+  assert.equal(form.sourceId, '');
+  assert.equal(capturePolicy.recordSourcesShown(form.discoveryRevision, options.length), true);
+  await panel.formCommand({ action: 'start' });
+  assert.equal(capturePolicy.capture, null);
+  await panel.formCommand({ action: 'select', sourceId: options[0].id });
+  assert.equal(capturePolicy.capture, null);
+  await panel.formCommand({ action: 'start', sourceId: options[0].id });
+  assert.equal(capturePolicy.capture.phase, 'armed');
+  const report = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(report.lastDiscovery.discoveryStep, 'settings');
+  assert.equal(report.lastDiscovery.shownCount, 1);
+  assert.equal(report.lastDiscovery.captureType, 'window');
+  assert.doesNotMatch(JSON.stringify(report), /531:0|Private title|discoveryRevision/);
+});
+
+test('Settings refresh selects only an explicitly chosen portal session and does not restore the old ID', async (t) => {
+  const old = globalThis.document;
+  const select = {
+    value: '',
+    replaceChildren() {
+      this.options = [];
+      this.value = '';
+    },
+    append(option) {
+      this.options.push(option);
+    },
+  };
+  globalThis.document = {
+    getElementById: (id) => (id === 'screen-source' ? select : {}),
+    createElement: () => ({ dataset: {} }),
+  };
+  t.after(() => (globalThis.document = old));
+  const option = { id: 'opaque', label: 'PipeWire', type: 'window' };
+  const panel = Object.assign(Object.create(ScreenPanel.prototype), {
+    ui: { text: (key) => key },
+    api: { screenSources: async () => ({ sources: [option] }) },
+    panel: { hidden: true },
+    watch: { stop() {} },
+    generation: 1,
+    clear() {},
+    watchControls() {},
+    formState() {
+      return select.value;
+    },
+  });
+  const refresh = (sourceId) => panel.formCommand({ action: 'refresh', sourceId });
+  assert.equal(await refresh(''), '', 'an ordinary single entry still needs selection');
+  option.portal = true;
+  assert.equal(await refresh(''), 'opaque');
+  option.id = 'replacement';
+  assert.equal(await refresh('opaque'), 'replacement');
+  option.portal = false;
+  option.id = 'different';
+  assert.equal(await refresh('replacement'), '');
+});
+
+test('local text-only models block observation before picking a source and keep screenshots available', async (t) => {
   const controls = {};
   const old = globalThis.document;
   globalThis.document = {
@@ -395,13 +505,20 @@ test('local text-only models block observation before picking a source and keep 
     watch: {},
     onFormChange() {},
   });
+  const warnings = [];
+  panel.onError = (text) => warnings.push(text);
   panel.setVision({ attachmentVision: false, inference: { remote: false } });
+  await panel.toggleWatch();
+  assert.equal(warnings.at(-1), 'The active model cannot read images or video frames.');
   assert.equal(controls['screen-watch-start'].disabled, true);
   assert.equal(controls['screen-capture'].disabled, false);
   assert.match(controls['screen-watch-status'].textContent, /cannot read images/);
   assert.doesNotMatch(controls['screen-watch-status'].textContent, /API connections/);
   panel.setVision({ attachmentVision: false, inference: { remote: true } });
   assert.match(controls['screen-watch-status'].textContent, /API connections/);
+  await panel.toggleWatch();
+  assert.equal(warnings.at(-1), 'Enable vision for a compatible API model before sharing images.');
+  assert.match(controls['screen-watch-status'].textContent, /Enable vision/);
   panel.setVision({ attachmentVision: true, inference: { remote: false } });
   assert.equal(controls['screen-watch-start'].disabled, false);
   assert.equal(controls['screen-watch-status'].dataset.severity, '');

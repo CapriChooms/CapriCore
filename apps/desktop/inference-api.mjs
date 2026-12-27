@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import http from 'node:http';
+import { scopedMessages } from './scoped-attachment.mjs';
+import { ProviderTurns, providerStatusMessage } from './provider-failure.mjs';
+export { API_REQUEST_TOO_LARGE } from './provider-failure.mjs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -47,9 +50,6 @@ const GROQ_REASONING_MODELS = new Set([
   'openai/gpt-oss-120b',
   'qwen/qwen3.8-27b',
 ]);
-export const API_REQUEST_TOO_LARGE =
-  'API provider returned HTTP 413. The request is too large. Shorten the conversation context or remove large attachments.';
-
 export function openRouterFreeReplyTimeoutMs(config) {
   if (config.model.endsWith(':free') && new URL(config.baseUrl).origin === OPENROUTER_ORIGIN)
     return 60000;
@@ -282,14 +282,6 @@ function providerRejectsImages(packet) {
 const PROXYAPI_ORIGIN = 'https://api.proxyapi.ru';
 const PROXYAPI_CONNECT_TIMEOUT =
   'API connection to ProxyAPI timed out before HTTPS. Check your VPN or proxy route.';
-const PROVIDER_ERRORS = {
-  401: 'API provider returned HTTP 401. Check that the key belongs to this provider.',
-  402: 'API provider returned HTTP 402. Check the account balance or key budget.',
-  403: 'API provider returned HTTP 403. Check the key permissions for this model.',
-  404: 'API provider returned HTTP 404. Check the base URL and the model ID for this provider.',
-  413: API_REQUEST_TOO_LARGE,
-  429: 'API provider returned HTTP 429. The provider rate limit was reached.',
-};
 function unwrapPlannerEnvelope(content) {
   let envelope;
   try {
@@ -324,13 +316,8 @@ function publicApiError(error, failure) {
     'API model returned an invalid tool-free response.',
   ])
     if (error.message === message) return message;
-  if (Number.isInteger(failure.providerStatus) && failure.providerStatus >= 400)
-    return (
-      PROVIDER_ERRORS[failure.providerStatus] ??
-      'API provider returned HTTP ' +
-        failure.providerStatus +
-        '. Check access, model availability and account balance.'
-    );
+  const statusMessage = providerStatusMessage(failure.providerStatus);
+  if (statusMessage) return statusMessage;
   if (['CAPRI_API_TIMEOUT', 'CAPRI_API_CANCELLED'].includes(failure.code))
     return 'API request cancelled or timed out.';
   if (failure.code === 'CAPRI_API_NETWORK_ERROR')
@@ -725,6 +712,7 @@ export function scopedProviderDenial(api, role = 'owner', pairedPhone) {
 export function scopedDialogueProvider({
   progress,
   pairedPhone,
+  attachment,
   api,
   scope,
   role = 'owner',
@@ -766,6 +754,7 @@ export function scopedDialogueProvider({
         role,
         pairedPhone,
         scope,
+        attachment,
         allowed: () => {
           check(signal);
           return true;
@@ -804,6 +793,7 @@ export function scopedDialogueProvider({
   return async (messages, signal) => {
     check(signal);
     validateScopedText(messages, temperature, timeoutMs);
+    const requestMessages = scopedMessages(messages, attachment, role, pairedPhone, local.vision);
     // Preparation has its own existing native readiness budget; the bounded
     // completion timeout starts only after successful model preparation.
     await prepareLocal(signal);
@@ -818,7 +808,7 @@ export function scopedDialogueProvider({
       const response = await postDirectHttp(selected.baseUrl + '/chat/completions', {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          messages: messages.map(({ role, content }) => ({ role, content })),
+          messages: requestMessages,
           model: selected.model,
           stream: typeof progress === 'function',
           temperature,
@@ -1197,8 +1187,9 @@ export class InferenceApi {
       lastFailure: structuredClone(this.lastFailure),
     };
   }
-  requestTooLargeSince(startedAt) {
-    return Number.isFinite(startedAt) && this.lastChatSizeRejection >= startedAt;
+  #providerTurns = new ProviderTurns();
+  watchProviderTurn(text) {
+    return this.#providerTurns.watch(text);
   }
   recordFailure(error, { stage, streaming, startedAt, signal, httpStatus } = {}) {
     const networkCode = failureNetworkCode(error);
@@ -1569,6 +1560,7 @@ export class InferenceApi {
       role = 'owner',
       pairedPhone,
       scope,
+      attachment,
       allowed = () => true,
     } = {},
   ) {
@@ -1582,7 +1574,7 @@ export class InferenceApi {
     validateScopedText(messages, temperature, timeoutMs);
     const payload = conversationReasoning(
       {
-        messages: messages.map(({ role, content }) => ({ role, content })),
+        messages: scopedMessages(messages, attachment, role, pairedPhone, config.vision),
         stream: false,
         temperature,
       },
@@ -1623,6 +1615,8 @@ export class InferenceApi {
     } catch (error) {
       // Keep only reviewed fixed codes; never forward upstream messages or bodies.
       const failure = new Error('Scoped API completion did not finish.');
+      if (role === 'owner' && providerStatusMessage(error.providerStatus))
+        failure.httpStatus = error.providerStatus;
       if (
         config.authMode === 'chatgpt' &&
         error instanceof ChatGPTPlanError &&
@@ -1749,12 +1743,7 @@ export class InferenceApi {
       if (withImages && providerRejectsImages(detail)) throw imagesUnsupported();
       await response.body?.cancel();
       const failure = Object.assign(
-        new Error(
-          PROVIDER_ERRORS[response.status] ??
-            'API provider returned HTTP ' +
-              response.status +
-              '. Check access, model availability and account balance.',
-        ),
+        new Error(providerStatusMessage(response.status) ?? 'API request failed.'),
         {
           code: 'CAPRI_API_PROVIDER_ERROR',
           apiStage: 'upstream',
@@ -1781,6 +1770,7 @@ export class InferenceApi {
       let stage = 'request',
         streaming = false;
       let streamComplete = false;
+      let reportStatus;
       const timedOut = () =>
         controller.abort(new DOMException('API request cancelled or timed out.', 'TimeoutError'));
       let timeout = setTimeout(timedOut, 180000);
@@ -1802,7 +1792,7 @@ export class InferenceApi {
         if (!Array.isArray(input.messages)) throw new Error('Invalid API conversation.');
         streaming = input.stream === true;
         const ollama = req.url === '/api/chat';
-        if (!ollama && streaming) this.lastChatSizeRejection = undefined;
+        if (!ollama && streaming) reportStatus = this.#providerTurns.bind(input.messages);
         // Native planners use root unions for llama.cpp's grammar. Responses
         // requires an object root; nest the unchanged union and unwrap exactly
         // once below so each planner still validates its original command shape.
@@ -1935,6 +1925,7 @@ export class InferenceApi {
           ({ response } = await this.upstream(compact, controller.signal, this.config, key));
           this.lastFailure = null;
         }
+        reportStatus?.(); // A successful retry supersedes all earlier rejections.
         stage = streaming && !ollama ? 'stream' : 'response';
         if (ollama || input.stream !== true) {
           const packet = withoutPrivateReasoning(
@@ -1997,13 +1988,7 @@ export class InferenceApi {
           error.providerStatus < 500
             ? error.providerStatus
             : 502;
-        if (
-          req.url === '/v1/chat/completions' &&
-          streaming &&
-          httpStatus === 413 &&
-          !res.headersSent
-        )
-          this.lastChatSizeRejection = performance.now();
+        if (!res.headersSent && !controller.signal.aborted) reportStatus?.(error.providerStatus);
         this.recordFailure(error, {
           stage,
           streaming,

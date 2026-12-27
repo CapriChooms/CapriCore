@@ -14,6 +14,7 @@ import { awaitInference } from './model-response.mjs';
 import { launcherPlay } from './visible-control.mjs';
 import { manageWindow, windowRequest, recoverTabView } from './window-command.mjs';
 import { portableOperations, portableRequest } from './portable-windows.mjs';
+import { tabVariant } from './tab-variant.mjs';
 import { documentChange, pageId, selectedTab, TurnScope } from './surfaces.mjs';
 import { directReading, sameReading, textPage } from './reading.mjs';
 import { collectTabs, excerpt } from './tab-survey.mjs';
@@ -57,6 +58,7 @@ import {
   addressLabel,
   buttonCaption,
   directVoiceInput,
+  fieldMatches,
   calculatorDisplay,
   cleanLabel,
   exactTarget,
@@ -69,24 +71,58 @@ import {
   verifiedPattern,
 } from './targets.mjs';
 
+function picturedEntry(command, view) {
+  if (
+    command.kind !== 'set' ||
+    !command.label ||
+    !command.text ||
+    command.variants ||
+    command.draft ||
+    command.steps ||
+    addressLabel(command.label) ||
+    !directVoiceInput({ operation: 'set' }, { label: command.label, empty: true }, view)
+  )
+    return;
+  return { label: command.label, description: command.label, spoken: true, entry: command.text };
+}
+
 // Intent classifiers can describe a single selection either as an activation
 // or a task. Keep the operand grounded in speech and use the same policy.
-async function spokenTarget(origin, route, goal) {
+async function spokenTarget(origin, route, goal, vision) {
   if (!origin || route.lockTab || route.applicationName || guardedRequest(goal)) return;
+  if (route.kind === 'set' && vision) {
+    const request = picturedEntry(route, { foreground: true });
+    if (!request) return;
+    // On a normal surface use the established native field path first.
+    const fallback = await origin.nativeTarget(false, true);
+    if (fallback?.kind === 'surface') return { ...request, binding: fallback.binding };
+    return;
+  }
   const invoke = route.kind === 'invoke';
-  if (!invoke && route.kind !== 'task') return;
+  const clarify = route.kind === 'clarify';
+  if (!invoke && !clarify && route.kind !== 'task') return;
   const body = commandBody(spokenRequest(goal));
   const control = controlRequest(body);
+  // The intent classifier has no screen. A complete press instruction
+  // can be resolved against the actual controls before asking for a name.
+  if (clarify && (!pressedLabel(body) || /[?？]/u.test(body))) return;
   const description =
     (control?.kind === 'select' ? control.label : pressedLabel(body)) ||
     (invoke && route.semantic && route.label);
   const label = invoke ? route.label : description;
   const positional = description && positionRequest(description);
-  if (!invoke && !route.withinWindow && !positional) return;
+  if (!invoke && !clarify && !route.withinWindow && !positional) return;
   if (description && clauses(description).length !== 1) return;
-  const native = await origin.nativeTarget(!!description && (!invoke || !!positional));
+  const single =
+    !!description &&
+    (!invoke ||
+      !!positional ||
+      control?.role === 'Button' ||
+      (addressLabel(description) && addressLabel(label)));
+  const native = await origin.nativeTarget(single, !!description);
   if (!native) return;
   const { binding } = native;
+  if (clarify && native.kind === 'discord') return;
   if (native.kind === 'discord')
     return {
       binding,
@@ -105,6 +141,7 @@ async function spokenTarget(origin, route, goal) {
     binding,
     label: caption,
     spoken: true,
+    ...(control?.role === 'Button' && { buttonOnly: true }),
     ...(launcherPlay(native, caption) ? { launcher: true } : { description }),
   };
 }
@@ -1347,14 +1384,16 @@ export class RealtimeComputer {
       return this.show(s, 'plannerUnavailable');
     const reader =
       s.channels ?? this.reader({ binding: s.binding, signal, valid: s.capability.valid });
+    const read = (detail) =>
+      s.channels ? reader.read(detail, s.turn?.checkForeground, signal) : reader.read(detail);
     let outcome;
     try {
       const options = {
         view,
         signal,
         capability: s.capability,
-        read: () => reader.read('instant', s.turn?.checkForeground, signal),
-        snapshot: () => reader.read('snapshot', s.turn?.checkForeground, signal),
+        read: () => read('instant'),
+        snapshot: () => read('snapshot'),
         match: this.matchCondition,
         model:
           command.topic?.rank || command.steps?.some((step) => step.kind === 'condition')
@@ -1375,8 +1414,23 @@ export class RealtimeComputer {
             s.instant.sequence([{ kind: 'tab', index }], { ...options, view: current }),
           scroll: (current, step) => s.instant.sequence([step], { ...options, view: current }),
         });
-      } else
-        outcome = await s.instant.sequence(command.steps, { ...options, origin: command.origin });
+      } else {
+        const variant =
+          voice && s.voiceAuthority?.() && command.steps?.[0]?.name
+            ? await tabVariant(command, view, {
+                match: this.matchFields,
+                model: this.desktopModel(s),
+                signal,
+                read: options.read,
+                valid: s.voiceAuthority,
+              })
+            : undefined;
+        outcome = await s.instant.sequence(variant?.steps ?? command.steps, {
+          ...options,
+          view: variant?.view ?? view,
+          origin: command.origin,
+        });
+      }
     } finally {
       if (!s.channels) reader.close();
     }
@@ -1429,6 +1483,7 @@ export class RealtimeComputer {
       route = await awaitInference(signal, () =>
         modelRoute({
           goal,
+          applications: this.applications,
           interpret: this.interpret,
           valid: s.capability.valid,
           model,
@@ -1473,9 +1528,15 @@ export class RealtimeComputer {
     s.recall = undefined;
     s.previous = undefined;
     if (voice && s.voiceAuthority?.() && this.task) {
-      const visible = await spokenTarget(origin, route, goal);
+      const visible = await spokenTarget(origin, route, goal, model.vision);
       if (visible) {
-        ticket?.stage(visible.channel ? 'nativeChannel' : 'nativeButton');
+        ticket?.stage(
+          visible.entry
+            ? 'fieldVisualFallback'
+            : visible.channel
+              ? 'nativeChannel'
+              : 'nativeButton',
+        );
         return this.visibleAction(s, goal, signal, visible);
       }
     }
@@ -1574,7 +1635,15 @@ export class RealtimeComputer {
                 ? 'windowTask'
                 : 'desktopTask',
     );
-    this.trace(visible ? 'button_lookup' : destination ? 'launch' : 'planner');
+    this.trace(
+      visible?.entry
+        ? 'fieldLookup'
+        : visible
+          ? 'button_lookup'
+          : destination
+            ? 'launch'
+            : 'planner',
+    );
     if (destination) s.lastLaunch = null;
     try {
       signal.throwIfAborted();
@@ -1640,7 +1709,16 @@ export class RealtimeComputer {
       }
       signal.throwIfAborted();
       validate();
-      if (visible) this.trace(result.ok ? 'button_pressed' : 'button_unverified');
+      if (visible)
+        this.trace(
+          visible.entry
+            ? result.ok
+              ? 'fieldWritten'
+              : 'fieldUnverified'
+            : result.ok
+              ? 'button_pressed'
+              : 'button_unverified',
+        );
       if (result.failure?.code) s.ticket?.stage(result.failure.code);
       if (result.failure?.code === 'COMPUTER_PROTECTED_INPUT') {
         this.trace('protected_input');
@@ -1774,13 +1852,23 @@ export class RealtimeComputer {
       return this.modelRequest(s, goal, voice, signal);
     }
     if (s.desktop && !confirmed && needsLookup(command, view)) {
+      // Let the native form settle and resolve translated labels first.
+      // Never replay an interaction once lookup has attempted an input.
+      let attempted = false;
+      let latest = view;
       const identified = await locateInteraction(view, command, {
         voice,
         signal,
         model: this.desktopModel(s),
         match: this.matchFields,
-        apply: (op, field, current) => this.apply(s, op, field, current, signal),
-        read: () => s.observer.read({ force: true }),
+        apply: (op, field, current) => {
+          attempted = true;
+          return this.apply(s, op, field, current, signal);
+        },
+        read: async () => {
+          latest = await s.observer.read({ force: true });
+          return latest;
+        },
         valid: (current) => s.capability.valid() && s.capability.matches(current),
       });
       signal.throwIfAborted();
@@ -1789,6 +1877,56 @@ export class RealtimeComputer {
         s.ticket?.stage('matchedButton');
         return this.requestApproval(s, identified.view, identified.proposal);
       }
+      const inspect =
+        identified.reason === 'ambiguous' &&
+        !attempted &&
+        voice &&
+        !expected &&
+        s.voiceAuthority?.() &&
+        this.task &&
+        this.desktopModel(s)?.vision &&
+        !guardedRequest(goal) &&
+        ['set', 'invoke'].includes(command.kind) &&
+        command.label &&
+        !fieldMatches(latest, command).length;
+      const entry = inspect && picturedEntry(command, latest);
+      if (entry) {
+        this.trace('fieldVisualFallback');
+        return this.visibleAction(s, goal, signal, { binding: identity(latest), ...entry });
+      }
+      // Edit controls often support SetValue but not Invoke. A spoken
+      // press should focus the observed field without issuing a write.
+      if (inspect && command.kind === 'invoke' && command.semantic && !command.role) {
+        const description = pressedLabel(commandBody(spokenRequest(goal)));
+        const field = description && resolveLabel(latest, command.label);
+        if (
+          field &&
+          field.actions.includes('set') &&
+          !field.truncated &&
+          directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: field.label }, latest)
+        )
+          return this.visibleAction(s, goal, signal, {
+            binding: identity(latest),
+            label: field.label,
+            spoken: true,
+            description,
+            fieldOnly: true,
+          });
+      }
+      if (
+        inspect &&
+        command.kind === 'invoke' &&
+        command.role === 'Button' &&
+        command.semantic &&
+        directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: command.label }, latest)
+      )
+        return this.visibleAction(s, goal, signal, {
+          binding: identity(latest),
+          label: command.label,
+          spoken: true,
+          description: command.label,
+          buttonOnly: true,
+        });
       if (
         identified.reason === 'ambiguous' &&
         !expected &&
@@ -2252,7 +2390,11 @@ export class RealtimeComputer {
         const after =
           s.desktop && op.operation === 'set'
             ? await observer.readTarget(field)
-            : await observer.read({ force: true });
+            : await observer.read({
+                force: true,
+                invoked:
+                  op.operation === 'invoke' && field.role === 'Button' ? field.id : undefined,
+              });
         signal.throwIfAborted();
         if (!sameWindow(view, after) || after.sensitive || (s.mode === 'live' && !after.foreground))
           break;

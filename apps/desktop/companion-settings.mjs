@@ -55,6 +55,7 @@ export const COMPANION_DEFAULTS = Object.freeze({
   replyAutoHideSeconds: 8,
   detachedStyle: 'character',
   minimizedChip: true,
+  floatingStatus: true,
   restoreFromTrayOnWake: true,
   wakeSound: 'tone',
   wakePhrase: 'Listening.',
@@ -161,6 +162,7 @@ export function validateCompanionSettings(value) {
     next.replyBubbleHeight > REPLY_SPACE_MAX ||
     typeof next.replyAutoHide !== 'boolean' ||
     typeof next.minimizedChip !== 'boolean' ||
+    typeof next.floatingStatus !== 'boolean' ||
     !['character', 'dialogue'].includes(next.detachedStyle) ||
     !Number.isInteger(next.replyAutoHideSeconds) ||
     next.replyAutoHideSeconds < 2 ||

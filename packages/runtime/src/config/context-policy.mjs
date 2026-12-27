@@ -161,6 +161,11 @@ export function applyLocalContextPolicy(config, contextTokens, options) {
   const defaults = config.agents?.defaults;
   if (!defaults) throw new Error('Agent defaults are missing');
   defaults.compaction = { ...defaults.compaction, ...localContextPolicy(contextTokens, options) };
+  // Give the existing after-reply flush more lead time before token pressure.
+  // OpenClaw caps this margin at half the usable window on smaller models.
+  // Never enable a disabled flush or replace a custom threshold.
+  const flush = (defaults.compaction.memoryFlush ??= {});
+  if (flush.enabled !== false) flush.softThresholdTokens ??= 6144;
   for (const agent of [defaults, config.agents.entries?.capri]) {
     if (
       typeof agent?.utilityModel === 'string' &&

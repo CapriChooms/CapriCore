@@ -676,12 +676,14 @@ try {
           const settings = BrowserWindow.getAllWindows().find(
             (view) => view.webContents.getURL() === 'capri://desktop/settings.html',
           );
-          settings.setMinimizable(true);
-          settings.minimize();
+          // A minimized window now releases its perch. Temporarily moving
+          // the contact above the monitor instead must keep its watcher.
+          globalThis.testPerchInput.bounds = settings.getBounds();
+          settings.setBounds({ ...globalThis.testPerchInput.bounds, y: -64 });
         });
         await waitState(
           (value) => !value.overlayVisible && !value.pointerTracking,
-          'Minimizing the perched window must stop invisible mouse capture',
+          'An off-screen perch must stop invisible mouse capture',
         );
         assert.equal((await state()).releaseWatches, 0);
         await app.evaluate(({ BrowserWindow }) => {
@@ -704,7 +706,7 @@ try {
           const settings = BrowserWindow.getAllWindows().find(
             (view) => view.webContents.getURL() === 'capri://desktop/settings.html',
           );
-          settings.restore();
+          settings.setBounds(globalThis.testPerchInput.bounds);
           settings.showInactive();
         });
         await waitState(
@@ -853,7 +855,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'PASS avatar-only collapse, native mini draft and equal-revision collision guard, attachments and unsupported selection, narrow preload, synthetic microphone loading and warm stop, mini Enter streamed replies, busy guard, hidden-home drag, composer teleport, tray restore, explicit return, Settings perch, three minimize/restore/drag-teleport cycles, full hide, surface loss and normal attached hide.',
+    'PASS avatar-only collapse, native mini draft and equal-revision collision guard, attachments and unsupported selection, narrow preload, synthetic microphone loading and warm stop, mini Enter streamed replies, busy guard, hidden-home drag, composer teleport, tray restore, explicit return, Settings perch, three off-screen/restore/drag-teleport cycles, full hide, surface loss and normal attached hide.',
   );
   console.log('Avatar-only screenshot: ' + path.join(fixture, 'avatar-only-reply.png'));
   console.log('Mini composer screenshot: ' + path.join(fixture, 'avatar-only-composer.png'));

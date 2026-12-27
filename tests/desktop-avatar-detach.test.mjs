@@ -159,6 +159,9 @@ function fixture({
   verification = true,
   targetDisplay,
   overlayBounds = (bounds) => bounds,
+  show = (overlay) => {
+    overlay.visible = true;
+  },
   homeArea = area,
   parked = () => true,
   timeoutMs = 500,
@@ -224,6 +227,7 @@ function fixture({
       return overlayBounds(this.options, this);
     }
     setBounds(bounds) {
+      this.placements = (this.placements ?? 0) + 1;
       this.repositioned = bounds;
     }
     isDestroyed() {
@@ -233,7 +237,7 @@ function fixture({
       return this.visible === true;
     }
     showInactive() {
-      this.visible = true;
+      show(this);
     }
     hide() {
       this.visible = false;
@@ -251,7 +255,7 @@ function fixture({
       getAllDisplays: () => (targetDisplay ? [display, targetDisplay] : [display]),
       getCursorScreenPoint,
     },
-    owner: { getContentBounds: () => content },
+    owner: { getContentBounds: () => ({ ...content }) },
     onPhase: (phase) => phases.push(phase),
     getEffects,
     getCharacterId,
@@ -359,7 +363,145 @@ test('leave frame accepts DPI rounding of one logical pixel but rejects a mispos
     /could not cover the display/,
   );
   assert.equal(clipped.controller.lastTravelFailure.code, 'CAPRI_TELEPORT_BOUNDS');
+  assert.equal(clipped.controller.lastTravelFailure.edgeError, 2);
+  assert.equal(clipped.controller.lastTravelFailure.placements, 2);
   assert.equal(clipped.controller.phase, 'attached');
+});
+
+test('a late DPI transition can drop the first placement without losing the portrait', async () => {
+  const { controller, overlays } = fixture({
+    overlayBounds: (bounds, overlay) =>
+      overlay.placements === 2 ? bounds : { ...bounds, width: Math.round(bounds.width / 1.17) },
+    play: () => {
+      assert.equal(overlays[0].placements, 2);
+      return true;
+    },
+  });
+  try {
+    assert.ok(await controller.leave(geometry, sprite, canvas));
+    assert.equal(controller.phase, 'detached');
+    assert.equal(controller.lastTravelFailure, undefined);
+  } finally {
+    controller.reset();
+  }
+});
+
+test('fractional display rounding is corrected against measured content before playback', async () => {
+  let actual = { ...area, width: area.width + 2, height: area.height + 3 };
+  const requests = [];
+  const { controller } = fixture({
+    show(overlay) {
+      overlay.visible = true;
+      overlay.getContentBounds = () => actual;
+      overlay.setContentBounds = (requested) => {
+        requests.push(requested);
+        actual = { ...requested, width: requested.width + 2, height: requested.height + 3 };
+      };
+    },
+    play: () => {
+      assert.deepEqual(actual, area);
+      return true;
+    },
+  });
+  try {
+    assert.ok(await controller.leave(geometry, sprite, canvas));
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0], area);
+    assert.deepEqual(requests[1], { ...area, width: area.width - 2, height: area.height - 3 });
+  } finally {
+    controller.reset();
+  }
+});
+
+test('leaving waits for the window manager to show and place the layer before playback', async () => {
+  let placed = false;
+  const { controller, phases, overlays } = fixture({
+    show: (overlay) =>
+      setImmediate(() => {
+        overlay.visible = true;
+      }),
+    overlayBounds: (bounds, overlay) => {
+      if (overlay.repositioned && !placed)
+        setImmediate(() => {
+          placed = true;
+        });
+      return placed ? bounds : { ...bounds, y: bounds.y + 35 };
+    },
+    play: () => {
+      assert.equal(placed, true);
+      return true;
+    },
+  });
+  try {
+    assert.equal(await controller.leave(geometry, sprite, canvas), true);
+    assert.deepEqual(phases, ['leaving', 'detached']);
+    assert.equal(overlays[0].isVisible(), true);
+    assert.equal(controller.lastTravelFailure, undefined);
+  } finally {
+    controller.reset();
+  }
+});
+
+test('one pixel of owner rounding keeps the handoff but an actual move still cancels it', async () => {
+  const wait = Promise.withResolvers();
+  const { controller, content, overlays } = fixture({ play: () => wait.promise });
+  const result = controller.leave(geometry, sprite, canvas);
+  await new Promise(setImmediate);
+  content.x++;
+  content.width--;
+  controller.checkDisplay();
+  const phase = controller.phase;
+  content.y -= 4;
+  controller.checkDisplay();
+  wait.resolve(true);
+  assert.equal(await result, false);
+  assert.equal(phase, 'leaving');
+  assert.equal(overlays[0].isDestroyed(), true);
+  assert.equal(controller.lastTravelFailure?.code, 'CAPRI_TELEPORT_OWNER_MOVED');
+});
+
+test('the previous display keeps its visible avatar if a new layer never covers the next monitor', async () => {
+  const target = { id: 8, workArea: { x: 0, y: -700, width: 900, height: 880 } };
+  const { controller, overlays } = fixture({
+    targetDisplay: target,
+    overlayBounds: (bounds) => (bounds.x < 0 ? bounds : { ...bounds, x: bounds.x + 80 }),
+  });
+  try {
+    await controller.leave(geometry, sprite, canvas);
+    const before = controller.desktopPoint;
+    const seated = {
+      anchor: { name: 'seat', x: 600, y: 790 },
+      visibleBounds: { x: 240, y: 195, width: 850, height: 955 },
+      url: 'capri://desktop/sprites/desktop-perch-neutral.png',
+    };
+    assert.equal(
+      await controller.followFrame(seated, canvas, null, { x: 550, y: -300 }, target),
+      false,
+    );
+    assert.deepEqual(controller.desktopPoint, before);
+    assert.equal(controller.available, true);
+    assert.equal(overlays[0].isDestroyed(), false);
+    assert.equal(overlays[1].isDestroyed(), true);
+    assert.equal(controller.lastTravelFailure?.code, 'CAPRI_TELEPORT_BOUNDS');
+  } finally {
+    controller.reset();
+  }
+});
+
+test('a late show event cannot revive a cancelled handoff or start playback', async () => {
+  const visible = Promise.withResolvers();
+  const { controller, overlays, phases } = fixture({
+    show: (overlay) => {
+      visible.resolve(overlay);
+    },
+  });
+  const leaving = controller.leave(geometry, sprite, canvas);
+  const old = await visible.promise;
+  controller.reset();
+  old.visible = true;
+  assert.equal(await leaving, false);
+  assert.equal(overlays[0].isDestroyed(), true);
+  assert.deepEqual(phases, []);
 });
 
 test('surface performance starts during the teleport tail and still respects lease changes', async () => {
@@ -2270,7 +2412,8 @@ test('detached drag moves by the cursor delta and preserves the grabbed point ac
     },
   });
   const mask = { alpha: new Uint8Array(16).fill(255), imageSize: { width: 4, height: 4 } };
-  await controller.leave(geometry, sprite, canvas, mask);
+  // A random landing can put the first press inside the release dead zone.
+  await controller.leave(geometry, sprite, canvas, mask, { x: area.x + 350, y: area.y + 480 });
   const { anchor, to } = commands[0];
   const grab = { x: 0.42, y: 0.31 };
   const pressAt = (point) => ({
@@ -2367,11 +2510,13 @@ test('desktop shell registration waits for native coordinates and removes only i
 test('invalid or undecodable artwork leaves the portrait attached', async () => {
   const { controller, phases, overlays } = fixture({ prepare: () => false });
   await assert.rejects(controller.leave(geometry, undefined, canvas), /artwork/);
+  assert.equal(controller.lastTravelFailure?.code, 'CAPRI_TELEPORT_ARTWORK');
   await assert.rejects(
     controller.leave({ rect: { ...geometry.rect, x: Infinity } }, sprite, canvas),
     /geometry/,
   );
   assert.equal(overlays.length, 0);
+  assert.equal(controller.lastTravelFailure?.code, 'CAPRI_TELEPORT_GEOMETRY');
   await assert.rejects(controller.leave(geometry, sprite, canvas), /prepare the sprite/);
   assert.deepEqual(phases, []);
   assert.ok(overlays[0].isDestroyed());

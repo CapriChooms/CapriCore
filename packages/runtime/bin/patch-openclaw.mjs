@@ -6,7 +6,7 @@ const dependencySecurity = applyDependencySecurityPatches(root);
 console.log(
   dependencySecurity.changed
     ? 'Reviewed dependency security backports applied.'
-    : 'Dependency security backports are current.',
+    : 'Dependency security checks passed.',
 );
 console.log(
   applyOpenClawCompatibility(root)

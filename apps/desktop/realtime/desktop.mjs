@@ -115,14 +115,63 @@ export function namedDestination(name) {
 export function lifecycleBody(goal) {
   return commandBody(spokenRequest(goal).replace(/\s+/gu, ' ')).replace(/[, ]+for me$/iu, '');
 }
+// Lifecycle verbs use the same inventory for window operations and for
+// detecting a clipped onset. A suffix shared by opposing verbs is never
+// evidence to launch (or close) the app the recognizer did capture.
+const verbs = {
+  launch: ['open', 'launch', 'start', 'открой', 'запусти', 'abre', 'ouvre', 'öffne', 'abra'],
+  close: ['close', 'закрой', 'закрыть', 'ferme', 'cierra', 'fechar', 'feche', 'schließe', 'chiudi'],
+  minimize: [
+    'minimize',
+    'minimise',
+    'roll up',
+    'сверни',
+    'свернуть',
+    'minimiza',
+    'réduis',
+    'minimiere',
+  ],
+  maximize: ['maximize', 'maximise', 'разверни', 'развернуть', 'maximiza', 'agrandis', 'maximiere'],
+  restore: ['restore', 'восстанови', 'restaura', 'rétablis'],
+};
+const verbPattern = (words) => words.map((word) => RegExp.escape(word)).join('|');
+export const windowOperations = Object.entries(verbs)
+  .filter(([operation]) => operation !== 'launch')
+  .map(([operation, words]) => [operation, new RegExp('^(?:' + verbPattern(words) + ') +', 'iu')]);
+const destinationPattern = new RegExp(
+  '^(?:(?<launch>' +
+    verbPattern(verbs.launch) +
+    ')|switch to|go to|bring up|(?:зайди|перейди|переключись) (?:в|на))[, ]+(?<target>.{1,80})$',
+  'iu',
+);
+const clipped = new Set();
+for (const word of verbs.launch) {
+  for (let at = 1; at <= word.length - 3; at++) {
+    const tail = word.slice(at);
+    if (verbs.close.some((other) => other.endsWith(tail))) clipped.add(tail);
+  }
+}
+
+// A caption on its own can be the remainder of either "open" or "close".
+// Look up only whole names already in memory, never discover apps here.
+export function missingAppAction(goal, applications, target) {
+  const request = lifecycleBody(goal);
+  if (!request || request.length > 100) return false;
+  const [first, rest] = request.toLowerCase().split(/[, ]+/u, 2);
+  if (rest && clipped.has(first)) return true;
+  if (namedDestination(request)) return true;
+  const key = applicationNameKey(request);
+  if (target && applicationNameKey(target) === key) return true;
+  return !!applications
+    ?.availableApps?.()
+    ?.some((app) => app.launch && app.name && applicationNameKey(app.name) === key);
+}
+
 // Preserve the distinction between launching an application and navigating
 // to a destination. Each platform still verifies the exact app in its catalog.
 export function desktopTarget(goal) {
   const request = lifecycleBody(goal);
-  const match =
-    /^(?:(?<launch>open|launch|start|открой|запусти|abre|ouvre|öffne|abra)|switch to|go to|bring up|(?:зайди|перейди|переключись) (?:в|на))[, ]+(?<target>.{1,80})$/iu.exec(
-      request,
-    );
+  const match = destinationPattern.exec(request);
   if (!match) return;
   const operand = match.groups.target;
   const name = (/^open /iu.test(request) ? operand.replace(/^up /iu, '') : operand)

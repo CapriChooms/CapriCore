@@ -1,5 +1,6 @@
 /** Real CPU ASR with generated/public fake input; never accesses a physical mic. */
 import assert from 'node:assert/strict';
+import { enableVerificationSkills } from './verification-skills.mjs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -91,6 +92,7 @@ const port = server.address().port,
     gatewayPort: port,
   });
 initialize(rt);
+enableVerificationSkills(folder, 'capri.microphone');
 const env = {
   ...environment(rt),
   CAPRI_DESKTOP_VERIFICATION_DIR: folder,
@@ -177,12 +179,21 @@ try {
   );
   if (focusMode) {
     const general = await settingsView(application, 'general');
-    await general.locator('[data-window-action="focus-mode"]').click();
+    // Chromium can suspend a page before acknowledging the click that hides
+    // both native windows. Dispatch on the page and check the actual windows.
+    await general.locator('[data-window-action="focus-mode"]').evaluate((button) => {
+      if (button.disabled) throw new Error('Focus mode unavailable');
+      setTimeout(() => button.click(), 0);
+    });
     assert.equal(
-      await application.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().some((w) => w.isVisible()),
-      ),
-      false,
+      await application.evaluate(async ({ BrowserWindow }) => {
+        for (let i = 0; i < 50; i++) {
+          if (!BrowserWindow.getAllWindows().some((w) => w.isVisible())) return true;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return false;
+      }),
+      true,
     );
   } else await page.evaluate(() => window.capri.hide());
   assert.equal(await visible(), false);
@@ -345,6 +356,8 @@ async function verifyWakePreview() {
         });
       });
       const record = (type, node, gain) => {
+        // Existing UI click sounds share the page, not the new preview context.
+        if (!window.wakePreviewContexts.includes(node.context)) return;
         window.wakePreviewAudio.push({
           type,
           volume: gain?.gain.value,
@@ -417,6 +430,9 @@ async function verifyWakePreview() {
     const tones = await rendered();
     assert.ok(
       tones.every(({ type, volume }) => type === 'tone' && Math.abs(volume - 0.02125) < 1e-6),
+    );
+    await settings.waitForFunction(() =>
+      window.wakePreviewContexts.every(({ state }) => state === 'closed'),
     );
     await sound.selectOption('file');
     await settings.locator('#wake-import').click();

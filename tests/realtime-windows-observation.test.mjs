@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { mkdtempDisposableSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,12 +49,14 @@ class Probe {
         var b=new Form{TopMost=true,Text="Observation B"};
         var field=new TextBox{Name="City",AccessibleName="City",Left=15,Top=15,Width=150,TabStop=false};
         var button=new Button{Name="Save",Text="Save",Left=15,Top=60};
+        var combo=new ComboBox{AccessibleName="Destination",Left=20,Top=170,Width=200,DropDownStyle=ComboBoxStyle.DropDown,TabStop=false};
         int count=0;
         field.TextChanged+=(s,e)=>{
             if((count==0&&field.Text=="Oslo")||(count==1&&field.Text=="\u041a\u0430\u0437\u0430\u043d\u044c"))count++;
         };
         a.Controls.AddRange(new Control[]{field,button});
         var details=new GroupBox{Text="Details",Left=10,Top=100,Width=540,Height=240};
+        details.Controls.Add(combo);
         for(int i=0;i<16;i++)details.Controls.Add(new Label{Text="Label "+i,Left=10+(i%4)*110,Top=30+(i/4)*28});
         a.Controls.Add(details);
         var list=new ListBox{Left=180,Top=10,Width=200,Height=80,TabStop=false};
@@ -87,6 +90,12 @@ class Probe {
                             field.Clear();
                             return;
                         }
+                        if(cmd=="comboPoint"){
+                            var point=combo.PointToScreen(new System.Drawing.Point(20,10));
+                            Console.WriteLine(point.X+" "+point.Y);
+                            return;
+                        }
+                        if(cmd=="comboValue"){Console.WriteLine(combo.Text);return;}
                         if(cmd=="points"){
                             var origin=pad.PointToScreen(new System.Drawing.Point(0,0));
                             Console.WriteLine(origin.X+" "+origin.Y);
@@ -281,6 +290,35 @@ test(
         callApplicationBridge(root, { ...focusAndType, text: 'Other title' }, { signal }),
       );
       assert.equal(await ask('filter'), 'Portal 2');
+      const dictation = {
+        ...focusAndType,
+        dictationField: true,
+        text: 'North',
+        expectedValueSha256: createHash('sha256').update('').digest('hex'),
+      };
+      const speak = (command) => callApplicationBridge(root, command, { signal });
+      const { locateFilter, ...nativeEdit } = dictation;
+      await assert.rejects(speak({ ...nativeEdit, controlId: 'stale' }), {
+        code: 'COMPUTER_FIELD_STALE',
+        inputPerformed: false,
+      });
+      await assert.rejects(
+        speak({ ...dictation, observedWindowBounds: { ...observedWindowBounds, x: left + 1 } }),
+        { code: 'COMPUTER_OBSERVATION_CHANGED', inputPerformed: false },
+      );
+      assert.equal(await ask('filter'), '');
+      assert.equal((await speak({ ...nativeEdit, controlId: filter.id })).typed, true);
+      await assert.rejects(speak(dictation), {
+        code: 'COMPUTER_FIELD_NOT_EMPTY',
+        inputPerformed: false,
+      });
+      assert.equal(await ask('filter'), 'North');
+      const [cx, cy] = (await ask('comboPoint')).split(' ').map(Number);
+      assert.equal((await speak({ ...dictation, x: cx, y: cy, text: 'River' })).typed, true);
+      assert.equal(await ask('comboValue'), 'River');
+      t.diagnostic(
+        'Native and pictured edits matched the expected field, empty draft and window bounds',
+      );
       const [px, py] = (await ask('points')).split(' ').map(Number);
       const pathPoints = [
         [15, 68],

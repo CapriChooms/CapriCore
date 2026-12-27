@@ -239,25 +239,28 @@ export class WindowsObservation {
   }
 }
 
+// The only arguments accepted by the read-only UIA channel are runtime IDs.
+function readId(id) {
+  if (typeof id !== 'string' || id.length > 180 || !/^-?\d+(?:\.-?\d+){0,31}$/u.test(id))
+    throw realtimeError('COMPUTER_TARGET_STALE');
+  return id;
+}
+
 /** No input actions or target changes are accepted on the read channel. */
 export class WindowsReader extends WindowChannel {
   constructor(options) {
     super(options);
   }
-  async read(detail = 'snapshot') {
+  async read(detail = 'snapshot', invoked) {
+    if (detail === 'snapshot' && invoked !== undefined)
+      return this.request('button:' + readId(invoked));
     if (!['snapshot', 'metadata', 'instant'].includes(detail))
       throw realtimeError('COMPUTER_INPUT_BUSY');
     return this.request(detail);
   }
   async target(field) {
-    if (
-      !field?.probe ||
-      typeof field.id !== 'string' ||
-      field.id.length > 180 ||
-      !/^-?\d+(?:\.-?\d+){0,31}$/u.test(field.id)
-    )
-      throw realtimeError('COMPUTER_TARGET_STALE');
-    return this.request('target:' + field.id);
+    if (!field?.probe) throw realtimeError('COMPUTER_TARGET_STALE');
+    return this.request('target:' + readId(field.id));
   }
 }
 

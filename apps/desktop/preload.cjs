@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld(
     discordStatus: () => ipcRenderer.invoke('capri:discord-status'),
     setDiscordPresence: (value) => ipcRenderer.invoke('capri:discord-configure', value),
     discordPortal: () => ipcRenderer.invoke('capri:discord-portal'),
+    conversationStatus: () => ipcRenderer.invoke('capri:conversation-status'),
     memoryStatus: () => ipcRenderer.invoke('capri:memory-status'),
     resourceMonitorSample: () => ipcRenderer.invoke('capri:resource-monitor-sample'),
     letterRecipient: () => ipcRenderer.invoke('capri:letter-recipient'),
@@ -225,6 +226,7 @@ contextBridge.exposeInMainWorld(
     askObservedScreen: (value) => ipcRenderer.invoke('capri:screen-watch-ask', value),
     resolveClipFrame: (value) => ipcRenderer.invoke('capri:clip-frame', value),
     screenshotSound: () => ipcRenderer.invoke('capri:clip-sound'),
+    videoClipSound: () => ipcRenderer.invoke('capri:clip-sound', 'video'),
     speechAvailability: () => ipcRenderer.invoke('capri:speech-availability'),
     speechInstallStatus: () => ipcRenderer.invoke('capri:speech-install-status'),
     installSpeech: (selection) => ipcRenderer.invoke('capri:speech-install', selection),
@@ -292,6 +294,7 @@ contextBridge.exposeInMainWorld(
     closeSettings: () => ipcRenderer.invoke('capri:settings-close'),
     settingsRestartResult: (value) => ipcRenderer.invoke('capri:settings-restart-result', value),
     settingsPreview: (value) => ipcRenderer.invoke('capri:settings-preview', value),
+    previewCaptureSound: (kind) => ipcRenderer.invoke('capri:capture-sound-preview', kind),
     resetSettings: () => ipcRenderer.invoke('capri:settings-reset'),
     settingsReady: () => ipcRenderer.invoke('capri:settings-ready'),
     settingsLoading: () => ipcRenderer.invoke('capri:settings-loading'),
@@ -314,6 +317,7 @@ contextBridge.exposeInMainWorld(
     endAvatarDrag: (value) => ipcRenderer.invoke('capri:avatar-drag-end', value),
     startDrag: (edge, origin) =>
       ipcRenderer.invoke('capri:drag-start', edge === undefined ? undefined : { edge, origin }),
+    watchResizeHover: (request) => ipcRenderer.invoke('capri:resize-hover', request),
     dragFrame: () => ipcRenderer.invoke('capri:drag-frame'),
     endDrag: (released) => ipcRenderer.invoke('capri:drag-end', released),
     onEvent: (callback) => {

@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { UNKNOWN_PROMPT_TOKENS } from './prefill-rate.mjs';
+import { MIN_MEASURED_PROMPT_TOKENS, UNKNOWN_PROMPT_TOKENS } from './prefill-rate.mjs';
+
+// A first local agent request includes the full tool schema. Before the
+// gateway reports usage, slow hosts can exhaust the ordinary prefill budget
+// while the model is still processing it. Preserve the overall turn limit.
+export function localAgentDeadline(budget, firstTextMs, turnMs) {
+  if (budget?.source !== 'default' || budget.promptTokens !== 0 || firstTextMs < 120000)
+    return firstTextMs;
+  return Math.max(firstTextMs, Math.min(180000, turnMs - 30000));
+}
+
 /** Loading weights does not prime Qwen's conversation cache. Vision, restart and
  * keep-alive eviction can all require a full prefill of an existing conversation.
  * This is a bounded planning allowance, not a claim that generation will be fast.
@@ -49,8 +59,10 @@ export function conversationBudget({
     initialDeadline,
     measuredRate ? timeoutMs - 30000 : Math.min(150000, timeoutMs - 30000),
   );
+  // A real observation is useful down to the same threshold at which we
+  // collect it. Keep short turns on the existing fast default.
   const firstReplyMs =
-    planned > 4096
+    planned > 4096 || (measuredRate > 0 && planned >= MIN_MEASURED_PROMPT_TOKENS)
       ? Math.max(
           initialDeadline,
           Math.min(

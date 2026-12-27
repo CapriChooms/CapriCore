@@ -54,6 +54,8 @@ try {
     if($capriAcceleration){Remove-Item -LiteralPath $capriQwenLock -Force -ErrorAction SilentlyContinue}
 }
 Write-Output '{"stage":"verify"}'
+& $capriQwenPython -m integrations.voice_runtime.qwen_compat
+if($LASTEXITCODE -ne 0){throw 'Qwen speech compatibility verification failed. Rebuild voice dependencies.'}
 if($capriAcceleration){
     & $capriQwenPython -m integrations.voice_runtime.qwen_gpu_setup --backend $capriAcceleration --verify
     if($LASTEXITCODE -ne 0){throw 'Qwen speech runtime verification failed.'}

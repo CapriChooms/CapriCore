@@ -414,6 +414,11 @@ Save the last few seconds of play or record a whole session. Screen observation 
 2. **Choose what to keep.** Set a replay length from 15 seconds to 10 minutes, output folder, resolution and frame rate. System audio and microphone start off. Adjust their volumes separately and choose a mix or separate tracks. Apply changes.
 3. **Save a replay.** Click the Clipping button beside the microphone to start buffering before the moment you want to keep. Click it again to stop and discard the unsaved buffer. The red dot indicates capture. When something happens, hover over the dot and choose **Save clip**, say “clip that” with voice input enabled, or use a shortcut. Only footage already in the buffer is available.
 4. **Record continuously.** Stop the buffer, click **Start recording**, then **Stop and save recording**. Save before locking the computer, suspending it or disabling the skill to avoid losing unfinished footage.
+5. **Find a saved clip.** Scroll to **Saved clips**. Choose **Date** or **Size** and click again to reverse the order. The folder button reveals a file. The trash button asks for confirmation before moving it to the system trash.
+6. **Edit the clip.** Select a thumbnail or title. Press **Space** to play or pause. Trim the video to shorten every track together. Drag the lower handles on an audio track to trim just that track. Drag an upper corner inward for a fade. Drag a track slider right to bring its estimated peak to 0 dBFS before mixing.
+7. **Export.** Lossless cut starts at a keyframe. For a precise start, turn it off. A video fade also requires encoding. **Save a copy** keeps the original. **Replace clip** overwrites the selected file after validation, including a file opened manually.
+
+To change the notification without changing the recording, adjust **Clip saved sound** in Clipping. Screenshot notifications have their own volume in Screen observation.
 
 [Recording and hotkeys](../clipping.md) · [Guide source](../../apps/desktop/renderer/settings-guide-skills.mjs) · [Back to skill index](#capricore-skill-guide)
 
@@ -455,7 +460,7 @@ Find an app by name and select what Capri may do there. Opening, inspecting cont
 ![Application access settings in CapriCore 1.5](ui/applications.webp)
 
 1. **Search for an installed application.** Enter the application’s name and search. A launch permission lets Capri open that application by the name shown in the results.
-2. **Grant limited access to Notepad.** This grant opens or focuses a Notepad window and lets Capri inspect accessible controls. Editing and saving require separate capabilities.
+2. **Use Windows Notepad.** Enabling Application access lets Capri open or focus Notepad and inspect accessible controls. Editing and saving require separate capabilities.
 3. **Add a custom application.** If search misses an app, choose its local executable. The app’s card appears below with separate permissions for launch, inspection and text entry.
 4. **Review or revoke individual permissions.** Inspection can expose private text in window controls. Confirmed text entry needs a fresh inspection and your approval. Clear a permission or remove an app to revoke access.
 5. **Review recent application actions.** Refresh the action journal to see what ran. Stopping a task cancels remaining steps, while completed actions stay in effect.

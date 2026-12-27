@@ -50,6 +50,9 @@ namespace Capri.Setup.Cyberpunk {
         private readonly System.Windows.Forms.Button previous, next;
         private readonly System.Windows.Forms.Timer rotation = new System.Windows.Forms.Timer { Interval = 8000 };
         public int SelectedIndex { get { return play.Index; } }
+        public void SetRussianInterface(bool enabled) {
+            play.SetRussianInterface(enabled);
+        }
 
         public SetupGallery(string root, string language) {
             bool ru = language == "ru";
@@ -134,24 +137,27 @@ namespace Capri.Setup.Cyberpunk {
 
         private sealed class Poster : MediaLink {
             private sealed class Trailer {
-                internal readonly string Title, Version, File, Url;
+                internal readonly string Title, Version, File, Url, RussianUrl;
                 internal readonly Color Accent;
                 internal readonly bool AlignTop;
-                internal Trailer(string title, string version, string file, string anchor, Color accent, bool alignTop = false) {
+                internal Trailer(string title, string version, string file, string videoId, Color accent, bool alignTop = false, string russianUrl = null) {
                     Title = title;
                     Version = version;
                     File = file;
-                    Url = "https://capri-core.com/#media/" + anchor;
+                    Url = "https://www.youtube.com/watch?v=" + videoId;
+                    RussianUrl = russianUrl ?? Url;
                     Accent = accent;
                     AlignTop = alignTop;
                 }
             }
             private static readonly Trailer[] Trailers = {
-                new Trailer("Afterglow", "1.5.0", "trailer-afterglow.jpg", "watch-trailer-150", Color.FromArgb(255, 190, 91)),
-                new Trailer("Johnny Silverhand", "1.4", "trailer-johnny.jpg", "watch-trailer-140", Ink.Cyan, true),
-                new Trailer("Capri", "1.0", "trailer-capri.jpg", "watch-trailer", Color.FromArgb(255, 108, 128))
+                new Trailer("Afterglow", "1.5.0", "trailer-afterglow.jpg", "XhzAQodCP8o", Color.FromArgb(255, 190, 91)),
+                new Trailer("Johnny Silverhand", "1.4", "trailer-johnny.jpg", "IqrKC5lBw5c", Ink.Cyan, true),
+                new Trailer("Capri", "1.0", "trailer-capri.jpg", "IkLp7tqWEq4", Color.FromArgb(255, 108, 128),
+                    russianUrl: "https://capri-core.com/#media/watch-trailer")
             };
             private readonly string folder, watch;
+            private bool russianInterface;
             private readonly Bitmap[] slides = new Bitmap[Trailers.Length];
             private readonly System.Windows.Forms.Timer fade = new System.Windows.Forms.Timer { Interval = 20 };
             private readonly Stopwatch clock = new Stopwatch();
@@ -164,17 +170,27 @@ namespace Capri.Setup.Cyberpunk {
                 Name = "play";
                 TabIndex = 0;
                 watch = ru ? "Трейлер" : "Trailer";
+                russianInterface = ru;
                 SelectSlide(0);
                 fade.Tick += delegate {
                     if (clock.ElapsedMilliseconds >= 350 || !Visible) StopFade();
                     Invalidate(true);
                 };
             }
+            internal void SetRussianInterface(bool enabled) {
+                if (russianInterface == enabled) return;
+                russianInterface = enabled;
+                UpdateDestination();
+            }
+            private void UpdateDestination() {
+                var trailer = Trailers[Index];
+                SetDestination(watch + " · " + trailer.Title + " " + trailer.Version,
+                    russianInterface ? trailer.RussianUrl : trailer.Url);
+            }
             internal void SelectSlide(int step) {
                 old = Index;
                 Index = (Index + step + Trailers.Length) % Trailers.Length;
-                var trailer = Trailers[Index];
-                SetDestination(watch + " · " + trailer.Title + " " + trailer.Version, trailer.Url);
+                UpdateDestination();
                 if (Visible && old != Index && ProgressBar.MotionAllowed()) { clock.Restart(); fade.Start(); }
                 else StopFade();
                 Invalidate(true);

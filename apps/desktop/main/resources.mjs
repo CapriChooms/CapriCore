@@ -56,6 +56,8 @@ const rendererFiles = [
   'settings-copy.mjs',
   'settings-lexicon.mjs',
   'audio-routing-panel.mjs',
+  'capture-sounds.mjs',
+  'capture-sound-controls.mjs',
   'settings-divider.mjs',
   'settings-loading.mjs',
   'settings-api.mjs',
@@ -79,6 +81,7 @@ const rendererFiles = [
   'attachment-composer.mjs',
   'clipboard-files.mjs',
   'history-attachments.mjs',
+  'conversation-details.mjs',
   'attachment-viewer.html',
   'attachment-viewer.mjs',
   'attachment-viewer.css',
@@ -117,6 +120,7 @@ const rendererFiles = [
   'avatar-detach.html',
   'avatar-detach.css',
   'avatar-detach.mjs',
+  'floating-status.mjs',
   'avatar-surface-performance.mjs',
   'hanging-cels.mjs',
   'idle-gesture-rig.mjs',
@@ -159,6 +163,7 @@ const rendererFiles = [
   'call-audio-settings.mjs',
   'call-audio-route.mjs',
   'call-camera-frame.mjs',
+  'call-camera-preview.mjs',
   'call-microphone.mjs',
   'voice-effects.mjs',
   'voice-effects-settings.mjs',
@@ -191,6 +196,7 @@ const rendererFiles = [
   'discord-panel.mjs',
   'mobile-panel.mjs',
   'clipping-panel.mjs',
+  'clip-library.mjs',
   'clipping-copy.mjs',
   'telegram-panel.mjs',
   'inference-panel.mjs',
@@ -278,6 +284,12 @@ export function createDesktopResources({
       { file: path.join(directory, 'renderer', name), type: types[path.extname(name)] },
     ]),
   );
+  for (const name of ['editor.mjs', 'timeline.mjs', 'playback.mjs', 'editor.css']) {
+    resources.set('/clip-editor/' + name, {
+      file: path.join(directory, 'clip-editor', name),
+      type: types[path.extname(name)],
+    });
+  }
   for (const name of [
     'closed',
     'opened',
@@ -304,6 +316,7 @@ export function createDesktopResources({
   for (const module of [
     'settings-catalog.mjs',
     'clipping/settings.mjs',
+    'clipping/names.mjs',
     'attachment-formats.mjs',
     'timers/requests.mjs',
     'web-search/settings.mjs',

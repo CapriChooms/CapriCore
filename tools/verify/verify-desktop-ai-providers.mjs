@@ -79,10 +79,13 @@ try {
       const secondId = '33333333-3333-4333-8333-333333333333';
       const profileId = '22222222-2222-4222-8222-222222222222';
       let connected = false;
+      const inherited = Promise.withResolvers();
+      let signingIn = true;
       let selectedId = accountId;
       globalThis.qaModels = { hold: true, fail: false, empty: false, pending: [] };
       globalThis.qaUseConnections = [];
       const account = () => ({
+        signingIn,
         selectedId: connected ? selectedId : null,
         profiles: connected
           ? [accountId, secondId].map((id, i) => ({
@@ -119,6 +122,15 @@ try {
       ipcMain.handle('capri:chatgpt-plan', async (_event, value) => {
         globalThis.qaAiActions.push(value.action);
         if (value.action === 'status') return account();
+        if (value.action === 'wait-for-sign-in') {
+          await inherited.promise;
+          return account();
+        }
+        if (value.action === 'cancel-sign-in') {
+          signingIn = false;
+          inherited.resolve();
+          return true;
+        }
         if (value.action === 'sign-in') {
           connected = true;
           return account();
@@ -211,6 +223,12 @@ try {
     },
   );
   const settings = await settingsView(application, 'api');
+  await settings.locator('#chatgpt-plan-cancel').waitFor({ state: 'visible' });
+  assert.equal(await settings.locator('#chatgpt-plan-connect').isDisabled(), true);
+  await settings.locator('#chatgpt-plan-cancel').click();
+  await settings.locator('#chatgpt-plan-cancel').waitFor({ state: 'hidden' });
+  assert.equal(await settings.locator('#chatgpt-plan-connect').isEnabled(), true);
+  report.checks.push('Reopened Settings can cancel pending browser sign-in and start a fresh one.');
   assert.equal(await settings.locator('#desktop-ai-details').evaluate((node) => node.open), false);
   assert.equal(await settings.locator('#api-add').isVisible(), true);
   assert.equal(await settings.locator('#chatgpt-plan-connect').isVisible(), true);
@@ -355,6 +373,8 @@ try {
       globalThis.qaAiActions.filter((action) => action !== 'status'),
     ),
     [
+      'wait-for-sign-in',
+      'cancel-sign-in',
       'sign-in',
       'models',
       'test',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SentenceBuffer, VoiceService, spokenText } from '../apps/desktop/voice-service.mjs';
 import { VoicePlayer } from '../apps/desktop/renderer/voice-player.mjs';
+import { VOICE_STARTUP_TIMEOUT_MS } from '../integrations/voice_runtime/readiness.mjs';
 import { voicePreviewMessage } from '../apps/desktop/renderer/voice-effects-panel.mjs';
 
 test('voice preview explains disabled and busy states without exposing worker details', () => {
@@ -80,7 +81,97 @@ test('turn cancellation while voice is loading never starts stale queued speech'
   assert(!events.some((event) => event.type === 'voice.audio'));
 });
 
-test('slow cold startup expires the queued reply while keeping the voice available for the next one', async (t) => {
+test('a pending local startup keeps the first reply past 30 seconds and plays it once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voice, events, requests } = service();
+  t.after(() => voice.close());
+  voice.setReady(false);
+  const startup = Promise.withResolvers();
+  voice.ensureReady = () => startup.promise.then(() => voice.setReady(true));
+  turn(voice, 'first', 'A cold reply.');
+  await Promise.resolve();
+  t.mock.timers.tick(47000);
+  assert.equal(voice.diagnostics().queuedSentences, 1);
+  assert.equal(requests.length, 0);
+  assert.ok(!events.some(({ type }) => type === 'voice.warning' || type === 'voice.cancelled'));
+  startup.resolve();
+  await until(() => events.some(({ type }) => type === 'voice.generated'));
+  t.mock.timers.tick(600000);
+  assert.deepEqual(
+    requests.map(({ text }) => text),
+    ['A cold reply.'],
+  );
+  assert.equal(events.filter(({ type }) => type === 'voice.audio').length, 1);
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_READY');
+});
+
+test('only the current unmuted reply may survive a long local startup', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voice, events, requests } = service();
+  t.after(() => voice.close());
+  voice.setReady(false);
+  const startup = Promise.withResolvers();
+  voice.ensureReady = () => startup.promise;
+  turn(voice, 'old', 'Do not play.');
+  await Promise.resolve();
+  t.mock.timers.tick(31000);
+  turn(voice, 'new', 'Muted before playback.');
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_REPLACED');
+  await Promise.resolve();
+  t.mock.timers.tick(31000);
+  voice.setEnabled(false);
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_MUTED');
+  voice.setReady(true);
+  startup.resolve();
+  await Promise.resolve();
+  assert.equal(requests.length, 0);
+  assert.ok(!events.some(({ type }) => type === 'voice.warning'));
+});
+
+test('a stalled local startup expires once and cannot speak the old reply on recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voice, events, requests } = service();
+  t.after(() => voice.close());
+  voice.setReady(false);
+  const startup = Promise.withResolvers();
+  voice.ensureReady = () => startup.promise;
+  turn(voice, 'stalled', 'A stalled reply.');
+  await Promise.resolve();
+  t.mock.timers.tick(VOICE_STARTUP_TIMEOUT_MS);
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_EXPIRED');
+  assert.equal(voice.diagnostics().queuedSentences, 0);
+  voice.setReady(true);
+  startup.resolve();
+  await Promise.resolve();
+  assert.equal(requests.length, 0);
+  assert.deepEqual(
+    events.filter(({ type }) => type === 'voice.warning').map(({ message }) => message),
+    ['Capri’s voice could not start. Text replies are still available.'],
+  );
+});
+
+test('a local startup failure immediately releases the queued reply without a later warning', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voice, events, requests } = service();
+  t.after(() => voice.close());
+  voice.setReady(false);
+  const startup = Promise.withResolvers();
+  voice.ensureReady = () => startup.promise;
+  turn(voice, 'failed', 'A failed reply.');
+  await Promise.resolve();
+  t.mock.timers.tick(47000);
+  voice.fail('Startup failed.');
+  startup.resolve();
+  await Promise.resolve();
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_FAILED');
+  assert.equal(voice.diagnostics().queuedSentences, 0);
+  t.mock.timers.tick(VOICE_STARTUP_TIMEOUT_MS);
+  assert.equal(requests.length, 0);
+  assert.equal(events.filter(({ type }) => type === 'voice.error').length, 1);
+  assert.ok(!events.some(({ type }) => type === 'voice.warning'));
+});
+
+test('without a startup handler the queued reply expires but the next reply can play', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { voice, events, requests } = service();
   voice.setReady(false);
@@ -96,6 +187,7 @@ test('slow cold startup expires the queued reply while keeping the voice availab
   assert.equal(voice.diagnostics().queuedSentences, 1);
   t.mock.timers.tick(1);
   assert.equal(voice.diagnostics().queuedSentences, 0);
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_EXPIRED');
   assert.ok(events.some((event) => event.type === 'voice.warning' && event.turnId === id));
   assert.equal(records.filter(({ stage }) => stage === 'voice_wait_expired').length, 1);
 
@@ -114,6 +206,19 @@ test('slow cold startup expires the queued reply while keeping the voice availab
     requests.map(({ text }) => text),
     ['Now the voice is ready.'],
   );
+});
+
+test('a replaced or muted cold reply records only the last wait outcome, without text', () => {
+  const { voice } = service();
+  voice.setReady(false);
+  turn(voice, 'private-id', 'Private first sentence.');
+  turn(voice, 'private-id2', 'Private second sentence.');
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_REPLACED');
+  voice.setEnabled(false);
+  const wait = voice.diagnostics().lastStartupWait;
+  assert.equal(wait.code, 'CAPRI_VOICE_WAIT_MUTED');
+  assert.ok(Number.isInteger(wait.elapsedMs));
+  assert.doesNotMatch(JSON.stringify(wait), /private|sentence|REPLACED/i);
 });
 
 test('a cold enabled voice starts on the first reply and drains it after text completion', async () => {
@@ -137,6 +242,7 @@ test('a cold enabled voice starts on the first reply and drains it after text co
   assert.equal(requests.length, 0);
   release();
   await until(() => events.some((event) => event.type === 'voice.generated'));
+  assert.equal(voice.diagnostics().lastStartupWait.code, 'CAPRI_VOICE_WAIT_READY');
   assert.equal(voice.snapshot().idle, undefined);
   assert.equal(requests.map(({ text }) => text).join(' '), "Hi! I'm here.");
   assert.ok(events.some((event) => event.type === 'voice.audio' && event.turnId === 'first'));

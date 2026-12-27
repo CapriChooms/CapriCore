@@ -184,8 +184,68 @@ class DesktopActions {
         try{var root=AutomationElement.FromHandle(candidate);var name=new StringBuilder(128);GetClassName(candidate,name,name.Capacity);return root!=null&&(root.Current.ControlType==ControlType.Menu||name.ToString()=="#32768");}catch(ElementNotAvailableException){return false;}
     }
     static bool PointerWindowMatches(PointerPoint point,IntPtr owner){var top=GetAncestor(WindowFromPoint(point),2);return top==owner||OwnedMenu(top,owner);}
-    static bool PointerTargetMatches(IntPtr window,AutomationElement element,PointerPoint point,bool taskbar,bool allowTextContainer=false) {
-        if(!PointerWindowMatches(point,window))return false;
+    // Chromium exposes an expanded HTML select under the document in
+    // UIA but draws it in an owned popup. FromPoint may return the whole
+    // document. Require the exact focused list, visible row, popup and
+    // native rendering surface to agree, including immediately before input.
+    static bool OwnedListPoint(IntPtr owner,AutomationElement item,PointerPoint point) {
+        if(item==null||GetForegroundWindow()!=owner)return false;
+        try {
+            var current=item.Current;
+            if(current.ControlType!=ControlType.ListItem||current.IsOffscreen||current.IsPassword||
+                !current.IsEnabled||!current.BoundingRectangle.Contains(point.x,point.y))return false;
+            var child=WindowFromPoint(point);
+            var popup=GetAncestor(child,2);
+            if(popup==IntPtr.Zero||popup==owner||GetWindow(popup,4)!=owner||GetAncestor(popup,3)!=owner||
+                !IsWindowVisible(popup))return false;
+            uint pid,other;
+            GetWindowThreadProcessId(owner,out pid);
+            if(pid==0||current.ProcessId!=pid||GetWindowThreadProcessId(child,out other)==0||other!=pid||
+                GetWindowThreadProcessId(popup,out other)==0||other!=pid||!IsBrowserProcess((int)pid))return false;
+            InputRect bounds;
+            if(!GetWindowRect(popup,out bounds)||current.BoundingRectangle.Left<bounds.left||
+                current.BoundingRectangle.Right>bounds.right||current.BoundingRectangle.Top<bounds.top||
+                current.BoundingRectangle.Bottom>bounds.bottom)return false;
+            var walker=TreeWalker.RawViewWalker;
+            var list=walker.GetParent(item);
+            if(list==null||list.Current.ControlType!=ControlType.List)return false;
+            var combo=walker.GetParent(list);
+            var focus=AutomationElement.FocusedElement;
+            if(combo==null||combo.Current.ControlType!=ControlType.ComboBox||focus==null||
+                focus.Current.ProcessId!=pid||focus.Current.ControlType!=ControlType.ListItem)return false;
+            // ControlView can flatten the anonymous List under a ComboBox.
+            // Compare the actual raw parent of the focused option.
+            var focusList=walker.GetParent(focus);
+            if(focusList==null||!Automation.Compare(focusList,list))return false;
+            var hit=AutomationElement.FromPoint(new System.Windows.Point(point.x,point.y));
+            if(hit==null||hit.Current.ProcessId!=pid)return false;
+            if(Within(hit,item))return true;
+            if(hit.Current.ControlType!=ControlType.Document||!Within(item,hit))return false;
+            var renderer=walker.GetParent(hit);
+            if(renderer==null||renderer.Current.ProcessId!=pid||
+                !renderer.Current.BoundingRectangle.Contains(current.BoundingRectangle))return false;
+            var documentSurface=new IntPtr(renderer.Current.NativeWindowHandle);
+            if(documentSurface==child)return true;
+            // Windows can return the parent document's renderer instead
+            // of the render child inside the actual menu. Bind both HWNDs
+            // and require exactly one live list row at this point.
+            if(documentSurface==IntPtr.Zero||GetAncestor(documentSurface,2)!=owner)return false;
+            var docClass=new StringBuilder(128);var popupClass=new StringBuilder(128);
+            if(GetClassName(child,popupClass,popupClass.Capacity)==0||
+                GetClassName(documentSurface,docClass,docClass.Capacity)==0||
+                docClass.ToString()!=popupClass.ToString())return false;
+            var row=walker.GetFirstChild(list);
+            bool matched=false;
+            for(int i=0;row!=null&&i<64;i++,row=walker.GetNextSibling(row)){
+                if(row.Current.IsOffscreen||!row.Current.BoundingRectangle.Contains(point.x,point.y))continue;
+                if(matched||!Automation.Compare(row,item))return false;
+                matched=true;
+            }
+            return row==null&&matched;
+        } catch(ElementNotAvailableException) { return false; }
+    }
+    static bool PointerTargetMatches(IntPtr window,AutomationElement element,PointerPoint point,bool taskbar,bool allowTextContainer=false,bool allowList=false) {
+        if(!PointerWindowMatches(point,window))return allowList&&!taskbar&&OwnedListPoint(window,element,point);
         if(element==null)return true;
         try {
             var current=element.Current;
@@ -205,7 +265,7 @@ class DesktopActions {
         } catch(ElementNotAvailableException) {}
         return null;
     }
-    static PointerPoint FindPointerTarget(IntPtr window,AutomationElement element,bool taskbar,System.Windows.Rect desktop,bool allowTextContainer=false) {
+    static PointerPoint FindPointerTarget(IntPtr window,AutomationElement element,bool taskbar,System.Windows.Rect desktop,bool allowTextContainer=false,bool allowList=false) {
         try {
             var box=element.Current.BoundingRectangle;
             box.Intersect(desktop);
@@ -220,7 +280,7 @@ class DesktopActions {
             var seen=new HashSet<long>();
             foreach(var candidate in points) {
                 var point=new PointerPoint{x=(int)Math.Floor(candidate.X),y=(int)Math.Floor(candidate.Y)};
-                if(seen.Add(((long)point.x<<32)|(uint)point.y)&&PointerTargetMatches(window,element,point,taskbar,allowTextContainer))
+                if(seen.Add(((long)point.x<<32)|(uint)point.y)&&PointerTargetMatches(window,element,point,taskbar,allowTextContainer,allowList))
                     return point;
             }
         } catch(ElementNotAvailableException) {
@@ -255,13 +315,13 @@ class DesktopActions {
         PointerPoint actual;
         return GetCursorPos(out actual)&&Math.Abs(actual.x-point.x)<=tolerance&&Math.Abs(actual.y-point.y)<=tolerance;
     }
-    static bool CursorHitsTarget(IntPtr window,AutomationElement element,PointerPoint point,bool taskbar,bool allowTextContainer=false) {
+    static bool CursorHitsTarget(IntPtr window,AutomationElement element,PointerPoint point,bool taskbar,bool allowTextContainer=false,bool allowList=false) {
         PointerPoint actual;
         // Native bounds can round by a physical pixel under mixed scaling.
         // Only a live accessibility hit can justify that pixel of tolerance.
         int tolerance=element==null?0:1;
         return GetCursorPos(out actual)&&Math.Abs(actual.x-point.x)<=tolerance&&Math.Abs(actual.y-point.y)<=tolerance&&
-            PointerTargetMatches(window,element,actual,taskbar,allowTextContainer);
+            PointerTargetMatches(window,element,actual,taskbar,allowTextContainer,allowList);
     }
     static void VerifyVisualPointer(Dictionary<string,object> q,IntPtr window,PointerPoint point,bool beforeInput) {
         object value;
@@ -307,6 +367,65 @@ class DesktopActions {
         var controls=live==null?BoundedControls(root,800,2000):Realtime.WindowControls(root,live,800,1450,document,snapshot);
         foreach(var item in controls){string id=RuntimeId(item);if(id.Length==0||seen.Add(id))yield return item;}
     }
+    // Voice entry and a pictured focus use the same kinds of real fields.
+    // Resolve locally at the observed point, not through another budgeted
+    // traversal of the whole application. Never type based on pixels alone.
+    static bool DictationType(ControlType type){
+        return type==ControlType.Edit||type==ControlType.ComboBox;
+    }
+    static AutomationElement DictationField(Dictionary<string,object> q,IntPtr window,AutomationElement tree){
+        string id=Text(q,"controlId");
+        bool pictured=q.ContainsKey("locateFilter")&&true.Equals(q["locateFilter"]);
+        if((id.Length==0)!=pictured||!q.ContainsKey("x")||!q.ContainsKey("y")||
+           (pictured&&!q.ContainsKey("observedWindowBounds"))||Text(q,"mode")!="replace"||
+           !DraftMatchesExpected(Text(q,"expectedValueSha256"),"")||q.ContainsKey("expectedDiscordPaneId"))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field binding is incomplete.");
+        var point=new PointerPoint{x=Convert.ToInt32(q["x"]),y=Convert.ToInt32(q["y"])};
+        VerifyVisualPointer(q,window,point,true);
+        if(GetAncestor(WindowFromPoint(point),2)!=window)
+            throw new InputPreflightException("COMPUTER_TARGET_COVERED","The pictured field is covered.");
+        var hit=AutomationElement.FromPoint(new System.Windows.Point(point.x,point.y));
+        AutomationElement field=null;
+        // A provider can expose text or an editable child of a combo box.
+        // Keep the exact runtime ID when the observation supplied one.
+        var node=hit;
+        for(int depth=0;node!=null&&depth<12;depth++,node=TreeWalker.ControlViewWalker.GetParent(node)){
+            var info=node.Current;
+            if(Realtime.ProtectedInput(info)||IsPointerControl(info.ControlType))
+                throw new InputPreflightException("COMPUTER_FIELD_STALE","A different control occupies the observed field.");
+            if(DictationType(info.ControlType)){
+                if(pictured||RuntimeId(node)==id){field=node;break;}
+            }
+            if(info.ControlType==ControlType.Document||info.ControlType==ControlType.Window)break;
+        }
+        // Some providers hit-test to a shared container. Search only its
+        // small subtree and require a unique real field under this point.
+        if(field==null&&hit!=null&&!DictationType(hit.Current.ControlType)){
+            bool incomplete=false;
+            foreach(var item in BoundedControls(hit,64,250,null,false,null,()=>incomplete=true)){
+                var info=item.Current;
+                if(!DictationType(info.ControlType)||info.IsOffscreen||!info.BoundingRectangle.Contains(point.x,point.y))continue;
+                if(field!=null)throw new InputPreflightException("COMPUTER_FIELD_AMBIGUOUS","Several fields occupy the observed point.");
+                field=item;
+            }
+            if(incomplete)throw new InputPreflightException("COMPUTER_FIELD_AMBIGUOUS","The field inventory is incomplete.");
+        }
+        if(field==null)throw new InputPreflightException(pictured?"COMPUTER_FIELD_NOT_FOUND":"COMPUTER_FIELD_STALE","No editable field at the observed point.");
+        var current=field.Current;
+        if((!pictured&&RuntimeId(field)!=id)||current.ProcessId.ToString()!=Text(q,"processId")||
+           current.IsOffscreen||Realtime.ProtectedInput(current)||!Editable(field,current)||
+           !current.BoundingRectangle.Contains(point.x,point.y)||BrowserAddressField(field,tree))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field is no longer writable.");
+        if(!String.IsNullOrEmpty(((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).Current.Value))
+            throw new InputPreflightException("COMPUTER_FIELD_NOT_EMPTY","The observed field already contains text.");
+        if(!PointerTargetMatches(window,field,point,false)){
+            // A container's center may miss even though another point inside
+            // that same edit is a verified UIA hit. No input is sent here.
+            FindPointerTarget(window,field,false,new System.Windows.Rect(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79)));
+        }
+        InputTarget(q,true);
+        return field;
+    }
     static bool CommonDialogFilename(IntPtr window,AutomationElement field){
         if(field.Current.ControlType!=ControlType.Edit||field.Current.AutomationId!="1001")return false;
         var windowClass=new StringBuilder(128);GetClassName(window,windowClass,windowClass.Capacity);
@@ -315,6 +434,36 @@ class DesktopActions {
         return parent!=null&&parent.Current.ControlType==ControlType.ComboBox&&
             parent.Current.AutomationId=="FileNameControlHost"&&
             Within(parent,AutomationElement.FromHandle(window));
+    }
+    // An editable control may consume a mouse click without taking focus.
+    // Ask that exact UIA object once, only while focus is still where it
+    // was before the click. Never follow or override a focus redirect.
+    static void WaitForFieldFocus(Dictionary<string,object> q,IntPtr window,AutomationElement field,
+        AutomationElement previous,PointerPoint point,string identity) {
+        var timer=Stopwatch.StartNew();
+        bool retry=previous!=null;
+        do {
+            InputTarget(q,true);
+            var focus=AutomationElement.FocusedElement;
+            if(focus!=null&&Within(focus,field))return;
+            if(retry&&(focus==null||!Automation.Compare(focus,previous)))retry=false;
+            if(retry&&timer.ElapsedMilliseconds>=100) {
+                retry=false;
+                if(field.Current.IsKeyboardFocusable&&Editable(field)&&PointerTargetIdentity(field)==identity&&
+                    CursorHitsTarget(window,field,point,false)) {
+                    VerifyObservedDraft(q,window,field);
+                    InputTarget(q,true);
+                    Realtime.CheckReleased();
+                    focus=AutomationElement.FocusedElement;
+                    if(focus!=null&&Automation.Compare(focus,previous)){
+                        try{field.SetFocus();}
+                        catch(NoClickablePointException){}
+                        catch(InvalidOperationException){}
+                    }
+                }
+            }
+            Thread.Sleep(25);
+        } while(timer.ElapsedMilliseconds<400);
     }
     static AutomationElement TypeObservedField(Dictionary<string,object> q,IntPtr window,AutomationElement field,string text) {
         VerifyObservedDraft(q,window,field);
@@ -330,17 +479,34 @@ class DesktopActions {
             try{value.SetValue(text);}catch(Exception error){throw new TextDeliveryUnverifiedException(error);}
             return field;
         }
-        bool address=BrowserAddressField(field,AutomationElement.FromHandle(window));
-        if(address){
+        bool focused=FieldHasFocus(field);
+        if(!focused&&BrowserAddressField(field,AutomationElement.FromHandle(window))){
+            if(q.ContainsKey("dictationField"))
+                throw new InputPreflightException("COMPUTER_FIELD_STALE","The pictured field now points at the browser toolbar.");
             // Fullscreen browser chrome animates while the pointer moves. Focus
             // the already observed omnibox with its shortcut, then bind to the
             // actual focused edit rather than clicking its former coordinates.
             try{InputTarget(q);SendKey(17,false);SendKey(76,false);SendKey(76,true);}finally{try{SendKey(17,true);}catch{}}
-            var timer=Stopwatch.StartNew();AutomationElement addressFocus=null;
-            do{InputTarget(q);addressFocus=AutomationElement.FocusedElement;if(addressFocus!=null&&Editable(addressFocus)&&BrowserAddressField(addressFocus,AutomationElement.FromHandle(window)))break;Thread.Sleep(40);}while(timer.ElapsedMilliseconds<600);
-            if(addressFocus==null||!Editable(addressFocus)||!BrowserAddressField(addressFocus,AutomationElement.FromHandle(window))){InputRect rect;if(GetWindowRect(window,out rect)&&Fullscreen(window,rect))throw new InputPreflightException("COMPUTER_FULLSCREEN_TOOLBAR","Leave browser fullscreen before using its hidden address bar. No text was sent.");throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","The observed browser address field could not be focused. No text was sent.");}
+            var timer=Stopwatch.StartNew();
+            AutomationElement addressFocus=null;
+            do{
+                InputTarget(q,true);
+                var candidate=AutomationElement.FocusedElement;
+                if(candidate!=null&&Within(candidate,field)&&Editable(candidate)&&
+                   BrowserAddressField(candidate,AutomationElement.FromHandle(window))){
+                    addressFocus=candidate;
+                    break;
+                }
+                Thread.Sleep(40);
+            }while(timer.ElapsedMilliseconds<600);
+            if(addressFocus==null){
+                InputRect rect;
+                if(GetWindowRect(window,out rect)&&Fullscreen(window,rect))
+                    throw new InputPreflightException("COMPUTER_FULLSCREEN_TOOLBAR","Leave browser fullscreen before using its hidden address bar. No text was sent.");
+                throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","The observed browser address field could not be focused. No text was sent.");
+            }
             field=addressFocus;
-        }else if(!FieldHasFocus(field)){
+        }else if(!focused){
             var desktop=new System.Windows.Rect(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79));
             string identity=PointerTargetIdentity(field);
             if(identity==null)throw new InputPreflightException("COMPUTER_FIELD_STALE","The text field is no longer available. No text was sent.");
@@ -357,17 +523,13 @@ class DesktopActions {
                 point=FindPointerTarget(window,field,false,desktop);
             }
             VerifyObservedDraft(q,window,field);
+            var previous=AutomationElement.FocusedElement;
             InputTarget(q,true);
             if(!CursorHitsTarget(window,field,point,false))
                 throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","The text field changed before clicking. No text was sent.");
             try{Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=2}}});}
             finally{try{Inject(new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=4}}});}catch{}}
-            var focusWait=Stopwatch.StartNew();
-            do {
-                InputTarget(q,true);
-                if(FieldHasFocus(field))break;
-                Thread.Sleep(25);
-            } while(focusWait.ElapsedMilliseconds<400);
+            WaitForFieldFocus(q,window,field,previous,point,identity);
             if(!FieldHasFocus(field)){
                 // Older Qt accessibility bridges sometimes omit the focused QLineEdit.
                 var windowClass=new StringBuilder(128);GetClassName(window,windowClass,windowClass.Capacity);
@@ -381,19 +543,18 @@ class DesktopActions {
         }
         // SetValue does not reliably fire Chromium/React input handlers. Send
         // real Unicode input only after clicking and verifying this exact field.
+        InputTarget(q,true);VerifyObservedDraft(q,window,field);
+        if(!Editable(field)||field.Current.IsOffscreen||!FieldHasFocus(field))
+            throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","The intended field lost focus. No text was sent.");
         try {
-            InputTarget(q);VerifyObservedDraft(q,window,field);SendKey(17,false);
+            SendKey(17,false);
             if(Text(q,"mode")=="append"){SendKey(35,false);SendKey(35,true);}
             else{SendKey(36,false);SendKey(36,true);SendKey(16,false);SendKey(35,false);SendKey(35,true);SendKey(16,true);}
         }finally{try{SendKey(16,true);SendKey(17,true);}catch{}}
-        InputTarget(q);
-        var current=AutomationElement.FocusedElement;
-        if(current==null||!Within(current,field))throw new InvalidOperationException("Keyboard focus changed during text entry. Check the field before retrying.");
         VerifyObservedDraft(q,window,field);
-        if(q.ContainsKey("expectedValueSha256")){
-            InputTarget(q,true);var finalFocus=AutomationElement.FocusedElement;
-            if(finalFocus==null||!Within(finalFocus,field))throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","The composer focus changed. No text was sent.");
-        }
+        InputTarget(q,true);
+        if(!FieldHasFocus(field))
+            throw new InputPreflightException("COMPUTER_FIELD_FOCUS_CHANGED","Keyboard focus changed during selection. No text was sent.");
         SendUnicodeText(text,false);
         return field;
     }
@@ -462,6 +623,7 @@ class DesktopActions {
         var timer=Stopwatch.StartNew();
         do{
             if(monitorMotion)CheckClickPosition(target,previous,1);
+            if(!dragging&&Text(q,"action")=="computer_pointer")Realtime.CheckReleased();
             InputTarget(q,!dragging);double t=duration==0?1:Math.Min(1,timer.Elapsed.TotalMilliseconds/duration);double ease=t*t*(3-2*t);
             var next=new PointerPoint{x=(int)Math.Round(start.x+(x-start.x)*ease),y=(int)Math.Round(start.y+(y-start.y)*ease)};
             if(dragging&&GetAncestor(WindowFromPoint(next),2)!=target)throw new InvalidOperationException("Another window covers the drag path. Drag stopped.");
@@ -642,6 +804,8 @@ class DesktopActions {
             throw new InputPreflightException("COMPUTER_OBSERVATION_CHANGED","The message precondition is unavailable. Observe the chat again. No text was submitted.");
         if(field==null||!Editable(field)||field.Current.IsOffscreen||field.Current.ProcessId.ToString()!=Text(q,"processId"))
             throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed composer is no longer writable. No text was submitted.");
+        if(q.ContainsKey("dictationField")&&(RuntimeId(field)!=Text(q,"controlId")||Realtime.ProtectedInput(field.Current)))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field changed before text entry.");
         if(pane.Length>0){
             string binding=window.ToInt64().ToString()+"\0"+Text(q,"processId")+"\0"+Text(q,"startedAtTicks");
             string actual=DiscordPaneId(field,binding,new Dictionary<string,string>());
@@ -699,7 +863,7 @@ class DesktopActions {
         }
         static readonly Regex PrivateName=new Regex(@"password|passcode|secret|api.?key|access.?token|verification.?code|one.?time.?code|cvv|парол|секрет|код подтверждения|contrase[ñn]a|mot de passe|passwort",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         public static bool ProtectedInput(AutomationElement.AutomationElementInformation field){
-            return field.IsPassword||field.ControlType==ControlType.Edit&&
+            return field.IsPassword||DictationType(field.ControlType)&&
                 (PrivateName.IsMatch(field.Name??"")||PrivateName.IsMatch(field.AutomationId??""));
         }
         static readonly Regex Browser=new Regex(@"^(chrome|chromium|msedge|firefox|brave|vivaldi|opera|browser|mullvadbrowser|torbrowser|zen)\.exe$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -727,7 +891,7 @@ class DesktopActions {
         }
         // A Chromium Find bar may have a separate top-level widget. Bind only
         // this owned, focused edit to its browser, never a dialog or other app.
-        static IntPtr FindOwner(IntPtr popup){
+        public static IntPtr FindOwner(IntPtr popup){
             if(popup==IntPtr.Zero||!IsWindowVisible(popup))return IntPtr.Zero;
             var owner=GetWindow(popup,4);
             if(owner==IntPtr.Zero||owner!=GetAncestor(popup,3))return IntPtr.Zero;
@@ -739,6 +903,30 @@ class DesktopActions {
                 !Browser.IsMatch(Path.GetFileName(ComputerProcessImage(childPid))??""))return IntPtr.Zero;
             var field=AutomationElement.FocusedElement;
             return FindField(field)&&field.Current.ProcessId==childPid&&GetForegroundWindow()==popup?owner:IntPtr.Zero;
+        }
+        // Read only the bounded match counter in the focused browser widget.
+        // Never expose arbitrary labels from a status bar or page as results.
+        public static Dictionary<string,object> FindMatches(IntPtr popup,string editId){
+            try{
+                var field=AutomationElement.FocusedElement;
+                if(String.IsNullOrEmpty(editId)||!FindField(field)||RuntimeId(field)!=editId||
+                    GetForegroundWindow()!=popup)return null;
+                var parent=TreeWalker.RawViewWalker.GetParent(field);
+                if(parent==null)return null;
+                var count=parent.FindFirst(TreeScope.Children,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.StatusBar));
+                if(count==null||count.Current.IsOffscreen||count.Current.ProcessId!=field.Current.ProcessId||
+                    count.Current.IsPassword)return null;
+                string status=count.Current.Name??"";
+                if(status.Length>80)return null;
+                // Providers localize the separator and may use non-ASCII digits.
+                var digits=Regex.Matches(status,@"\p{Nd}+");
+                if(digits.Count!=2||digits[0].Length>6||digits[1].Length>6)return null;
+                Func<string,int> read=s=>s.Aggregate(0,(n,c)=>n*10+(int)Char.GetNumericValue(c));
+                int position=read(digits[0].Value),total=read(digits[1].Value);
+                if(position>total||GetForegroundWindow()!=popup)return null;
+                return D("index",position,"total",total);
+            } catch(ElementNotAvailableException) { return null; }
         }
         public static bool FindShortcut(Dictionary<string,object> q,IntPtr window,IntPtr popup){
             return Text(q,"action")=="computer_keys"&&q.ContainsKey("realtimeStamp")&&
@@ -993,10 +1181,13 @@ class DesktopActions {
             }
             InputTarget(q,true);
         }
+        static bool PublicField(AutomationElement.AutomationElementInformation c,int pid){
+            return !c.IsOffscreen&&!c.IsPassword&&c.ProcessId==pid&&
+                !PrivateName.IsMatch(c.Name??"")&&!PrivateName.IsMatch(c.AutomationId??"");
+        }
         static bool Safe(AutomationElement item,int pid,bool cached=false){
             var c=cached?item.Cached:item.Current;
-            return !c.IsOffscreen&&c.IsEnabled&&!c.IsPassword&&c.ProcessId==pid&&
-                !PrivateName.IsMatch(c.Name??"")&&!PrivateName.IsMatch(c.AutomationId??"");
+            return c.IsEnabled&&PublicField(c,pid);
         }
         // A visible link caption is not necessarily the actual destination.
         // Allow direct invocation only for a complete, matching HTTPS URL.
@@ -1303,7 +1494,7 @@ class DesktopActions {
             }
         }
         public static object View(Dictionary<string,object> q){return View(q,null);}
-        static object View(Dictionary<string,object> q,Probes probes){
+        static object View(Dictionary<string,object> q,Probes probes,string invoked=null){
             if(Text(q,"detail")=="wheel")return WheelView(q);
             Dictionary<string,object> info;
             IntPtr window;
@@ -1342,6 +1533,7 @@ class DesktopActions {
                 info["underPointer"]=GetAncestor(WindowFromPoint(pointer),2)==window;
             }
             int budget=0;
+            bool disabled=false;
             bool metadata=Text(q,"detail")=="metadata";
             bool webContent=false;
             if(!metadata&&!(bool)info["sensitive"])foreach(var item in WindowControls(root,info,fast?180:850,fast?240:1450,page=>{
@@ -1360,6 +1552,16 @@ class DesktopActions {
                         info["loading"]=true;
                     if(fast){
                         if(t!=ControlType.TabItem&&t!=ControlType.Document&&t!=ControlType.Edit&&t!=ControlType.List&&t!=ControlType.Pane&&t!=ControlType.Tree)continue;
+                    }
+                    // A disabled button is never an input target. During a post-click
+                    // read only, attest to that exact visible ID without its caption.
+                    if(invoked!=null&&t==ControlType.Button&&!item.Cached.IsEnabled&&PublicField(item.Cached,pid)){
+                        var box=item.Cached.BoundingRectangle;
+                        if(!box.IsEmpty&&box.Width>=1&&box.Height>=1&&box.Width<=65536&&box.Height<=65536&&
+                           box.Right>(int)info["x"]&&box.Bottom>(int)info["y"]&&
+                           box.Left<(int)info["x"]+(int)info["width"]&&box.Top<(int)info["y"]+(int)info["height"]&&
+                           RuntimeId(item)==invoked)disabled=true;
+                        continue;
                     }
                     var row=Describe(item,pid,true);
                     // Dropping a tab that has not exposed SelectionItem
@@ -1400,6 +1602,7 @@ class DesktopActions {
             info["stamp"]=Stamp(info);
             if(Stamp(Identify(window,0))!=Text(info,"stamp"))throw Stale();
             info["foreground"]=Active(window)||(finding&&FindOwner(GetForegroundWindow())==window);
+            if(disabled&&!(bool)info["sensitive"]&&(bool)info["foreground"])info["disabledButtonId"]=invoked;
             if(probes!=null)probes.Commit(info,controls);
             info["ok"]=true;
             return info;
@@ -1472,17 +1675,19 @@ class DesktopActions {
                 string read=Console.ReadLine();
                 if(read==null)return;
                 bool target=read.StartsWith("target:",StringComparison.Ordinal);
-                if(target){
-                    if(read.Length>187||!Regex.IsMatch(read,@"^target:-?\d+(\.-?\d+){0,31}$"))throw Stale();
+                bool button=read.StartsWith("button:",StringComparison.Ordinal);
+                if(target||button){
+                    if(read.Length>187||!Regex.IsMatch(read,@"^(target|button):-?\d+(\.-?\d+){0,31}\z"))throw Stale();
                 }else if(read!="snapshot"&&read!="metadata"&&read!="instant")throw Stale();
                 var previous=DpiContext(new IntPtr(-4));
                 try{
                     object result=target?probes.Read(q,read.Substring(7)):null;
                     if(result==null){
-                        q["detail"]=target?"snapshot":read;
+                        string invoked=button?read.Substring(7):null;
+                        q["detail"]=target||button?"snapshot":read;
                         var evidence=Text(q,"scope")=="active"&&Text(q,"detail")=="snapshot"?probes:null;
                         // Only the same bound HWND can be sampled again.
-                        try{result=View(q,evidence);}catch(InputPreflightException){Bound(q,out info);result=View(q,evidence);}
+                        try{result=View(q,evidence,invoked);}catch(InputPreflightException){Bound(q,out info);result=View(q,evidence,invoked);}
                     }
                     Console.WriteLine(json.Serialize(result));Console.Out.Flush();
                 }
@@ -1950,7 +2155,15 @@ class DesktopActions {
                            rect.right!=currentRect.right||rect.bottom!=currentRect.bottom)
                             throw new InputPreflightException("COMPUTER_FOREGROUND_CHANGED","The foreground window changed during observation.");
                     }
-                    return D("ok",true,"liveChecked",liveChecked,"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"untrustedTitle",WindowLabel(window),"applicationKind",discord?"discord":null,"discordUserPanel",discordPanel,"discordComposerScan",scanMetadata,"controlsTruncated",controls.Count>selectedControls.Length,"discordNavigationComplete",discord&&windowOnly&&controls.Count<200&&controls.Count(navigation)==selectedControls.Count(navigation),"executable",process.MainModule.FileName,"resolveExecutable",process.ProcessName.Equals("Resolve",StringComparison.OrdinalIgnoreCase)?process.MainModule.FileName:null,"modal",modal,"fullscreen",Fullscreen(window,rect),"pointerConfined",PointerConfined(),"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"desktopSurfaces",surfaces,"untrustedControls",selectedControls);
+                    // An in-page find widget can own the foreground while
+                    // retaining the browser's process and document behind it.
+                    var browserOwner=Realtime.FindOwner(window);
+                    if(browserOwner!=IntPtr.Zero)
+                        selectedControls=selectedControls.Where(c=>Text(c,"id")==focusedId&&
+                            !c.ContainsKey("surface")&&Text(c,"type")=="ControlType.Edit").ToArray();
+                    var matches=browserOwner==IntPtr.Zero?null:Realtime.FindMatches(window,focusedId);
+                    var cursor=live&&windowOnly&&GetCursorPos(out pointer)?D("x",pointer.x,"y",pointer.y):null;
+                    return D("ok",true,"liveChecked",liveChecked,"cursor",cursor,"browserFindMatches",matches,"browserFindOwner",browserOwner==IntPtr.Zero?null:browserOwner.ToInt64().ToString(),"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"untrustedTitle",WindowLabel(window),"applicationKind",discord?"discord":null,"discordUserPanel",discordPanel,"discordComposerScan",scanMetadata,"controlsTruncated",controls.Count>selectedControls.Length,"discordNavigationComplete",discord&&windowOnly&&controls.Count<200&&controls.Count(navigation)==selectedControls.Count(navigation),"executable",process.MainModule.FileName,"resolveExecutable",process.ProcessName.Equals("Resolve",StringComparison.OrdinalIgnoreCase)?process.MainModule.FileName:null,"modal",modal,"fullscreen",Fullscreen(window,rect),"pointerConfined",PointerConfined(),"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"desktopSurfaces",surfaces,"untrustedControls",selectedControls);
                 }
             }
             var list=q.ContainsKey("keys")&&!(q["keys"] is string)?q["keys"] as System.Collections.IEnumerable:null;
@@ -1969,7 +2182,11 @@ class DesktopActions {
                 string text=Text(q,"text");if(text.Length<1||text.Length>4000)throw new InvalidOperationException("Invalid input text.");
                 var tree=AutomationElement.FromHandle(target);if(tree==null)throw new InvalidOperationException("The target window closed.");
                 AutomationElement field;
-                if(q.ContainsKey("locateFilter")){
+                if(q.ContainsKey("dictationField")&&true.Equals(q["dictationField"])){
+                    try{field=DictationField(q,target,tree);}
+                    catch(ElementNotAvailableException){throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field disappeared.");}
+                    q["controlId"]=RuntimeId(field);
+                }else if(q.ContainsKey("locateFilter")){
                     var point=new PointerPoint{x=Convert.ToInt32(q["x"]),y=Convert.ToInt32(q["y"])};
                     VerifyVisualPointer(q,target,point,true);
                     if(!PointerWindowMatches(point,target)||!q.ContainsKey("observedWindowBounds")||Text(q,"mode")!="replace")
@@ -2071,8 +2288,9 @@ class DesktopActions {
                 string captionControlId=Text(q,"captionControlId");
                 bool taskbar=Text(q,"surface")=="taskbar";
                 string exactLabel=Text(q,"exactLabel");
-                bool allowTextContainer=!taskbar&&action=="computer_click"&&Text(q,"button")=="left"&&
-                    q.ContainsKey("clickCount")&&Convert.ToInt32(q["clickCount"])==1&&exactLabel.Length>0&&exactLabel.Length<=100;
+                bool singleLeft=!taskbar&&action=="computer_click"&&Text(q,"button")=="left"&&
+                    q.ContainsKey("clickCount")&&Convert.ToInt32(q["clickCount"])==1;
+                bool allowTextContainer=singleLeft&&exactLabel.Length>0&&exactLabel.Length<=100;
                 AutomationElement pointerElement=null;
                 string pointerIdentity=null;
                 if(controlId.Length>0){
@@ -2087,11 +2305,12 @@ class DesktopActions {
                         throw new InputPreflightException("COMPUTER_TARGET_STALE","The exact control label changed. No click was sent.");
                     pointerIdentity=PointerTargetIdentity(pointerElement,captionControlId);
                     if(pointerIdentity==null)throw new InputPreflightException("COMPUTER_TARGET_STALE","The observed control is no longer available. No click was sent.");
-                    point=FindPointerTarget(target,pointerElement,taskbar,desktop,allowTextContainer);
+                    point=FindPointerTarget(target,pointerElement,taskbar,desktop,allowTextContainer,singleLeft);
                 }
                 if(point.x<desktop.Left||point.y<desktop.Top||point.x>=desktop.Right||point.y>=desktop.Bottom)throw new InvalidOperationException("Pointer coordinates are outside the desktop.");
                 InputTarget(q,true);
-                if(!PointerWindowMatches(point,target))throw new InputPreflightException("COMPUTER_TARGET_COVERED","Another window covers the pointer target. No click was sent.");
+                if(!PointerWindowMatches(point,target)&&!(singleLeft&&OwnedListPoint(target,pointerElement,point)))
+                    throw new InputPreflightException("COMPUTER_TARGET_COVERED","Another window covers the pointer target. No click was sent.");
                 if(pointerElement==null)VerifyVisualPointer(q,target,point,true);
                 int motion=MotionDuration(q,220);
                 bool beforeClick=action=="computer_click"&&!q.ContainsKey("realtimeStamp");
@@ -2113,8 +2332,8 @@ class DesktopActions {
                     if(pointerElement!=null) {
                         if(PointerTargetIdentity(pointerElement,captionControlId)!=pointerIdentity)
                             throw new InputPreflightException("COMPUTER_TARGET_STALE","The observed control changed before the click. No click was sent.");
-                        if(!PointerTargetMatches(target,pointerElement,point,taskbar,allowTextContainer)) {
-                            point=FindPointerTarget(target,pointerElement,taskbar,desktop,allowTextContainer);
+                        if(!PointerTargetMatches(target,pointerElement,point,taskbar,allowTextContainer,singleLeft)) {
+                            point=FindPointerTarget(target,pointerElement,taskbar,desktop,allowTextContainer,singleLeft);
                             MovePointer(q,target,point.x,point.y,Math.Min(120,motion));
                             Thread.Sleep(16);
                         }
@@ -2126,7 +2345,7 @@ class DesktopActions {
                         if(i==0&&controlChanged)
                             throw new InputPreflightException("COMPUTER_TARGET_STALE","The observed control changed before the click. No click was sent.");
                         InputTarget(q,i==0);
-                        if(controlChanged||!CursorHitsTarget(target,pointerElement,point,taskbar,allowTextContainer)) {
+                        if(controlChanged||!CursorHitsTarget(target,pointerElement,point,taskbar,allowTextContainer,singleLeft)) {
                             if(i>0)throw new InvalidOperationException("The second click was skipped because the pointer target changed after the first click.");
                             throw new InputPreflightException("COMPUTER_TARGET_COVERED","The pointer target could not be verified immediately before the click. No click was sent.");
                         }

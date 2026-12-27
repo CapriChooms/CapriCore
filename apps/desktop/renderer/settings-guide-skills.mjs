@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { captureSoundStep } from './settings-guide-core.mjs';
 
 function step(target, enTitle, enText, ruTitle, ruText, help) {
   const copy = [target, [enTitle, enText], [ruTitle, ruText]];
@@ -57,11 +58,12 @@ export const skillGuides = {
     step(
       '#clipping-system-volume',
       'Adjust audio levels',
-      'Set the system audio and microphone levels before you start. Zero percent mutes the selected source in clips and recordings.',
+      'At 0 dB the original volume is unchanged. Raise the system or microphone level up to +5 dB, or drag the slider all the way left to mute that source.',
       'Настрой громкость звука',
-      'Перед запуском установи громкость системного звука и микрофона. При 0% выбранный источник не будет слышен в клипах и записях.',
+      'При 0 дБ громкость остаётся исходной. Системный звук и микрофон можно усилить до +5 дБ. Чтобы заглушить источник, передвинь его ползунок до упора влево.',
       '#clipping-system-volume, #clipping-microphone-volume',
     ),
+    captureSoundStep('clipping-panel', 'video'),
     step(
       '#clipping-record',
       'Record a full video',
@@ -85,6 +87,20 @@ export const skillGuides = {
       'Настрой горячие клавиши',
       'Назначь сочетания для буфера, обычного клипа и записи. Добавь сочетания для клипов разной длины в секундах. Сохрани их вместе с параметрами записи кнопкой «Применить изменения» вверху.',
       '#clipping-key-save-clip, #clipping-key-toggle-recording, #clipping-add-shortcut',
+    ),
+    step(
+      '#clip-library-sort',
+      'Browse saved clips',
+      'Sort by date or size. Click again to reverse the order. The folder icon shows the file. The trash icon asks for confirmation before deleting it.',
+      'Найди сохранённый клип',
+      'Нажми «Дата» или «Размер» для сортировки. Повторное нажатие меняет порядок. Значок папки покажет файл, а корзина запросит подтверждение перед удалением.',
+    ),
+    step(
+      '#clip-library-pick',
+      'Edit a video',
+      'Click a thumbnail or open an MP4 file. Drag the edges to trim and the top corners to add fades. Video fades require re-encoding. Save a copy to keep the original. In the editor, drag a track’s slider all the way right to set its peak to 0 dBFS before mixing.',
+      'Отредактируй видео',
+      'Нажми на миниатюру или открой файл MP4. Тяни за края дорожки для обрезки, за верхние углы — для плавных переходов. Для видео они требуют перекодирования. Сохрани копию, чтобы оставить оригинал. В редакторе сдвинь ползунок дорожки до упора вправо, чтобы выставить её пик на 0 dBFS до сведения.',
     ),
   ],
   mobile: [
@@ -335,6 +351,7 @@ export const skillGuides = {
       'Используй наблюдение, если собираешься задавать вопросы о содержимом окна или монитора по мере его изменения. Сеанс может продолжаться при закрытых настройках. Он закончится, если скрыть приложение, заблокировать компьютер или дождаться окончания срока.',
       '#screen-observation-title',
     ),
+    captureSoundStep('screen-panel', 'screenshot'),
     step(
       '#screen-watch-stop',
       'End observation',
@@ -366,14 +383,6 @@ export const skillGuides = {
       'Найди установленную программу',
       'Введи название программы и запусти поиск. С разрешением на запуск Капри сможет открыть её по имени из результатов.',
       '#installed-app-search, #installed-app-results button',
-    ),
-    step(
-      '#application-notepad',
-      'Grant limited access to Notepad',
-      'Allow the character to open Notepad, bring it to the front, and read the parts of its window that Notepad exposes. This permission covers viewing the window only. Enable Calculator separately to let the character enter a simple calculation there.',
-      'Разреши ограниченный доступ к Блокноту',
-      'Разреши персонажу открыть Блокнот, вывести его на передний план и прочитать доступные элементы окна. Это разрешение даёт только просмотр. Отдельно включи Калькулятор, чтобы персонаж мог ввести в нём простой пример.',
-      '#application-notepad-label',
     ),
     step(
       '#catalog-add',

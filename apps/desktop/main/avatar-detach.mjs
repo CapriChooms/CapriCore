@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { MeshOrbitCapture } from './mesh-orbit-capture.mjs';
 import { AVATAR_SIZE_PERCENT, avatarDisplayScale } from '../avatar-size.mjs';
 import { COMPANION_DEFAULTS } from '../companion-settings.mjs';
@@ -18,6 +19,7 @@ import {
 } from '../renderer/teleport-effects.mjs';
 import { johnnyTeleportSprite, validTeleportFrame } from '../renderer/johnny-teleport-motion.mjs';
 import { johnnyFloorGuitarBounds } from '../renderer/johnny-desktop-seats.mjs';
+import { ROUNDING_TOLERANCE } from './stable-bounds.mjs';
 
 const overlayUrl = 'capri://desktop/avatar-detach.html';
 const cameraPreload = fileURLToPath(new URL('../avatar-camera-preload.cjs', import.meta.url));
@@ -53,16 +55,81 @@ export function avatarDragCanTeleport(from, to, settings = {}) {
 const isRect = (value) =>
   value && keys.every((key) => Number.isFinite(value[key])) && value.width > 0 && value.height > 0;
 
-function matchesDisplay(bounds, area) {
+function edgeError(bounds, area) {
   // Electron round-trips through physical pixels on fractional-DPI displays.
   // Compare the four edges so an actual offset or undersized window still fails.
-  return (
-    isRect(bounds) &&
-    Math.abs(bounds.x - area.x) <= 1 &&
-    Math.abs(bounds.y - area.y) <= 1 &&
-    Math.abs(bounds.x + bounds.width - area.x - area.width) <= 1 &&
-    Math.abs(bounds.y + bounds.height - area.y - area.height) <= 1
+  if (!isRect(bounds)) return Infinity;
+  return Math.max(
+    Math.abs(bounds.x - area.x),
+    Math.abs(bounds.y - area.y),
+    Math.abs(bounds.x + bounds.width - area.x - area.width),
+    Math.abs(bounds.y + bounds.height - area.y - area.height),
   );
+}
+
+function matchesDisplay(bounds, area) {
+  return edgeError(bounds, area) <= 1;
+}
+
+// Correct only a small, repeatable native rounding error. Never accumulate
+// corrections or relax the final check on the actual drawable rectangle.
+function retryPlacement(area, measured, previous) {
+  if (
+    !isRect(previous) ||
+    edgeError(measured, area) > ROUNDING_TOLERANCE ||
+    !keys.every((key) => previous[key] === measured[key])
+  )
+    return area;
+  const corrected = { ...area };
+  for (const key of keys) corrected[key] += area[key] - measured[key];
+  return isRect(corrected) ? corrected : area;
+}
+
+// The window manager may acknowledge show and resize on separate frames.
+// Do not delay the common synchronous path, or play into a displaced layer.
+async function showAtWorkArea(overlay, area, current) {
+  const alive = () => current() && !overlay.isDestroyed();
+  if (!alive()) return { ready: false };
+  if (!overlay.isVisible()) overlay.showInactive();
+  const content =
+    typeof overlay.getContentBounds === 'function' &&
+    typeof overlay.setContentBounds === 'function';
+  const measure = () => (content ? overlay.getContentBounds() : overlay.getBounds());
+  let placements = 0;
+  let previous, measured;
+  let visible = false;
+  for (const wait of [0, 16, 32, 64, 96]) {
+    if (wait) await delay(wait);
+    if (!alive()) return { ready: false };
+    visible = overlay.isVisible();
+    if (!visible) continue;
+    measured = measure();
+    if (matchesDisplay(measured, area)) return { ready: true };
+    // The first resize can be lost when Windows changes the layer's DPI.
+    // Give it two frames before requesting a second, measured placement.
+    if (placements === 0 || (placements === 1 && previous)) {
+      const target = placements ? retryPlacement(area, measured, previous) : area;
+      if (content) overlay.setContentBounds(target, false);
+      else overlay.setBounds(target, false);
+      placements++;
+      if (!alive()) return { ready: false };
+      visible = overlay.isVisible();
+      if (visible) {
+        measured = measure();
+        if (matchesDisplay(measured, area)) return { ready: true };
+      }
+    } else {
+      previous = measured;
+    }
+  }
+  return {
+    ready: false,
+    details: {
+      visible,
+      placements,
+      ...(visible && isRect(measured) && { edgeError: Math.round(edgeError(measured, area)) }),
+    },
+  };
 }
 
 function intersection(a, b) {
@@ -443,6 +510,14 @@ export class AvatarDetach {
   }
 
   sendStatus(value) {
+    // Teleports can create a fresh overlay. Replaying a cached status in
+    // that window must not renew its lifetime.
+    if (
+      this.status?.state !== value.state ||
+      this.status?.text !== value.text ||
+      this.status?.enabled !== value.enabled
+    )
+      this.statusStarted = undefined;
     const effects = this.meshOnDesktop() ? this.getEffects() : null;
     this.status = effects
       ? {
@@ -453,7 +528,13 @@ export class AvatarDetach {
           },
         }
       : value;
-    if (this.available) this.updateParked('setStatus', this.status).catch(() => {});
+    if (this.available) {
+      const now = performance.now();
+      this.statusStarted ??= now;
+      this.updateParked('setStatus', { ...this.status, elapsed: now - this.statusStarted }).catch(
+        () => {},
+      );
+    }
   }
 
   refreshTheme(overlays = [this.overlay, this.nextOverlay]) {
@@ -889,6 +970,7 @@ export class AvatarDetach {
       return result;
     }
     const token = (this.relocation = {});
+    this.lastTravelFailure = undefined;
     this.cancelPlacement();
     this.replyPlacement = null;
     this.replyControls = [];
@@ -923,8 +1005,13 @@ export class AvatarDetach {
         ),
         this.timeoutMs,
       );
-      if (!rendered) return false;
-      if (this.relocation !== token || this.session !== session) return false;
+      const current = () => this.relocation === token && this.session === session;
+      if (!current()) return false;
+      if (!rendered) return this.travelFailure('PREPARE', true);
+      // Keep the original avatar and its session until the target is usable.
+      const placement = await showAtWorkArea(target, area, current);
+      if (!current()) return false;
+      if (!placement.ready) return this.travelFailure('BOUNDS', true, undefined, placement.details);
       const previous = this.overlay;
       this.stopPointer();
       this.overlay = target;
@@ -943,7 +1030,6 @@ export class AvatarDetach {
         dock: frame.anchor.name,
       });
       this.watchPoseMotion(session, rendered);
-      target.showInactive();
       previous?.destroy();
       this.onCameraSourceChanged();
       this.startPointer();
@@ -1598,13 +1684,25 @@ export class AvatarDetach {
     this.onPointer({ x, y });
   }
 
+  travelFailure(stage, crossing = false, error, placement) {
+    this.lastTravelFailure = {
+      code: 'CAPRI_TELEPORT_' + stage,
+      timeout: error?.code === 'CAPRI_TELEPORT_TIMEOUT',
+      crossing,
+      ...placement,
+    };
+    return false;
+  }
+
   checkDisplay() {
     if (!this.session) return;
-    const content = this.owner.getContentBounds();
+    const changed = this.getOwnerDisplay().id !== this.session.homeDisplayId;
     if (
-      this.getOwnerDisplay().id !== this.session.homeDisplayId ||
-      (this.operation && keys.some((key) => content[key] !== this.operation.content[key]))
+      changed ||
+      (this.operation && !matchesDisplay(this.owner.getContentBounds(), this.operation.content))
     ) {
+      if (this.operation)
+        this.travelFailure(changed ? 'DISPLAY_CHANGED' : 'OWNER_MOVED', this.operation.crossing);
       this.reset();
     }
   }
@@ -1637,7 +1735,13 @@ export class AvatarDetach {
       },
     });
     const lost = () => {
-      if (this.overlay === overlay || this.nextOverlay === overlay) this.reset();
+      if (this.overlay !== overlay && this.nextOverlay !== overlay) return;
+      if (this.relocation && this.nextOverlay === overlay) {
+        this.travelFailure('LAYER', true);
+        return;
+      }
+      this.travelFailure('LAYER', this.operation?.crossing);
+      this.reset();
     };
     if (tetherOnly) {
       overlay.on('show', () => {
@@ -1678,14 +1782,23 @@ export class AvatarDetach {
 
   async leave(value, sprite, canvas, mask, cursor, grabPoint, appearance) {
     if (this.session || this.operation || (cursor && !isCursor(cursor))) return false;
-    if (!sprite?.anchor) throw new Error('Capri artwork is unavailable.');
+    if (!sprite?.anchor || !(canvas?.width > 0) || !(canvas.height > 0)) {
+      this.travelFailure('ARTWORK');
+      throw new Error('Capri artwork is unavailable.');
+    }
     const content = this.owner.getContentBounds();
     const { id: displayId, workArea: area } = this.getOwnerDisplay();
-    if (area.width < 100 || area.height < 100) throw new Error('The display is too small.');
-    const source = portraitGeometry(value, content, area);
     const anchor = { x: sprite.anchor.x / canvas.width, y: sprite.anchor.y / canvas.height };
-    const from = portraitPoint(source, content, area, anchor);
-    if (!from) throw new Error('The portrait is outside the active display.');
+    let source, from;
+    try {
+      if (area.width < 100 || area.height < 100) throw new Error('The display is too small.');
+      source = portraitGeometry(value, content, area);
+      from = portraitPoint(source, content, area, anchor);
+      if (!from) throw new Error('The portrait is outside the active display.');
+    } catch (error) {
+      this.travelFailure('GEOMETRY');
+      throw error;
+    }
     const scale = detachedAvatarScale(area, this.getSizePercent());
     const session = {
       source,
@@ -1821,7 +1934,7 @@ export class AvatarDetach {
   async travel(phase, from, to, destination = this.session) {
     const session = this.session;
     const crossing = destination.displayId !== session.displayId;
-    const token = { ...Promise.withResolvers(), content: this.owner.getContentBounds() };
+    const token = { ...Promise.withResolvers(), content: this.owner.getContentBounds(), crossing };
     this.operation = token;
     this.arrivalCompletion = null;
     this.cancelPlacement();
@@ -1831,6 +1944,7 @@ export class AvatarDetach {
     this.replyNear = false;
     this.replySuppressedEdge = null;
     let stage = 'LAYER';
+    let placementFailure;
     this.lastTravelFailure = undefined;
     try {
       const overlay = (this.overlay ??= this.createOverlay(session.area));
@@ -1909,17 +2023,16 @@ export class AvatarDetach {
       if (!prepared.every(Boolean))
         throw new Error('The teleport renderer could not prepare the sprite.');
       stage = 'BOUNDS';
-      for (const { overlay, area } of views) {
-        if (!overlay.isVisible()) overlay.showInactive();
-        // Windows can size a hidden transparent window against its initial
-        // monitor. Apply the target work area again after the window is shown.
-        let bounds = overlay.getBounds();
-        if (!matchesDisplay(bounds, area)) {
-          overlay.setBounds(area);
-          bounds = overlay.getBounds();
-        }
-        if (!overlay.isVisible() || !matchesDisplay(bounds, area))
-          throw new Error('The teleport layer could not cover the display.');
+      const ready = await Promise.all(
+        views.map(({ overlay, area }) =>
+          showAtWorkArea(overlay, area, () => this.operation === token),
+        ),
+      );
+      if (this.operation !== token) return false;
+      const failed = ready.find((placement) => !placement.ready);
+      if (failed) {
+        placementFailure = failed.details;
+        throw new Error('The teleport layer could not cover the display.');
       }
       stage = 'PLAY';
       const startAt = Date.now() + (crossing ? 48 : 0);
@@ -1989,11 +2102,7 @@ export class AvatarDetach {
       return true;
     } catch (error) {
       if (this.operation !== token) return false;
-      this.lastTravelFailure = {
-        code: 'CAPRI_TELEPORT_' + stage,
-        timeout: error?.code === 'CAPRI_TELEPORT_TIMEOUT',
-        crossing,
-      };
+      this.travelFailure(stage, crossing, error, placementFailure);
       this.reset();
       throw error;
     }

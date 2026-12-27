@@ -2,8 +2,8 @@
 // Own disposable windows only. No OS mouse movement, button input, keys or API calls.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { settingsView } from './settings-view.mjs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -17,8 +17,6 @@ const sourceRoot = path.resolve(process.argv[2] ?? root);
 const parent = path.join(sourceRoot, '.runtime/avatar-native-show');
 mkdirSync(parent, { recursive: true });
 const folder = mkdtempSync(path.join(parent, 'run-'));
-const copy = path.join(sourceRoot, 'apps/desktop/.avatar-native-show-' + randomUUID() + '.mjs');
-const title = 'Capri owned visibility target ' + randomUUID().slice(0, 8);
 const report = {
   passed: false,
   folder,
@@ -27,46 +25,21 @@ const report = {
   modelPosts: 0,
   samples: [],
 };
-let main = readFileSync(path.join(sourceRoot, 'apps/desktop/main.mjs'), 'utf8');
-assert(main.includes("!verification && process.platform === 'win32'"));
-main = main.replace(
-  "!verification && process.platform === 'win32'",
-  "process.platform === 'win32'",
-);
-const start = main.indexOf('avatarDetach = new AvatarDetach({');
-const end = main.indexOf('\n  });', start);
-assert(start >= 0 && end > start);
-const constructor = main.slice(start, end);
-assert.equal((constructor.match(/\bverification,/gu) ?? []).length, 1);
-main =
-  main.slice(0, start) +
-  constructor
-    .replace(
-      'avatarDetach = new AvatarDetach({',
-      'avatarDetach = globalThis.fixtureAvatar = new AvatarDetach({',
-    )
-    .replace(/\bverification,/u, 'verification: false,') +
-  main.slice(end);
-main +=
-  '\nglobalThis.fixturePerch = () => perch && ({ hidden: perch.hidden, seated: perch.seated, seatPoint: perch.seatPoint, pending: perch.pending });\n';
-writeFileSync(copy, main);
+// Use a real Settings perch. No patching of the main process source, no
+// desktop context menu registration and no global release watcher.
 const entry = path.join(folder, 'entry.mjs');
 writeFileSync(
   entry,
   `
-import { DesktopTeleportMenu } from ${JSON.stringify(pathToFileURL(path.join(sourceRoot, 'apps/desktop/main/desktop-teleport-menu.mjs')).href)};
-const show = DesktopTeleportMenu.prototype.show;
-DesktopTeleportMenu.prototype.show = function (...args) { this.run = () => ({status:0,stdout:''}); return show.apply(this,args); };
-await import(${JSON.stringify(pathToFileURL(copy).href)});
-`,
-);
-const targetEntry = path.join(folder, 'target.cjs');
-writeFileSync(
-  targetEntry,
-  `
-const {app,BrowserWindow}=require('electron');
-app.setPath('userData',${JSON.stringify(path.join(folder, 'target-profile'))});
-app.whenReady().then(async()=>{const w=new BrowserWindow({x:240,y:360,width:700,height:470,title:${JSON.stringify(title)},show:false,webPreferences:{sandbox:true}});await w.loadURL('data:text/html,<title>${title}</title><h1>Owned visibility target</h1>');w.showInactive();});
+import { AvatarDetach } from ${JSON.stringify(pathToFileURL(path.join(sourceRoot, 'apps/desktop/main/avatar-detach.mjs')).href)};
+const start = AvatarDetach.prototype.startPointer;
+AvatarDetach.prototype.startPointer = function () {
+  globalThis.fixtureAvatar = this;
+  this.verification = false;
+  this.watchRelease = () => () => {};
+  return start.call(this);
+};
+await import(${JSON.stringify(pathToFileURL(path.join(sourceRoot, 'apps/desktop/main.mjs')).href)});
 `,
 );
 const server = createServer((request, response) => {
@@ -74,7 +47,7 @@ const server = createServer((request, response) => {
   response.setHeader('content-type', 'application/json').end('{"data":[]}');
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-let app, target, page, ownedPid, ownedHwnd, probePoint;
+let app, page, ownedPid, ownedHwnd, probePoint;
 const poll = async (callback, label) => {
   const until = Date.now() + 8000;
   while (Date.now() < until) {
@@ -140,7 +113,7 @@ async function capture(label) {
       phase: a.phase,
       point: a.session.point,
       spriteRect: a.spriteRect(),
-      perch: globalThis.fixturePerch(),
+      dock: a.session.dock,
       renderer,
       mouseMoves: globalThis.fixtureMouseMoves ?? 0,
       normalShows: globalThis.fixtureNormalShows ?? 0,
@@ -164,7 +137,6 @@ try {
   };
   delete env.ELECTRON_RUN_AS_NODE;
   const executablePath = createRequire(path.join(sourceRoot, 'package.json'))('electron');
-  target = await _electron.launch({ executablePath, args: [targetEntry], env, timeout: 30000 });
   app = await _electron.launch({
     executablePath,
     args: [entry, '--verification'],
@@ -180,17 +152,32 @@ try {
     owner.showInactive();
     owner.webContents.send('capri:event', { type: 'startup-intro.skip' });
   });
+  await settingsView(app, 'general');
+  await app.evaluate(({ BrowserWindow, screen }) => {
+    const host = (globalThis.fixtureHost = BrowserWindow.getAllWindows().find(
+      (win) => win.webContents.getURL() === 'capri://desktop/settings.html',
+    ));
+    const area = screen.getPrimaryDisplay().workArea;
+    host.setBounds({
+      x: area.x + Math.round(area.width * 0.15),
+      y: area.y + Math.round(area.height * 0.45),
+      width: 600,
+      height: 420,
+    });
+    globalThis.fixtureBounds = host.getBounds();
+    globalThis.fixtureTop = area.y - 64;
+  });
   await page.evaluate(
     (text) =>
       window.capri.send({ id: crypto.randomUUID(), text, thinking: false, internet: false }),
-    'Sit on the ' + title + ' window',
+    'Sit on the Settings window',
   );
   await poll(
     () =>
       app.evaluate(
         () =>
           globalThis.fixtureAvatar?.available &&
-          globalThis.fixturePerch()?.seated &&
+          globalThis.fixtureAvatar.session?.dock === 'seat' &&
           globalThis.fixtureAvatar.overlay?.isVisible(),
       ),
     'Owned perch did not settle',
@@ -238,7 +225,11 @@ try {
   await delay(250);
   const baseline = await capture('baseline');
   assert(baseline.routedMoves > 0, 'Baseline native mouse-move message must reach the renderer');
-  await target.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+  // Closing a host deliberately relocates the avatar. Only temporary
+  // loss of the contact should hide it and keep the original perch.
+  await app.evaluate(() =>
+    globalThis.fixtureHost.setBounds({ ...globalThis.fixtureBounds, y: globalThis.fixtureTop }),
+  );
   await poll(
     () => app.evaluate(() => !globalThis.fixtureAvatar.overlay.isVisible()),
     'Owned Avatar did not hide',
@@ -246,6 +237,13 @@ try {
   const hidden = await capture('host-hidden');
   assert.equal(hidden.routedMoves, 0, 'Hidden content must not receive native mouse moves');
   report.rawShowResult = native(true);
+  // A raw ShowWindow may skip the Electron show handler. Exercise both
+  // native visibility before pointer recovery and a live timer before the
+  // Chromium content is restored. Neither state alone is proof of input.
+  await app.evaluate(() => {
+    const avatar = globalThis.fixtureAvatar;
+    if (!avatar.pointerTimer) avatar.startPointer();
+  });
   const rawShown = await capture('avatar-externally-shown-before-host');
   assert.equal(rawShown.state.visible, true);
   assert.equal(
@@ -263,12 +261,12 @@ try {
     0,
     'Raw native showing must reproduce hidden content input routing',
   );
-  await target.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
+  await app.evaluate(() => globalThis.fixtureHost.setBounds(globalThis.fixtureBounds));
   await poll(
     () =>
       app.evaluate(
         () =>
-          globalThis.fixturePerch()?.hidden === false &&
+          globalThis.fixtureNormalShows > 0 &&
           globalThis.fixtureAvatar.overlay.isVisible() &&
           Boolean(globalThis.fixtureAvatar.pointerTimer),
       ),
@@ -301,9 +299,7 @@ try {
 } finally {
   writeFileSync(path.join(folder, 'report.json'), JSON.stringify(report, null, 2));
   await app?.close();
-  await target?.close();
   server.close();
-  unlinkSync(copy);
   console.log(
     JSON.stringify({
       folder,

@@ -1,4 +1,5 @@
 # Build backends for the two reviewed Git commits and the AMD rocm source archive.
 setuptools==84.2.1
-uv-build~=0.14.0
+# Perth ff1c8ac requires this backend range during isolated wheel builds.
+uv-build~=0.12.7
 wheel

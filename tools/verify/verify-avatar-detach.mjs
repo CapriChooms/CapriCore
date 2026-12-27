@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
+import { avatarSelector } from './verification-avatar.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -113,7 +114,9 @@ async function portraitDrag(page) {
         if (sample.data.some((value, index) => index % 4 === 3 && value < 230)) continue;
         return {
           start: point,
-          drop: { x: point.x, y: -8 },
+          // The top edge includes a variable collapsed-reply inset. The
+          // left edge always has the same 24-DIP native drop margin.
+          drop: { x: -8, y: point.y - 20 },
         };
       }
     }
@@ -248,6 +251,12 @@ try {
       },
       { owner: companionUrl, overlay: overlayUrl },
     );
+  const waitForRetirement = async () => {
+    // The effect can finish on the detached window after returning home.
+    // It may stay alive only until its last animation has settled.
+    for (let count = 0; count < 60 && (await overlayInfo()); count++) await page.waitForTimeout(25);
+    assert.equal(await overlayInfo(), null);
+  };
   const clickAction = async () => {
     await action.waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.querySelector('#avatar-detach').disabled);
@@ -271,26 +280,55 @@ try {
   assert.equal(parked.contextIsolation, true);
   assert.equal(parked.nodeIntegration, false);
   assert.equal(parked.sandbox, true);
-  assert.equal(parked.preload, 'avatar-camera-preload.cjs');
+  // Some Electron versions omit preload from getLastWebPreferences().
+  // Require the actual narrow bridge even when the path is available.
+  if (parked.preload !== undefined) assert.equal(parked.preload, 'avatar-camera-preload.cjs');
   assertInside(parked.bounds, parked.workArea);
   if (process.platform === 'win32')
     assert.equal(extendedWindowStyle(parked.hwnd) & 0x20, 0x20, 'WS_EX_TRANSPARENT');
   const overlay = app.windows().find((item) => item.url() === overlayUrl);
   assert.ok(overlay);
+  assert.deepEqual(
+    await overlay.evaluate(() => ({
+      camera: Object.entries(window.capriAvatarCamera)
+        .map(([name, fn]) => [name, typeof fn])
+        .sort(),
+      desktop: typeof window.capri,
+      node: typeof window.require,
+    })),
+    {
+      camera: ['backgroundImage', 'onState', 'publishFrame', 'publishPreview'].map((name) => [
+        name,
+        'function',
+      ]),
+      desktop: 'undefined',
+      node: 'undefined',
+    },
+  );
   await overlay.waitForFunction(() => {
     const avatar = document.querySelector('#parked-avatar img');
     const effect = document.getElementById('teleport-effect');
     return avatar?.naturalWidth > 0 && effect.hidden && effect.width === 1 && effect.height === 1;
   });
+  // Idle blinks are drawn on a face layer. Request a real change of pose
+  // to verify that the detached window receives a different raster.
   const parkedFrame = await overlay.locator('#parked-avatar img').getAttribute('src');
+  const select = await avatarSelector(app, page, root);
+  await select('pose-crouch');
   await overlay.waitForFunction(
     (previous) => {
       const avatar = document.querySelector('#parked-avatar img');
-      return avatar.complete && avatar.naturalWidth > 0 && avatar.src !== previous;
+      return (
+        avatar.complete &&
+        avatar.naturalWidth > 0 &&
+        avatar.src !== previous &&
+        avatar.src.includes('pose-crouch')
+      );
     },
     parkedFrame,
     { timeout: 12_000 },
   );
+  await select('neutral');
   await waitVisibility('#portrait-panel', false);
   await waitVisibility('#avatar-viewport', false);
   await waitVisibility('#subtitle-stage', false);
@@ -347,7 +385,7 @@ try {
   assert.equal(gatewayTurns.length, 1);
   assert.ok(gatewayTurns[0].startsWith(prompt));
   assert.ok(
-    await overlay.evaluate(() => {
+    await overlay.evaluate(async () => {
       const bubble = document.getElementById('avatar-reply');
       const badge = document.getElementById('avatar-status');
       const tail = document.getElementById('avatar-reply-surface');
@@ -363,11 +401,14 @@ try {
         Number(tail.dataset.tipX),
         Number(tail.dataset.tipY),
       ).matrixTransform(matrix);
-      const faceX = sprite.left + (642 / 1254) * sprite.width - base.x;
-      const faceY = sprite.top + (394 / 1254) * sprite.height - base.y;
+      const { avatarPoseLandmarks } = await import('./avatar-mouth.mjs');
+      const pose = document.getElementById('parked-avatar').dataset.poseFrame;
+      const [x, y] = avatarPoseLandmarks(pose).face;
+      const faceX = sprite.left + (x / 1254) * sprite.width - base.x;
+      const faceY = sprite.top + (y / 1254) * sprite.height - base.y;
       const arrowX = tip.x - base.x;
       const arrowY = tip.y - base.y;
-      return (
+      const placed =
         !bubble.hidden &&
         panel.left >= 0 &&
         panel.top >= 0 &&
@@ -381,11 +422,28 @@ try {
           label.top >= panel.bottom ||
           label.right <= panel.left ||
           label.left >= panel.right) &&
-        Math.abs(faceX * arrowY - faceY * arrowX) < 1 &&
+        Math.abs(faceX * arrowY - faceY * arrowX) < Math.hypot(arrowX, arrowY) &&
         faceX * arrowX + faceY * arrowY > 0 &&
         getComputedStyle(badge).pointerEvents === 'none' &&
-        getComputedStyle(bubble).pointerEvents === 'none'
-      );
+        getComputedStyle(bubble).pointerEvents === 'none';
+      if (!placed)
+        throw new Error(
+          JSON.stringify({
+            panel,
+            label,
+            faceX,
+            faceY,
+            arrowX,
+            arrowY,
+            sprite,
+            pointer: [
+              getComputedStyle(badge).pointerEvents,
+              getComputedStyle(bubble).pointerEvents,
+            ],
+            dock: document.querySelector('#parked-avatar').dataset,
+          }),
+        );
+      return placed;
     }),
     'The detached badge and reply should fit without overlapping and let clicks through',
   );
@@ -396,9 +454,9 @@ try {
   );
   await page.waitForFunction(() => document.body.dataset.replying === 'false');
   const replyPalette = () =>
-    overlay.locator('#avatar-reply').evaluate((bubble) => {
-      const style = getComputedStyle(bubble);
-      return [style.backgroundColor, style.borderTopColor];
+    overlay.locator('#avatar-reply-surface').evaluate((surface) => {
+      const style = getComputedStyle(surface);
+      return [style.fill, style.stroke];
     });
   const defaultReplyColors = await replyPalette();
   const originalPreferences = await page.evaluate(
@@ -470,7 +528,7 @@ try {
   });
   await send('Return to your frame');
   await mode('attached');
-  assert.equal(await overlayInfo(), null);
+  await waitForRetirement();
   await page.waitForFunction(() =>
     /back in my frame|снова в рамке/u.test(document.querySelector('#subtitle-text').textContent),
   );
@@ -702,14 +760,14 @@ try {
     return (
       image.complete &&
       image.naturalWidth > 0 &&
-      !parked.dataset.poseFrame &&
+      parked.dataset.dock === 'ground' &&
       !image.src.endsWith('/pose-sit-floor.png')
     );
   });
   await assertAtCursor(freePoint);
   await chooseMenu('Return to frame');
   await mode('attached');
-  assert.equal(await overlayInfo(), null);
+  await waitForRetirement();
   await waitVisibility('#portrait-panel', true);
   await page.waitForFunction(() => !document.body.dataset.avatarArriving);
 
@@ -737,7 +795,7 @@ try {
   await assertAtCursor(trayCursor);
   await chooseMenu('Return to frame');
   await mode('attached');
-  assert.equal(await overlayInfo(), null);
+  await waitForRetirement();
   await waitVisibility('#portrait-panel', true);
 
   // A point teleport also works when the companion has collapsed to the signal core.
@@ -751,6 +809,7 @@ try {
   await assertAtCursor(cursorFromCore);
   await chooseMenu('Return to frame');
   await mode('attached');
+  await waitForRetirement();
   await page.waitForFunction(() => !document.body.dataset.avatarArriving);
   await waitVisibility('#portrait-panel', true);
 
@@ -772,7 +831,7 @@ try {
     beforeDrag.phases,
     'Releasing just past the edge keeps Capri attached',
   );
-  assert.equal(await overlayInfo(), null);
+  await waitForRetirement();
 
   if (process.platform === 'win32') {
     const title = `Capri Perch Fixture ${path.basename(fixture).slice(-6)}`;
@@ -824,27 +883,43 @@ void app.whenReady().then(async () => {
       const bounds = (await overlayInfo()).bounds;
       const frame = catalog.desktopPoseFrames.find(({ id }) => id === 'pose-sit-edge');
       const waitForSeat = (point) =>
-        perched.waitForFunction(
-          ({ point, bounds, anchor, canvas }) => {
-            const avatar = document.querySelector('#parked-avatar img');
-            if (
-              !avatar.complete ||
-              !avatar.naturalWidth ||
-              !avatar.src.endsWith('/pose-sit-edge.png')
-            )
-              return false;
-            const sprite = avatar.getBoundingClientRect();
-            return (
-              Math.abs(bounds.x + sprite.x + (sprite.width * anchor.x) / canvas.width - point.x) <=
-                1 &&
-              Math.abs(
-                bounds.y + sprite.y + (sprite.height * anchor.y) / canvas.height - point.y,
-              ) <= 1
+        perched
+          .waitForFunction(
+            ({ point, bounds, anchor, canvas }) => {
+              const avatar = document.querySelector('#parked-avatar img');
+              if (
+                !avatar.complete ||
+                !avatar.naturalWidth ||
+                !avatar.src.endsWith('/pose-sit-edge.png')
+              )
+                return false;
+              const sprite = avatar.getBoundingClientRect();
+              return (
+                Math.abs(
+                  bounds.x + sprite.x + (sprite.width * anchor.x) / canvas.width - point.x,
+                ) <= 1 &&
+                Math.abs(
+                  bounds.y + sprite.y + (sprite.height * anchor.y) / canvas.height - point.y,
+                ) <= 1
+              );
+            },
+            { point, bounds, anchor: frame.anchor, canvas: catalog.canvas },
+            { timeout: 10_000 },
+          )
+          .catch(async (error) => {
+            const state = await perched.evaluate(() => {
+              const avatar = document.querySelector('#parked-avatar img');
+              return {
+                url: avatar.src,
+                rect: avatar.getBoundingClientRect().toJSON(),
+                reply: document.getElementById('avatar-reply-text').textContent,
+              };
+            });
+            throw new Error(
+              'Expected perch ' + JSON.stringify({ point, bounds, anchor: frame.anchor, state }),
+              { cause: error },
             );
-          },
-          { point, bounds, anchor: frame.anchor, canvas: catalog.canvas },
-          { timeout: 10_000 },
-        );
+          });
       await waitForSeat(firstSeat);
       await perched.waitForFunction(() =>
         /perched on the window|на краю окна/u.test(

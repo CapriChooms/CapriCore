@@ -1,0 +1,6 @@
+# Qwen TTS 0.1.1 pins an affected checkpoint loader (GHSA-4j2p-28q2-5m79).
+accelerate==1.16.0
+# Keep the wheel adapter and its verified output hashes in sync.
+transformers==5.27.1
+huggingface-hub==2.6.0
+tokenizers==0.23.3

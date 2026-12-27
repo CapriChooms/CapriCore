@@ -9,6 +9,7 @@ import sherpa_onnx
 from integrations.multilingual import LANGUAGES, verified_model
 from . import VAD_FRAME_SAMPLES
 from .alignment import word_boundaries
+from .live_repair import evidence
 from .cohere import COHERE_MODELS, cohere_spec
 from .vocabulary import bpe_vocabulary, contextual_phrases
 
@@ -134,7 +135,9 @@ class ParakeetRecognizer:
         if len(text) > 4096:
             raise ValueError('Final transcript exceeds limit')
         result = stream.result
-        return dict(text=text, boundaries=word_boundaries(text, result.tokens, result.timestamps, result.durations, len(pcm)))
+        bounds = word_boundaries(text, result.tokens, result.timestamps, result.durations, len(pcm))
+        timing = evidence(text, result) if phrases is None and not self.biased and bounds else {}
+        return dict(text=text, boundaries=bounds, **timing)
 
     def transcribe(self, pcm):
         return self.recognize(pcm)['text']

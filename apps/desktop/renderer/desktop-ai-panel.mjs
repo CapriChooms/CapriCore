@@ -119,7 +119,7 @@ export class DesktopAiPanel {
       this.sync();
     }
   }
-  async signIn(accountId) {
+  async signIn(accountId, { resume = false } = {}) {
     if (this.busy) return;
     let connected = false;
     this.cancelled = false;
@@ -128,8 +128,13 @@ export class DesktopAiPanel {
     try {
       await this.action(async () => {
         try {
-          this.showAccount(await this.api.chatGPTPlan({ action: 'sign-in', accountId }));
-          connected = true;
+          const result = await this.api.chatGPTPlan(
+            resume ? { action: 'wait-for-sign-in' } : { action: 'sign-in', accountId },
+          );
+          this.showAccount(result);
+          if (result.warning) this.status(result.warning);
+          else if (this.cancelled) this.status('Sign-in cancelled.');
+          else connected = true;
         } catch (error) {
           // A registration can survive a failed token exchange; reuse it on retry.
           try {
@@ -357,9 +362,15 @@ export class DesktopAiPanel {
     }
   }
   async open() {
+    if (this.signingIn) return;
     try {
-      this.showAccount(await this.api.chatGPTPlan({ action: 'status' }));
-      if (this.modelsAccount !== this.accountId() && !this.signingIn) await this.loadModels();
+      const current = await this.api.chatGPTPlan({ action: 'status' });
+      if (this.signingIn) return;
+      this.showAccount(current);
+      // The OAuth listener belongs to the desktop process. Reopening Settings
+      // must restore cancellation even when the original panel was destroyed.
+      if (current.signingIn) await this.signIn(null, { resume: true });
+      else if (this.modelsAccount !== this.accountId()) await this.loadModels();
     } catch (error) {
       this.status(error.message);
     }

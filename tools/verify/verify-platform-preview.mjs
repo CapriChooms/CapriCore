@@ -252,8 +252,25 @@ try {
     console.error('Renderer notices:', await page.locator('[role="alert"]').allTextContents());
     throw error;
   }
+  const status = await response.getAttribute('data-status');
+  if (real && status !== 'complete') {
+    // Print stage names and timings only, never prompts or platform profiles.
+    for (const log of ['response-desktop', 'response-provider']) {
+      const file = path.join(support, 'logs', log + '.jsonl');
+      if (!existsSync(file)) continue;
+      for (const line of readFileSync(file, 'utf8').trim().split('\n').slice(-20)) {
+        try {
+          const { stage, elapsedMs, durationMs, status } = JSON.parse(line);
+          if (/^[a-z_]{1,60}$/.test(stage))
+            console.error(log, stage, [elapsedMs, durationMs, status].filter(Number.isFinite));
+        } catch {
+          /* Last record may still be in flight. */
+        }
+      }
+    }
+  }
   assert.equal(
-    await response.getAttribute('data-status'),
+    status,
     'complete',
     (await page.locator('body').getAttribute('data-test-turn-error')) || 'Assistant turn failed',
   );

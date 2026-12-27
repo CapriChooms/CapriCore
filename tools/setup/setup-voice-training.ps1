@@ -100,6 +100,12 @@ if(-not $DependenciesOnly -or $capriVoiceRuntime.profile -eq 'amd'){
         throw ('The selected voice runtime is not ready. '+$probe.error+' Check the GPU driver and choose a compatible voice.')
     }
 }
+Write-Host 'Preparing local voice audio kernels...'
+& $capriVenvPython -m integrations.voice_runtime.startup_cache
+if($LASTEXITCODE -ne 0){
+    Write-Host 'Voice cache preparation deferred to first use.'
+    $global:LASTEXITCODE = 0
+}
 if(-not $DependenciesOnly){
     & $capriVenvPython -m integrations.voice_training init
     if($LASTEXITCODE -ne 0){throw 'Voice folders could not be created'}

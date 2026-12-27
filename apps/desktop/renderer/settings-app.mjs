@@ -44,6 +44,7 @@ import {
 } from '../../../packages/skills/src/attachment-formats.mjs';
 import { ButtonFeedback } from './button-feedback.mjs';
 import { InterfaceSounds } from './interface-sounds.mjs';
+import { captureSoundControls } from './capture-sound-controls.mjs';
 import { animateInterface } from './interface-animation.mjs';
 import { revealPanel } from './panel-reveal.mjs';
 import { PanelFrames } from './panel-frames.mjs';
@@ -366,9 +367,22 @@ const mobile = createMobilePanel({ host: $('settings-forms'), ui, request: raw.m
 const clipping = createClippingPanel({
   host: $('settings-forms'),
   ui,
+  confirm,
   request: raw.clipping,
   onDraftChange: settingsChanged,
 });
+const captureCues = captureSoundControls({
+  ui,
+  preview: (kind) =>
+    queuePreview(true)
+      .then(() => raw.previewCaptureSound(kind))
+      .catch((error) => notice(error.message)),
+});
+const interfaceCard = $('interface-sound-volume').closest('.settings-card');
+const clipCue = captureCues.mount(audioRouting.panel, 'video', interfaceCard);
+captureCues.mount(audioRouting.panel, 'screenshot', clipCue);
+captureCues.mount(clipping.panel, 'video', $('clipping-guide').closest('.settings-card'));
+captureCues.mount($('screen-panel'), 'screenshot');
 const telegram = new TelegramPanel({ ...shared, onDraftChange: settingsChanged });
 const music = new MusicListeningPanel({
   api,
@@ -1739,6 +1753,14 @@ addDraft(
 );
 addDraft(
   'audio',
+  'capture-sounds',
+  captureCues.read,
+  captureCues.apply,
+  captureCues.discard,
+  captureCues.preview,
+);
+addDraft(
+  'audio',
   audioRouting.panel.id,
   () => JSON.stringify(audioRouting.draft()),
   () => audioRouting.applyDraft(),
@@ -1865,6 +1887,7 @@ for (const [id, action] of [
 $('screen-source').onchange = () =>
   screenCommand({ action: 'select', sourceId: $('screen-source').value });
 let screenState;
+let lastShownRevision = 0;
 function refreshScreenText() {
   if (!screenState) return;
   const options = $('screen-source').options;
@@ -1888,6 +1911,7 @@ function applyLanguage(locale) {
   showMemoryReadiness(latest.coreCapabilities);
   settingsGuide.refresh();
   audioRouting.render();
+  captureCues.render();
   if (changed) {
     speech.renderValue();
     asrModels.render();
@@ -1917,20 +1941,36 @@ function applyLanguage(locale) {
 }
 function showScreen(value) {
   if (!value) return;
+  if (value.discoveryRevision < lastShownRevision) return;
   const previousWarning = screenState?.warning;
   screenState = value;
   if (value.error) notice(value.error);
   if (value.warning && value.warning !== previousWarning) notice(value.warning);
   const select = $('screen-source');
-  select.replaceChildren();
-  for (const item of value.sources) {
-    const o = document.createElement('option');
-    o.value = item.id;
-    o.disabled = !item.id;
-    select.append(o);
+  const revision = value.discoveryRevision;
+  let count = null;
+  try {
+    select.replaceChildren();
+    for (const item of value.sources) {
+      const o = document.createElement('option');
+      o.value = item.id;
+      o.disabled = !item.id;
+      o.dataset.kind = item.kind;
+      select.append(o);
+    }
+    select.value = value.sourceId;
+    refreshScreenText();
+    if (revision > lastShownRevision)
+      count = [...select.options].filter(
+        (o) => o.value && !o.disabled && o.dataset.kind !== 'monitors',
+      ).length;
+  } finally {
+    // Both command replies and pushed snapshots reach here. Count real choices once per listing.
+    if (revision > lastShownRevision) {
+      lastShownRevision = revision;
+      raw.screenFormCommand({ action: 'sources-shown', revision, count }).catch(() => {});
+    }
   }
-  select.value = value.sourceId;
-  refreshScreenText();
   for (const id of [
     'screen-watch-interval',
     'screen-watch-duration',

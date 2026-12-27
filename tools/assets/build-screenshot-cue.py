@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Generate Capri's original screenshot cue without sampled recordings.
+"""Generate Capri's original cue, now used for saved video clips.
 
 ffmpeg is needed only to regenerate the included MP3, never by the application.
 """
@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"))
     parser.add_argument("--output", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "assets/default/screenshot-capture.mp3")
+                        default=Path(__file__).resolve().parents[2] / "assets/default/clip-saved.mp3")
     args = parser.parse_args()
     if not args.ffmpeg:
         parser.error("ffmpeg is required to regenerate the cue")

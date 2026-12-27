@@ -367,6 +367,65 @@ class DesktopActions {
         var controls=live==null?BoundedControls(root,800,2000):Realtime.WindowControls(root,live,800,1450,document,snapshot);
         foreach(var item in controls){string id=RuntimeId(item);if(id.Length==0||seen.Add(id))yield return item;}
     }
+    // Voice entry and a pictured focus use the same kinds of real fields.
+    // Resolve locally at the observed point, not through another budgeted
+    // traversal of the whole application. Never type based on pixels alone.
+    static bool DictationType(ControlType type){
+        return type==ControlType.Edit||type==ControlType.ComboBox;
+    }
+    static AutomationElement DictationField(Dictionary<string,object> q,IntPtr window,AutomationElement tree){
+        string id=Text(q,"controlId");
+        bool pictured=q.ContainsKey("locateFilter")&&true.Equals(q["locateFilter"]);
+        if((id.Length==0)!=pictured||!q.ContainsKey("x")||!q.ContainsKey("y")||
+           (pictured&&!q.ContainsKey("observedWindowBounds"))||Text(q,"mode")!="replace"||
+           !DraftMatchesExpected(Text(q,"expectedValueSha256"),"")||q.ContainsKey("expectedDiscordPaneId"))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field binding is incomplete.");
+        var point=new PointerPoint{x=Convert.ToInt32(q["x"]),y=Convert.ToInt32(q["y"])};
+        VerifyVisualPointer(q,window,point,true);
+        if(GetAncestor(WindowFromPoint(point),2)!=window)
+            throw new InputPreflightException("COMPUTER_TARGET_COVERED","The pictured field is covered.");
+        var hit=AutomationElement.FromPoint(new System.Windows.Point(point.x,point.y));
+        AutomationElement field=null;
+        // A provider can expose text or an editable child of a combo box.
+        // Keep the exact runtime ID when the observation supplied one.
+        var node=hit;
+        for(int depth=0;node!=null&&depth<12;depth++,node=TreeWalker.ControlViewWalker.GetParent(node)){
+            var info=node.Current;
+            if(Realtime.ProtectedInput(info)||IsPointerControl(info.ControlType))
+                throw new InputPreflightException("COMPUTER_FIELD_STALE","A different control occupies the observed field.");
+            if(DictationType(info.ControlType)){
+                if(pictured||RuntimeId(node)==id){field=node;break;}
+            }
+            if(info.ControlType==ControlType.Document||info.ControlType==ControlType.Window)break;
+        }
+        // Some providers hit-test to a shared container. Search only its
+        // small subtree and require a unique real field under this point.
+        if(field==null&&hit!=null&&!DictationType(hit.Current.ControlType)){
+            bool incomplete=false;
+            foreach(var item in BoundedControls(hit,64,250,null,false,null,()=>incomplete=true)){
+                var info=item.Current;
+                if(!DictationType(info.ControlType)||info.IsOffscreen||!info.BoundingRectangle.Contains(point.x,point.y))continue;
+                if(field!=null)throw new InputPreflightException("COMPUTER_FIELD_AMBIGUOUS","Several fields occupy the observed point.");
+                field=item;
+            }
+            if(incomplete)throw new InputPreflightException("COMPUTER_FIELD_AMBIGUOUS","The field inventory is incomplete.");
+        }
+        if(field==null)throw new InputPreflightException(pictured?"COMPUTER_FIELD_NOT_FOUND":"COMPUTER_FIELD_STALE","No editable field at the observed point.");
+        var current=field.Current;
+        if((!pictured&&RuntimeId(field)!=id)||current.ProcessId.ToString()!=Text(q,"processId")||
+           current.IsOffscreen||Realtime.ProtectedInput(current)||!Editable(field,current)||
+           !current.BoundingRectangle.Contains(point.x,point.y)||BrowserAddressField(field,tree))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field is no longer writable.");
+        if(!String.IsNullOrEmpty(((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).Current.Value))
+            throw new InputPreflightException("COMPUTER_FIELD_NOT_EMPTY","The observed field already contains text.");
+        if(!PointerTargetMatches(window,field,point,false)){
+            // A container's center may miss even though another point inside
+            // that same edit is a verified UIA hit. No input is sent here.
+            FindPointerTarget(window,field,false,new System.Windows.Rect(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79)));
+        }
+        InputTarget(q,true);
+        return field;
+    }
     static bool CommonDialogFilename(IntPtr window,AutomationElement field){
         if(field.Current.ControlType!=ControlType.Edit||field.Current.AutomationId!="1001")return false;
         var windowClass=new StringBuilder(128);GetClassName(window,windowClass,windowClass.Capacity);
@@ -422,6 +481,8 @@ class DesktopActions {
         }
         bool focused=FieldHasFocus(field);
         if(!focused&&BrowserAddressField(field,AutomationElement.FromHandle(window))){
+            if(q.ContainsKey("dictationField"))
+                throw new InputPreflightException("COMPUTER_FIELD_STALE","The pictured field now points at the browser toolbar.");
             // Fullscreen browser chrome animates while the pointer moves. Focus
             // the already observed omnibox with its shortcut, then bind to the
             // actual focused edit rather than clicking its former coordinates.
@@ -562,6 +623,7 @@ class DesktopActions {
         var timer=Stopwatch.StartNew();
         do{
             if(monitorMotion)CheckClickPosition(target,previous,1);
+            if(!dragging&&Text(q,"action")=="computer_pointer")Realtime.CheckReleased();
             InputTarget(q,!dragging);double t=duration==0?1:Math.Min(1,timer.Elapsed.TotalMilliseconds/duration);double ease=t*t*(3-2*t);
             var next=new PointerPoint{x=(int)Math.Round(start.x+(x-start.x)*ease),y=(int)Math.Round(start.y+(y-start.y)*ease)};
             if(dragging&&GetAncestor(WindowFromPoint(next),2)!=target)throw new InvalidOperationException("Another window covers the drag path. Drag stopped.");
@@ -742,6 +804,8 @@ class DesktopActions {
             throw new InputPreflightException("COMPUTER_OBSERVATION_CHANGED","The message precondition is unavailable. Observe the chat again. No text was submitted.");
         if(field==null||!Editable(field)||field.Current.IsOffscreen||field.Current.ProcessId.ToString()!=Text(q,"processId"))
             throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed composer is no longer writable. No text was submitted.");
+        if(q.ContainsKey("dictationField")&&(RuntimeId(field)!=Text(q,"controlId")||Realtime.ProtectedInput(field.Current)))
+            throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field changed before text entry.");
         if(pane.Length>0){
             string binding=window.ToInt64().ToString()+"\0"+Text(q,"processId")+"\0"+Text(q,"startedAtTicks");
             string actual=DiscordPaneId(field,binding,new Dictionary<string,string>());
@@ -799,7 +863,7 @@ class DesktopActions {
         }
         static readonly Regex PrivateName=new Regex(@"password|passcode|secret|api.?key|access.?token|verification.?code|one.?time.?code|cvv|парол|секрет|код подтверждения|contrase[ñn]a|mot de passe|passwort",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         public static bool ProtectedInput(AutomationElement.AutomationElementInformation field){
-            return field.IsPassword||field.ControlType==ControlType.Edit&&
+            return field.IsPassword||DictationType(field.ControlType)&&
                 (PrivateName.IsMatch(field.Name??"")||PrivateName.IsMatch(field.AutomationId??""));
         }
         static readonly Regex Browser=new Regex(@"^(chrome|chromium|msedge|firefox|brave|vivaldi|opera|browser|mullvadbrowser|torbrowser|zen)\.exe$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -2098,7 +2162,8 @@ class DesktopActions {
                         selectedControls=selectedControls.Where(c=>Text(c,"id")==focusedId&&
                             !c.ContainsKey("surface")&&Text(c,"type")=="ControlType.Edit").ToArray();
                     var matches=browserOwner==IntPtr.Zero?null:Realtime.FindMatches(window,focusedId);
-                    return D("ok",true,"liveChecked",liveChecked,"browserFindMatches",matches,"browserFindOwner",browserOwner==IntPtr.Zero?null:browserOwner.ToInt64().ToString(),"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"untrustedTitle",WindowLabel(window),"applicationKind",discord?"discord":null,"discordUserPanel",discordPanel,"discordComposerScan",scanMetadata,"controlsTruncated",controls.Count>selectedControls.Length,"discordNavigationComplete",discord&&windowOnly&&controls.Count<200&&controls.Count(navigation)==selectedControls.Count(navigation),"executable",process.MainModule.FileName,"resolveExecutable",process.ProcessName.Equals("Resolve",StringComparison.OrdinalIgnoreCase)?process.MainModule.FileName:null,"modal",modal,"fullscreen",Fullscreen(window,rect),"pointerConfined",PointerConfined(),"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"desktopSurfaces",surfaces,"untrustedControls",selectedControls);
+                    var cursor=live&&windowOnly&&GetCursorPos(out pointer)?D("x",pointer.x,"y",pointer.y):null;
+                    return D("ok",true,"liveChecked",liveChecked,"cursor",cursor,"browserFindMatches",matches,"browserFindOwner",browserOwner==IntPtr.Zero?null:browserOwner.ToInt64().ToString(),"windowId",window.ToInt64().ToString(),"processId",pid.ToString(),"startedAtTicks",process.StartTime.ToUniversalTime().Ticks.ToString(),"untrustedTitle",WindowLabel(window),"applicationKind",discord?"discord":null,"discordUserPanel",discordPanel,"discordComposerScan",scanMetadata,"controlsTruncated",controls.Count>selectedControls.Length,"discordNavigationComplete",discord&&windowOnly&&controls.Count<200&&controls.Count(navigation)==selectedControls.Count(navigation),"executable",process.MainModule.FileName,"resolveExecutable",process.ProcessName.Equals("Resolve",StringComparison.OrdinalIgnoreCase)?process.MainModule.FileName:null,"modal",modal,"fullscreen",Fullscreen(window,rect),"pointerConfined",PointerConfined(),"x",rect.left,"y",rect.top,"width",rect.right-rect.left,"height",rect.bottom-rect.top,"displayBounds",DisplayBounds(window),"desktopSurfaces",surfaces,"untrustedControls",selectedControls);
                 }
             }
             var list=q.ContainsKey("keys")&&!(q["keys"] is string)?q["keys"] as System.Collections.IEnumerable:null;
@@ -2117,7 +2182,11 @@ class DesktopActions {
                 string text=Text(q,"text");if(text.Length<1||text.Length>4000)throw new InvalidOperationException("Invalid input text.");
                 var tree=AutomationElement.FromHandle(target);if(tree==null)throw new InvalidOperationException("The target window closed.");
                 AutomationElement field;
-                if(q.ContainsKey("locateFilter")){
+                if(q.ContainsKey("dictationField")&&true.Equals(q["dictationField"])){
+                    try{field=DictationField(q,target,tree);}
+                    catch(ElementNotAvailableException){throw new InputPreflightException("COMPUTER_FIELD_STALE","The observed field disappeared.");}
+                    q["controlId"]=RuntimeId(field);
+                }else if(q.ContainsKey("locateFilter")){
                     var point=new PointerPoint{x=Convert.ToInt32(q["x"]),y=Convert.ToInt32(q["y"])};
                     VerifyVisualPointer(q,target,point,true);
                     if(!PointerWindowMatches(point,target)||!q.ContainsKey("observedWindowBounds")||Text(q,"mode")!="replace")

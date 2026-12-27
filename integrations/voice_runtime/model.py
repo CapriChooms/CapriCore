@@ -11,7 +11,7 @@ from .inference import check_cancelled, render, SpeechGenerationLimit
 from .optimize import merge_adapters
 from .profile_settings import merge_local_settings
 from .character_voice import character_voice_directory
-from .reference_memory import prepare_reference
+from .reference_cache import prepare_cached_reference
 from .initialization import initialization_threads
 
 
@@ -202,7 +202,9 @@ class CapriVoice(DecoderMemoryBudget):
             self.adapter_merge_device = compute
         self.merged_projections = len(merge_adapters(self.engine.t3)) if config.get("mergeAdapter", True) else 0
         self.engine.t3.to(device=compute, dtype=torch.float32)
-        self.reference_memory = prepare_reference(self.engine, str(reference_file), norm_loudness=False)
+        self.reference_memory = prepare_cached_reference(
+            self.engine, reference_file, root=ROOT, character=config.get('characterId', 'capri'),
+            backend='turbo', profile=profile, model=upstream, norm_loudness=False)
         # Reference/speaker encoders remain on CPU during conditioning.
         self.engine.device = compute
         torch.cuda.empty_cache()

@@ -7,7 +7,7 @@ The Linux build uses the shared Capri release source and the [1.1.2 community po
 From the [latest release](https://github.com/CapriChooms/CapriCore/releases/latest), download the versioned Linux x86-64 archive and the matching file ending in `.tar.gz.sha256`. Keep both files together. From the root of the source checkout, run the following command with the actual archive path.
 
 ```bash
-bash scripts/install/install-capri.sh --archive /path/to/Capri-1.5.0-linux-x86_64.tar.gz
+bash scripts/install/install-capri.sh --archive /path/to/Capri-1.5.1-linux-x86_64.tar.gz
 ```
 
 ## Install with the script
@@ -18,7 +18,7 @@ To download the archive automatically, run the installer as your regular user fr
 bash scripts/install/install-capri.sh
 ```
 
-The installer checks the release archive, installs the runtime and registers the `capri` command. Rerun it to update. Use `--archive /path/to/Capri-1.5.0-linux-x86_64.tar.gz` to supply a downloaded archive and keep its `.sha256` file beside it. With `--no-system-packages`, install required system libraries separately. `--no-llama` skips the optional local model server for API use.
+The installer checks the release archive, installs the runtime and registers the `capri` command. Rerun it to update. Use `--archive /path/to/Capri-1.5.1-linux-x86_64.tar.gz` to supply a downloaded archive and keep its `.sha256` file beside it. With `--no-system-packages`, install required system libraries separately. `--no-llama` skips the optional local model server for API use.
 
 ### Import an existing installation
 

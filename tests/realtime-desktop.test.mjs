@@ -2092,6 +2092,81 @@ test('a spoken write or named press missing from UIA can inspect the same window
   assert.equal(f.inputs.length, 0);
 });
 
+test('spoken address focus reaches the same observed field for activation and window task', async (t) => {
+  const requests = [];
+  const f = trackedDesktop(t, {
+    observation: () => ({
+      close() {},
+      pin: async () => async () => {},
+      readState: async () => f.window,
+    }),
+    model: () => ({ ...selected, vision: true }),
+    interpret: async ({ goal }) =>
+      goal.startsWith('Click')
+        ? { intent: 'activate', target: 'address bar', reply: '' }
+        : { intent: 'windowTask', target: '', reply: '' },
+    task: async (goal, cap, signal, previous, options) => {
+      await options.beforeInput?.(signal);
+      requests.push(options.visible);
+      return { ok: true, verified: true, summary: 'Focused', steps: 1 };
+    },
+  });
+  f.window.controls.forEach((c) => {
+    c.actions = ['select'];
+    c.browserTab = true;
+  });
+  f.window.controls.push({
+    id: 'address',
+    role: 'Edit',
+    label: 'Address and search bar',
+    actions: ['set'],
+    editable: true,
+    browserAddress: true,
+  });
+  await f.rt.invoke({ op: 'desktop' });
+  await f.say('Click on the address bar.');
+  await f.say('Нажми на адресную строку.');
+  assert.deepEqual(
+    requests.map((r) => [r?.description, r?.entry, r?.binding.windowId]),
+    [
+      ['address bar', undefined, '10'],
+      ['адресную строку', undefined, '10'],
+    ],
+  );
+  assert.equal(f.inputs.length, 0);
+});
+
+test('a set-only edit matching a spoken click requests focus without changing its text', async (t) => {
+  const requests = [];
+  const f = trackedDesktop(t, {
+    model: () => ({ ...selected, vision: true }),
+    interpret: async () => ({ intent: 'activate', target: 'Subject', reply: '' }),
+    task: async (goal, cap, signal, previous, options) => {
+      requests.push(options.visible);
+      return { ok: true, verified: true, summary: 'Focused', steps: 1 };
+    },
+  });
+  f.window.controls.forEach((c) => {
+    c.actions = ['select'];
+    c.browserTab = true;
+  });
+  f.window.controls.push({
+    role: 'Edit',
+    label: 'Subject',
+    id: 'editor',
+    actions: ['set'],
+    empty: false,
+    webContent: true,
+  });
+  await f.rt.invoke({ op: 'desktop' });
+  await f.say('Click on Subject');
+  assert.deepEqual(
+    requests.map((r) => [r?.label, r?.entry]),
+    [['Subject', undefined]],
+  );
+  assert.equal(f.inputs.length, 0);
+});
+
 test('a translated native edit is still resolved before visual dictation', async (t) => {
   let matches = 0,
     screenshots = 0;

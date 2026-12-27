@@ -294,15 +294,12 @@ class ResourceChart {
                 : 'Memory readings unavailable',
         );
     const partial = ['partial', 'compute'].includes(chart?.coverage) && present(chart?.capriBytes);
-    // capriBytes includes all managed processes. The voice worker has its own row.
-    const voice = chart?.details?.find(({ id }) => id === 'tts');
-    const withoutVoice = present(chart?.capriBytes)
-      ? Math.max(0, chart.capriBytes - (voice?.bytes ?? 0))
-      : null;
+    // The backend already totals all managed processes, excluding other apps and the OS.
+    const amounts = [used, available, capacity, chart?.capriBytes];
     this.totals.forEach(({ button, label, value }, index) => {
       label.textContent = t(['In use', 'Available', 'Total capacity', 'Capri usage'][index]);
       const capri = button.dataset.resourceTotal === 'capri';
-      const amount = [used, available, capacity, withoutVoice][index];
+      const amount = amounts[index];
       value.textContent = (capri && partial ? '≥ ' : '') + formatBytes(amount, this.ui.language);
       if (capri)
         button.title = coverageCopy[chart?.coverage] ? t(coverageCopy[chart.coverage]) : '';

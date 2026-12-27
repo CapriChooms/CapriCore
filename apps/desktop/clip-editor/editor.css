@@ -475,6 +475,45 @@ footer {
   accent-color: var(--mint);
   cursor: pointer;
 }
+#feedback label.lossless-off {
+  color: #929ca2;
+  animation: lossless-unavailable 740ms ease-out;
+}
+#feedback label:has(#lossless:disabled),
+#lossless:disabled {
+  cursor: default;
+}
+@keyframes lossless-unavailable {
+  0% {
+    color: #e4f6fb;
+  }
+  10% {
+    color: #ff5269;
+    text-shadow: 0 0 9px #ff304388;
+    transform: translateX(-3px);
+  }
+  18% {
+    transform: translateX(3px);
+  }
+  25% {
+    transform: translateX(-2px);
+  }
+  32% {
+    transform: translateX(1px);
+  }
+  40% {
+    transform: none;
+  }
+  100% {
+    color: #929ca2;
+    text-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #feedback label.lossless-off {
+    transform: none !important;
+  }
+}
 #save {
   max-width: 100%;
 }
@@ -487,6 +526,12 @@ footer {
 }
 .video-row {
   --audio: var(--mint);
+}
+/* The same peak should span the same pixels even when one label wraps. */
+#audio {
+  display: grid;
+  grid-auto-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 .track {
   --audio: #8ccef7;
@@ -519,6 +564,20 @@ footer {
   height: 100%;
   color: var(--tone);
   stroke-width: 1.5;
+}
+.wave {
+  stroke-linecap: butt;
+}
+.mixer .peak {
+  grid-column: 1 / -1;
+  font:
+    10px/1 Consolas,
+    monospace;
+  color: var(--muted);
+  text-align: right;
+}
+.mixer .peak.over {
+  color: #ff9a79;
 }
 .envelope {
   stroke: #e9f8ff;
@@ -559,7 +618,8 @@ footer {
   font:
     11px Consolas,
     monospace;
-  min-width: 4ch;
+  min-width: 5ch;
+  white-space: nowrap;
   text-align: right;
 }
 .mixer input {

@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { VOICE_STARTUP_TIMEOUT_MS } from '../../integrations/voice_runtime/readiness.mjs';
 import {
   currentResponseTiming,
   markResponseTiming,
@@ -18,7 +19,7 @@ const VOICE_SPEECH_LIMIT = 'CAPRI_VOICE_SPEECH_LIMIT';
 const VOICE_LANGUAGE_WARNING =
   'The English voice cannot read this response language. Text replies remain available.';
 const VOICE_START_WARNING = 'Capri’s voice could not start. Text replies are still available.';
-const VOICE_START_WAIT_MS = 30000;
+const VOICE_FALLBACK_WAIT_MS = 30000;
 const MAX_VOICE_SEGMENTS = 100;
 const MAX_SPLIT_SPEECH_LENGTH = 480;
 const MIN_SPEECH_RETRY_LENGTH = 160;
@@ -285,7 +286,10 @@ export class VoiceService {
     const controller = (this.prepareController = new AbortController()),
       language = this.language;
     const requestId = `prepare:${language}:${Date.now()}`;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]);
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(VOICE_STARTUP_TIMEOUT_MS),
+    ]);
     this.setReady(false);
     let adapter;
     try {
@@ -602,19 +606,27 @@ export class VoiceService {
       if (queued.timing)
         markResponseTiming('voice_queued', { cold: this.ready ? 0 : 1 }, { turn: queued.timing });
       if (!this.ready) {
+        // A managed local cold start can outlast the fallback wait. Readiness drains
+        // only the current turn. Failure, cancellation and replacement clear it.
+        const managedStartup =
+          !queued.external && Boolean(this.ensureReady || this.prepareController);
         queued.waitStart = performance.now();
-        queued.startupTimer = setTimeout(() => {
-          if (this.turn !== queued || this.ready) return;
-          if (queued.timing) markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
-          // Keep warming the shared service, but never play an expired reply later.
-          this.#finishStartupWait('CAPRI_VOICE_WAIT_EXPIRED');
-          this.cancel();
-          this.emit({
-            type: 'voice.warning',
-            turnId: queued.id,
-            message: 'Capri’s voice is loading…',
-          });
-        }, VOICE_START_WAIT_MS);
+        queued.startupTimer = setTimeout(
+          () => {
+            if (this.turn !== queued || this.ready) return;
+            if (queued.timing)
+              markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
+            // Keep warming the shared service, but never play an expired reply later.
+            this.#finishStartupWait('CAPRI_VOICE_WAIT_EXPIRED');
+            this.cancel();
+            this.emit({
+              type: 'voice.warning',
+              turnId: queued.id,
+              message: VOICE_START_WARNING,
+            });
+          },
+          managedStartup ? VOICE_STARTUP_TIMEOUT_MS : VOICE_FALLBACK_WAIT_MS,
+        );
         queued.startupTimer.unref();
       }
     }

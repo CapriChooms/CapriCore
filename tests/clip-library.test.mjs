@@ -4,11 +4,68 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempDisposableSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createClipEditor } from '../apps/desktop/main/clip-editor.mjs';
+import { sortSavedClips } from '../apps/desktop/renderer/clip-library.mjs';
 import { processOptions, run } from '../integrations/clipping/toolchain.mjs';
+import { clipName, readClipName } from '../packages/skills/src/clipping/names.mjs';
+import { commitVideo } from '../integrations/clipping/ffmpeg.mjs';
+
+test('library sorts raw modification times and byte counts in either direction without changing identities', () => {
+  const a = { name: 'a', date: 3, size: 9 };
+  const b = { name: 'b', date: 10, size: 10 };
+  const c = { name: 'c', date: 1, size: 10 };
+  const clips = Object.freeze([a, b, c]);
+  assert.deepEqual(sortSavedClips(clips), [b, a, c]);
+  assert.deepEqual(sortSavedClips(clips, 'date', false), [c, a, b]);
+  assert.deepEqual(sortSavedClips(clips, 'size'), [b, c, a]);
+  assert.deepEqual(sortSavedClips(clips, 'size', false), [a, b, c]);
+  assert.equal(sortSavedClips(clips)[0], b);
+});
+
+test('capture names preserve local time and executable across edits without leaking paths', () => {
+  const date = new Date(2026, 11, 27, 9, 1, 3);
+  const name = clipName('Clip', { date, app: 'Игра.exe' });
+  assert.equal(name, 'Игра - 2026-12-27 09-01-03 - CapriCore Clip.mp4');
+  const edit = clipName('Edit', { original: name });
+  assert.equal(edit, name.replace('Clip.mp4', 'Edit.mp4'));
+  const numbered = edit.replace('.mp4', ' (2).mp4');
+  assert.equal(readClipName(numbered).number, '2');
+  assert.equal(clipName('Trim', { original: numbered }), name.replace('Clip.mp4', 'Trim.mp4'));
+  const legacy =
+    'CapriCore-Clip-' + date.toISOString().replaceAll(':', '-') + '-' + randomUUID() + '.mp4';
+  assert.equal(clipName('Edit', { original: legacy }), '2026-12-27 09-01-03 - CapriCore Edit.mp4');
+  assert.equal(
+    clipName('Recording', { date, app: '../secret.exe' }),
+    '2026-12-27 09-01-03 - CapriCore Recording.mp4',
+  );
+  assert.doesNotMatch(clipName('Clip', { app: 'g:a*me?<>|' }), /[:*?<>|]/);
+});
+
+test('concurrent exports with identical names never overwrite one another', async () => {
+  using dir = mkdtempDisposableSync(path.join(tmpdir(), 'capri-names-'));
+  const target = path.join(dir.path, clipName('Edit'));
+  await writeFile(target, 'original');
+  const signal = new AbortController().signal;
+  const results = await Promise.all(
+    ['one', 'two'].map(async (text) => {
+      const partial = path.join(dir.path, text);
+      await writeFile(partial, text);
+      return commitVideo(partial, target, signal);
+    }),
+  );
+  assert.deepEqual(
+    results.slice().sort(),
+    [2, 3].map((i) => target.replace('.mp4', ' (' + i + ').mp4')),
+  );
+  assert.deepEqual(await Promise.all([target, ...results].map((file) => readFile(file, 'utf8'))), [
+    'original',
+    'one',
+    'two',
+  ]);
+});
 
 const tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
 const local = {
@@ -76,13 +133,21 @@ test(
         '-f',
         'lavfi',
         '-i',
-        'testsrc2=s=160x90:r=30',
+        'testsrc2=s=640x360:r=30',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000',
+        '-c:a',
+        'aac',
         '-t',
         '3',
         '-g',
         '15',
         '-c:v',
         'libx264',
+        '-preset',
+        'ultrafast',
         '-bf',
         '0',
         original,
@@ -140,16 +205,39 @@ test(
       assert.deepEqual(await readFile(original), before);
 
       // Replace the same recording and immediately reopen its original handle.
-      await request('info', { id: selected });
+      const paused = await request('info', { id: selected });
+      assert.ok(before.length > 512 * 1024);
+      const responseBody = await editor.stream(
+        new Request(paused.url, { headers: { range: 'bytes=0-' } }),
+      );
+      const reader = responseBody.body.getReader();
+      assert.equal((await reader.read()).done, false);
       await request('dismiss', { id: done.id });
       finished = Promise.withResolvers();
-      const edit = { start: 0.5, end: 2, replace: true };
+      const edit = { start: 0.5, end: 2, replace: true, tracks: [{ volume: 160 }] };
+      if (process.platform === 'win32') {
+        const external = await open(original, 'r');
+        try {
+          const blocked = await request('save', { edits: edit });
+          const failure = await finished.promise;
+          assert.equal(failure.phase, 'failed');
+          assert.equal(failure.locked, true);
+          assert.deepEqual(await readFile(original), before);
+          await request('dismiss', { id: blocked.id });
+          finished = Promise.withResolvers();
+        } finally {
+          await external.close();
+        }
+        const next = await editor.stream(new Request(paused.url));
+        assert.equal((await next.body.getReader().read()).done, false);
+      }
       const replacement = await request('save', { edits: edit });
       assert.equal(replacement.accepted, true);
       assert.equal((await request('save', { edits: edit })).error, 'busy');
       const replaced = await finished.promise;
       assert.equal(replaced.id, replacement.id);
       assert.equal(replaced.phase, 'done');
+      await assert.rejects(reader.closed, { name: 'AbortError' });
       assert.equal(replaced.name, path.basename(original));
       const again = await request('info', { id: selected, token: randomUUID() });
       assert.ok(Math.abs(again.info.duration - 1.5) < 0.1);
@@ -164,7 +252,7 @@ test(
     const next = createClipEditor({ available: () => true });
     const { clips } = await next.request({ action: 'list' }, dir.path);
     assert.equal(clips.length, 2);
-    const copy = clips.find(({ name }) => name.startsWith('CapriCore-Edit-'));
+    const copy = clips.find(({ name }) => readClipName(name)?.type === 'Edit');
     const reopened = await next.request(
       { action: 'info', id: copy.id, token: randomUUID() },
       dir.path,

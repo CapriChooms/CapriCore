@@ -16,6 +16,11 @@ import {
   bitrates,
   bufferBytes,
   clipDefaults,
+  clipVolumeDb,
+  clipVolumePercent,
+  clipVolumeText,
+  maxClipVolume,
+  silentDb,
   validClipSettings,
   resolveClip,
 } from '../packages/skills/src/clipping/settings.mjs';
@@ -193,11 +198,21 @@ test('capture audio volume is bounded and older saved settings use unity gain', 
   assert.equal(resolved.microphoneVolume, 100);
   assert.doesNotMatch(captureArgs(resolved, 'win32').join(' '), /volume=/);
   for (const field of ['systemVolume', 'microphoneVolume']) {
-    for (const value of [-1, 101, 50.5, '50', null, NaN, Infinity])
+    for (const value of [-1, maxClipVolume + 0.0001, '50', null, NaN, Infinity])
       assert.throws(() => resolveClip({ ...legacy, [field]: value }, devices), {
         message: 'options',
       });
   }
+});
+test('capture gain sliders keep unity, silence, old preferences and the +5 dB ceiling', () => {
+  for (let level = 0; level <= 100; level++)
+    assert.equal(clipVolumePercent(clipVolumeDb(level), level), level);
+  for (let tenth = -401; tenth <= 50; tenth++)
+    assert.equal(clipVolumeDb(clipVolumePercent(tenth / 10)), tenth / 10);
+  assert.equal(clipVolumePercent(0), 100);
+  assert.equal(clipVolumePercent(silentDb), 0);
+  assert.equal(clipVolumeText(clipVolumeDb(maxClipVolume), 'дБ'), '+5 дБ');
+  assert.equal(clipVolumeText(silentDb, 'dB'), '−∞ dB');
 });
 test('Clipping applies each source level before mapping separate tracks or mixing', () => {
   const twoSources = {
@@ -213,6 +228,15 @@ test('Clipping applies each source level before mapping separate tracks or mixin
   }
   for (const platform of ['win32', 'darwin', 'linux']) {
     const mixed = graph(twoSources, platform, false);
+    const boosted = graph(
+      { ...twoSources, split: true, microphoneVolume: maxClipVolume },
+      platform,
+      true,
+    );
+    assert.match(
+      boosted,
+      /volume=1\.778279[0-9]+,alimiter=limit=0\.98:level=0:latency=1\[track1\]/,
+    );
     assert.match(mixed, /volume=0\.25\[track0\]/);
     assert.match(mixed, /volume=0\.6\[track1\];\[track0\]\[track1\]amix/);
     const separate = graph({ ...twoSources, split: true }, platform, true);

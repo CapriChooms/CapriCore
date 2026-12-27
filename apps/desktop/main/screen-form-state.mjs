@@ -7,6 +7,8 @@ export function screenFormState(value) {
   const statusFlags = ['blocked', 'active', 'analysing', 'skipped', 'changed'];
   if (
     !value ||
+    (value.discoveryRevision !== undefined &&
+      (!Number.isSafeInteger(value.discoveryRevision) || value.discoveryRevision < 1)) ||
     !Array.isArray(value.sources) ||
     value.sources.length > 300 ||
     !value.sources.every(
@@ -30,6 +32,7 @@ export function screenFormState(value) {
   )
     throw new Error('Invalid screen form state');
   return {
+    ...(value.discoveryRevision !== undefined && { discoveryRevision: value.discoveryRevision }),
     sources: value.sources.map(({ id, kind, label }) => ({ id, kind, label })),
     sourceId: value.sourceId,
     status: {

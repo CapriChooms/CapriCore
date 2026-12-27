@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { mountClipEditor } from '../clip-editor/editor.mjs';
+import { readClipName } from '../../../packages/skills/src/clipping/names.mjs';
 
 const ru = {
+  dB: 'дБ',
+  Date: 'Дата',
+  Size: 'Размер',
+  'Sort by': 'Сортировка',
+  'Show in folder': 'Показать в папке',
+  'Move clip to trash?': 'Переместить клип в корзину?',
+  'Close the editor and discard unsaved changes.':
+    'Редактор закроется. Несохранённые изменения пропадут.',
+  'Could not move the clip to trash.': 'Не удалось переместить клип в корзину.',
+  'This clip is in use. Try again after export.': 'Клип занят. Попробуй ещё раз после экспорта.',
+  'Could not show the clip in its folder.': 'Не удалось показать клип в папке.',
   'Saved clips': 'Сохранённые клипы',
   'No saved clips in this folder yet.': 'В этой папке пока нет сохранённых клипов.',
   'Could not load clips.': 'Не удалось прочитать папку с клипами.',
@@ -28,6 +40,8 @@ const ru = {
   'Cancelling…': 'Отменяю…',
   'Could not save the trimmed clip. Check the folder and free space.':
     'Не удалось сохранить клип. Проверь папку и свободное место.',
+  'Cannot replace this file. Close it in other apps or save a copy.':
+    'Не удалось заменить файл. Закрой его в других приложениях или сохрани копию.',
 };
 function button(label, click) {
   const node = document.createElement('button');
@@ -37,7 +51,104 @@ function button(label, click) {
   return node;
 }
 
-export function createClipLibrary(panel, ui, request) {
+const icons = {
+  reveal: 'M3 6V4h7l2 3h9v12H3z M3 10h18',
+  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+};
+export function sortSavedClips(clips, by = 'date', descending = true) {
+  const direction = descending ? -1 : 1;
+  return clips.toSorted(
+    (a, b) => direction * (a[by] - b[by]) || b.date - a.date || a.name.localeCompare(b.name),
+  );
+}
+
+function clipSize(bytes, format) {
+  const units = ['B', 'KiB', 'MiB', 'GiB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    unit++;
+    bytes /= 1024;
+  }
+  return format.format(bytes) + ' ' + units[unit];
+}
+
+function iconButton(kind, title, action) {
+  const node = button('', action);
+  node.className = 'clip-' + kind;
+  node.title = title;
+  node.setAttribute('aria-label', title);
+  node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[kind]}"/></svg>`;
+  return node;
+}
+
+// Keep a small in-memory cache for sorting and scrolling. Only visible rows
+// compete with the editor for decoder time. The host enforces the same limit.
+function clipPreviews(send) {
+  const frames = new Map();
+  const frameKey = ({ id, size, date }) => [id, size, date].join('/');
+  function forget(key) {
+    URL.revokeObjectURL(frames.get(key));
+    frames.delete(key);
+  }
+  const waiting = new Set();
+  const pending = new Set();
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && target.isConnected) waiting.add(target);
+      else waiting.delete(target);
+    }
+    pump();
+  });
+  function pump() {
+    while (pending.size < 2 && waiting.size) {
+      const image = [...waiting].find((item) => !pending.has(item.dataset.key));
+      if (!image) return;
+      waiting.delete(image);
+      observer.unobserve(image);
+      if (!image.isConnected) continue;
+      const { id, key } = image.dataset;
+      if (frames.has(key)) {
+        image.src = frames.get(key);
+        continue;
+      }
+      pending.add(key);
+      void send('thumbnail', { id })
+        .then(({ bytes } = {}) => {
+          if (!image.isConnected || !bytes?.length) return;
+          const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+          frames.set(key, url);
+          image.src = url;
+          if (frames.size > 48) {
+            const [first] = frames.keys();
+            forget(first);
+          }
+        })
+        .finally(() => {
+          pending.delete(key);
+          pump();
+        });
+    }
+  }
+  return {
+    image(clip) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.dataset.id = clip.id;
+      image.dataset.key = frameKey(clip);
+      image.draggable = false;
+      observer.observe(image);
+      return image;
+    },
+    reset(clips = []) {
+      waiting.clear();
+      observer.disconnect();
+      const current = new Set(clips.map(frameKey));
+      for (const key of frames.keys()) if (!current.has(key)) forget(key);
+    },
+  };
+}
+
+export function createClipLibrary(panel, ui, request, confirm) {
   const card = document.createElement('section');
   card.className = 'settings-card clip-library';
   card.hidden = true;
@@ -45,6 +156,10 @@ export function createClipLibrary(panel, ui, request) {
     <div class="clip-library-bar">
       <h3 id="clip-library-title"></h3>
       <button type="button" id="clip-library-pick"></button>
+    </div>
+    <div class="clip-library-bar" id="clip-library-sort" role="group">
+      <button type="button" id="clip-library-date"></button>
+      <button type="button" id="clip-library-size"></button>
       <button type="button" id="clip-library-refresh"></button>
     </div>
     <p role="status" id="clip-library-status"></p>
@@ -62,6 +177,17 @@ export function createClipLibrary(panel, ui, request) {
   const t = (key) => (ui.language === 'ru' && ru[key]) || ui.text(key);
   const send = (action, data) =>
     request('editor', { action, ...data }).catch(() => ({ error: 'source' }));
+  const previews = clipPreviews(send);
+  let sort = 'date',
+    descending = true;
+  for (const key of ['date', 'size']) {
+    get(key).onclick = () => {
+      descending = sort !== key || !descending;
+      sort = key;
+      renderList();
+      items.scrollTop = 0;
+    };
+  }
   let active = false,
     enabled = false,
     locale,
@@ -74,11 +200,12 @@ export function createClipLibrary(panel, ui, request) {
     revision = 0;
 
   function close() {
-    dispose?.();
+    const released = dispose?.();
     updateEditor = null;
     dispose = selected = null;
     workspace.replaceChildren();
     items.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+    return released;
   }
   function select(id, name) {
     if (!active || !enabled) {
@@ -94,7 +221,7 @@ export function createClipLibrary(panel, ui, request) {
       const host = document.createElement('div');
       if (name) {
         const caption = document.createElement('p');
-        caption.textContent = name;
+        caption.textContent = describe(name);
         workspace.append(caption);
       }
       workspace.append(host);
@@ -124,50 +251,109 @@ export function createClipLibrary(panel, ui, request) {
       );
       dispose = () => {
         unmount();
-        void send('release', { token });
+        return send('release', { token });
       };
-      for (const row of items.children)
+      for (const row of items.querySelectorAll('.clip-open'))
         row.setAttribute('aria-pressed', String(row.dataset.id === id));
     } else current.getElementById('viewer').focus({ preventScroll: true });
     workspace.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 
-  function describe(name) {
-    const type = name.split('-')[1];
-    if (!name.startsWith('CapriCore-')) return name;
-    return (
-      t({ Recording: 'Recording', Edit: 'Edited clip', Trim: 'Trim' }[type] ?? 'Clip') +
-      ' · ' +
-      name.slice(-10, -4).toUpperCase()
-    );
+  function describe(name, includeTime = true) {
+    const parsed = readClipName(name);
+    if (!parsed) return name;
+    const { type, app, stamp, number } = parsed;
+    const kind = t({ Recording: 'Recording', Edit: 'Edited clip', Trim: 'Trim' }[type] ?? 'Clip');
+    const time = includeTime && stamp?.replace(/ (\d\d)-(\d\d)-(\d\d)$/, ' $1:$2:$3');
+    return [app, time, kind + (number ? ' (' + number + ')' : '')].filter(Boolean).join(' · ');
+  }
+
+  async function trash(clip) {
+    const { id, name } = clip;
+    const choice = await confirm.ask({
+      title: t('Move clip to trash?'),
+      detail:
+        name + (selected === id ? '\n' + t('Close the editor and discard unsaved changes.') : ''),
+      danger: true,
+      confirmLabel: 'Delete',
+    });
+    if (choice !== 'confirm' || !clips.includes(clip)) return;
+    if (selected === id) await close();
+    if (!clips.includes(clip)) return;
+    const result = await send('trash', { id });
+    if (!active || !enabled) return;
+    if (result?.ok) {
+      clips = clips.filter((item) => item.id !== id);
+      renderList();
+      get('refresh').focus({ preventScroll: true });
+    } else {
+      get('status').textContent = t(
+        result?.error === 'busy'
+          ? 'This clip is in use. Try again after export.'
+          : 'Could not move the clip to trash.',
+      );
+    }
   }
 
   function renderList() {
     get('title').textContent = t('Saved clips') + (clips.length ? ' · ' + clips.length : '');
     get('refresh').textContent = t('Refresh');
     get('pick').textContent = t('Open file in editor');
+    get('sort').setAttribute('aria-label', t('Sort by'));
+    for (const [field, text] of [
+      ['date', 'Date'],
+      ['size', 'Size'],
+    ]) {
+      const active = sort === field;
+      get(field).setAttribute('aria-pressed', String(active));
+      get(field).textContent = t(text) + (active ? (descending ? ' ↓' : ' ↑') : '');
+    }
     const format = new Intl.DateTimeFormat(ui.language, {
-      dateStyle: 'medium',
+      dateStyle: 'short',
       timeStyle: 'medium',
+      hourCycle: 'h23',
     });
     const size = new Intl.NumberFormat(ui.language, { maximumFractionDigits: 1 });
+    previews.reset(clips);
     items.replaceChildren(
-      ...clips.map(({ id, name, size: bytes, date }) => {
-        const row = button(describe(name), () => select(id));
-        row.title = name;
-        row.dataset.id = id;
-        row.setAttribute('aria-pressed', String(id === selected));
-        const time = document.createElement('span');
+      ...sortSavedClips(clips, sort, descending).map((clip) => {
+        const { id, name, size: bytes, date } = clip;
+        const row = document.createElement('div');
+        row.className = 'clip-entry';
+        const open = button('', () => select(id));
+        open.className = 'clip-open';
+        open.title = name;
+        open.dataset.id = id;
+        open.setAttribute('aria-pressed', String(id === selected));
+        const details = document.createElement('span');
+        const meta = document.createElement('small');
+        const time = document.createElement('time');
+        time.dateTime = new Date(date).toISOString();
         time.textContent = format.format(date);
-        const volume = document.createElement('span');
-        volume.textContent = size.format(bytes / 1048576) + ' MiB';
-        row.append(time, volume);
+        const fileSize = document.createElement('span');
+        fileSize.textContent = clipSize(bytes, size);
+        meta.append(time, fileSize);
+        const title = document.createElement('strong');
+        title.textContent = describe(name, false);
+        details.append(title, meta);
+        open.append(previews.image(clip), details);
+        const show = iconButton('reveal', t('Show in folder'), async () => {
+          const result = await send('reveal', { id });
+          if (!result?.ok && clips.includes(clip))
+            get('status').textContent = t('Could not show the clip in its folder.');
+        });
+        const remove = iconButton('trash', t('Delete'), () => void trash(clip));
+        remove.disabled = inUse(id);
+        row.append(open, show, remove);
         return row;
       }),
     );
     get('status').textContent = clips.length ? '' : t('No saved clips in this folder yet.');
   }
 
+  function inUse(id) {
+    return jobs.some((job) => job.sourceId === id && !['done', 'failed'].includes(job.phase));
+  }
   function renderJobs(next) {
     // A replacement may finish after the editor was closed and opened again.
     // Reload only the affected clip and only once for this completed job.
@@ -180,13 +366,19 @@ export function createClipLibrary(panel, ui, request) {
           job.phase === 'done' &&
           !jobs.some((previous) => previous.id === job.id && previous.phase === 'done'),
       );
+    const activeChanged =
+      jobs.length !== next.length ||
+      next.some((job, i) => job.id !== jobs[i].id || job.phase !== jobs[i].phase);
     jobs = next;
+    if (activeChanged)
+      for (const row of items.children)
+        row.querySelector('.clip-trash').disabled = inUse(row.firstElementChild.dataset.id);
     if (replacement) {
       close();
       select(replacement.sourceId, replacement.name);
     } else updateEditor?.(jobs);
     const rows = new Map([...queue.children].map((row) => [row.dataset.id, row]));
-    for (const { id, phase, name, mode, progress, replace } of [...jobs].reverse()) {
+    for (const { id, phase, name, mode, progress, replace, locked } of [...jobs].reverse()) {
       let row = rows.get(id);
       rows.delete(id);
       if (!row) {
@@ -203,7 +395,9 @@ export function createClipLibrary(panel, ui, request) {
           running: mode === 'copy' ? 'Saving…' : 'Rendering',
           cancelling: 'Cancelling…',
           done: replace ? 'Replaced the existing file.' : 'Copy saved',
-          failed: 'Could not save the trimmed clip. Check the folder and free space.',
+          failed: locked
+            ? 'Cannot replace this file. Close it in other apps or save a copy.'
+            : 'Could not save the trimmed clip. Check the folder and free space.',
         }[phase];
         label.textContent = t(message) + ' · ' + describe(name);
         row.replaceChildren(label);
@@ -257,6 +451,7 @@ export function createClipLibrary(panel, ui, request) {
   };
   function reset() {
     revision++;
+    previews.reset();
     close();
     clips = [];
     items.replaceChildren();

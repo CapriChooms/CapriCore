@@ -2,7 +2,7 @@
 
 [← CapriCore](../../README.md) · [Installation](../installation.md) · [All guides](../README.md)
 
-**CapriCore 1.5.0** has 28 skills. Choose a skill to see its settings and step-by-step guide. In **Settings → Skills**, enable what you need, then click **Apply changes**. Some tools require Windows or a compatible model.
+**CapriCore 1.5.1** has 28 skills. Choose a skill to see its settings and step-by-step guide. In **Settings → Skills**, enable what you need, then click **Apply changes**. Some tools require Windows or a compatible model.
 
 [Open the illustrated skill guide](skills.md) · [Browse the skill registry](../../packages/skills/src/settings-catalog.mjs)
 
@@ -52,7 +52,7 @@
 
 ## Use the desktop (6)
 
-<img src="icons/clipping.svg" width="24" align="absmiddle" alt=""> **[Clipping](skills.md#clipping)** — Start the replay buffer to save the last 15 seconds to 10 minutes, or record continuously. Choose a monitor, audio tracks, save folder and shortcuts.
+<img src="icons/clipping.svg" width="24" align="absmiddle" alt=""> **[Clipping](skills.md#clipping)** — Start the replay buffer to save the last 15 seconds to 10 minutes, or record continuously. Choose a monitor, audio tracks, save folder and shortcuts. Sort saved clips by date or size, trim them and adjust fades in the editor.
 
 <img src="icons/time.svg" width="24" align="absmiddle" alt=""> **[Timers and reminders](skills.md#timers-and-reminders)** — Name a timer, set a reminder or start a stopwatch. Active shows what is running and lets you pause a countdown or snooze a due alert. Items survive a restart. Keep Capri running for timely notifications.
 

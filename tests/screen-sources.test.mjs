@@ -163,11 +163,28 @@ test('Windows source timeouts never display Linux portal instructions or schedul
   }
 });
 
+test('a different pending Wayland request reports busy without opening a second portal', async () => {
+  const pending = Promise.withResolvers();
+  const failures = [];
+  const list = boundedScreenSources(() => pending.promise, {
+    platform: 'linux',
+    wayland: true,
+    onFailure: (failure) => failures.push(failure),
+  });
+  const first = list({ types: ['screen'] });
+  await assert.rejects(list({ types: ['window', 'screen'] }), {
+    code: 'CAPRI_SCREEN_SOURCES_BUSY',
+  });
+  assert.deepEqual(failures, [{ code: 'CAPRI_SCREEN_SOURCES_BUSY', wayland: true }]);
+  pending.resolve([{ id: 'secret' }]);
+  assert.equal((await first).length, 1);
+});
+
 test('a stuck portal cannot substitute a thumbnail request or block a manual retry', async () => {
   let calls = 0;
   const sources = boundedScreenSources(
     (options) => (++calls === 1 ? new Promise(() => {}) : Promise.resolve(options)),
-    { platform: 'linux', timeoutMs: 20 },
+    { platform: 'linux', wayland: false, timeoutMs: 20 },
   );
   const enumeration = sources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
   const preview = { types: ['screen'], thumbnailSize: { width: 8, height: 8 } };

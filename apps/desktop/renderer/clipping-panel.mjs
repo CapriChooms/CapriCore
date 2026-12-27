@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   clipDefaults,
+  clipVolumeDb,
+  clipVolumePercent,
+  clipVolumeText,
+  maxClipDb,
+  silentDb,
   codecs,
   rates,
   sizes,
@@ -12,7 +17,7 @@ import {
 import { clippingMessage } from './clipping-copy.mjs';
 import { createClipLibrary } from './clip-library.mjs';
 
-export function createClippingPanel({ host, ui, request, onDraftChange }) {
+export function createClippingPanel({ host, ui, request, onDraftChange, confirm }) {
   const panel = document.createElement('section');
   panel.className = 'preferences-panel';
   panel.id = 'clipping-panel';
@@ -53,10 +58,11 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     <section class="settings-card clipping-capture-settings">
       <label for="clipping-system"></label><select id="clipping-system"></select>
       <label for="clipping-system-volume"></label>
-      <input id="clipping-system-volume" type="range" min="0" max="100" step="1" value="${clipDefaults.systemVolume}">
+      <input id="clipping-system-volume" type="range" min="${silentDb}" max="${maxClipDb}" step="0.1" value="0" list="clipping-unity">
+      <datalist id="clipping-unity"><option value="0"></option></datalist>
       <label for="clipping-microphone"></label><select id="clipping-microphone"></select>
       <label for="clipping-microphone-volume"></label>
-      <input id="clipping-microphone-volume" type="range" min="0" max="100" step="1" value="${clipDefaults.microphoneVolume}">
+      <input id="clipping-microphone-volume" type="range" min="${silentDb}" max="${maxClipDb}" step="0.1" value="0" list="clipping-unity">
       <label for="clipping-split"></label><select id="clipping-split"></select>
       <p id="clipping-audio"></p>
     </section>
@@ -86,7 +92,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     </section>
   </div>`;
   host.append(panel);
-  const library = createClipLibrary(panel, ui, request);
+  const library = createClipLibrary(panel, ui, request, confirm);
   const el = (key) => panel.querySelector('#clipping-' + key);
   const t = (en, ru) => (ui.language === 'ru' ? ru : ui.text(en));
   const label = (key, text) => {
@@ -133,9 +139,12 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     mbps: el('auto').checked ? 0 : Number(el('mbps').value),
     disk: el('disk').checked,
     system: el('system').value,
-    systemVolume: el('system-volume').valueAsNumber,
+    systemVolume: clipVolumePercent(el('system-volume').valueAsNumber, savedCapture?.systemVolume),
     microphone: el('microphone').value,
-    microphoneVolume: el('microphone-volume').valueAsNumber,
+    microphoneVolume: clipVolumePercent(
+      el('microphone-volume').valueAsNumber,
+      savedCapture?.microphoneVolume,
+    ),
     split: el('split').value === 'yes',
   });
   const shortcutFields = [
@@ -325,8 +334,10 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     el('seconds').value = saved.seconds;
     el('auto').checked = !saved.mbps;
     el('disk').checked = saved.disk;
-    el('system-volume').value = saved.systemVolume ?? clipDefaults.systemVolume;
-    el('microphone-volume').value = saved.microphoneVolume ?? clipDefaults.microphoneVolume;
+    el('system-volume').value = clipVolumeDb(saved.systemVolume ?? clipDefaults.systemVolume);
+    el('microphone-volume').value = clipVolumeDb(
+      saved.microphoneVolume ?? clipDefaults.microphoneVolume,
+    );
     estimate();
     if (saved.mbps) el('mbps').value = saved.mbps;
   }
@@ -475,14 +486,14 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
       t('System audio · all apps on this output', 'Звук системы · все приложения на этом выходе'),
     );
     label('microphone', t('Microphone', 'Микрофон'));
-    label(
-      'system-volume',
-      t('System audio volume', 'Громкость системного звука') + ' · ' + cfg.systemVolume + '%',
-    );
-    label(
-      'microphone-volume',
-      t('Microphone volume', 'Громкость микрофона') + ' · ' + cfg.microphoneVolume + '%',
-    );
+    for (const [field, title, level] of [
+      ['system-volume', t('System audio volume', 'Громкость системного звука'), cfg.systemVolume],
+      ['microphone-volume', t('Microphone volume', 'Громкость микрофона'), cfg.microphoneVolume],
+    ]) {
+      const gain = clipVolumeText(clipVolumeDb(level), t('dB', 'дБ'));
+      label(field, title + ' · ' + gain + ' (' + Math.round(level) + '%)');
+      el(field).setAttribute('aria-valuetext', gain);
+    }
     label('split', t('Audio tracks', 'Звуковые дорожки'));
     text(
       'audio',
@@ -642,6 +653,7 @@ export function createClippingPanel({ host, ui, request, onDraftChange }) {
     render();
   };
   panel.addEventListener('input', (e) => {
+    if (e.target.closest('.capture-sound-card')) return;
     if (e.target === el('display')) formats(clipDefaults);
     if (e.target.closest('[aria-labelledby="clipping-shortcuts-title"]')) {
       shortcutIssue = undefined;

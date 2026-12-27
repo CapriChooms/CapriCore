@@ -65,6 +65,8 @@ test('FFmpeg previews preserve aspect, follow the playhead and leave no preview 
   assert.ok(pixels(await request(1, true), 320, 240)(160, 120)[2] > 230);
   ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=white:s=1280x720:d=0.1', '-c:v', 'mpeg4', file]);
   assert.ok(pixels(await request(0, true), 960, 540)(480, 270)[0] > 230);
+  const short = await clipFrame({ file, tools, seconds: 0.5, fallbackToEnd: true });
+  assert.ok(pixels(short, 160, 90)(80, 45)[0] > 230);
   await writeFile(file, 'damaged mp4');
   await assert.rejects(request(0), { message: 'preview' });
   assert.deepEqual(await readdir(dir), [path.basename(file)]);

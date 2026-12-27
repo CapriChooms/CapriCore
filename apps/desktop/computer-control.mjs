@@ -13,6 +13,7 @@ import { isBrowser } from './realtime/commands.mjs';
 import { liveInputPolicy } from './realtime/turns.mjs';
 import { cachedVision } from './realtime/live-vision.mjs';
 import { visualGuard } from './realtime/visual-guard.mjs';
+import { pointerArea, resolvePointerPosition } from './realtime/pointer-position.mjs';
 import { isCyberpunkLauncherWindow, isCyberpunkPlayLabel } from './steam-game-launch.mjs';
 import { normalizeSteamTitle } from './steam-library.mjs';
 import { steamListViewport, steamTextPoint } from './steam-screen-text.mjs';
@@ -134,6 +135,7 @@ export class ComputerControl {
     canStart,
     bridge,
     capture,
+    focusFrame,
     decodeFrame,
     describe,
     readSteamText,
@@ -164,6 +166,7 @@ export class ComputerControl {
       canStart,
       bridge,
       capture,
+      focusFrame,
       decodeFrame,
       describe,
       readSteamText,
@@ -826,7 +829,10 @@ export class ComputerControl {
                   ...(steamGame && { steamGame }),
                 }),
               )
-              .catch(() => null);
+              .catch(() => {
+                if (live && session.spokenCaption) visionStatus = 'failed';
+                return null;
+              });
           [scene, steamText] = await Promise.all([
             nativeLauncher ? null : describeScene(),
             (steamGame || cyberpunkLauncher) && this.readSteamText
@@ -1193,6 +1199,10 @@ export class ComputerControl {
                   (target) =>
                     target.surface?.windowId === surface?.windowId &&
                     !target.browserDocumentAddress &&
+                    // A decorative child cannot consume a spoken visual hit.
+                    // Without a clickable parent the point stays vision-only
+                    // and must survive the live frame check before dispatch.
+                    !(session.spokenCaption && target.clickKind === 'text') &&
                     !target.duplicateCaption &&
                     sameLabel(target.label, point.label) &&
                     (target.clickKind === 'candidate'
@@ -1252,6 +1262,10 @@ export class ComputerControl {
         !cyberpunkLauncher &&
         after.applicationKind !== 'discord' &&
         hasBounds(after);
+      if (live && windowOnly && checkForeground && !session.spokenCaption) {
+        const area = pointerArea(after, isBrowser(after.executable));
+        if (area) targets.set(observationId + '-pointer', area);
+      }
       session.target = {
         pointerPaths,
         ...after,
@@ -1320,6 +1334,10 @@ export class ComputerControl {
         },
         ...(pointerPaths && { pointerPaths }),
         scene: scene?.summary ?? null,
+        ...(session.spokenCaption &&
+          scene?.uniqueMatch === true &&
+          scene.targets?.length === 1 &&
+          !scene.visualPeerCount && { uniqueVisualMatch: true }),
         ...(scene?.visualPeerCount && { visualPeerCount: scene.visualPeerCount }),
         ...(steamList && { steamListKey: steamList.key }),
         ...(steamGame &&
@@ -1427,6 +1445,7 @@ export class ComputerControl {
       });
     let calculatorResult;
     let visualPoints;
+    const pointerPosition = resolvePointerPosition(target, args);
     const multi =
       args.pathTargetIds !== undefined || (args.action === 'drag' && args.button !== undefined);
     let path;
@@ -1629,7 +1648,7 @@ export class ComputerControl {
           : {}),
       });
     } else if (['move_pointer', 'click'].includes(args.action)) {
-      const point = target.targets.get(args.targetId);
+      const point = pointerPosition ?? target.targets.get(args.targetId);
       if (!point || point.browserDocumentAddress || point.actionRole === 'dragPoint')
         throw new Error('Use an actual targetId from the latest observation.');
       if (this.liveObservation && point.source === 'vision') visualPoints = [point];
@@ -1661,8 +1680,10 @@ export class ComputerControl {
         action: args.action === 'click' ? 'computer_click' : 'computer_pointer',
         x: point.x,
         y: point.y,
-        button: args.button ?? 'left',
-        clickCount: args.clickCount ?? 1,
+        ...(!pointerPosition && {
+          button: args.button ?? 'left',
+          clickCount: args.clickCount ?? 1,
+        }),
         durationMs: this.pointerDuration(),
         ...(point.nativeId ? { controlId: point.nativeId } : {}),
         ...(point.observedWindowBounds ? { observedWindowBounds: point.observedWindowBounds } : {}),
@@ -1795,7 +1816,13 @@ export class ComputerControl {
       if (visualEdit) visualPoints = [field];
       Object.assign(command, {
         action: 'computer_type',
-        ...(dictation && process.platform === 'win32' && { expectedValueSha256: emptyFieldHash }),
+        ...(dictation &&
+          process.platform === 'win32' && {
+            expectedValueSha256: emptyFieldHash,
+            dictationField: true,
+            x: field.x,
+            y: field.y,
+          }),
         ...(locateFilter
           ? {
               locateFilter: true,

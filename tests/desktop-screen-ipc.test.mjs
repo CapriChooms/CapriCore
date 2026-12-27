@@ -260,6 +260,10 @@ test('a clean installation supplies the bundled screenshot cue without a private
   const handlers = new Map();
   registerScreenIpc((name, handler) => handlers.set(name, handler), { root: folder });
   assert.deepEqual(Buffer.from(handlers.get('capri:clip-sound')()), readFileSync(bundled));
+  const clip = path.join(folder, 'assets/default/clip-saved.mp3');
+  copyFileSync(path.join(root, 'assets/default/clip-saved.mp3'), clip);
+  assert.deepEqual(Buffer.from(handlers.get('capri:clip-sound')('video')), readFileSync(clip));
+  assert.notDeepEqual(readFileSync(clip), readFileSync(bundled));
 });
 
 test('screen IPC checks the current capture lease and conversation availability on every request', () => {

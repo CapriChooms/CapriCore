@@ -56,6 +56,8 @@ const rendererFiles = [
   'settings-copy.mjs',
   'settings-lexicon.mjs',
   'audio-routing-panel.mjs',
+  'capture-sounds.mjs',
+  'capture-sound-controls.mjs',
   'settings-divider.mjs',
   'settings-loading.mjs',
   'settings-api.mjs',
@@ -314,6 +316,7 @@ export function createDesktopResources({
   for (const module of [
     'settings-catalog.mjs',
     'clipping/settings.mjs',
+    'clipping/names.mjs',
     'attachment-formats.mjs',
     'timers/requests.mjs',
     'web-search/settings.mjs',

@@ -10,7 +10,12 @@ import {
   validClipSettings,
   resolveClip,
 } from '../../../packages/skills/src/clipping/settings.mjs';
-import { deviceProvider, run, processOptions } from '../../../integrations/clipping/devices.mjs';
+import {
+  captureApplication,
+  deviceProvider,
+  run,
+  processOptions,
+} from '../../../integrations/clipping/devices.mjs';
 import { record } from '../../../integrations/clipping/ffmpeg.mjs';
 import { findTools, toolPreparation } from '../../../integrations/clipping/toolchain.mjs';
 import { recordWindow } from '../../../integrations/clipping/window-recording.mjs';
@@ -63,7 +68,7 @@ export function registerClipping({
   const outputFolder = () => controls.value.directory || folder();
   const preparation = toolPreparation(root, installation);
   // Playing an existing file does not require the capture GPU or a display.
-  async function editorTools(signal) {
+  async function editorTools(signal, { allowPrepare = true } = {}) {
     try {
       return await findTools(root, {
         signal,
@@ -79,8 +84,10 @@ export function registerClipping({
           );
         },
       });
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      // Scrolling through a library must not trigger a tool installation.
+      if (!allowPrepare) throw error;
       return preparation.prepare();
     }
   }
@@ -125,7 +132,7 @@ export function registerClipping({
   const jobs = new Set();
   let windowJob;
   const canRecordWindow = () => enabled() && available() && !verification && !windowJob;
-  async function captureWindow({ seconds, frame, validate, signal }) {
+  async function captureWindow({ seconds, frame, validate, signal, app }) {
     if (!canRecordWindow()) throw Error('inactive');
     const owner = (windowJob = new AbortController());
     const active = AbortSignal.any([signal, owner.signal]);
@@ -140,6 +147,7 @@ export function registerClipping({
         tools,
         folder: outputFolder(),
         signal: active,
+        capture: { app, date: new Date() },
         onSaved: clipEditor?.remember,
       });
       if (enabled() && available() && !active.aborted) {
@@ -207,6 +215,10 @@ export function registerClipping({
           session.failed(error);
         },
         tools: capabilities.tools,
+        captureApp: (display, signal) =>
+          captureApplication(display, capabilities.displays.length, signal, () =>
+            prepareNativeHelper(root, 'clip-displays'),
+          ),
         onSaved: clipEditor?.remember,
         folder: outputFolder(),
         cache: path.join(root, '.runtime', 'clipping'),

@@ -113,7 +113,12 @@ async function spokenTarget(origin, route, goal, vision) {
   const positional = description && positionRequest(description);
   if (!invoke && !clarify && !route.withinWindow && !positional) return;
   if (description && clauses(description).length !== 1) return;
-  const single = !!description && (!invoke || !!positional || control?.role === 'Button');
+  const single =
+    !!description &&
+    (!invoke ||
+      !!positional ||
+      control?.role === 'Button' ||
+      (addressLabel(description) && addressLabel(label)));
   const native = await origin.nativeTarget(single, !!description);
   if (!native) return;
   const { binding } = native;
@@ -1888,6 +1893,25 @@ export class RealtimeComputer {
       if (entry) {
         this.trace('fieldVisualFallback');
         return this.visibleAction(s, goal, signal, { binding: identity(latest), ...entry });
+      }
+      // Edit controls often support SetValue but not Invoke. A spoken
+      // press should focus the observed field without issuing a write.
+      if (inspect && command.kind === 'invoke' && command.semantic && !command.role) {
+        const description = pressedLabel(commandBody(spokenRequest(goal)));
+        const field = description && resolveLabel(latest, command.label);
+        if (
+          field &&
+          field.actions.includes('set') &&
+          !field.truncated &&
+          directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: field.label }, latest)
+        )
+          return this.visibleAction(s, goal, signal, {
+            binding: identity(latest),
+            label: field.label,
+            spoken: true,
+            description,
+            fieldOnly: true,
+          });
       }
       if (
         inspect &&

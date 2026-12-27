@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {
+  editorSilenceDb,
+  maxEditorVolume,
+} from '../../../packages/skills/src/clipping/settings.mjs';
 export const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -125,6 +129,47 @@ export class AudioTrack extends Timeline {
   gain(time) {
     if (this.muted || time < this.start || time >= this.end) return 0;
     return (this.volume / 100) * this.envelope(time);
+  }
+  // Measure the selected region before gain and mute, so a silent fader
+  // remains adjustable. Moving a trim back cannot overload a boosted track.
+  measure(peaks) {
+    const bars = [];
+    let peak = 0;
+    for (let i = 0; i < peaks.length; i++) {
+      // FFmpeg reports one peak per block, without the sample timestamp.
+      // Center the bar in the surviving interval even for sub-block trims.
+      const start = Math.max(this.start, (i * this.duration) / peaks.length);
+      const end = Math.min(this.end, ((i + 1) * this.duration) / peaks.length);
+      if (end <= start) continue;
+      const time = (start + end) / 2;
+      const level = peaks[i] * this.envelope(time);
+      if (!level) continue;
+      peak = Math.max(peak, level);
+      bars.push({ time, height: level });
+    }
+    return { bars, peak };
+  }
+  setPeakDb(db, peak) {
+    if (!Number.isFinite(db) || !Number.isFinite(peak) || peak <= 0) return;
+    this.volume =
+      db <= editorSilenceDb
+        ? 0
+        : Math.min(maxEditorVolume, (100 * 10 ** (Math.min(db, 0) / 20)) / peak);
+  }
+  waveform(peaks) {
+    const { bars, peak } = this.measure(peaks);
+    if (this.volume !== 100 && peak > 0) this.volume = Math.min(this.volume, 100 / peak);
+    const level = (peak * this.volume) / 100;
+    const db = level ? Math.round(200 * Math.log10(level)) / 10 : editorSilenceDb;
+    const gain = this.muted ? 0 : this.volume / 100;
+    return {
+      bars: gain
+        ? bars.map(({ time, height }) => ({ time, height: Math.min(1, height * gain) }))
+        : [],
+      peak: peak * gain,
+      sourcePeak: peak,
+      db,
+    };
   }
   get changed() {
     return (

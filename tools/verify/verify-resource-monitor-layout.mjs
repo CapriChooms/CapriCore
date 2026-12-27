@@ -107,7 +107,8 @@ try {
       .locator('.resource-legend-row')
       .evaluateAll((rows) => rows.slice(0, 3).map((row) => row.dataset.segment));
     assert.deepEqual(order, ['system', 'desktop', 'tts']);
-    assert.match(await card.locator('[data-resource-total="capri"] strong').innerText(), /^8\D/);
+    // All Capri processes, including TTS. The system slice is excluded.
+    assert.match(await card.locator('[data-resource-total="capri"] strong').innerText(), /^12\D/);
     assert.match(
       await card
         .locator('.resource-legend-row[data-segment="tts"] .resource-legend-value')

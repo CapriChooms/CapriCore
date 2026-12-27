@@ -8,7 +8,14 @@ const preview = "scale='min(iw,960)':'min(ih,540)'" + fit + ',setsar=1';
 
 // Each request returns one frame in memory. Fast input seeking avoids a linear
 // scan of long recordings, and the explicit demuxer excludes playlist inputs.
-export async function clipFrame({ file, tools, seconds, signal, large = false }) {
+export async function clipFrame({
+  file,
+  tools,
+  seconds,
+  signal,
+  large = false,
+  fallbackToEnd = large,
+}) {
   signal?.throwIfAborted();
   if (
     typeof file !== 'string' ||
@@ -68,9 +75,8 @@ export async function clipFrame({ file, tools, seconds, signal, large = false })
   }
   try {
     let frame = await decode(false);
-    // At the exact out point there may be no later video sample. Only the
-    // scrub preview needs this fallback, bounded to the last 50 ms after scaling.
-    if (large && !frame.length) frame = await decode(true);
+    // At the out point or past a short clip there may be no later video sample.
+    if (fallbackToEnd && !frame.length) frame = await decode(true);
     if (
       frame.length >= 4 &&
       frame.readUInt16BE() === 0xffd8 &&

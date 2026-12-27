@@ -83,7 +83,9 @@ MUSAN recordings retain their individual source terms; Commons vocal examples
 use CC-BY-SA-3.0 and CC-BY-SA-4.0. Benchmark audio is never included in Capri
 source exports or release packages. See [music-listening verification](docs/music-listening.md).
 
-The default screenshot cue (`assets/default/screenshot-capture.mp3`) in 1.0.0 is original procedurally synthesized audio supplied under GPL-3.0-only. It contains no third-party recording samples. Its source is `tools/assets/build-screenshot-cue.py`; ffmpeg is used only for optional regeneration. Older releases used a different supplied cue.
+The saved video cue (`assets/default/clip-saved.mp3`) is CapriCore's original synthesized screenshot sound from 1.0.0, supplied under GPL-3.0-only. Its source is `tools/assets/build-screenshot-cue.py`.
+
+The screenshot cue (`assets/default/screenshot-capture.mp3`) is the previously supplied Steam screenshot sound from CapriCore 0.6.3. Steam is a trademark of Valve Corporation. The project code license does not cover this recording.
 
 The four interface WAVs under `assets/default/ui-sounds/` are from the supplied
 Endfield UI Mix, based on Wwise audio from Arknights: Endfield.

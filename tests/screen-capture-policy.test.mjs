@@ -67,6 +67,53 @@ test('a delegated Wayland source is consumed verbatim, without reopening the pic
   }
 });
 
+test('Wayland diagnoses each stage and retries a timeout only on refresh', async () => {
+  const { policy } = fixture(true);
+  let choices = 0;
+  policy.choosePortalType = () => {
+    choices++;
+    return 'window';
+  };
+  policy.sources = async () => {
+    throw Object.assign(new Error('private'), { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' });
+  };
+  await assert.rejects(policy.discover());
+  assert.equal(policy.diagnostics().lastSourceFailure.discoveryStep, 'electron');
+  assert.equal(choices, 0);
+  policy.sources = async ({ types }) => {
+    assert.deepEqual(types, ['window']);
+    return [{ id: 'window:9:0:s', name: 'private' }];
+  };
+  await policy.discover();
+  assert.equal(choices, 1);
+  const revision = policy.epoch;
+  assert.equal(policy.recordSourcesShown(revision, -1), false);
+  assert.equal(policy.recordSourcesShown(revision, 0), true);
+  assert.equal(policy.diagnostics().lastSourceFailure.code, 'CAPRI_SCREEN_SOURCE_COUNT_MISMATCH');
+  assert.equal(policy.recordSourcesShown(revision, 1), false);
+  policy.sources = async () => [{ id: 'private' }];
+  assert.deepEqual(await policy.discover(), []);
+  assert.equal(policy.recordSourcesShown(revision, 1), false);
+  assert.equal(policy.diagnostics().lastDiscovery.validId, false);
+  assert.equal(policy.diagnostics().lastSourceFailure.code, 'CAPRI_SCREEN_SOURCE_LIST_FILTERED');
+  policy.sources = async () => [{ id: 'window:9:0:s', thumbnail: { isEmpty: () => false } }];
+  await assert.rejects(policy.discover());
+  assert.equal(policy.diagnostics().lastDiscovery.unexpectedThumbnail, true);
+  assert.equal(policy.diagnostics().lastSourceFailure.discoveryStep, 'catalog');
+  assert.equal(policy.diagnostics().lastDiscovery.acceptedCount, null);
+  policy.sources = async () => [
+    {
+      id: 'window:9:0:s',
+      get name() {
+        throw new Error('private');
+      },
+    },
+  ];
+  await assert.rejects(policy.discover());
+  assert.equal(policy.diagnostics().lastSourceFailure.code, 'CAPRI_SCREEN_CATALOG_FAILED');
+  assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /private|window:9/);
+});
+
 test('Wayland can recover on explicit refresh with just the selected portal type', async () => {
   for (const type of ['screen', 'window']) {
     const f = fixture(true);

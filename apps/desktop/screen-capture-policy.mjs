@@ -12,6 +12,12 @@ const monitorId = /^screen:\d+:\d+$/;
 // Chromium DesktopMediaID::ToString appends :s for a native picker session.
 // PipeWire issues a new session on each getSources(), even for the same window.
 const portalId = /^(?:window|screen):\d+:\d+:s$/;
+const discoveryErrors = new Set([
+  'CAPRI_SCREEN_SOURCES_BUSY',
+  'CAPRI_SCREEN_SOURCES_TIMEOUT',
+  'CAPRI_SCREEN_SOURCE_LIST_EMPTY',
+  'CAPRI_SCREEN_SOURCE_LIST_FAILED',
+]);
 function captureType(capture) {
   if (capture?.allMonitors) return 'monitors';
   const id = capture?.nativeId;
@@ -98,12 +104,30 @@ export class ScreenCapturePolicy {
     this.lastWatchStart = null;
     this.lastWatchFailure = null;
   }
-  diagnostics() {
+  diagnostics(lastSourceFailure = null) {
     const { source, ...state } = this.snapshot();
+    const trace = this.lastDiscovery;
+    if (trace) {
+      if (
+        lastSourceFailure?.at < trace.at ||
+        (!trace.code && trace.acceptedCount > 0 && lastSourceFailure?.at === trace.at)
+      )
+        lastSourceFailure = null;
+      if (trace.code) {
+        lastSourceFailure = {
+          ...(lastSourceFailure?.code === trace.code && lastSourceFailure),
+          at: trace.at,
+          wayland: true,
+          discoveryStep: trace.discoveryStep,
+          code: trace.code,
+        };
+      }
+    }
     // Window titles and visual content do not belong in a diagnostic report.
     return {
       ...state,
-      ...(this.lastDiscovery && { lastDiscovery: { ...this.lastDiscovery } }),
+      lastSourceFailure,
+      ...(trace && { lastDiscovery: { ...trace } }),
       lastStop: this.lastStop ? { ...this.lastStop } : null,
       lastWatchStart: this.lastWatchStart ? { ...this.lastWatchStart } : null,
       lastWatchFailure: this.lastWatchFailure ? { ...this.lastWatchFailure } : null,
@@ -214,6 +238,59 @@ export class ScreenCapturePolicy {
   }
   async discover() {
     const epoch = ++this.epoch;
+    // Keep only this attempt. Older portal promises may settle after a new refresh.
+    const trace = {
+      at: this.now(),
+      discoveryStep: 'picker',
+      returnedCount: null,
+      acceptedCount: null,
+      shownCount: null,
+    };
+    if (this.wayland) this.lastDiscovery = trace;
+    try {
+      const result = await this.#listSources(epoch, trace);
+      if (trace.acceptedCount === null) trace.code = 'CAPRI_SCREEN_SOURCE_CANCELLED';
+      return result;
+    } catch (error) {
+      if (epoch !== this.epoch) trace.code = 'CAPRI_SCREEN_SOURCE_CANCELLED';
+      else {
+        this.catalog.clear();
+        if (trace.discoveryStep === 'electron') {
+          trace.code = discoveryErrors.has(error?.code)
+            ? error.code
+            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+          if (trace.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY') trace.returnedCount = 0;
+          if (this.wayland && trace.code !== 'CAPRI_SCREEN_SOURCES_BUSY') this.portalRetry = true;
+        } else {
+          trace.code ??=
+            trace.discoveryStep === 'picker'
+              ? 'CAPRI_SCREEN_PICKER_FAILED'
+              : 'CAPRI_SCREEN_CATALOG_FAILED';
+        }
+      }
+      throw error;
+    }
+  }
+  recordSourcesShown(revision, count) {
+    const trace = this.lastDiscovery;
+    if (
+      !trace ||
+      revision !== this.epoch ||
+      trace.acceptedCount === null ||
+      trace.shownCount !== null ||
+      trace.discoveryStep === 'settings'
+    )
+      return false;
+    if (count !== null && (!Number.isSafeInteger(count) || count < 0 || count > 200)) return false;
+    trace.shownCount = count;
+    if (!trace.code) {
+      trace.discoveryStep = 'settings';
+      if (count === null) trace.code = 'CAPRI_SCREEN_RENDER_FAILED';
+      else if (count !== trace.acceptedCount) trace.code = 'CAPRI_SCREEN_SOURCE_COUNT_MISMATCH';
+    }
+    return true;
+  }
+  async #listSources(epoch, trace) {
     const displayEpoch = this.displayEpoch;
     const previous = [...this.catalog.entries()];
     this.catalog.clear();
@@ -235,30 +312,43 @@ export class ScreenCapturePolicy {
       }
     }
     // Enumeration must never request thumbnails from unselected user windows.
-    let sources;
-    try {
-      sources = await this.enumerate(types);
-    } catch (error) {
-      if (
-        this.wayland &&
-        epoch === this.epoch &&
-        ['CAPRI_SCREEN_SOURCE_LIST_FAILED', 'CAPRI_SCREEN_SOURCE_LIST_EMPTY'].includes(error?.code)
-      )
-        this.portalRetry = true;
-      throw error;
-    }
+    trace.singleType = types.length === 1;
+    trace.discoveryStep = 'electron';
+    const sources = await this.enumerate(types);
+    if (Array.isArray(sources)) trace.returnedCount = sources.length;
     if (epoch !== this.epoch) throw new Error('Screen source selection was cancelled');
     if (recovering && ownerChanged()) return [];
-    if (!Array.isArray(sources) || sources.length > 200)
+    trace.discoveryStep = 'catalog';
+    if (!Array.isArray(sources) || sources.length > 200) {
+      trace.code = 'CAPRI_SCREEN_INVALID_SOURCE_LIST';
       throw new Error('Screen source list is unavailable');
-    if (sources.some((s) => s.thumbnail && !s.thumbnail.isEmpty()))
+    }
+    if (sources.length === 1) {
+      const id = sources[0]?.id;
+      trace.portal = typeof id === 'string' && portalId.test(id);
+      trace.validId =
+        typeof id === 'string' &&
+        (windowId.test(id) || monitorId.test(id) || (this.wayland && trace.portal));
+      trace.captureType = trace.validId ? captureType({ nativeId: id }) : 'unknown';
+    }
+    trace.unexpectedThumbnail = sources.some(
+      (s) => s?.thumbnail && (typeof s.thumbnail.isEmpty !== 'function' || !s.thumbnail.isEmpty()),
+    );
+    if (trace.unexpectedThumbnail) {
+      trace.code = 'CAPRI_SCREEN_UNEXPECTED_THUMBNAIL';
       throw new Error('Screen source enumeration must not include image thumbnails');
+    }
     this.catalog.clear();
     for (const source of sources) {
-      if (typeof source.id !== 'string') continue;
+      const portal = this.wayland && sources.length === 1 && trace.portal;
+      if (
+        typeof source?.id !== 'string' ||
+        (!portal && !windowId.test(source.id) && !monitorId.test(source.id))
+      ) {
+        trace.invalidIdCount = (trace.invalidIdCount ?? 0) + 1;
+        continue;
+      }
       if (types.length === 1 && !source.id.startsWith(types[0] + ':')) continue;
-      const portal = this.wayland && sources.length === 1 && portalId.test(source.id);
-      if (!portal && !windowId.test(source.id) && !monitorId.test(source.id)) continue;
       const displayId = String(source.display_id ?? '');
       const label = String(portal && !source.name ? 'PipeWire' : (source.name ?? 'Selected source'))
         .replace(/[\x00-\x1f]/g, '')
@@ -278,16 +368,12 @@ export class ScreenCapturePolicy {
         label,
       });
     }
-    if (this.wayland) {
-      this.portalRetry = this.catalog.size === 0;
-      this.lastDiscovery = {
-        at: this.now(),
-        returnedCount: sources.length,
-        acceptedCount: this.catalog.size,
-        singleType: types.length === 1,
-        portal: sources.length === 1 && portalId.test(sources[0].id),
-      };
-    }
+    trace.acceptedCount = this.catalog.size;
+    if (!trace.acceptedCount)
+      trace.code = sources.length
+        ? 'CAPRI_SCREEN_SOURCE_LIST_FILTERED'
+        : 'CAPRI_SCREEN_SOURCE_LIST_EMPTY';
+    if (this.wayland) this.portalRetry = this.catalog.size === 0;
     const layout =
       displayEpoch === this.displayEpoch && types.includes('screen')
         ? this.monitorLayout(sources, true)

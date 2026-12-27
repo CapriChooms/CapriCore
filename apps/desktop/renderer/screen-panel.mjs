@@ -176,14 +176,15 @@ export class ScreenPanel {
     const revision = this.generation;
     this.renderSources([]);
     try {
-      const sources = await this.api.screenSources();
+      const { sources, discoveryRevision } = await this.api.screenSources();
       if (revision !== this.generation || (this.panel.hidden && !this.remoteAttached)) return;
-      this.renderSources(sources, selectedId);
+      this.renderSources(sources, selectedId, discoveryRevision);
     } catch (error) {
       if (revision === this.generation) this.onError(screenSourcesError(error));
     }
   }
-  renderSources(sources, selectedId) {
+  renderSources(sources, selectedId, discoveryRevision) {
+    this.discoveryRevision = discoveryRevision;
     const select = document.getElementById('screen-source');
     select.replaceChildren();
     const placeholder = document.createElement('option');
@@ -431,6 +432,7 @@ export class ScreenPanel {
     this.availability(this.ready, this.busy);
   }
   reset() {
+    this.discoveryRevision = undefined;
     this.watch.stop(false);
     this.clear();
     document.getElementById('screen-source').replaceChildren();
@@ -466,6 +468,7 @@ export class ScreenPanel {
   }
   formState() {
     return {
+      discoveryRevision: this.discoveryRevision,
       sources: [...document.getElementById('screen-source').options].map((o) => ({
         id: o.value,
         kind: o.dataset.kind ?? '',

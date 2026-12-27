@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AudioTrack, Timeline } from '../apps/desktop/clip-editor/timeline.mjs';
+import { editorSilenceDb } from '../packages/skills/src/clipping/settings.mjs';
 
 const info = { duration: 5, keyframes: [0, 1, 2, 3, 4] };
 
@@ -57,6 +58,51 @@ test('shortening a track clamps its fades and overlapping fades multiply', () =>
   assert.equal(track.gain(1), 0.25);
   track.step('start', 1);
   assert.equal(track.start, 0.1);
+});
+
+test('track faders target sample peaks independently up to full scale', () => {
+  const track = new AudioTrack(info);
+  for (const amplitude of [0.002, 0.02, 10 ** (-13.7 / 20), 0.5, 1, 1.05]) {
+    const peaks = [0, amplitude / 2, amplitude];
+    track.reset();
+    assert.equal(track.waveform(peaks).sourcePeak, amplitude);
+    assert.equal(track.changed, false);
+    track.setPeakDb(0, amplitude);
+    assert.equal(track.waveform(peaks).db, 0);
+    assert.ok(Math.abs(track.gain(1) * amplitude - 1) < 1e-10);
+    assert.ok(Math.abs(track.waveform(peaks).bars[0].height - 0.5) < 1e-10);
+    track.setPeakDb(-8.7, amplitude);
+    assert.equal(track.waveform(peaks).db, -8.7);
+    track.muted = true;
+    assert.equal(track.waveform(peaks).peak, 0);
+    track.muted = false;
+    track.setPeakDb(editorSilenceDb, amplitude);
+    assert.equal(track.gain(1), 0);
+    track.setPeakDb(5, amplitude);
+    assert.ok(track.waveform(peaks).peak <= 1 + Number.EPSILON);
+  }
+  track.reset();
+  track.setPeakDb(0, 0);
+  assert.equal(track.changed, false);
+  assert.equal(track.waveform([0]).peak, 0);
+});
+
+test('waveforms reflect audio and video trims, overlapping ramps and reset on the source clock', () => {
+  const track = new AudioTrack(info);
+  const peaks = [1, 1, 1, 1, 1];
+  track.set('start', 1);
+  track.follow({ start: 0, end: 4 });
+  track.setFade('fadeIn', 2);
+  track.setFade('fadeOut', 2);
+  assert.deepEqual(track.waveform(peaks).bars, [
+    { time: 1.5, height: 0.25 },
+    { time: 2.5, height: 0.5625 },
+    { time: 3.5, height: 0.25 },
+  ]);
+  track.reset();
+  assert.equal(track.waveform(peaks).bars.length, 5);
+  track.follow({ start: 2, end: 2.25 });
+  assert.deepEqual(track.waveform(peaks).bars, [{ time: 2.125, height: 1 }]);
 });
 
 test('audio follows video edges, preserves independent cuts and can rejoin the video', () => {

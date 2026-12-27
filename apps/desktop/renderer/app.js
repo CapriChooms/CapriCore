@@ -78,7 +78,8 @@ import { executableDraftIsLocal } from './computer-command.mjs';
 import { explicitOwnerMemory } from './owner-memory-request.mjs';
 import { explicitTimeRequest } from '../../../packages/skills/src/timers/requests.mjs';
 import { avatarTapsSleeping, isSleepCommand, visuallySleeping } from './sleep-service.mjs';
-import { WakeFeedback, playScreenshotShutter } from './wake-feedback.mjs';
+import { WakeFeedback } from './wake-feedback.mjs';
+import { CaptureSounds } from './capture-sounds.mjs';
 import { PresenceModel, SIGNAL_STATES } from './presence-model.mjs';
 import { SignalFX } from './signal-fx.mjs';
 import {
@@ -958,7 +959,8 @@ subtitleController = new SubtitleController({
 let voiceBusy = false;
 let microphoneClient, screenPanel;
 let savedScreenshotId = null;
-let screenshotAudioContext, screenshotSample;
+let screenshotAudioContext;
+const captureSounds = new CaptureSounds(api, cueAudioContext);
 let audioPlaybackDevice = '';
 async function cueAudioContext() {
   const deviceId = audioPlaybackDevice;
@@ -967,29 +969,6 @@ async function cueAudioContext() {
   const context = screenshotAudioContext;
   await bindAudioOutput(context, deviceId);
   return audioPlaybackDevice === deviceId && context.state !== 'closed' ? context : null;
-}
-async function screenshotSound() {
-  try {
-    const context = await cueAudioContext();
-    if (!context) return;
-    if (context.state === 'suspended') await context.resume();
-    screenshotSample ??= api
-      .screenshotSound()
-      .then((bytes) =>
-        bytes?.length ? context.decodeAudioData(Uint8Array.from(bytes).buffer) : null,
-      )
-      .catch(() => null);
-    const buffer = await screenshotSample;
-    if (buffer) {
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      source.onended = () => source.disconnect();
-      source.start();
-    } else playScreenshotShutter(context);
-  } catch {
-    /* Saving succeeds even if the system audio device is unavailable. */
-  }
 }
 let microphoneText = '',
   publishedCallAudio = '',
@@ -3133,8 +3112,11 @@ function onEvent(event) {
     interfaceSounds.setVolume(event.volume ?? readInterfaceSoundVolume());
     return;
   }
+  if (event.type === 'settings.capture-levels') return captureSounds.setPreview(event.levels);
+  if (event.type === 'settings.capture-preview') return void captureSounds.play(event.kind);
   if (event.type === 'clipping.status') return showClipping(event.state);
   if (event.type === 'clipping.result') {
+    if (!event.problem && event.last) void captureSounds.play('video');
     savedVideoId = event.editId;
     videoTrim.hidden = !savedVideoId;
     videoTrim.textContent = ui.text('Clip editor');
@@ -3639,7 +3621,7 @@ function onEvent(event) {
     return;
   }
   if (event.type === 'screen.clip-saved') {
-    void screenshotSound();
+    void captureSounds.play('screenshot');
     savedScreenshotId = event.screenshot.id;
     const result = document.getElementById('clip-result');
     result.hidden = false;
@@ -5023,6 +5005,7 @@ try {
   const snapshot = await api.bootstrap();
   if (Number.isFinite(snapshot.interfaceVolumePreview))
     interfaceSounds.setVolume(snapshot.interfaceVolumePreview);
+  captureSounds.setPreview(snapshot.captureLevels ?? null);
   holidayDecor.setNativeVisible(snapshot.companionVisible !== false);
   setCharacterIdentity(snapshot);
   if (snapshot.portraitFallback) signalFx.crt.disableForSession();

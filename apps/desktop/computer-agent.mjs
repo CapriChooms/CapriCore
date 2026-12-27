@@ -3728,6 +3728,10 @@ export class ComputerAgent {
                 ? { targetId: step.targetId, observationId: view.observationId }
                 : {}),
               ...(step.pathTargetIds && { pathTargetIds: step.pathTargetIds }),
+              ...(step.action === 'move_pointer' &&
+                step.pointerPosition && {
+                  pointerPosition: step.pointerPosition,
+                }),
               ...(step.action === 'drag'
                 ? { toTargetId: step.toTargetId, ...(step.button && { button: step.button }) }
                 : {}),

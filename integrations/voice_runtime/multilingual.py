@@ -14,7 +14,7 @@ import torch.nn.functional as F
 
 from integrations.multilingual import LANGUAGES, verified_model
 from integrations.voice_training.backend import local_environment
-from integrations.voice_training.dataset import digest, inside
+from integrations.voice_training.dataset import ROOT, digest, inside
 from integrations.voice_training.low_memory import load_multilingual_cpu
 from .initialization import initialization_threads
 from .inference import check_cancelled, SpeechGenerationLimit
@@ -24,6 +24,7 @@ from .text import validate_speech_language
 from .catalog import selected_voice
 from .qwen_provision import RUSSIAN_QWEN_ID
 from .reference_memory import prepare_reference
+from .reference_cache import prepare_cached_reference
 
 
 def offline_converter(folder):
@@ -77,7 +78,10 @@ class MultilingualVoice(DecoderMemoryBudget):
             reference_file = inside(profile_folder, reference['file'])
             if digest(reference_file) != reference['sha256']:
                 raise ValueError('Capri reference checksum mismatch')
-            self.reference_memory = prepare_reference(self.engine, str(reference_file), exaggeration=.5)
+            self.reference_memory = prepare_cached_reference(
+                self.engine, reference_file, root=ROOT, character=config.get('characterId', 'capri'),
+                backend=component, profile=profile, model=digest(ROOT / 'config/multilingual-runtime.json'),
+                exaggeration=.5)
         precision = torch.float32 if compute == 'cpu' else torch.float16
         self.engine.t3.to(device=compute, dtype=precision).eval()
         self.engine.device = compute
@@ -533,5 +537,6 @@ class VoicePool:
             graphMaxLogitError=getattr(graph, 'validation_max_error', None),
             generationRecoveries=getattr(voice, 'generation_recoveries', 0),
             referenceEncodersReleased=reference_memory.get('referenceEncodersReleased') is True,
+            referenceCacheHit=reference_memory.get('referenceCacheHit') is True,
             releasedReferenceEncoderMiB=round(reference_memory.get('releasedEncoderBytes', 0) / 1024**2, 1),
         )

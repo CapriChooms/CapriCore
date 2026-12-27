@@ -14,7 +14,16 @@ import { processOptions } from './toolchain.mjs';
 export const validWindowSeconds = (value) =>
   Number.isSafeInteger(value) && value >= 1 && value <= 30;
 
-export async function recordWindow({ seconds, frame, validate, tools, folder, signal, onSaved }) {
+export async function recordWindow({
+  seconds,
+  frame,
+  validate,
+  tools,
+  folder,
+  signal,
+  onSaved,
+  capture,
+}) {
   if (!validWindowSeconds(seconds)) throw Error('duration');
   const stop = AbortSignal.any([signal, AbortSignal.timeout((seconds + 15) * 1000)]);
   stop.throwIfAborted();
@@ -115,7 +124,7 @@ export async function recordWindow({ seconds, frame, validate, tools, folder, si
     if ((await exited) !== 0 || failure) throw Error('encoder');
     stop.throwIfAborted();
     await validate(stop);
-    return await publishVideo(partial, cfg, { tools, folder, onSaved }, stop, {
+    return await publishVideo(partial, cfg, { tools, folder, onSaved, capture }, stop, {
       duration: seconds,
       recording: true,
       window: true,

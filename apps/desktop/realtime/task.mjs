@@ -130,22 +130,30 @@ export async function desktopTask(
       },
     }),
     observationTrace: trace,
-    describe: liveVision(async (input) => {
+    describe: liveVision(async (original) => {
+      const focus = visible?.description && !visible.launcher && parent.focusFrame?.(original);
+      if (focus) trace?.('visionWindow');
+      const input = focus?.frame ?? original;
       const readText = frameText(input, parent.readSteamText);
-      const confirmed = !visible?.entry && (await confirmedCaption(input, visible, readText));
+      const confirmed = await confirmedCaption(input, visible, readText);
       if (confirmed) {
         trace?.('captionConfirmed');
-        return confirmed;
+        return focus ? focus.project(confirmed) : confirmed;
       }
       const { native, bounds, ocrPng, ocrWidth, ocrHeight, ...frame } = input;
-      return parent.describe({
+      const scene = await parent.describe({
         ...frame,
+        trace,
         ...(visible &&
           !visible.launcher &&
           (visible.description
             ? {
                 locateControl: {
                   label: visible.label,
+                  ...(!visible.entry &&
+                    visible.description !== visible.label && {
+                      description: visible.description,
+                    }),
                   ...(visible.entry
                     ? { field: true }
                     : { position: positionRequest(visible.description) }),
@@ -154,7 +162,10 @@ export async function desktopTask(
               }
             : { locateButton: visible.label })),
         readText,
+        selectCaption: agentOptions.plan?.selectVisible,
       });
+      if (visible && scene) trace?.(scene.targets?.length ? 'visionHasTargets' : 'visionNoTargets');
+      return focus ? focus.project(scene) : scene;
     }, trace),
     ...((tabGuard || visible || capability.observation) && {
       bridge: async (command, options) => {

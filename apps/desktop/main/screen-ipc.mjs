@@ -46,10 +46,14 @@ export function registerScreenIpc(
   },
 ) {
   handle('capri:clip-frame', (value) => clipFrames.accept(value));
-  handle('capri:clip-sound', () => {
+  handle('capri:clip-sound', (kind) => {
+    const video = kind === 'video';
     for (const file of [
-      path.join(root, 'data/sounds/screenshot.mp3'),
-      path.join(root, 'assets/default/screenshot-capture.mp3'),
+      path.join(root, video ? 'data/sounds/clip.mp3' : 'data/sounds/screenshot.mp3'),
+      path.join(
+        root,
+        video ? 'assets/default/clip-saved.mp3' : 'assets/default/screenshot-capture.mp3',
+      ),
     ])
       try {
         const folder = path.dirname(file);
@@ -63,7 +67,7 @@ export function registerScreenIpc(
           continue;
         return new Uint8Array(readFileSync(file));
       } catch {
-        /* Try the bundled Steam screenshot cue. */
+        /* Try the bundled cue. */
       }
     return null;
   });
@@ -79,9 +83,12 @@ export function registerScreenIpc(
     if (error) throw new Error('Screenshot folder could not open');
     return true;
   });
-  handle('capri:screen-sources', () => {
+  handle('capri:screen-sources', async () => {
     screenPreviews.clear();
-    return capturePolicy.discover();
+    const listing = capturePolicy.discover();
+    // Capture the epoch before awaiting the portal. A concurrent picker can supersede it.
+    const discoveryRevision = capturePolicy.wayland ? capturePolicy.epoch : undefined;
+    return { sources: await listing, discoveryRevision };
   });
   handle('capri:screen-prepare', (id) => {
     requireEnabled();

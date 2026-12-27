@@ -29,7 +29,7 @@ export async function savedClip(file, tools, type = 'video/mp4') {
 }
 
 // A single byte range lets Chromium seek without loading the entire recording.
-export async function streamClip(source, request, signal) {
+export async function streamClip(source, request, signal, readers) {
   const size = source.size;
   const range = request.headers.get('range');
   let start = 0,
@@ -64,8 +64,17 @@ export async function streamClip(source, request, signal) {
     await source.verify();
     return new Response(null, options);
   }
-  const handle = await open(source.file, 'r');
+  signal.throwIfAborted();
+  const closed = Promise.withResolvers();
+  readers?.add(closed.promise);
+  const finish = () => {
+    readers?.delete(closed.promise);
+    closed.resolve();
+  };
+  let handle;
   try {
+    handle = await open(source.file, 'r');
+    handle.once('close', finish);
     await source.verify(handle);
     signal.throwIfAborted();
     const reader = handle.createReadStream({ start, end, signal });
@@ -76,7 +85,8 @@ export async function streamClip(source, request, signal) {
       options,
     );
   } catch (error) {
-    await handle.close();
+    if (handle) await handle.close();
+    else finish();
     throw error;
   }
 }

@@ -478,6 +478,47 @@ test('a timed-out browser strip is read again before selecting the last visible 
   assert.deepEqual(writes, ['c', 'c', 'c']);
 });
 
+test('a stale fast tab read gets a final full check without dispatching the shortcut twice', async () => {
+  const updated = structuredClone(view);
+  updated.controls[0].selected = false;
+  updated.controls[1].selected = true;
+  for (const [result, verified] of [
+    [updated, true],
+    [view, false],
+    [{ ...updated, windowId: 'other' }, false],
+    [{ ...updated, foreground: false }, false],
+    [{ ...updated, sensitive: true }, false],
+  ]) {
+    let writes = 0,
+      snapshots = 0;
+    const instant = new InstantControl({
+      control: {
+        execute() {
+          writes++;
+          return { ok: true, undisturbed: true, windowId: view.windowId };
+        },
+      },
+      wait: async () => {},
+    });
+    const response = await instant.run(
+      { kind: 'nextTab' },
+      {
+        view,
+        signal: new AbortController().signal,
+        capability: { valid: () => true, matches: (v) => v.windowId === view.windowId },
+        read: async () => view,
+        snapshot: async () => {
+          snapshots++;
+          return result;
+        },
+      },
+    );
+    assert.equal(response.verified, verified);
+    assert.equal(writes, 1);
+    assert.equal(snapshots, 1);
+  }
+});
+
 test('a recovered tab strip is the origin and result of a trip, even on a no-op step', async () => {
   const session = { steps: 0, maxSteps: 20 };
   const writes = [];

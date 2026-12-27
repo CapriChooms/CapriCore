@@ -6,13 +6,13 @@ CapriCore requires macOS 13.5 or later. Open **Apple menu → About This Mac** t
 
 | Mac           | Archive                       |
 | ------------- | ----------------------------- |
-| Apple Silicon | `Capri-1.5.0-macOS-arm64.zip` |
-| 64-bit Intel  | `Capri-1.5.0-macOS-x64.zip`   |
+| Apple Silicon | `Capri-1.5.1-macOS-arm64.zip` |
+| 64-bit Intel  | `Capri-1.5.1-macOS-x64.zip`   |
 
 Run the installer from the source checkout. Replace the example path with the file you downloaded.
 
 ```bash
-bash scripts/install/install-capri-macos.sh --archive /path/to/Capri-1.5.0-macOS-arm64.zip
+bash scripts/install/install-capri-macos.sh --archive /path/to/Capri-1.5.1-macOS-arm64.zip
 ```
 
 To download the correct archive automatically, omit `--archive` and its path. Both Mac builds use ad hoc signatures and are not notarized. The experimental window commands require Accessibility and Automation permissions. Try “Maximize Firefox” with the exact app name. See the [release notes](https://github.com/CapriChooms/CapriCore/releases/latest) for testing limits.

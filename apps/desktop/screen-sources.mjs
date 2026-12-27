@@ -84,7 +84,12 @@ export function boundedScreenSources(
     }
     // Keep incompatible source types and previews out of a shared portal response.
     const key = platform === 'linux' ? JSON.stringify(options) : null;
-    if (pending && pending.key !== key) throw sourceTimeout();
+    if (pending && pending.key !== key) {
+      if (!wayland) throw sourceTimeout();
+      const code = 'CAPRI_SCREEN_SOURCES_BUSY';
+      onFailure({ code, wayland: true });
+      throw Object.assign(new Error(SCREEN_PORTAL_MESSAGE), { code });
+    }
     const request = pending ?? { key, started: Date.now() };
     if (!request.result) {
       request.result = Promise.resolve()

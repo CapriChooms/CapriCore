@@ -34,8 +34,44 @@ static class Displays {
             return EnumDisplaySettings(name,-1,mode) ? Marshal.ReadInt32(mode,184) : 0;
         } finally { Marshal.FreeHGlobal(mode); }
     }
-    static void Main() {
+    delegate bool Visit(IntPtr hwnd, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr param);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int key, out int value, int size);
+    // Enumerate in Z order on the captured monitor. Never read a window
+    // title (document, tab or message) or launch an observer for naming.
+    static string Application(IntPtr monitor, int owner) {
+        string name = "";
+        EnumWindows((hwnd, unused) => {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || MonitorFromWindow(hwnd, 0) != monitor ||
+                (GetWindowLong(hwnd, -20) & 0x08000080) != 0) return true; // tool/no-activate windows
+            int pid, cloaked;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == owner || pid <= 0 ||
+                (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0)) return true;
+            try {
+                using (var process = System.Diagnostics.Process.GetProcessById(pid))
+                    name = process.ProcessName;
+            } catch (ArgumentException) {} catch (InvalidOperationException) {}
+              catch (System.ComponentModel.Win32Exception) {}
+            return false;
+        }, IntPtr.Zero);
+        return name;
+    }
+    static void Main(string[] args) {
         SetProcessDPIAware();
+        int owner, x, y;
+        if (args.Length == 4 && args[0] == "--app" && Int32.TryParse(args[1], out x) &&
+            Int32.TryParse(args[2], out y) && Int32.TryParse(args[3], out owner)) {
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            var monitor = MonitorFromPoint(new Point { x=x, y=y }, 0);
+            if (monitor != IntPtr.Zero) Console.WriteLine(Application(monitor, owner));
+            return;
+        }
         var result=new List<object>();
         var id=new Guid("7b7166ec-21c7-44ae-b21a-c9ae321ae369");
         IntPtr factory;
@@ -59,4 +95,6 @@ static class Displays {
         } finally { Marshal.Release(factory); }
         Console.WriteLine(new JavaScriptSerializer().Serialize(result));
     }
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point point, int flags);
 }

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { clipName } from '../../packages/skills/src/clipping/names.mjs';
+import { maxEditorVolume } from '../../packages/skills/src/clipping/settings.mjs';
 import { lstat, mkdtemp, rename, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { room } from './buffer.mjs';
 import { commitVideo } from './ffmpeg.mjs';
 import { processOptions, run } from './toolchain.mjs';
@@ -156,7 +158,7 @@ function audioEdit(track, duration) {
     end <= start ||
     end > duration ||
     volume < 0 ||
-    volume > 200 ||
+    volume > maxEditorVolume ||
     Math.min(fadeIn, fadeOut) < 0 ||
     Math.max(fadeIn, fadeOut) > end - start + 1e-6
   )
@@ -221,7 +223,7 @@ function audioMix(tracks, start, length) {
     const fadeOut = Math.max(1, samples(track.fadeOut));
     const gain = track.muted ? 0 : track.volume / 100;
     return (
-      `[0:a:${i}]aresample=48000:async=1:first_pts=0,apad=whole_len=${total},` +
+      `[0:a:${i}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=whole_len=${total},` +
       `atrim=end_sample=${total},asettb=1/48000,asetpts=N+${samples(start)},` +
       (fadeIn || first ? `afade=t=in:ss=${fadeIn ? first : first - 1}:ns=${fadeIn || 1},` : '') +
       `afade=t=out:ss=${Math.max(0, last - fadeOut)}:ns=${fadeOut},` +
@@ -229,7 +231,7 @@ function audioMix(tracks, start, length) {
     );
   });
   const mix = tracks.length === 2 ? '[a0][a1]amix=inputs=2:normalize=0,' : '[a0]';
-  filters.push(mix + 'alimiter=limit=0.98:level=0:latency=1[mix]');
+  filters.push(mix + 'alimiter=limit=1:level=0:latency=1[mix]');
   return filters.join(';');
 }
 
@@ -264,6 +266,7 @@ export async function exportClip({
   fadeOut = 0,
   replace = false,
   verifySource,
+  withReplacement = (commit) => commit(),
   onProgress,
 }) {
   signal.throwIfAborted();
@@ -275,8 +278,7 @@ export async function exportClip({
   await room(folder, ((original.size * length) / info.duration) * 1.1);
   const timeout = mode === 'copy' ? 600000 : Math.min(86400000, 600000 + length * 10000);
   const active = AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(timeout))]);
-  const prefix = mode === 'copy' ? 'CapriCore-Trim-' : 'CapriCore-Edit-';
-  const target = replace ? file : path.join(folder, prefix + randomUUID() + '.mp4');
+  let target = file;
   const notify = (value) => {
     // A disconnected listener must never interrupt FFmpeg or turn a completed
     // export into a failed one. Cancellation is controlled only by the signal.
@@ -372,21 +374,44 @@ export async function exportClip({
     )
       throw Error('save');
     const { size: bytes } = await lstat(partial);
-    const current = await source(file);
-    if (['ino', 'size', 'mtimeMs', 'dev'].some((key) => original[key] !== current[key]))
-      throw Error('source');
+    const verify = async () => {
+      const current = await source(file);
+      if (['ino', 'size', 'mtimeMs', 'dev'].some((key) => original[key] !== current[key]))
+        throw Error('source');
+    };
     if (replace) {
       // Both files live on the same volume. Never unlink the original, including
       // on cancellation or when the OS refuses to replace an open file.
-      await verifySource?.();
-      active.throwIfAborted();
-      await rename(partial, file);
-    } else await commitVideo(partial, target, active);
+      await withReplacement(async () => {
+        // Thumbnailers and scanners can briefly hold the file even after the
+        // preview closes. Retry only the atomic swap, never a stale source.
+        for (const wait of [0, 60, 160, 320, 640]) {
+          if (wait) await delay(wait, undefined, { signal: active });
+          await verify();
+          await verifySource?.();
+          active.throwIfAborted();
+          try {
+            return await rename(partial, file);
+          } catch (error) {
+            if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code))
+              throw error;
+          }
+        }
+        throw Error('locked');
+      });
+    } else {
+      await verify();
+      const name = clipName(mode === 'copy' ? 'Trim' : 'Edit', {
+        original: path.basename(file),
+        date: original.mtime,
+      });
+      target = await commitVideo(partial, path.join(folder, name), active);
+    }
     notify(1);
     return { file: target, seconds: output.duration, bytes, mode };
   } catch (error) {
     signal.throwIfAborted();
-    throw Error(error.message === 'source' ? 'source' : 'save');
+    throw Error(['source', 'locked'].includes(error.message) ? error.message : 'save');
   } finally {
     await rm(partial, { force: true, maxRetries: 4 });
     await rmdir(staging);

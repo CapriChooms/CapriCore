@@ -7987,6 +7987,10 @@ async function initializeDesktop() {
         return id;
       },
       interfaceVolume: validateVoiceVolume,
+      captureLevels: (levels) => ({
+        video: validateVoiceVolume(levels?.video),
+        screenshot: validateVoiceVolume(levels?.screenshot),
+      }),
       skillOptions: (changes) => {
         const saved = skillSettings.publicSnapshot();
         if (!Array.isArray(changes) || changes.length > Object.keys(saved).length * 9)
@@ -8037,6 +8041,8 @@ async function initializeDesktop() {
       send('audio-routing.changed', { routes: audioRoutes.snapshot().routes });
     if (changed('interfaceVolume'))
       send('settings.interface-volume-preview', { volume: next.interfaceVolume ?? null });
+    if (changed('captureLevels'))
+      send('settings.capture-levels', { levels: next.captureLevels ?? null });
     if (changed('skillOptions')) send('skills.settings', { settings: publicSkills() });
     if (changed('interface'))
       send('languages', {
@@ -10033,6 +10039,15 @@ async function initializeDesktop() {
       if (role !== 'settings') throw new Error('Settings frame required');
       return updateSettingsPreview(value);
     });
+    handle('capri:capture-sound-preview', (kind, { role }) => {
+      if (
+        role !== 'settings' ||
+        !settingsHost?.requested ||
+        !['video', 'screenshot'].includes(kind)
+      )
+        throw new Error('Invalid capture sound preview.');
+      emit({ type: 'settings.capture-preview', kind });
+    });
     let resettingDesktopSettings = false;
     handle('capri:settings-reset', async (_value, { role }) => {
       if (role !== 'settings') throw new Error('Settings frame required');
@@ -10319,7 +10334,15 @@ async function initializeDesktop() {
       settingsHost?.send({ type: 'settings.glitch', ...value });
       return true;
     });
-    handle('capri:screen-form-command', async (command) => {
+    handle('capri:screen-form-command', async (command, { role }) => {
+      if (command?.action === 'sources-shown') {
+        if (
+          role !== 'settings' ||
+          Object.keys(command).some((key) => !['action', 'revision', 'count'].includes(key))
+        )
+          throw new Error('Invalid screen source confirmation');
+        return capturePolicy.recordSourcesShown(command.revision, command.count);
+      }
       if (
         !command ||
         !['state', 'refresh', 'select', 'start', 'stop', 'capture', 'ask'].includes(
@@ -12185,10 +12208,7 @@ async function initializeDesktop() {
           },
         },
         chess: chess?.diagnosticState(),
-        screenCapture: {
-          ...capturePolicy.diagnostics(),
-          lastSourceFailure: lastScreenSourceFailure,
-        },
+        screenCapture: capturePolicy.diagnostics(lastScreenSourceFailure),
         screenObservation: (() => {
           const { source, ...state } = screenObservation.snapshot();
           return {
@@ -12422,7 +12442,10 @@ async function initializeDesktop() {
         allowModelCallAudio: callAudioPolicy.value.allowModel,
         callVoiceVolume:
           role === 'companion' ? liveCallVoiceVolume() : callAudioPolicy.value.callVoiceVolume,
-        ...(role === 'companion' && { interfaceVolumePreview: settingsPreview.interfaceVolume }),
+        ...(role === 'companion' && {
+          interfaceVolumePreview: settingsPreview.interfaceVolume,
+          captureLevels: settingsPreview.captureLevels,
+        }),
         languages: languages.snapshot(),
         languagePacks: LANGUAGE_PACKS,
         speechPlatform: process.platform,

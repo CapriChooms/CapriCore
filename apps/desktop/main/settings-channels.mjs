@@ -47,6 +47,7 @@ export const SETTINGS_CHANNELS = [
   'settings-close',
   'settings-restart-result',
   'settings-preview',
+  'capture-sound-preview',
   'settings-reset',
   'settings-ready',
   'settings-loading',

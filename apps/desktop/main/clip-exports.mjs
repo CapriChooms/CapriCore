@@ -5,7 +5,7 @@ import { exportClip, planClipExport } from '../../../integrations/clipping/trim.
 
 // A Settings view can go away while an export is queued or rendering. Only
 // revoking the skill, locking the session, quitting or Cancel stops these jobs.
-export function createClipExports({ notify, shell, available, replaced }) {
+export function createClipExports({ notify, shell, available, withReplacement }) {
   const jobs = new Map();
   let tail = Promise.resolve();
   const snapshot = () => [...jobs.values()].reverse().map(({ status }) => ({ ...status }));
@@ -50,6 +50,7 @@ export function createClipExports({ notify, shell, available, replaced }) {
           ...cut,
           file: source.file,
           verifySource: () => source.verify(),
+          withReplacement: (commit) => withReplacement(source, commit),
           tools,
           signal,
           onProgress(value) {
@@ -61,14 +62,16 @@ export function createClipExports({ notify, shell, available, replaced }) {
           },
         });
         job.output = result.file;
-        if (replace) await replaced?.(source);
         status.phase = 'done';
         status.name = path.basename(result.file);
         status.progress = 100;
-      } catch {
+      } catch (error) {
         if (signal.aborted) {
           if (jobs.delete(id)) publish();
-        } else status.phase = 'failed';
+        } else {
+          status.phase = 'failed';
+          if (error.message === 'locked') status.locked = true;
+        }
       } finally {
         job.controller = null;
         if (jobs.has(id)) {
@@ -84,6 +87,9 @@ export function createClipExports({ notify, shell, available, replaced }) {
   }
   return {
     snapshot,
+    uses(file) {
+      return [...jobs.values()].some((job) => job.controller && job.file === file);
+    },
     enqueue,
     command(action, id) {
       const job = jobs.get(id);

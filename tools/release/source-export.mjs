@@ -26,6 +26,7 @@ import {
 export { sourceFiles };
 const sourceAudio = new Set([
   'assets/default/screenshot-capture.mp3',
+  'assets/default/clip-saved.mp3',
   ...interfaceSounds.map((sound) => 'assets/default/ui-sounds/' + sound + '.wav'),
 ]);
 export function hasSourceCredential(text) {

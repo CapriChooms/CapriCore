@@ -8,6 +8,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { exportClip, inspectClip, planClipExport } from '../integrations/clipping/trim.mjs';
 import { processOptions, run } from '../integrations/clipping/toolchain.mjs';
+import { maxClipVolume, maxEditorVolume } from '../packages/skills/src/clipping/settings.mjs';
+import { preparePlayback } from '../integrations/clipping/playback.mjs';
+import { AudioTrack } from '../apps/desktop/clip-editor/timeline.mjs';
 
 const tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
 const encoders = spawnSync(tools.ffmpeg, ['-hide_banner', '-encoders'], processOptions());
@@ -113,6 +116,42 @@ async function levels(file) {
   };
 }
 
+test('a quiet track can reach 0 dBFS before the final AAC encode', local, async () => {
+  using dir = mkdtempDisposableSync(path.join(tmpdir(), 'capri-peak-'));
+  const input = await fixture(dir);
+  const preview = await preparePlayback({ ...input, memory: true, kind: 'audio-0' });
+  try {
+    const track = new AudioTrack(input.info);
+    const { sourcePeak } = track.waveform(preview.peaks);
+    assert.ok(sourcePeak > 0 && sourcePeak < 0.3);
+    track.setPeakDb(0, sourcePeak);
+    assert.ok(track.volume > maxClipVolume);
+    assert.ok(Math.abs(track.gain(1) * sourcePeak - 1) < 1e-8);
+    const mix = await exportClip({
+      ...input,
+      start: 0,
+      end: 3,
+      tracks: [track.export(), { muted: true }],
+    });
+    const result = await preparePlayback({
+      file: mix.file,
+      info: await inspectClip({ file: mix.file, tools }),
+      tools,
+      memory: true,
+      kind: 'audio-0',
+    });
+    try {
+      // AAC is lossy and can introduce small overshoots.
+      const peakDb = 20 * Math.log10(Math.max(...result.peaks));
+      assert.ok(Math.abs(peakDb) < 1, 'decoded peak ' + peakDb + ' dBFS');
+    } finally {
+      await result.dispose();
+    }
+  } finally {
+    await preview.dispose();
+  }
+});
+
 test('editor validates timings, gains, fades and source track count before spawning a process', () => {
   const selection = { info: { duration: 3, tracks: 1, keyframes: [0, 1] }, start: 1, end: 3 };
   for (const track of [
@@ -120,7 +159,7 @@ test('editor validates timings, gains, fades and source track count before spawn
     'track',
     { volume: '0' },
     { volume: -1 },
-    { volume: 201 },
+    { volume: maxEditorVolume + 0.00001 },
     { volume: NaN },
     { muted: 1 },
     { fadeIn: -1 },
@@ -164,7 +203,7 @@ test(
       ...selection,
       tracks: [
         { start: 0, end: 1.4, volume: 50, fadeIn: 1, fadeOut: 0.4 },
-        { start: 1.7, end: 2.5, volume: 150 },
+        { start: 1.7, end: 2.5, volume: maxClipVolume },
       ],
       onProgress: (ratio) => progress.push(ratio),
     });
@@ -189,7 +228,7 @@ test(
     near(0.48, 0.49);
     near(0.7, 0.25);
     near(1.05, 0);
-    near(1.5, 1.5);
+    near(1.5, 10 ** (5 / 20));
     near(2.15, 0);
     assert.deepEqual(await readFile(input.file), original);
   },

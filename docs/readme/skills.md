@@ -414,7 +414,11 @@ Save the last few seconds of play or record a whole session. Screen observation 
 2. **Choose what to keep.** Set a replay length from 15 seconds to 10 minutes, output folder, resolution and frame rate. System audio and microphone start off. Adjust their volumes separately and choose a mix or separate tracks. Apply changes.
 3. **Save a replay.** Click the Clipping button beside the microphone to start buffering before the moment you want to keep. Click it again to stop and discard the unsaved buffer. The red dot indicates capture. When something happens, hover over the dot and choose **Save clip**, say “clip that” with voice input enabled, or use a shortcut. Only footage already in the buffer is available.
 4. **Record continuously.** Stop the buffer, click **Start recording**, then **Stop and save recording**. Save before locking the computer, suspending it or disabling the skill to avoid losing unfinished footage.
-5. **Edit your clip.** Open the editor from the saved clip or the library. Trim the video, adjust audio tracks and drag the upper corners for fades. Choose whether to replace the original or save a copy. Lossless cuts use keyframes. Changes to sound or video effects may require encoding.
+5. **Find a saved clip.** Scroll to **Saved clips**. Choose **Date** or **Size** and click again to reverse the order. The folder button reveals a file. The trash button asks for confirmation before moving it to the system trash.
+6. **Edit the clip.** Select a thumbnail or title. Press **Space** to play or pause. Trim the video to shorten every track together. Drag the lower handles on an audio track to trim just that track. Drag an upper corner inward for a fade. Drag a track slider right to bring its estimated peak to 0 dBFS before mixing.
+7. **Export.** Lossless cut starts at a keyframe. For a precise start, turn it off. A video fade also requires encoding. **Save a copy** keeps the original. **Replace clip** overwrites the selected file after validation, including a file opened manually.
+
+To change the notification without changing the recording, adjust **Clip saved sound** in Clipping. Screenshot notifications have their own volume in Screen observation.
 
 [Recording and hotkeys](../clipping.md) · [Guide source](../../apps/desktop/renderer/settings-guide-skills.mjs) · [Back to skill index](#capricore-skill-guide)
 

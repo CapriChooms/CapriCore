@@ -41,6 +41,10 @@ const phrases = {
     'I couldn’t verify a single matching button in this window.',
     'Не удалось однозначно определить кнопку в этом окне.',
   ],
+  visionFailed: [
+    'The model could not analyze the screenshot. No input was sent.',
+    'Модель не смогла обработать снимок экрана. Команда не выполнена.',
+  ],
   tab: ['The requested tab is selected.', 'Открыта нужная вкладка.'],
   tabScope: [
     'I need a complete set of up to 12 visible tabs in the same window and enough actions left to check them.',
@@ -138,6 +142,9 @@ export function inputFailure(error, language, sent = false) {
     COMPUTER_TARGET_STALE: 'changed',
     COMPUTER_OBSERVATION_CHANGED: 'changed',
     COMPUTER_FIELD_STALE: 'editFocus',
+    COMPUTER_FIELD_NOT_FOUND: 'editFocus',
+    COMPUTER_FIELD_NOT_EMPTY: 'editFocus',
+    COMPUTER_FIELD_AMBIGUOUS: 'editFocus',
     COMPUTER_FIELD_FOCUS_CHANGED: 'editFocus',
   }[error?.code];
   const uncertain = sent && error?.inputPerformed !== false;
@@ -576,14 +583,26 @@ export class InstantControl {
       if (before.wheelOnly && !areas.length) return receipt('uncertain', language, 1);
       if (direct && !result.undisturbed) return receipt('interrupted', language, 1);
       phase('verifying');
-      for (const ms of [0, 70, 125, 250]) {
+      const delays = [0, 70, 125, 250];
+      for (const [attempt, ms] of delays.entries()) {
         signal.throwIfAborted();
         if (ms) await this.wait(ms, undefined, { signal });
-        const sampleAfter = await read(before);
+        // A fast read can still show the previous tab without indicating
+        // truncation. Spend the last read on a full snapshot, never on a retry
+        // of the input. All identity and selection checks still apply.
+        const full = tabAction && snapshot !== read && attempt === delays.length - 1;
+        const sampleAfter = await (full ? snapshot : read)(before);
         const after =
-          tabAction && sampleAfter.tabStripIncomplete ? await complete(sampleAfter) : sampleAfter;
+          tabAction && !full && sampleAfter.tabStripIncomplete
+            ? await complete(sampleAfter)
+            : sampleAfter;
         signal.throwIfAborted();
         if (!sameWindow(before, after) || !after.foreground || after.sensitive) break;
+        if (
+          full &&
+          (after.tabStripIncomplete || !capability?.valid() || !capability.matches(after))
+        )
+          break;
         if (wheel && pageId(before) !== pageId(after)) break;
         const verified = direct
           ? verifiedPattern(direct, surface, after, result, before)

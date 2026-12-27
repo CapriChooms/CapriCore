@@ -80,7 +80,9 @@ function audio(index, duration, memory) {
           Math.floor(((cursor + block / 2) * peaks.length) / samples),
         );
         cursor += block;
-        if (Number.isFinite(db)) peaks[i] = Math.max(peaks[i], Math.min(1, 10 ** (db / 20)));
+        // Floating-point AAC decodes can overshoot full scale. Keep that
+        // headroom in the measurement so normalization can attenuate it.
+        if (Number.isFinite(db)) peaks[i] = Math.max(peaks[i], 10 ** (db / 20));
       }
       return tail.length < 1024;
     },

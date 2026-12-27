@@ -1640,6 +1640,19 @@ html[dir='rtl'] #companion [data-settings-pending] :is(label, .settings-help) {
 #call-setup-install-options > label {
   margin-block: 12px 8px;
 }
+.capture-sound-card > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.capture-sound-card .call-voice-volume {
+  margin-block: 10px;
+}
+.capture-sound-card .capture-sound-preview {
+  max-width: 100%;
+  white-space: normal;
+}
 .call-voice-volume {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2770,53 +2783,108 @@ textarea:disabled {
 #clip-library-workspace p {
   overflow-wrap: anywhere;
 }
+#clip-library-sort {
+  margin-top: 9px;
+  gap: 5px;
+}
+#clip-library-refresh {
+  margin-inline-start: auto;
+}
+#clipping-panel #clip-library-sort button[aria-pressed='true'] {
+  border-color: var(--settings-control-ink);
+  color: var(--settings-control-ink);
+  background: color-mix(in srgb, var(--settings-control-ink) 10%, transparent);
+}
 #clip-library-items:not(:empty) {
   display: grid;
-  gap: 3px;
-  max-height: 192px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  max-height: 282px;
   overflow: auto;
   margin-block: 10px 0;
   scrollbar-width: thin;
 }
-#clipping-panel #clip-library-items button {
+.clip-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  grid-template-columns: minmax(0, 1fr) 30px 30px;
+  gap: 5px;
   align-items: center;
-  padding: 9px;
-  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--settings-control-ink) 34%, transparent);
+  padding-inline-end: 6px;
+  background: color-mix(in srgb, var(--settings-control-ink) 3%, transparent);
+}
+#clipping-panel #clip-library-items .clip-open {
+  display: grid;
+  grid-template-columns: clamp(68px, 22cqi, 112px) minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  padding: 6px;
+  min-width: 0;
   width: 100%;
+  background: transparent;
+  border: 0;
   text-align: start;
   text-transform: none;
   letter-spacing: normal;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--settings-copy);
 }
-#clipping-panel #clip-library-items button[aria-pressed='true'] {
+.clip-entry:has(.clip-open[aria-pressed='true']),
+.clip-entry:has(.clip-open:hover) {
   background: color-mix(in srgb, var(--settings-control-ink) 10%, transparent);
   border-color: var(--settings-control-ink);
-  color: var(--settings-control-ink);
 }
-#clip-library-items span {
+.clip-open img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #051015;
+}
+.clip-open small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
   color: var(--settings-subtle);
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 400;
 }
-#clip-library-items span:last-child {
-  min-width: 74px;
-  text-align: end;
+.clip-open small span {
+  white-space: nowrap;
 }
-@container (max-width: 460px) {
-  #clipping-panel #clip-library-items button {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    gap: 3px;
-  }
-  #clip-library-items span:first-child {
-    grid-column: 1;
-  }
-  #clip-library-items span:last-child {
-    grid-row: 1 / span 2;
-    grid-column: 2;
-  }
+.clip-open strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#clipping-panel .clip-entry :is(.clip-reveal, .clip-trash) {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-width: 0;
+  padding: 0;
+}
+.clip-entry svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#clipping-panel .clip-entry .clip-trash {
+  color: #ff9399;
+  border-color: #884b56;
+}
+#clipping-panel .clip-entry .clip-trash:enabled:hover {
+  color: #fff;
+  background: #913448;
 }
 #clip-library-workspace:not(:empty),
 #clip-library-exports > div {
@@ -2837,16 +2905,23 @@ textarea:disabled {
   accent-color: var(--settings-control-ink);
   max-width: 120px;
 }
-@container (max-width: 300px) {
-  #clipping-panel #clip-library-items button {
-    grid-template-columns: minmax(0, 1fr);
+@container (max-width: 330px) {
+  .clip-entry {
+    grid-template-columns: minmax(0, 1fr) 30px;
+    gap: 4px;
+    padding-block: 4px;
   }
-  #clip-library-items span:last-child {
-    grid-area: auto;
-    text-align: start;
+  #clipping-panel #clip-library-items .clip-open {
+    grid-row: 1 / 3;
+    gap: 6px;
   }
   #clipping-panel .clip-library-bar button {
     max-width: 100%;
     white-space: normal;
+  }
+}
+@container (max-width: 240px) {
+  #clipping-panel #clip-library-items .clip-open {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

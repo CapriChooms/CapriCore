@@ -11,6 +11,8 @@ import {
   screenObservationText,
 } from '../apps/desktop/renderer/screen-panel.mjs';
 import { screenFormState } from '../apps/desktop/main/screen-form-state.mjs';
+import { ScreenCapturePolicy } from '../apps/desktop/screen-capture-policy.mjs';
+import { diagnosticState } from '../apps/desktop/diagnostics/state.mjs';
 
 test('detailed screen frames keep 1080p and oversized PNGs fall back to the background size', async (t) => {
   const previous = globalThis.document;
@@ -390,6 +392,65 @@ test('transient grabFrame failure waits for a fresh frame and cannot revive a re
   assert.equal(drawn, 1);
 });
 
+test('one Wayland option reaches Settings, and only explicit selection and Start arm observation', async (t) => {
+  const old = globalThis.document;
+  t.after(() => (globalThis.document = old));
+  const controls = {
+    'screen-source': {
+      value: '',
+      options: [],
+      replaceChildren() {
+        this.options = [];
+        this.value = '';
+      },
+      append(option) {
+        this.options.push(option);
+      },
+    },
+  };
+  globalThis.document = {
+    getElementById: (id) => (controls[id] ??= { value: '30', reportValidity: () => true }),
+    createElement: () => ({ dataset: {} }),
+  };
+  const handlers = new Map();
+  const capturePolicy = new ScreenCapturePolicy({
+    wayland: true,
+    sources: async () => [{ id: 'window:531:0', name: 'Private title' }],
+  });
+  t.after(() => capturePolicy.clear());
+  registerScreenIpc((key, fn) => handlers.set(key, fn), {
+    capturePolicy,
+    screenPreviews: new Map(),
+  });
+  const panel = Object.assign(Object.create(ScreenPanel.prototype), {
+    ui: { text: (key) => key },
+    api: { screenSources: handlers.get('capri:screen-sources'), setScreenSettings: async () => {} },
+    panel: { hidden: true },
+    ready: true,
+    busy: false,
+    generation: 1,
+    clear() {},
+    onFormChange() {},
+    watch: { stop() {}, start: handlers.get('capri:screen-watch-prepare') },
+  });
+  const form = screenFormState(await panel.formCommand({ action: 'state' }));
+  const options = form.sources.filter((s) => s.id);
+  assert.equal(options.length, 1);
+  assert.equal(form.sourceId, '');
+  assert.equal(capturePolicy.recordSourcesShown(form.discoveryRevision, options.length), true);
+  await panel.formCommand({ action: 'start' });
+  assert.equal(capturePolicy.capture, null);
+  await panel.formCommand({ action: 'select', sourceId: options[0].id });
+  assert.equal(capturePolicy.capture, null);
+  await panel.formCommand({ action: 'start', sourceId: options[0].id });
+  assert.equal(capturePolicy.capture.phase, 'armed');
+  const report = diagnosticState(capturePolicy.diagnostics());
+  assert.equal(report.lastDiscovery.discoveryStep, 'settings');
+  assert.equal(report.lastDiscovery.shownCount, 1);
+  assert.equal(report.lastDiscovery.captureType, 'window');
+  assert.doesNotMatch(JSON.stringify(report), /531:0|Private title|discoveryRevision/);
+});
+
 test('Settings refresh selects only an explicitly chosen portal session and does not restore the old ID', async (t) => {
   const old = globalThis.document;
   const select = {
@@ -410,7 +471,7 @@ test('Settings refresh selects only an explicitly chosen portal session and does
   const option = { id: 'opaque', label: 'PipeWire', type: 'window' };
   const panel = Object.assign(Object.create(ScreenPanel.prototype), {
     ui: { text: (key) => key },
-    api: { screenSources: async () => [option] },
+    api: { screenSources: async () => ({ sources: [option] }) },
     panel: { hidden: true },
     watch: { stop() {} },
     generation: 1,

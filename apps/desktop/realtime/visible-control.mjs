@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { chooseVisible, groundedChoice, positionRequest } from './control-choice.mjs';
+import {
+  addressFocus,
+  nativeAddress,
+  chooseVisible,
+  groundedChoice,
+  positionRequest,
+} from './control-choice.mjs';
 import { canClickTarget, hasVisualEvidence } from '../computer-click-target.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { channelWords, nativeNavigation } from './discord-navigation.mjs';
@@ -92,7 +98,12 @@ export async function activateVisible(
   session.spokenCaption = request.spoken && !request.channel && !!request.description;
   session.nativeOnlyApplications = ['discord'];
   if (request.launcher) session.steamGame = { name: 'Cyberpunk 2077', play: true };
-  const observe = { action: 'observe', vision: !request.channel, visualWindow: request.binding };
+  const toolbar = addressFocus(request);
+  const observe = {
+    action: 'observe',
+    vision: !request.channel && !toolbar,
+    visualWindow: request.binding,
+  };
   let view = await control.execute(observe, signal, {
     windowOnly: true,
     preferNative: !!request.description && !request.entry,
@@ -106,6 +117,19 @@ export async function activateVisible(
     )
       return;
     if (channel) return request.spoken && nativeNavigation(view, request.label, request.caption);
+    if (toolbar) {
+      const field = nativeAddress(view);
+      trace?.(field ? 'nativeAddressMatched' : 'nativeAddressMissing');
+      return field;
+    }
+    if (view.window.controlsTruncated && !view.screenAvailable) trace?.('nativeTreePartial');
+    // A matched native edit must retain its identity as an edit. A
+    // similarly named button or a different suggestion is not equivalent.
+    if (request.fieldOnly || view.uniqueVisualMatch) {
+      const target = groundedChoice(view, request);
+      if (view.uniqueVisualMatch) trace?.(target ? 'visualChoice' : 'visualFiltered');
+      return target;
+    }
     const hit =
       (request.entry ? undefined : visibleButton(view, session.target, request)) ??
       groundedChoice(view, request);
@@ -135,6 +159,7 @@ export async function activateVisible(
   // or failed dispatch as a request to click a second time.
   if (
     !target &&
+    !toolbar &&
     !channel &&
     request.description &&
     view.visionStatus === 'native' &&
@@ -147,6 +172,7 @@ export async function activateVisible(
     if (view.screenAvailable) target = await choose();
   }
   if (view.screenAvailable) trace?.(target ? 'visualMatched' : 'visualMiss');
+  if (!target && view.visionStatus === 'failed') return receipt('visionFailed', language);
   if (!target)
     return receipt(
       channel ? 'channelMissing' : request.entry ? 'missingField' : 'missingButton',

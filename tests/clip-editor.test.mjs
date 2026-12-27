@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { savedClip, streamClip } from '../apps/desktop/main/clip-source.mjs';
+import { createClipEditor } from '../apps/desktop/main/clip-editor.mjs';
 import { Timeline, parseStamp, stamp } from '../apps/desktop/clip-editor/timeline.mjs';
+import { processOptions, run } from '../integrations/clipping/toolchain.mjs';
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'capri-clip-editor-'));
@@ -87,6 +99,185 @@ test('clip editor refuses relative paths, other types, directories and empty fil
   await writeFile(file, '');
   for (const candidate of ['relative.mp4', other, directory, file])
     await assert.rejects(savedClip(candidate, {}), /source/);
+});
+
+async function libraryFixture(t, ports = {}) {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'capri-library-actions-')));
+  const editor = createClipEditor({ available: () => true, ...ports });
+  t.after(async () => {
+    try {
+      await editor.settled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  const file = path.join(dir, 'CapriCore-Clip-1.mp4');
+  await writeFile(file, 'original');
+  const request = (action, data, tools) => editor.request({ action, ...data }, dir, tools);
+  return { dir, file, editor, request };
+}
+
+test('library actions reject paths, picked files, stale IDs, changed folders and replaced files', async (t) => {
+  const calls = [];
+  const record = (p) => calls.push(p);
+  const { dir, file, editor, request } = await libraryFixture(t, {
+    shell: { trashItem: record, showItemInFolder: record },
+    chooseVideo: (folder) => path.join(folder, 'outside.mp4'),
+  });
+  await writeFile(path.join(dir, 'outside.mp4'), 'private');
+  await editor.remember(file);
+  const picked = await request('pick');
+  const reject = async (id, folder = dir) => {
+    for (const action of ['trash', 'reveal', 'thumbnail']) {
+      assert.equal((await editor.request({ action, id }, folder, record)).error, 'source');
+    }
+    assert.deepEqual(calls, []);
+  };
+  await reject(editor.id);
+  const { clips } = await request('list');
+  assert.equal(clips.length, 1);
+  const [{ id, size, date }] = clips;
+  assert.equal(size, 8);
+  assert.ok(Number.isFinite(date) && date > 0);
+  assert.equal(id, editor.id);
+  await reject(file);
+  await reject(picked.id);
+  await reject(id, path.dirname(dir));
+  assert.equal((await request('trash', { id, file })).error, 'invalid');
+  await rename(file, file + '.old');
+  await writeFile(file, 'new-file');
+  await reject(id);
+  const fresh = (await request('list')).clips[0];
+  assert.notEqual(fresh.id, id);
+  editor.leaveLibrary();
+  await reject(fresh.id);
+  assert.equal(await readFile(file, 'utf8'), 'new-file');
+});
+
+test('reveal and recycle use the original file, with no unlink fallback and no concurrent access', async (t) => {
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let revealed,
+    attempts = 0;
+  const { file, editor, request } = await libraryFixture(t, {
+    shell: {
+      showItemInFolder(p) {
+        revealed = p;
+      },
+      async trashItem(p) {
+        if (++attempts === 1) throw Error('recycle bin unavailable');
+        started.resolve(p);
+        await gate.promise;
+        await rename(p, p + '.recycled');
+      },
+    },
+  });
+  await editor.remember(file);
+  const [{ id }] = (await request('list')).clips;
+  assert.equal((await request('trash', { id })).error, 'source');
+  assert.equal(await readFile(file, 'utf8'), 'original');
+  assert.deepEqual(await request('reveal', { id }), { ok: true });
+  assert.equal(revealed, file);
+  const removing = request('trash', { id });
+  try {
+    assert.equal(await Promise.race([started.promise, removing]), file);
+    for (const action of ['trash', 'reveal', 'thumbnail'])
+      assert.equal((await request(action, { id })).error, 'busy');
+    assert.equal((await request('info', { id, token: editor.id })).error, 'busy');
+  } finally {
+    gate.resolve();
+  }
+  const listing = request('list');
+  assert.deepEqual(await removing, { ok: true });
+  assert.deepEqual((await listing).clips, []);
+  assert.equal(editor.id, undefined);
+  assert.equal((await request('trash', { id })).error, 'source');
+  assert.equal(attempts, 2);
+});
+
+test('library limits concurrent images, shares tool setup and discards requests after leaving', async (t) => {
+  const { dir, editor, request } = await libraryFixture(t);
+  for (const i of [2, 3]) await writeFile(path.join(dir, 'CapriCore-Clip-' + i + '.mp4'), 'video');
+  const { clips } = await request('list');
+  const start = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  let lookups = 0;
+  const read = ({ id }) =>
+    request('thumbnail', { id }, (signal, options) => {
+      lookups++;
+      start.resolve({ signal, options });
+      return gate.promise;
+    });
+  const first = read(clips[0]);
+  const second = read(clips[1]);
+  try {
+    const { signal, options } = await Promise.race([start.promise, first, second]);
+    assert.equal(options.allowPrepare, false);
+    assert.equal((await read(clips[0])).error, 'busy');
+    assert.equal((await read(clips[2])).error, 'busy');
+    editor.leaveLibrary();
+    assert.equal(signal.aborted, true);
+  } finally {
+    gate.resolve({});
+  }
+  assert.equal((await first).error, 'source');
+  assert.equal((await second).error, 'source');
+  assert.equal(lookups, 1);
+});
+
+test('library thumbnail is an in-memory JPEG and an open or exporting clip cannot be trashed', async (t) => {
+  const tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
+  if (
+    !/\blibx264\b/.test(spawnSync('ffmpeg', ['-encoders'], processOptions()).stdout) ||
+    spawnSync('ffprobe', ['-version'], processOptions()).status !== 0
+  )
+    return t.skip('Requires FFmpeg with libx264 and ffprobe');
+  let removed = false;
+  const { dir, file, request } = await libraryFixture(t, {
+    shell: {
+      trashItem() {
+        removed = true;
+      },
+    },
+  });
+  await run(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-y',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=s=320x180:r=30',
+      '-t',
+      '3',
+      '-c:v',
+      'libx264',
+      '-g',
+      '15',
+      '-bf',
+      '0',
+      '-preset',
+      'ultrafast',
+      file,
+    ],
+    processOptions(),
+  );
+  const [{ id }] = (await request('list')).clips;
+  const { bytes } = await request('thumbnail', { id }, () => tools);
+  assert.ok(bytes instanceof Uint8Array);
+  assert.deepEqual([...bytes.slice(0, 2), ...bytes.slice(-2)], [255, 216, 255, 217]);
+  assert.deepEqual(await readdir(dir), [path.basename(file)]);
+  const token = id;
+  assert.ok((await request('info', { id, token }, () => tools)).info);
+  assert.equal((await request('trash', { id })).error, 'busy');
+  const edits = { start: 0.12, end: 2, lossless: false };
+  assert.equal((await request('save', { token, edits })).accepted, true);
+  await request('release', { token });
+  assert.equal((await request('trash', { id })).error, 'busy');
+  assert.equal(removed, false);
 });
 
 test('timeline snaps starts backward, bounds both handles and resets keyboard stepping', () => {

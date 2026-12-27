@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AudioTrack, Timeline, clamp, parseStamp, stamp } from './timeline.mjs';
 import { createPlayback } from './playback.mjs';
+import { editorSilenceDb } from '../../../packages/skills/src/clipping/settings.mjs';
 
 const speaker = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <path d="M3 9h4l5-4v14l-5-4H3z" />
@@ -81,8 +82,9 @@ const rowMarkup = `
   <strong></strong>
   <button class="mute" data-title="Mute" aria-pressed="false">${speaker}</button>
   <label class="volume">
-    <input type="range" min="0" max="200" value="100" data-title="Volume"/><output></output>
+    <input type="range" min="${editorSilenceDb}" max="0" step="0.1" disabled data-title="Volume"/>
   </label>
+  <output class="peak"></output>
 </div>
 ${lane}`;
 
@@ -165,6 +167,7 @@ export function mountClipEditor(host, api, t) {
       marker.textContent = stamp(time, duration < 10 && time % 1 !== 0);
       $('ruler').append(marker);
     }
+    const sources = tracks.map(() => []);
     const rows = tracks.map((track, i) => {
       const row = document.createElement('div');
       row.className = 'track';
@@ -182,35 +185,41 @@ export function mountClipEditor(host, api, t) {
       q('.lane').prepend(wave);
       const mute = q('.mute');
       const volume = q('[type=range]');
-      const readout = q('output');
+      let sourcePeak = 0;
+      const meter = q('.peak');
+      const bars = q('.wave');
       mute.onclick = () => {
         track.muted = !track.muted;
         render();
       };
       volume.oninput = () => {
-        track.volume = Number(volume.value);
+        track.setPeakDb(volume.valueAsNumber, sourcePeak);
         render();
       };
       $('audio').append(row);
       return {
         lane: q('.lane'),
-        showWave(peaks) {
-          const values = Array.from(peaks);
-          q('.wave').setAttribute(
-            'd',
-            values
-              .map((p, index) => {
-                const h = Math.max(0.45, Math.min(1, p) * 19);
-                return 'M' + ((index + 0.5) * 400) / values.length + ' ' + (20 - h) + 'v' + h * 2;
-              })
-              .join(''),
-          );
+        drawWave() {
+          if (!sources[i].length) return;
+          const wave = track.waveform(sources[i]);
+          const { bars: samples, peak, db } = wave;
+          sourcePeak = wave.sourcePeak;
+          volume.disabled = !sourcePeak;
+          volume.value = db;
+          volume.setAttribute('aria-valuetext', (sourcePeak && track.volume ? db : '−∞') + ' dBFS');
+          const path = samples.map(({ time, height }) => {
+            const x = ((time * 400) / duration).toFixed(3);
+            const h = 19 * height;
+            return 'M' + x + ' ' + (20 - h).toFixed(3) + 'v' + (2 * h).toFixed(3);
+          });
+          bars.setAttribute('d', path.join(''));
+          meter.textContent = (peak ? db.toFixed(1) : '−∞') + ' dBFS';
+          meter.classList.toggle('over', db > 0 && !track.muted);
         },
         render() {
+          this.drawWave();
           row.classList.toggle('muted', track.muted || !track.volume);
           mute.setAttribute('aria-pressed', String(track.muted));
-          volume.value = track.volume;
-          readout.textContent = track.volume + '%';
           // The envelope reflects the gain heard in the preview, including overlapping fades.
           const times = [
             track.start,
@@ -223,7 +232,8 @@ export function mountClipEditor(host, api, t) {
           const points = times
             .sort((a, b) => a - b)
             .map((time) => {
-              const y = 38 - 18 * track.gain(Math.min(time, track.end - 1e-8));
+              const y =
+                38 - 36 * Math.min(1, sourcePeak * track.gain(Math.min(time, track.end - 1e-8)));
               return [(400 * time) / duration, y].join(',');
             });
           q('.envelope').setAttribute('d', 'M' + points.join('L'));
@@ -262,7 +272,10 @@ export function mountClipEditor(host, api, t) {
       }
     }
     const ui = {
-      wave: (index, peaks) => rows[index].showWave(peaks),
+      wave(index, peaks) {
+        sources[index] = peaks;
+        rows[index].render();
+      },
       position(seconds) {
         timeline.style.setProperty('--cursor', percent(seconds));
         $('position').textContent = stamp(seconds);
@@ -324,11 +337,12 @@ export function mountClipEditor(host, api, t) {
       $('copy').disabled = busy || replacing || !changed || (same && queued);
       $('timeline').inert = replacing;
       $('lossless').disabled = replacing || range.fading;
+      $('lossless').parentElement.classList.toggle('lossless-off', !range.snap);
       $('lossless').checked = range.snap;
       $('message').hidden = !same;
       $('reset').disabled = !changed && range.snap;
       $('lossless').nextElementSibling.textContent = t(
-        mixed && !range.fading ? 'Copy video without re-encoding' : 'Lossless cut',
+        mixed ? 'Copy video without re-encoding' : 'Lossless cut',
       );
       $('hint').textContent = [
         range.fading
@@ -344,12 +358,12 @@ export function mountClipEditor(host, api, t) {
     function render() {
       for (const track of tracks) track.follow(range);
       ui.position(player.time);
-      renderSave();
       $('from').value = stamp(range.start);
       $('to').value = stamp(range.end);
       $('length').textContent = stamp(range.end - range.start);
       for (const update of updates) update();
       for (const row of rows) row.render();
+      renderSave();
     }
     function seek(seconds) {
       player.pause();
@@ -535,7 +549,11 @@ export function mountClipEditor(host, api, t) {
         $('message').classList.toggle('error', !queued);
         $('message').textContent = queued
           ? t(job.replace ? 'Replaced the existing file.' : 'Copy saved')
-          : t('Could not save the trimmed clip. Check the folder and free space.');
+          : t(
+              job.locked
+                ? 'Cannot replace this file. Close it in other apps or save a copy.'
+                : 'Could not save the trimmed clip. Check the folder and free space.',
+            );
         exportId = undefined;
       } else {
         $('message').textContent =

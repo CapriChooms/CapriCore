@@ -2,6 +2,7 @@
 import { progressHint } from './computer-progress.mjs';
 import { browserPlan, asKeyPress, pageEvidenceHint } from './computer-browser-plan.mjs';
 import { selectionRequest } from './realtime/control-choice.mjs';
+import { pointerPositionSchema } from './realtime/pointer-position.mjs';
 import { pathLimit, pathPointAllowed } from './computer-pointer-path.mjs';
 import { LOCAL_RUNNER_POLICY } from '../../packages/runtime/src/providers/runner-policy.mjs';
 import { readResponseJson } from '../../packages/runtime/src/http.mjs';
@@ -409,6 +410,7 @@ export const COMPUTER_STEP_SCHEMA = {
       maxLength: 100,
       description: 'Copy the exact current targetId for move_pointer, click or enter_text.',
     },
+    pointerPosition: pointerPositionSchema,
     pathTargetIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6 },
     toTargetId: {
       type: 'string',
@@ -771,7 +773,23 @@ export function computerActionSchema(view, evidence) {
     // A page-search goal must never be decoded as an omnibox draft. Navigation
     // still has its own explicit open_url action.
     if (view.pageSearchRequired && action === 'browser_input') continue;
+    if (action === 'move_pointer' && view.allowPointerPosition) {
+      const area = view.targets.find((t) => t.actionRole === 'pointerArea');
+      if (area)
+        anyOf.push({
+          type: 'object',
+          additionalProperties: false,
+          required: ['action', 'targetId', 'pointerPosition', 'summary'],
+          properties: {
+            action: { const: action },
+            targetId: { type: 'string', enum: [area.targetId] },
+            pointerPosition: pointerPositionSchema,
+            summary: fields.summary,
+          },
+        });
+    }
     const targets = (view?.targets ?? [])
+      .filter((t) => t.actionRole !== 'pointerArea')
       .filter((t) => action === 'drag' || t.actionRole !== 'dragPoint')
       .filter(
         (target) =>
@@ -1651,7 +1669,9 @@ export function computerPlanner({
     const siteTargetIds = new Set(
       [siteSearch?.fieldId, siteSearch?.submitId, siteSearch?.revealId].filter(Boolean),
     );
+    const allowPointerPosition = Boolean(live && withinWindow);
     const rank = (target) => {
+      if (target.actionRole === 'pointerArea') return -1;
       if (state.routeRecovery?.entryTargetIds?.includes(target.targetId)) return -5;
       if (siteTargetIds.has(target.targetId)) return -4;
       const expected =
@@ -1677,6 +1697,7 @@ export function computerPlanner({
       ...observation,
       refreshed: state.refreshed,
       allowPointerPaths: state.allowPointerPaths === true,
+      allowPointerPosition,
       ...(steamTargetIds && {
         steamTaskPending: true,
         allowSteamLaunch: state.allowSteamLaunch === true,
@@ -1693,11 +1714,13 @@ export function computerPlanner({
       pageSearchRequired: requiresPageSearch(state.originalOwnerGoal),
       browserPage: observation ? browserPageState(observation) : null,
       targets: (observation?.targets ?? [])
+        .filter((t) => t.actionRole !== 'pointerArea' || allowPointerPosition)
         .filter(
           (t) =>
             !t.browserDocumentAddress &&
             !t.duplicateCaption &&
             (!withinWindow ||
+              t.actionRole === 'pointerArea' ||
               (!windowControl(t) && windowTarget(t, observation?.window?.browserExecutable))) &&
             (!steamTargetIds || steamTargetIds.has(t.targetId)) &&
             (t.editable || t.untrustedLabel || t.untrustedValue),

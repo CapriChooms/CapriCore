@@ -285,7 +285,7 @@ See [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [architectur
 
 Edit the English [README](../../README.md) and its translations in this folder directly. Keep the platform buttons, Android package link and QR code together when changing releases.
 
-Run `node tools/release/update-readme-links.mjs` from the repository root to compare the buttons with the public GitHub release. The command uses the GitHub CLI. Before publication, use `node tools/release/update-readme-links.mjs --draft=v1.5.0` with the candidate tag and an account that can read drafts. This read-only check verifies the uploaded assets and fails if a button or the QR code needs updating. Add `--private` to check the desktop and Android test builds with an authorized account after installing the workspace dependencies. Add `--write` to update the local links and QR code. Review the diff and platform table before publishing.
+Run `node tools/release/update-readme-links.mjs` from the repository root to compare the buttons with the public GitHub release. The command uses the GitHub CLI. Before publication, use `node tools/release/update-readme-links.mjs --draft=v1.5.1` with the candidate tag and an account that can read drafts. This read-only check verifies the uploaded assets and fails if a button or the QR code needs updating. Add `--private` to check the desktop and Android test builds with an authorized account after installing the workspace dependencies. Add `--write` to update the local links and QR code. Review the diff and platform table before publishing.
 
 ## Platform icons
 

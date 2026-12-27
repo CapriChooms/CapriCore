@@ -339,8 +339,8 @@
     },
     {
       "path": "apps/desktop/chat-service.mjs",
-      "bytes": 148841,
-      "sha256": "a364693d9f54242a4fc965abeb05f900eb18d2c26d1761a8231335204417242a"
+      "bytes": 149158,
+      "sha256": "298a430e08020fff25965a77697053c07d1f7e9f47c57bc982b17b972b8f54a8"
     },
     {
       "path": "apps/desktop/chatgpt-plan-auth.mjs",
@@ -599,8 +599,8 @@
     },
     {
       "path": "apps/desktop/conversation-budget.mjs",
-      "bytes": 3936,
-      "sha256": "a32bb9ac24c0d03896d35da713e3b5b681ffe2eb669edd2c6c5e3057a60d400d"
+      "bytes": 4411,
+      "sha256": "b072a67d8c12aea41419d6d55870317304eb044288312fae7017e657ab0f0b4c"
     },
     {
       "path": "apps/desktop/conversation-route.mjs",
@@ -9484,8 +9484,8 @@
     },
     {
       "path": "tests/conversation-budget.test.mjs",
-      "bytes": 4582,
-      "sha256": "5463f65f5bc8bd6c99a79f77cdc289802473c7ec5aaf9250acf718164889c059"
+      "bytes": 5249,
+      "sha256": "2f0bab601b8dfee556c2fd9cb7f5dc376d8e46777b17e739d5b863ec098f0bb1"
     },
     {
       "path": "tests/conversation-details.test.mjs",
@@ -12579,8 +12579,8 @@
     },
     {
       "path": "tools/verify/verify-platform-preview.mjs",
-      "bytes": 19678,
-      "sha256": "4e29d064a366eec1b93ce64640caeca014f19154700ae4585b5167000d79afd1"
+      "bytes": 20404,
+      "sha256": "71ecfbf33a61913b29e8430779cb638357ad3b1ede23a968039fb2a2fd2dcd35"
     },
     {
       "path": "tools/verify/verify-polish14.mjs",

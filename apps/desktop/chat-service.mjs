@@ -2,6 +2,7 @@ import { localSkillRequest } from './local-skill-route.mjs';
 import { desktopHistory } from './computer-task-context.mjs';
 import { instantCommand } from './realtime/commands.mjs';
 import { PrefillRate } from './prefill-rate.mjs';
+import { localAgentDeadline } from './conversation-budget.mjs';
 import { conversationInstruction } from './language-context.mjs';
 import { lexiconForTurn, scopedSlangExamples } from './language-lexicon.mjs';
 import { freemem } from 'node:os';
@@ -2708,6 +2709,13 @@ export class ChatService {
       requestSignal.throwIfAborted();
       // Context capture and CPU classification have their own bounded work and
       // share the overall turn limit. Neither spends the model's first-text budget.
+      if (!directDialogue && !this.externalInference && !scopedDesktop && !modelMayChooseComputer) {
+        initialTextTimeoutMs = localAgentDeadline(
+          prefillBudget,
+          initialTextTimeoutMs,
+          turnTimeoutMs,
+        );
+      }
       armDeadline(
         modelMayChooseComputer
           ? Math.max(initialTextTimeoutMs, this.toolTimeoutMs)

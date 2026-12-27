@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { MIN_MEASURED_PROMPT_TOKENS, UNKNOWN_PROMPT_TOKENS } from './prefill-rate.mjs';
+
+// A first local agent request includes the full tool schema. Before the
+// gateway reports usage, slow hosts can exhaust the ordinary prefill budget
+// while the model is still processing it. Preserve the overall turn limit.
+export function localAgentDeadline(budget, firstTextMs, turnMs) {
+  if (budget?.source !== 'default' || budget.promptTokens !== 0 || firstTextMs < 120000)
+    return firstTextMs;
+  return Math.max(firstTextMs, Math.min(180000, turnMs - 30000));
+}
+
 /** Loading weights does not prime Qwen's conversation cache. Vision, restart and
  * keep-alive eviction can all require a full prefill of an existing conversation.
  * This is a bounded planning allowance, not a claim that generation will be fast.

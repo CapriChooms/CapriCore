@@ -27,6 +27,9 @@ function Request-CapriDesktopExit {
         if ([IO.File]::Exists($file)) {
             $item = Get-Item -Force -LiteralPath $file
             if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.LinkType -eq 'HardLink') {
+                if ($item.LinkType -eq 'HardLink' -and $paths.Equals($file, $ExpectedExecutable)) {
+                    throw 'node_modules\electron\dist\Capri.exe has another hard link. Quit CapriCore from the tray, then retry Setup.'
+                }
                 throw 'The desktop installation contains a linked file.'
             }
         }

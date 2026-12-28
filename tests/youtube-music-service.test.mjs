@@ -21,6 +21,8 @@ test('YouTube Music validates provider commands before any browser access', () =
     { action: 'play', query: 'song', collection: 'https://example.com' },
     { action: 'resume', collection: 'album' },
     { action: 'open', binding: '111:222:333' },
+    { action: 'verify', binding: '111:222:333' },
+    { action: 'verify', query: 'not a search' },
     { action: 'pause', query: 'another tab' },
     { action: 'volume', value: 20, delta: -5 },
     { action: 'volume', value: 105 },
@@ -288,6 +290,56 @@ test('a reloaded YouTube Music window is checked again before opening a duplicat
   }
 });
 
+test('explicit verification waits for the launched browser without opening another tab', async (t) => {
+  const calls = [];
+  const launches = [];
+  const service = new YouTubeMusicService({
+    platform: 'win32',
+    openExternal: (url) => launches.push(url),
+    prepare: async () => 'native-fixture',
+    run: async (_executable, command) => {
+      calls.push(command);
+      return calls.length < 3
+        ? { ok: false, status: 'tab_not_found' }
+        : { ok: true, status: 'ready', binding: 'private' };
+    },
+  });
+  t.after(() => service.close());
+  await service.execute('launch', { action: 'open' });
+  assert.deepEqual(await service.execute('check', { action: 'verify' }), {
+    ok: true,
+    status: 'ready',
+  });
+  assert.deepEqual(launches, ['https://music.youtube.com/']);
+  assert.deepEqual(calls, [{ action: 'open' }, { action: 'verify' }, { action: 'verify' }]);
+  assert.deepEqual(service.lastVerification, {
+    status: 'ready',
+    afterLaunch: true,
+    elapsedMs: service.lastVerification.elapsedMs,
+  });
+  assert.ok(Number.isInteger(service.lastVerification.elapsedMs));
+});
+
+test('verification does not navigate, retry ambiguity or send a playback command', async (t) => {
+  const calls = [];
+  const service = new YouTubeMusicService({
+    platform: 'win32',
+    openExternal: () => assert.fail('Verify cannot launch a browser'),
+    prepare: async () => 'native-fixture',
+    run: async (_executable, command) => {
+      calls.push(command);
+      return { ok: false, status: calls.length === 1 ? 'tab_not_found' : 'ambiguous_tab' };
+    },
+  });
+  t.after(() => service.close());
+  for (const status of ['tab_not_found', 'ambiguous_tab']) {
+    assert.deepEqual(await service.execute(status, { action: 'verify' }), { ok: false, status });
+    assert.equal(service.lastVerification.status, status);
+    assert.equal(service.lastVerification.afterLaunch, false);
+  }
+  assert.deepEqual(calls, [{ action: 'verify' }, { action: 'verify' }]);
+});
+
 test('YouTube Music verification rebinds after the previous tab changes', async () => {
   const first = '131408:11232:639000032111010012:42,987,3';
   const second = '131409:11232:639000032111010012:42,987,5';
@@ -305,12 +357,12 @@ test('YouTube Music verification rebinds after the previous tab changes', async 
     },
   });
   assert.equal((await service.execute('verify-1', { action: 'status' })).status, 'ready');
-  assert.equal((await service.execute('verify-2', { action: 'status' })).status, 'ready');
+  assert.equal((await service.execute('verify-2', { action: 'verify' })).status, 'ready');
   assert.equal((await service.execute('pause', { action: 'pause' })).status, 'paused');
   assert.deepEqual(calls, [
     { action: 'status' },
-    { action: 'status', binding: first },
-    { action: 'status' },
+    { action: 'verify', binding: first },
+    { action: 'verify' },
     { action: 'pause', binding: second },
   ]);
   service.close();

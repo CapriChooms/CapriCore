@@ -365,17 +365,10 @@ try {
     }
     const current = await app.evaluate(() => {
       const avatar = globalThis.testPerchedAvatar;
-      return {
-        dock: avatar.session?.dock,
-        point: avatar.desktopPoint,
-        available: avatar.available,
-        moving: Boolean(avatar.operation),
-        visible: avatar.overlay?.isVisible(),
-      };
+      return { dock: avatar.session?.dock, point: avatar.desktopPoint, available: avatar.available,
+        moving: Boolean(avatar.operation), visible: avatar.overlay?.isVisible() };
     });
-    throw new Error(
-      'Avatar stayed on a lost perch ' + JSON.stringify({ before, oldDock, current }),
-    );
+    throw new Error('Avatar stayed on a lost perch ' + JSON.stringify({ before, oldDock, current }));
   }
   const beforeClose = await avatarPoint();
   await settings.locator('#settings-window-close').evaluate((button) => button.click());

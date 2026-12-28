@@ -3,10 +3,19 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { loadMusicArtwork } from './music-artwork.mjs';
 import { johnnyDesktopSeats, johnnySeatCanvas } from './renderer/johnny-desktop-seats.mjs';
-import {
-  DEFAULT_MANNEQUIN_GEOMETRY,
-  validateMannequinGeometry,
-} from './avatar-mannequin-geometry.mjs';
+import { DEFAULT_MANNEQUIN_GEOMETRY, validateMannequinGeometry } from './avatar-mannequin-geometry.mjs';
+
+// Chromium returns an empty image for Windows paths at MAX_PATH. Node's
+// filesystem API handles extended paths. Keep native loading (including
+// scale variants) on normal paths and preserve the empty-image error contract.
+export function loadDesktopImage(nativeImage, file) {
+  if (process.platform !== 'win32' || file.length < 260) return nativeImage.createFromPath(file);
+  try {
+    return nativeImage.createFromBuffer(readFileSync(file));
+  } catch {
+    return nativeImage.createEmpty();
+  }
+}
 
 export const ACTIVE_AVATAR_CATALOG = 'assets/capri/sprites/v1/runtime-sprite-set.json';
 export const ACTIVE_AVATAR_POSES = 'assets/capri/sprites/poses-v2/runtime-poses.json';
@@ -15,8 +24,7 @@ export const AVATAR_REPAIR_MESSAGE =
   'Capri artwork is missing or damaged. Run Capri Setup again and select this installation folder to restore the avatar. Your history and settings will be preserved.';
 export const AVATAR_SOURCE_REPAIR_MESSAGE =
   'The setup source is incomplete or damaged: Capri artwork is missing or damaged. Download CapriSetup from the GitHub Releases page, or extract a complete source archive with the Capri artwork manifests and PNG files. Your existing installation data is preserved.';
-const CHARACTER_ART_REPAIR_MESSAGE =
-  'Character artwork is unavailable. Open Characters to repair it.';
+const CHARACTER_ART_REPAIR_MESSAGE = 'Character artwork is unavailable. Open Characters to repair it.';
 
 /** The release artwork is a required component, independent of voice/model options. */
 export function requireCapriAvatar(root, { source = false, spriteUrl } = {}) {
@@ -89,12 +97,9 @@ export function loadCharacterAvatar(active, resourceRoot, { failure: startupFail
       });
       const original = files(rig);
       // Older installed packs have one mesh and still support every display quality.
-      catalog.modelFiles = Object.fromEntries(
-        ['high', 'medium', 'low'].map((quality) => [
-          quality,
-          rig.levels?.[quality] ? files(rig.levels[quality]) : original,
-        ]),
-      );
+      catalog.modelFiles = Object.fromEntries(['high', 'medium', 'low'].map((quality) => [
+        quality, rig.levels?.[quality] ? files(rig.levels[quality]) : original,
+      ]));
     } else if (rig.kind === 'mannequin') {
       catalog = loadAvatarCatalog(packAsset(artRoot, rig.spriteManifest), {
         poseManifest: packAsset(artRoot, rig.poseManifest, 16 * 1024),
@@ -106,21 +111,17 @@ export function loadCharacterAvatar(active, resourceRoot, { failure: startupFail
       if (!catalog.animated) throw Error('The selected avatar must define an animation catalog');
       if (catalog.canvas.width !== 1254 || catalog.canvas.height !== 1254)
         throw Error('The mannequin rig must use the registered canvas');
-      catalog.waveFile = packAsset(
-        artRoot,
-        rig.wave ?? `assets/${characterId}/wave.webp`,
-        20 * 1024 * 1024,
+      catalog.waveFile = packAsset(artRoot, rig.wave ?? `assets/${characterId}/wave.webp`, 20 * 1024 * 1024);
+      const registered = [catalog.frames.find(({ id }) => id === catalog.defaultId), ...catalog.desktopPoseFrames];
+      geometry = validateMannequinGeometry(
+        rig.geometry ?? DEFAULT_MANNEQUIN_GEOMETRY,
+        {
+          characterId,
+          revision: packRevision,
+          requiredPoses: registered.map(({ id }) => id),
+          anchorsById: new Map(registered.map(({ id, anchor }) => [id, anchor])),
+        },
       );
-      const registered = [
-        catalog.frames.find(({ id }) => id === catalog.defaultId),
-        ...catalog.desktopPoseFrames,
-      ];
-      geometry = validateMannequinGeometry(rig.geometry ?? DEFAULT_MANNEQUIN_GEOMETRY, {
-        characterId,
-        revision: packRevision,
-        requiredPoses: registered.map(({ id }) => id),
-        anchorsById: new Map(registered.map(({ id, anchor }) => [id, anchor])),
-      });
     } else throw Error('Unsupported character rig');
     return {
       catalog,
@@ -129,13 +130,7 @@ export function loadCharacterAvatar(active, resourceRoot, { failure: startupFail
       artRoot,
       rigKind: rig.kind,
       geometry,
-      diagnostics: {
-        mode: 'character',
-        characterId,
-        packRevision,
-        animated: catalog.animated,
-        frames: catalog.frames.length,
-      },
+      diagnostics: { mode: 'character', characterId, packRevision, animated: catalog.animated, frames: catalog.frames.length },
       warning: null,
     };
   } catch (error) {
@@ -252,8 +247,7 @@ function assertSpritePng(file, canvas, expectedHash, requireAlpha, badImage, bad
       pngScanBuffer.readUInt32BE(16) !== canvas.width ||
       pngScanBuffer.readUInt32BE(20) !== canvas.height ||
       (requireAlpha && pngScanBuffer[25] !== 6)
-    )
-      throw Error(badImage);
+    ) throw Error(badImage);
     if (expectedHash !== undefined) {
       if (typeof expectedHash !== 'string' || !/^[0-9a-f]{64}$/.test(expectedHash))
         throw Error(badChecksum);
@@ -313,14 +307,8 @@ export function loadAvatarCatalog(
     const file = realpathSync(path.join(folder, item.file));
     if (!file.startsWith(folder + path.sep) || statSync(file).size > 20 * 1024 * 1024)
       throw new Error('Sprite asset outside catalogue or too large');
-    assertSpritePng(
-      file,
-      manifest.canvas,
-      item.sha256,
-      false,
-      `Sprite ${item.id} must use the shared PNG canvas`,
-      'Sprite checksum mismatch',
-    );
+    assertSpritePng(file, manifest.canvas, item.sha256, false,
+      `Sprite ${item.id} must use the shared PNG canvas`, 'Sprite checksum mismatch');
     if (
       animated &&
       (item.kind === 'walk_frame' ||
@@ -358,12 +346,8 @@ export function loadAvatarCatalog(
     ? loadMusicArtwork(musicRoot, { characterId: musicCharacter, spriteUrl })
     : { frames: [], notes: [] };
   const desktopPoseFrames = [
-    ...(poseManifest
-      ? loadPoseFrames(poseManifest, manifest.canvas, poseFilePrefix, spriteUrl)
-      : []),
-    ...(johnnyPreviewRoot
-      ? loadJohnnyDesktopSeats(johnnyPreviewRoot, manifest.canvas, spriteUrl)
-      : []),
+    ...(poseManifest ? loadPoseFrames(poseManifest, manifest.canvas, poseFilePrefix, spriteUrl) : []),
+    ...(johnnyPreviewRoot ? loadJohnnyDesktopSeats(johnnyPreviewRoot, manifest.canvas, spriteUrl) : []),
     ...musicArtwork.frames,
   ];
   if (desktopPoseFrames.some((frame) => ids.has(frame.id))) throw new Error('Duplicate pose ID');
@@ -435,7 +419,9 @@ export function loadAvatarCatalog(
   const galleryIds = new Set([...portraitIds, ...desktopPoseFrames.map(({ id }) => id)]);
   const usesFrames = (clip, ids) =>
     clip.frames.every(({ id }) => ids.has(id)) && (!clip.effect || ids.has(clip.effect.id));
-  const portraitClips = clips.filter((clip) => usesFrames(clip, portraitIds));
+  const portraitClips = clips.filter(
+    (clip) => usesFrames(clip, portraitIds),
+  );
   const portraitClipIds = new Set(portraitClips.map((clip) => clip.id));
   const portraitSprites = sprites.filter(
     (sprite) =>
@@ -529,14 +515,8 @@ function loadPoseFrames(file, canvas, prefix, spriteUrl) {
     const asset = realpathSync(path.join(folder, item.file));
     if (asset !== path.join(folder, item.file) || statSync(asset).size > 20 * 1024 * 1024)
       throw new Error('Reviewed pose asset outside catalogue or too large');
-    assertSpritePng(
-      asset,
-      canvas,
-      item.sha256,
-      true,
-      'Reviewed pose PNG or checksum mismatch',
-      'Reviewed pose PNG or checksum mismatch',
-    );
+    assertSpritePng(asset, canvas, item.sha256, true,
+      'Reviewed pose PNG or checksum mismatch', 'Reviewed pose PNG or checksum mismatch');
     return Object.freeze({
       id: item.id,
       frameId: item.id,

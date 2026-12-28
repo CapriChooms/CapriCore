@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from 'node:crypto';
-import {
-  pageId,
-  sameWindow,
-  scrollSurface,
-  tabs as tabStrip,
-  selectedTab,
-  selectableBrowserTabs,
-  nativeTabs,
-  tabTitle,
-} from './surfaces.mjs';
+import { pageId, sameWindow, scrollSurface, tabs as tabStrip, selectedTab, selectableBrowserTabs, nativeTabs, tabTitle } from './surfaces.mjs';
 import { messageFrom, openedMessage, sameMessage } from './inbox.mjs';
 
 export const cleanLabel = (label) =>
@@ -20,11 +11,8 @@ export const cleanLabel = (label) =>
     .trim()
     .slice(0, 100);
 // Only keyboard accelerators, never other qualifiers such as an account.
-export const withoutAccelerator = (label) =>
-  label.replace(
-    /\s+\((?:(?:ctrl|alt|shift|win|cmd)\+)*(?:esc|enter|return|space|[a-z0-9]|f\d{1,2})\)$/iu,
-    '',
-  );
+export const withoutAccelerator = label =>
+  label.replace(/\s+\((?:(?:ctrl|alt|shift|win|cmd)\+)*(?:esc|enter|return|space|[a-z0-9]|f\d{1,2})\)$/iu, '');
 const normalize = (label) =>
   withoutAccelerator(cleanLabel(label))
     .replace(/[.…:]+$/iu, '')
@@ -46,23 +34,7 @@ const addressLabels = [
 export const addressLabel = (label) => addressLabels.includes(normalize(label));
 const aliases = [
   ['login', 'log in', 'sign in', 'sign-in', 'signin', 'войти', 'вход'],
-  [
-    'play',
-    'плей',
-    'плэй',
-    'играть',
-    'воспроизвести',
-    'jouer',
-    'spielen',
-    'jugar',
-    'jogar',
-    'gioca',
-    'graj',
-    'プレイ',
-    '开始游戏',
-    '開始遊戲',
-    '플레이',
-  ],
+  ['play', 'плей', 'плэй', 'играть', 'воспроизвести', 'jouer', 'spielen', 'jugar', 'jogar', 'gioca', 'graj', 'プレイ', '开始游戏', '開始遊戲', '플레이'],
   ['find', 'найти', 'поиск', 'buscar', 'rechercher', 'suchen'],
   ['find next', 'next match', 'найти далее', 'следующий результат'],
   ['close find bar', 'закрыть панель поиска', 'закрыть поиск'],
@@ -149,16 +121,9 @@ const aliases = [
 // takes precedence, and this never changes a value to type or search for.
 export function buttonCaption(label) {
   const text = cleanLabel(label);
-  return (
-    text
-      .replace(
-        /^(?:(?:the|a|la|le|el|die|der)\s+)?(?:кнопк[ауы]|button|bouton|botón|pulsante|botão|schaltfläche)\s+/iu,
-        '',
-      )
-      .replace(/^(?:the |a )?(.+?)\s+(?:button|кнопк[ауы]|schaltfläche)$/iu, '$1')
-      .replace(/^[«“"](.+)[»”"]$/u, '$1')
-      .trim() || text
-  );
+  return text.replace(/^(?:(?:the|a|la|le|el|die|der)\s+)?(?:кнопк[ауы]|button|bouton|botón|pulsante|botão|schaltfläche)\s+/iu, '')
+    .replace(/^(?:the |a )?(.+?)\s+(?:button|кнопк[ауы]|schaltfläche)$/iu, '$1')
+    .replace(/^[«“"](.+)[»”"]$/u, '$1').trim() || text;
 }
 export const equivalentLabels = (label) =>
   aliases.find((group) => group.includes(normalize(label))) ?? [];
@@ -236,9 +201,7 @@ export function spokenSelections(view, command) {
   const key = normalize(label);
   if (!key || label.length > 100 || !rows.length) return exact;
   const matches = rows.filter((row) =>
-    tabTitle(row)
-      .split(/\s+[-–—|]\s+/u)
-      .some((part) => part.length <= 100 && normalize(part) === key),
+    tabTitle(row).split(/\s+[-–—|]\s+/u).some((part) => part.length <= 100 && normalize(part) === key),
   );
   // An exact page item and a decorated tab can both match the same
   // spoken phrase. Do not silently choose between different controls.
@@ -275,11 +238,7 @@ export function exactTarget(view, command, voice = false) {
   }
   if (command.kind === 'invoke') {
     if (command.role)
-      return resolveLabel(
-        view,
-        command.label,
-        (c) => c.role === command.role && c.actions.includes('invoke'),
-      );
+      return resolveLabel(view, command.label, (c) => c.role === command.role && c.actions.includes('invoke'));
     const target = resolveLabel(view, command.label, (c) => c.actions.includes('invoke'));
     if (target) return target;
     const key = calculatorKey(view, command.label, voice);
@@ -365,21 +324,11 @@ export function requiresInputReview(op, field, proposed, voice, view) {
 // A spoken instruction can authorize its own unambiguous low-risk input.
 // Never infer approval from a model proposal, a modal or a stale observation.
 export function directVoiceInput(op, field, view) {
-  if (
-    !view.foreground ||
-    view.sensitive ||
-    view.modal ||
-    view.loading ||
-    field.truncated ||
-    !field.label ||
-    needsConfirmation(op, field, false, false, view)
-  )
-    return false;
-  return (
-    (op.operation === 'invoke' && field.role === 'Button') ||
+  if (!view.foreground || view.sensitive || view.modal || view.loading || field.truncated ||
+      !field.label || needsConfirmation(op, field, false, false, view)) return false;
+  return (op.operation === 'invoke' && field.role === 'Button') ||
     (op.operation === 'set' && field.empty === true) ||
-    (op.operation === 'toggle' && [0, 1].includes(op.desired))
-  );
+    (op.operation === 'toggle' && [0, 1].includes(op.desired));
 }
 export function supportedInBackground(op, field) {
   return (op?.operation === 'set' && field?.backgroundSet === true) || op?.operation === 'scroll';
@@ -424,14 +373,9 @@ export function verifiedPattern(op, field, after, result, before) {
       !current &&
       after.disabledButtonId === field.id &&
       field.actions?.includes('invoke') &&
-      after.foreground &&
-      !after.sensitive &&
-      !after.loading &&
-      sameWindow(before, after) &&
-      before.stamp &&
-      pageId(before) === pageId(after)
-    )
-      return true;
+      after.foreground && !after.sensitive && !after.loading &&
+      sameWindow(before, after) && before.stamp && pageId(before) === pageId(after)
+    ) return true;
     // Most apps have no general postcondition for Invoke. The native adapter
     // marks readouts only inside the verified Windows Calculator package.
     if (from && to && keypad(field.label))

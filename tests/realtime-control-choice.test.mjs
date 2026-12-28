@@ -39,77 +39,47 @@ const view = {
 const ask = (description) => ({ spoken: true, description, binding });
 test('only an explicit spoken focus can select a unique native browser address edit', async () => {
   const field = item('Address and search bar', 45, 7, {
-    role: 'ControlType.Edit',
-    editable: true,
-    browserAddress: true,
-    pageContent: false,
+    role: 'ControlType.Edit', editable: true, browserAddress: true, pageContent: false,
   });
   const request = { ...ask('адресную строку'), label: 'address bar' };
   assert.ok(addressFocus(request));
-  for (const change of [
-    { entry: 'hello' },
-    { spoken: false },
-    { buttonOnly: true },
-    { description: 'search box' },
-    { label: 'search box' },
-  ])
+  for (const change of [{ entry: 'hello' }, { spoken: false }, { buttonOnly: true },
+    { description: 'search box' }, { label: 'search box' }])
     assert.ok(!addressFocus({ ...request, ...change }));
   const surface = { ...view, targets: [field] };
   assert.equal(nativeAddress(surface), field);
   assert.deepEqual(visibleChoices(surface, request), []);
-  for (const change of [
-    { source: 'vision' },
-    { browserDocumentAddress: true },
-    { editable: false },
-    { pageContent: true },
-    { surface: 'taskbar' },
-    { untrustedLabel: 'Find in page' },
-  ])
+  for (const change of [{ source: 'vision' }, { browserDocumentAddress: true }, { editable: false },
+    { pageContent: true }, { surface: 'taskbar' }, { untrustedLabel: 'Find in page' }])
     assert.equal(nativeAddress({ ...view, targets: [{ ...field, ...change }] }), undefined);
   assert.equal(nativeAddress({ ...view, targets: [field, field] }), undefined);
   assert.equal(nativeAddress({ ...surface, window: { ...view.window, modal: true } }), undefined);
   const actions = [];
-  const result = await activateVisible(
-    {
-      session: { target: binding },
-      begin: async () => {},
-      execute: async (action) => {
-        actions.push(action.action);
-        if (action.action === 'observe') {
-          assert.equal(action.vision, false);
-          return surface;
-        }
-        assert.equal(action.targetId, field.targetId);
-        return { ok: true };
-      },
+  const result = await activateVisible({
+    session: { target: binding }, begin: async () => {},
+    execute: async action => {
+      actions.push(action.action);
+      if (action.action === 'observe') {
+        assert.equal(action.vision, false);
+        return surface;
+      }
+      assert.equal(action.targetId, field.targetId);
+      return { ok: true };
     },
-    request,
-    { waitForSpeech: async () => {} },
-    signal,
-    'en',
-    { operation: (_, args, run) => run() },
-  );
+  }, request, { waitForSpeech: async () => {} }, signal, 'en', { operation: (_, args, run) => run() });
   assert.equal(result.verified, true);
   assert.deepEqual(actions, ['observe', 'click']);
 });
 
 test('a search edit with an accessible purpose but no caption exposes no value to the selector', async () => {
   const field = item('', 23, 15, {
-    browserSearch: true,
-    editable: true,
-    role: 'ControlType.Edit',
-    untrustedValue: 'private value',
+    browserSearch: true, editable: true, role: 'ControlType.Edit', untrustedValue: 'private value',
   });
-  const result = await chooseVisible(
-    { ...view, targets: [field] },
-    ask('search box'),
-    async (query) => {
-      assert.deepEqual(query.items[0].labels, ['Search']);
-      assert.ok(!JSON.stringify(query).includes('private value'));
-      return 1;
-    },
-    signal,
-  );
+  const result = await chooseVisible({ ...view, targets: [field] }, ask('search box'), async query => {
+    assert.deepEqual(query.items[0].labels, ['Search']);
+    assert.ok(!JSON.stringify(query).includes('private value'));
+    return 1;
+  }, signal);
   assert.equal(result, field);
 });
 const group = async ({ items }) => items.find((i) => i.labels.join(',') === 'Alpha,Beta,Gamma')?.id;
@@ -264,25 +234,12 @@ test('native text requires independent same-frame OCR, scaled once and without d
 });
 test('a partial native tree needs independent unique OCR inside the same actionable control', async () => {
   const button = {
-    type: 'ControlType.Button',
-    clickKind: 'control',
-    untrustedName: 'Resume',
-    bounds: { x: 120, y: 120, width: 100, height: 40 },
-    x: 170,
-    y: 140,
+    type: 'ControlType.Button', clickKind: 'control', untrustedName: 'Resume',
+    bounds: { x: 120, y: 120, width: 100, height: 40 }, x: 170, y: 140,
   };
-  const native = {
-    liveChecked: true,
-    executable: 'Editor.exe',
-    controlsTruncated: true,
-    untrustedControls: [button],
-  };
+  const native = { liveChecked: true, executable: 'Editor.exe', controlsTruncated: true, untrustedControls: [button] };
   const input = {
-    native,
-    bounds: { x: 100, y: 100, width: 400, height: 200 },
-    width: 200,
-    height: 100,
-    signal,
+    native, bounds: { x: 100, y: 100, width: 400, height: 200 }, width: 200, height: 100, signal,
   };
   const request = { ...ask('Resume'), label: 'Resume' };
   const row = [{ text: 'Resume', x: 15, y: 15, width: 30, height: 10 }];
@@ -291,19 +248,9 @@ test('a partial native tree needs independent unique OCR inside the same actiona
   assert.deepEqual(result?.targets, [{ role: 'button', label: 'Resume', x: 30, y: 20 }]);
   for (const lines of [[other], [row, other], []])
     assert.equal(await confirmedCaption(input, request, async () => lines), undefined);
-  for (const change of [
-    { sensitive: true },
-    { modal: true },
-    { executable: 'chrome.exe' },
-    { untrustedControls: [button, button] },
-    { untrustedControls: [{ ...button, clickKind: 'text' }] },
-  ])
-    assert.equal(
-      await confirmedCaption({ ...input, native: { ...native, ...change } }, request, async () => [
-        row,
-      ]),
-      undefined,
-    );
+  for (const change of [{ sensitive: true }, { modal: true }, { executable: 'chrome.exe' },
+    { untrustedControls: [button, button] }, { untrustedControls: [{ ...button, clickKind: 'text' }] }])
+    assert.equal(await confirmedCaption({ ...input, native: { ...native, ...change } }, request, async () => [row]), undefined);
 });
 
 test('partial native UI falls back to vision before the only input, never after it', async () => {
@@ -338,16 +285,8 @@ test('partial native UI falls back to vision before the only input, never after 
   assert.deepEqual(actions, ['observe', 'observe', 'click']);
 });
 test('spoken visual choices distinguish fields and buttons and cannot write to browser chrome', async () => {
-  const field = item('Поиск', 50, 20, {
-    source: 'vision',
-    actionRole: 'field',
-    clickKind: 'visual',
-  });
-  const button = item('Поиск', 80, 20, {
-    source: 'vision',
-    actionRole: 'button',
-    clickKind: 'visual',
-  });
+  const field = item('Поиск', 50, 20, { source: 'vision', actionRole: 'field', clickKind: 'visual' });
+  const button = item('Поиск', 80, 20, { source: 'vision', actionRole: 'button', clickKind: 'visual' });
   const window = { ...view.window, controlsTruncated: true };
   const current = { window, screenAvailable: true, targets: [field, button] };
   const type = { ...ask('Search box'), label: 'Search box', entry: 'hello' };
@@ -356,30 +295,13 @@ test('spoken visual choices distinguish fields and buttons and cannot write to b
     return 1;
   };
   assert.equal(await chooseVisible(current, type, select, signal), field);
-  assert.equal(
-    await chooseVisible(current, { ...ask('search'), fieldOnly: true }, select, signal),
-    field,
-  );
-  assert.equal(
-    await chooseVisible(
-      { ...current, targets: [button] },
-      { ...ask('search'), fieldOnly: true },
-      select,
-      signal,
-    ),
-    undefined,
-  );
-  assert.equal(
-    await chooseVisible(current, { ...ask('search'), buttonOnly: true }, select, signal),
-    button,
-  );
+  assert.equal(await chooseVisible(current, { ...ask('search'), fieldOnly: true }, select, signal), field);
+  assert.equal(await chooseVisible({ ...current, targets: [button] },
+    { ...ask('search'), fieldOnly: true }, select, signal), undefined);
+  assert.equal(await chooseVisible(current, { ...ask('search'), buttonOnly: true }, select, signal), button);
   for (const change of [
-    { untrustedValue: 'already occupied' },
-    { browserAddress: true },
-    { pageContent: false },
-    { browserDocumentAddress: true },
-    { source: undefined },
-    { surface: 'taskbar' },
+    { untrustedValue: 'already occupied' }, { browserAddress: true }, { pageContent: false },
+    { browserDocumentAddress: true }, { source: undefined }, { surface: 'taskbar' },
   ]) {
     const targets = [{ ...field, ...change }, button];
     assert.equal(await chooseVisible({ ...current, targets }, type, select, signal), undefined);

@@ -18,13 +18,11 @@ export function commandBody(text) {
 // For classification only, after masking literals. Never derive field
 // values, captions or search terms from the normalized text.
 export function commandStructure(text) {
-  return (
-    commandBody(text.replace(/[?？]+$/u, ''))
-      .replace(/^(?:listen|слушай(?:те)?|послушай(?:те)?)[,!:]\s+/iu, '')
-      .replace(parenthetical, ' ')
-      // A subordinating conjunction introduces the object of a request,
-      // not a second instruction. Keep actual action boundaries intact.
-      .replace(/,\s+(?=(?:чтобы|чтоб|чтобы́)\s)/iu, ' ')
-      .replace(/\s+/gu, ' ')
-  );
+  return commandBody(text.replace(/[?？]+$/u, ''))
+    .replace(/^(?:listen|слушай(?:те)?|послушай(?:те)?)[,!:]\s+/iu, '')
+    .replace(parenthetical, ' ')
+    // A subordinating conjunction introduces the object of a request,
+    // not a second instruction. Keep actual action boundaries intact.
+    .replace(/,\s+(?=(?:чтобы|чтоб|чтобы́)\s)/iu, ' ')
+    .replace(/\s+/gu, ' ');
 }

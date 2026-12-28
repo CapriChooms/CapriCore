@@ -164,7 +164,7 @@ export function applyLocalContextPolicy(config, contextTokens, options) {
   // Give the existing after-reply flush more lead time before token pressure.
   // OpenClaw caps this margin at half the usable window on smaller models.
   // Never enable a disabled flush or replace a custom threshold.
-  const flush = (defaults.compaction.memoryFlush ??= {});
+  const flush = defaults.compaction.memoryFlush ??= {};
   if (flush.enabled !== false) flush.softThresholdTokens ??= 6144;
   for (const agent of [defaults, config.agents.entries?.capri]) {
     if (

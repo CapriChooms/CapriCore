@@ -410,10 +410,7 @@ try {
     const { session } = await metadata.call('sessions.describe', { key: transitionSession });
     assert.ok(Number.isSafeInteger(session.compactionCount) && session.compactionCount >= 0);
     const sampler = new ContextSampler({
-      rpc: metadata,
-      sessionKey: transitionSession,
-      model: config.model,
-      contextTokens: config.contextTokens,
+      rpc: metadata, sessionKey: transitionSession, model: config.model, contextTokens: config.contextTokens,
     });
     await sampler.sample();
     const status = sampler.conversationStatus();

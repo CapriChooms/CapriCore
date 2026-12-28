@@ -61,7 +61,9 @@ try {
   assert.equal(await owner.locator('#music-toggle').getAttribute('aria-pressed'), 'false');
   assert.equal(await owner.locator('#microphone-toggle').getAttribute('aria-pressed'), 'false');
   assert.equal(initial.microphone.status, 'off');
-  report.checks.push('real app cold-starts with independent music and ASR microphone both off');
+  report.checks.push(
+    'real app cold-starts with independent music and ASR microphone both off',
+  );
   const resources = await application.evaluate(async ({ net }) => {
     const modules = [
       'system-music-capture.mjs',

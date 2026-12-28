@@ -723,10 +723,7 @@ function flexHangingFingers(context, image, side, strength) {
   context.drawImage(image, x, y, width, height, x, -height, width, height);
   context.restore();
 }
-export function createScreenInteractionRenderer(
-  canvas,
-  { getAtlas, faceRig, drawGestureFace } = {},
-) {
+export function createScreenInteractionRenderer(canvas, { getAtlas, faceRig, drawGestureFace } = {}) {
   const drawFace = createSurfaceFacePainter(faceRig);
   canvas.width = canvas.height = 1254;
   const context = canvas.getContext('2d');
@@ -801,11 +798,7 @@ export function createScreenInteractionRenderer(
       const hanging = sourceFrame === 'pose-ceiling';
       if (!hanging && !rigUnavailable) {
         try {
-          renderer ??= createRenderer(
-            mesh,
-            {},
-            { grid: navigator.hardwareConcurrency <= 4 ? 64 : 112 },
-          );
+          renderer ??= createRenderer(mesh, {}, { grid: navigator.hardwareConcurrency <= 4 ? 64 : 112 });
           renderer.draw(image, channels, { bounds });
         } catch {
           renderer?.dispose();
@@ -860,12 +853,8 @@ export function createScreenInteractionRenderer(
       }
       context.drawImage(hanging || fallback ? image : mesh, 0, 0);
       drawFace(context, image, sourceFrame, cue.gaze, fallback ? null : drawnChannels);
-      drawSantaHat(
-        context,
-        sourceFrame,
-        canvas.width,
-        hanging || fallback ? null : (x, y) => deformPoint(x, y, drawnChannels),
-      );
+      drawSantaHat(context, sourceFrame, canvas.width,
+        hanging || fallback ? null : (x, y) => deformPoint(x, y, drawnChannels));
       if (sourceFrame === 'pose-ceiling' && (cue.leftTap || cue.rightTap)) {
         for (const side of ['left', 'right']) {
           const strength = cue[side + 'Tap'];

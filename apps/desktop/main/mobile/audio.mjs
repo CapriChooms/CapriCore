@@ -11,14 +11,8 @@ const maxPackets = 5;
 async function openEncoder() {
   const { createEncoder, Application, Signal } = await import('libopus-wasm');
   const encoder = await createEncoder({
-    sampleRate: 24000,
-    channels: 1,
-    frameSize: samples,
-    application: Application.Audio,
-    bitrate: 32000,
-    vbr: false,
-    signal: Signal.Voice,
-    complexity: 6,
+    sampleRate: 24000, channels: 1, frameSize: samples, application: Application.Audio,
+    bitrate: 32000, vbr: false, signal: Signal.Voice, complexity: 6,
   });
   if (encoder.getLookahead() !== lookahead) {
     encoder.free();
@@ -78,11 +72,7 @@ export async function* mobileAudio(source, accept, signal, create = openEncoder)
   // A legacy peer or missing codec must not cause a second TTS request.
   let encoder;
   if (accept === OPUS) {
-    try {
-      encoder = await create();
-    } catch {
-      /* use PCM before starting the stream */
-    }
+    try { encoder = await create(); } catch { /* use PCM before starting the stream */ }
   }
   try {
     signal.throwIfAborted();

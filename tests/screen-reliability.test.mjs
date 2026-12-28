@@ -182,9 +182,7 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   assert.deepEqual(stopped, [
     { id: 'selected-window', failure: { stage: 'capture', name: 'NotReadableError' } },
   ]);
-  assert.deepEqual(errors.splice(0), [
-    'The selected source could not be observed. Choose it again.',
-  ]);
+  assert.deepEqual(errors.splice(0), ['The selected source could not be observed. Choose it again.']);
 
   unreadable = false;
   await watch.start({ sourceId: 'source' });
@@ -196,9 +194,7 @@ test('starting observation requests frames without a hard frame-rate ceiling', a
   assert.equal(video.srcObject, stream);
 
   watch.stop(false);
-  video.play = async () => {
-    track.readyState = 'ended';
-  };
+  video.play = async () => { track.readyState = 'ended'; };
   assert.equal(await watch.start({ sourceId: 'source' }), false);
   assert.equal(watch.run, null);
   assert.equal(stopped.at(-1).failure.stage, 'stream');
@@ -397,40 +393,26 @@ test('one Wayland option reaches Settings, and only explicit selection and Start
   t.after(() => (globalThis.document = old));
   const controls = {
     'screen-source': {
-      value: '',
-      options: [],
-      replaceChildren() {
-        this.options = [];
-        this.value = '';
-      },
-      append(option) {
-        this.options.push(option);
-      },
+      value: '', options: [],
+      replaceChildren() { this.options = []; this.value = ''; },
+      append(option) { this.options.push(option); },
     },
   };
   globalThis.document = {
-    getElementById: (id) => (controls[id] ??= { value: '30', reportValidity: () => true }),
+    getElementById: (id) => controls[id] ??= { value: '30', reportValidity: () => true },
     createElement: () => ({ dataset: {} }),
   };
   const handlers = new Map();
   const capturePolicy = new ScreenCapturePolicy({
-    wayland: true,
-    sources: async () => [{ id: 'window:531:0', name: 'Private title' }],
+    wayland: true, sources: async () => [{ id: 'window:531:0', name: 'Private title' }],
   });
   t.after(() => capturePolicy.clear());
-  registerScreenIpc((key, fn) => handlers.set(key, fn), {
-    capturePolicy,
-    screenPreviews: new Map(),
-  });
+  registerScreenIpc((key, fn) => handlers.set(key, fn), { capturePolicy, screenPreviews: new Map() });
   const panel = Object.assign(Object.create(ScreenPanel.prototype), {
     ui: { text: (key) => key },
     api: { screenSources: handlers.get('capri:screen-sources'), setScreenSettings: async () => {} },
     panel: { hidden: true },
-    ready: true,
-    busy: false,
-    generation: 1,
-    clear() {},
-    onFormChange() {},
+    ready: true, busy: false, generation: 1, clear() {}, onFormChange() {},
     watch: { stop() {}, start: handlers.get('capri:screen-watch-prepare') },
   });
   const form = screenFormState(await panel.formCommand({ action: 'state' }));
@@ -455,16 +437,11 @@ test('Settings refresh selects only an explicitly chosen portal session and does
   const old = globalThis.document;
   const select = {
     value: '',
-    replaceChildren() {
-      this.options = [];
-      this.value = '';
-    },
-    append(option) {
-      this.options.push(option);
-    },
+    replaceChildren() { this.options = []; this.value = ''; },
+    append(option) { this.options.push(option); },
   };
   globalThis.document = {
-    getElementById: (id) => (id === 'screen-source' ? select : {}),
+    getElementById: (id) => id === 'screen-source' ? select : {},
     createElement: () => ({ dataset: {} }),
   };
   t.after(() => (globalThis.document = old));
@@ -477,9 +454,7 @@ test('Settings refresh selects only an explicitly chosen portal session and does
     generation: 1,
     clear() {},
     watchControls() {},
-    formState() {
-      return select.value;
-    },
+    formState() { return select.value; },
   });
   const refresh = (sourceId) => panel.formCommand({ action: 'refresh', sourceId });
   assert.equal(await refresh(''), '', 'an ordinary single entry still needs selection');
@@ -495,15 +470,10 @@ test('Settings refresh selects only an explicitly chosen portal session and does
 test('local text-only models block observation before picking a source and keep screenshots available', async (t) => {
   const controls = {};
   const old = globalThis.document;
-  globalThis.document = {
-    getElementById: (id) => (controls[id] ??= { value: 'monitor', dataset: {} }),
-  };
+  globalThis.document = { getElementById: (id) => controls[id] ??= { value: 'monitor', dataset: {} } };
   t.after(() => (globalThis.document = old));
   const panel = Object.assign(Object.create(ScreenPanel.prototype), {
-    ui: { text: (key) => key },
-    ready: true,
-    watch: {},
-    onFormChange() {},
+    ui: { text: (key) => key }, ready: true, watch: {}, onFormChange() {},
   });
   const warnings = [];
   panel.onError = (text) => warnings.push(text);
@@ -529,8 +499,7 @@ test('screen preparation distinguishes a model rejection from a broken source', 
   globalThis.document = { createElement: () => ({}) };
   t.after(() => (globalThis.document = old));
   const warning = 'The active model cannot read images or video frames.';
-  const handlers = new Map(),
-    codes = [];
+  const handlers = new Map(), codes = [];
   registerScreenIpc((name, fn) => handlers.set(name, fn), {
     screenVisionAvailable: false,
     visionRequired: warning,
@@ -543,9 +512,7 @@ test('screen preparation distinguishes a model rejection from a broken source', 
         try {
           return handlers.get('capri:screen-watch-prepare')(options);
         } catch (error) {
-          throw new Error(
-            "Error invoking remote method 'capri:screen-watch-prepare': Error: " + error.message,
-          );
+          throw new Error("Error invoking remote method 'capri:screen-watch-prepare': Error: " + error.message);
         }
       },
     });

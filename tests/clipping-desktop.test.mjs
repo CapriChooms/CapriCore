@@ -144,8 +144,7 @@ test('local shortcut and folder settings persist, drive both modes and release d
   await clipping.request({ action: 'folder' }, actor);
   assert.deepEqual(outputs, [customFolder]);
   const companion = { role: 'companion' };
-  const edit = (role, settings = 'local-clip') =>
-    clipping.request({ action: 'edit', settings }, role);
+  const edit = (role, settings = 'local-clip') => clipping.request({ action: 'edit', settings }, role);
   assert.equal(await edit(actor), true);
   assert.equal(await edit(companion), true);
   assert.equal(await edit({ role: 'guest' }), false);

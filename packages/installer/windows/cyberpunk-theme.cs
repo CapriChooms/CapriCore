@@ -11,6 +11,38 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Capri.Setup.Cyberpunk {
+    // The setup and update windows live in dedicated PowerShell processes.
+    // Keep class icons alive across the splash/wizard handoff so the shell
+    // also has a fallback while the UI thread is busy and cannot answer WM_GETICON.
+    public static class TaskbarIcon {
+        [DllImport("user32.dll", EntryPoint="SetClassLongPtrW")]
+        private static extern IntPtr SetClassLongPtr(IntPtr window, int index, IntPtr value);
+        [DllImport("user32.dll", EntryPoint="SetClassLongW")]
+        private static extern uint SetClassLong(IntPtr window, int index, IntPtr value);
+        private const int LargeIcon = -14, SmallIcon = -34;
+        private static readonly object Gate = new object();
+        private static Icon large, small;
+        private static void Set(IntPtr window, int index, Icon icon) {
+            if (IntPtr.Size == 8) SetClassLongPtr(window, index, icon.Handle);
+            else SetClassLong(window, index, icon.Handle);
+        }
+        public static void Attach(Form form, Icon icon) {
+            lock (Gate) {
+                if (large == null) {
+                    large = (Icon)icon.Clone();
+                    small = new Icon(icon, SystemInformation.SmallIconSize);
+                }
+            }
+            form.Icon = icon;
+            EventHandler apply = delegate {
+                Set(form.Handle, LargeIcon, large);
+                Set(form.Handle, SmallIcon, small);
+            };
+            form.HandleCreated += apply;
+            if (form.IsHandleCreated) apply(form, EventArgs.Empty);
+        }
+    }
+
     internal static class Ink {
         internal static Color Green = Color.FromArgb(0,248,120);
         internal static bool Setup;

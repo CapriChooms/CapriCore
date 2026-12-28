@@ -242,11 +242,8 @@ export class InferencePanel {
     return { profileChanged: this.profileChanged(), startupChanged: this.startupChanged() };
   }
   requiresRestart() {
-    return (
-      this.profileChanged() &&
-      Boolean(this.editingProfile?.id) &&
-      this.editingProfile.id === this.activeId
-    );
+    return this.profileChanged() && Boolean(this.editingProfile?.id) &&
+      this.editingProfile.id === this.activeId;
   }
   discardDraft() {
     this.resetForm();
@@ -278,20 +275,15 @@ export class InferencePanel {
         this.get('key').focus();
         return false;
       }
-      if (
-        (!(this.localEndpoint || this.lanEndpoint) || Boolean(key)) &&
-        this.secureStorage === false
-      ) {
+      if ((!(this.localEndpoint || this.lanEndpoint) || Boolean(key)) && this.secureStorage === false) {
         this.onError(this.ui.text('Secure key storage is unavailable.'));
         return false;
       }
       payload = {
         ...(editing?.id && { id: editing.id }),
-        ...(this.requiresRestart() &&
-          modelSettings &&
-          Object.keys(modelSettings).length > 0 && {
-            modelSettings,
-          }),
+        ...(this.requiresRestart() && modelSettings && Object.keys(modelSettings).length > 0 && {
+          modelSettings,
+        }),
         name: this.get('name').value,
         key,
         settings: {

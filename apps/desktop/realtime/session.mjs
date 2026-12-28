@@ -29,13 +29,7 @@ import {
   spokenSearch,
   tabRestricted,
 } from './routing.mjs';
-import {
-  desktopDestination,
-  launchDestination,
-  spokenRequest,
-  startDesktopRequest,
-  uncertainSite,
-} from './desktop.mjs';
+import { desktopDestination, launchDestination, spokenRequest, startDesktopRequest, uncertainSite } from './desktop.mjs';
 import { guidance, marker } from './guide.mjs';
 import { openedMessage } from './inbox.mjs';
 import { captureLabel, isMedia } from './media.mjs';
@@ -72,17 +66,9 @@ import {
 } from './targets.mjs';
 
 function picturedEntry(command, view) {
-  if (
-    command.kind !== 'set' ||
-    !command.label ||
-    !command.text ||
-    command.variants ||
-    command.draft ||
-    command.steps ||
-    addressLabel(command.label) ||
-    !directVoiceInput({ operation: 'set' }, { label: command.label, empty: true }, view)
-  )
-    return;
+  if (command.kind !== 'set' || !command.label || !command.text || command.variants ||
+      command.draft || command.steps || addressLabel(command.label) ||
+      !directVoiceInput({ operation: 'set' }, { label: command.label, empty: true }, view)) return;
   return { label: command.label, description: command.label, spoken: true, entry: command.text };
 }
 
@@ -113,28 +99,15 @@ async function spokenTarget(origin, route, goal, vision) {
   const positional = description && positionRequest(description);
   if (!invoke && !clarify && !route.withinWindow && !positional) return;
   if (description && clauses(description).length !== 1) return;
-  const single =
-    !!description &&
-    (!invoke ||
-      !!positional ||
-      control?.role === 'Button' ||
-      (addressLabel(description) && addressLabel(label)));
+  const single = !!description && (!invoke || !!positional || control?.role === 'Button' ||
+    (addressLabel(description) && addressLabel(label)));
   const native = await origin.nativeTarget(single, !!description);
   if (!native) return;
   const { binding } = native;
   if (clarify && native.kind === 'discord') return;
   if (native.kind === 'discord')
-    return {
-      binding,
-      label: goal,
-      channel: true,
-      spoken: true,
-      caption: route.label ?? description,
-    };
-  if (
-    !label ||
-    !directVoiceInput({ operation: 'invoke' }, { role: 'Button', label }, { foreground: true })
-  )
+    return { binding, label: goal, channel: true, spoken: true, caption: route.label ?? description };
+  if (!label || !directVoiceInput({ operation: 'invoke' }, { role: 'Button', label }, { foreground: true }))
     return;
   const caption = buttonCaption(label);
   return {
@@ -239,19 +212,7 @@ export class RealtimeComputer {
   // Only internal event names and numbers, never goal text, desktop labels,
   // microphone samples, screenshots, native exceptions or model replies.
   trace(event, status) {
-    if (
-      ![
-        'command',
-        'speech',
-        'decode',
-        'echo',
-        'empty',
-        'queued',
-        'freeform',
-        'asr_recovered',
-        'asr_retry_empty',
-      ].includes(event)
-    )
+    if (!['command', 'speech', 'decode', 'echo', 'empty', 'queued', 'freeform', 'asr_recovered', 'asr_retry_empty'].includes(event))
       this.session?.ticket?.stage(event, status);
     if (event === 'desktop_start') {
       this.liveCounts = {};
@@ -260,10 +221,7 @@ export class RealtimeComputer {
       this.visionAt = undefined;
     }
     if (event === 'visionStart') this.visionAt = this.now();
-    if (
-      ['visionReady', 'visionFailed', 'visionEmpty'].includes(event) &&
-      this.visionAt !== undefined
-    ) {
+    if (['visionReady', 'visionFailed', 'visionEmpty'].includes(event) && this.visionAt !== undefined) {
       const duration = Math.max(0, Math.round(this.now() - this.visionAt));
       const timings = (this.visionTimings ??= { samples: 0, totalMs: 0, maxMs: 0 });
       timings.samples++;
@@ -496,9 +454,7 @@ export class RealtimeComputer {
         s.pending.page !== pageId(view) ||
         (s.pending.form && !unchangedForm(s.pending.form, view)) ||
         (s.pending.visual && s.pending.visual.stamp !== view.stamp) ||
-        (!s.pending.visual &&
-          !s.pending.media &&
-          !sameTarget(s.pending.field, fieldFor(view, s.pending.field))))
+        (!s.pending.visual && !s.pending.media && !sameTarget(s.pending.field, fieldFor(view, s.pending.field))))
     ) {
       this.dropConfirmation(s);
       this.show(s, 'changed');
@@ -547,8 +503,7 @@ export class RealtimeComputer {
   observe(s) {
     const options = { binding: s.binding, signal: s.signal, valid: s.capability.valid };
     const shared = s.channels?.active && sameWindow(s.binding, s.channels.active.binding);
-    if (!shared && this.input && s.mode !== 'guide')
-      s.input = this.input({ ...options, mode: s.mode });
+    if (!shared && this.input && s.mode !== 'guide') s.input = this.input({ ...options, mode: s.mode });
     const reader = shared ? s.channels.borrow(s.binding) : this.reader(options);
     const observer = new WindowObserver({
       binding: s.binding,
@@ -556,7 +511,7 @@ export class RealtimeComputer {
       checkForeground: s.turn?.checkForeground,
       capture: this.capture,
       preview: () => !s.desktop || s.phase === 'guiding' || !!s.pending,
-      turnSignal: () => (s.desktop ? s.turn?.signal : undefined),
+      turnSignal: () => s.desktop ? s.turn?.signal : undefined,
       signal: s.signal,
       now: this.now,
       onChange: (view) => this.changed(s, view),
@@ -674,7 +629,7 @@ export class RealtimeComputer {
         if (!s.planning || s.turn?.signal.aborted || this.session !== s) return;
         if (value === 'acting') s.preparing = null;
         const phase = value === 'planning' ? 'thinking' : value;
-        if (['observing', 'acting', 'thinking', 'verifying'].includes(phase) && s.phase !== phase)
+        if (['observing','acting','thinking','verifying'].includes(phase) && s.phase !== phase)
           this.show(s, phase);
       },
       ...(this.input &&
@@ -688,9 +643,7 @@ export class RealtimeComputer {
               : this.control.bridge(command, options);
           },
         }),
-      get observation() {
-        return s.observation;
-      },
+      get observation() { return s.observation; },
       valid: () =>
         this.session === s &&
         !s.signal.aborted &&
@@ -740,8 +693,7 @@ export class RealtimeComputer {
               if (s.turn && code !== 'command') this.paint(s, s.observer?.current);
             }
             this.trace(code);
-            if (code === 'empty')
-              this.commandTrace?.begin('', '', true, 'asr', recognition)?.finish('empty');
+            if (code === 'empty') this.commandTrace?.begin('', '', true, 'asr', recognition)?.finish('empty');
             if (code === 'empty' && s.phase === 'listening') this.show(s, 'noSpeech');
             if (code === 'echo' && s.phase === 'listening')
               this.show(s, 'ready', message('spoken', this.language()));
@@ -814,10 +766,8 @@ export class RealtimeComputer {
     this.trace(reason);
     if (s.desktop && this.auditSession) {
       try {
-        this.auditSession(
-          { traceId: s.id, source: 'desktop', started: s.started },
-          { ...this.liveCounts, ready: s.ready },
-        );
+        this.auditSession({ traceId: s.id, source: 'desktop', started: s.started },
+          { ...this.liveCounts, ready: s.ready });
       } catch {
         // Diagnostics must never delay releasing desktop input.
       }
@@ -876,13 +826,8 @@ export class RealtimeComputer {
       return this.snapshot();
     const utterance = goal.trim();
     if (s.desktop && voice) goal = spokenRequest(goal);
-    if (
-      s.desktop &&
-      voice &&
-      !confirmed &&
-      !s.pending &&
-      (!goal || /^(?:yeah|uh huh|uh-huh|mm hmm|ага|угу)$/iu.test(goal))
-    ) {
+    if (s.desktop && voice && !confirmed && !s.pending &&
+        (!goal || /^(?:yeah|uh huh|uh-huh|mm hmm|ага|угу)$/iu.test(goal))) {
       this.commandTrace?.begin(utterance, goal, voice, 'freeform', recognition)?.finish('ignored');
       if (!s.turn && !s.paused) this.show(s, 'ready', message('spoken', this.language()));
       return this.snapshot();
@@ -895,8 +840,7 @@ export class RealtimeComputer {
       confirmed = pending;
     }
     const command =
-      sessionControl ??
-      (confirmed ? null : s.desktop ? desktopCommand(goal) : sessionCommand(goal));
+      sessionControl ?? (confirmed ? null : s.desktop ? desktopCommand(goal) : sessionCommand(goal));
     const initial = confirmed ? 'approved' : (command?.kind ?? 'freeform');
     const ticket = this.commandTrace?.begin(utterance, goal, voice, initial, recognition);
     if (command?.kind === 'stop' || !s.capability.valid()) {
@@ -911,15 +855,9 @@ export class RealtimeComputer {
     }
     // Repeating the same utterance while the first classification is still
     // pending must not reset its latency. Never debounce input or navigation.
-    if (
-      voice &&
-      !confirmed &&
-      s.desktop &&
-      (s.pendingInterpretation === utterance || s.preparing === utterance) &&
-      s.turn &&
-      !s.turn.signal.aborted &&
-      !s.queue.waiting.length
-    ) {
+    if (voice && !confirmed && s.desktop &&
+        (s.pendingInterpretation === utterance || s.preparing === utterance) &&
+        s.turn && !s.turn.signal.aborted && !s.queue.waiting.length) {
       ticket?.finish(s.preparing ? 'alreadyPlanning' : 'alreadyInterpreting');
       this.paint(s, s.observer?.current);
       return this.snapshot();
@@ -937,10 +875,7 @@ export class RealtimeComputer {
       !confirmed &&
       s.turn &&
       !s.turn.signal.aborted &&
-      (s.turn.readOnly ||
-        s.planning ||
-        s.phase === 'thinking' ||
-        this.now() - s.turnStarted >= 1000);
+      (s.turn.readOnly || s.planning || s.phase === 'thinking' || this.now() - s.turnStarted >= 1000);
     if (cancel || takeover) this.replaceTurn(s, { cancel });
     if (cancel) {
       ticket?.finish('cancelled');
@@ -952,8 +887,7 @@ export class RealtimeComputer {
       s.turn?.abort();
       s.queue.clear();
     }
-    const run = (scope) =>
-      this.runTurn(s, { goal, utterance, voice, confirmed, command, scope, ticket, initial });
+    const run = (scope) => this.runTurn(s, { goal, utterance, voice, confirmed, command, scope, ticket, initial });
     try {
       return await (immediate ? run(new TurnScope()) : s.queue.submit(run));
     } finally {
@@ -1014,10 +948,9 @@ export class RealtimeComputer {
     const turn = (s.turn = new AbortController());
     // Only the native microphone entry point sets voice. Never carry the
     // authority of one spoken turn into a queued or typed request.
-    s.voiceAuthority =
-      voice && s.desktop && s.mode === 'live' && this.fullAccess()
-        ? () => s.turn === turn && !turn.signal.aborted && s.capability.valid() && this.fullAccess()
-        : undefined;
+    s.voiceAuthority = voice && s.desktop && s.mode === 'live' && this.fullAccess()
+      ? () => s.turn === turn && !turn.signal.aborted && s.capability.valid() && this.fullAccess()
+      : undefined;
     s.ticket = ticket;
     this.trace(initial);
     s.turnStarted = this.now();
@@ -1029,10 +962,7 @@ export class RealtimeComputer {
         return this.snapshot();
       }
       if (command?.kind === 'pause') return this.pause(s);
-      if (
-        command?.kind === 'resume' ||
-        (s.desktop && voice && !s.paused && startDesktopRequest(goal))
-      ) {
+      if (command?.kind === 'resume' || (s.desktop && voice && !s.paused && startDesktopRequest(goal))) {
         if (s.paused) {
           if (!s.desktop) {
             s.observer = this.observe(s);
@@ -1070,10 +1000,8 @@ export class RealtimeComputer {
         else this.show(s, s.phase === 'thinking' ? 'advisor' : 'changed');
       }
     } finally {
-      ticket?.finish(
-        signal.aborted ? (this.session === s ? 'interrupted' : this.endCode) : s.phase,
-        signal.aborted ? undefined : s.result,
-      );
+      ticket?.finish(signal.aborted ? (this.session === s ? 'interrupted' : this.endCode) : s.phase,
+        signal.aborted ? undefined : s.result);
       if (s.turn === turn) {
         s.voiceAuthority = undefined;
         s.ticket = null;
@@ -1126,10 +1054,7 @@ export class RealtimeComputer {
       if (!valid()) return this.stop('revoked');
       if (request.operation === 'launch' && outcome === 'success' && identity)
         s.lastLaunch = { name: request.name, identity, until: this.now() + 45000 };
-      this.done(
-        s,
-        receipt(outcome, this.language(), session.steps - before, outcome === 'success'),
-      );
+      this.done(s, receipt(outcome, this.language(), session.steps - before, outcome === 'success'));
       return this.snapshot();
     }
     this.show(s, 'observing');
@@ -1155,21 +1080,15 @@ export class RealtimeComputer {
       if (request) {
         s.ticket?.stage('windowAction');
         this.show(s, 'acting');
-        this.done(
-          s,
-          await manageWindow(s, this.control, request, signal, this.language(), this.now()),
-        );
+        this.done(s, await manageWindow(s, this.control, request, signal, this.language(), this.now()));
         return this.snapshot();
       }
-      const catalog =
-        !command || (s.voiceAuthority && command.kind === 'invoke' && !command.review)
-          ? this.applications
-          : undefined;
+      const catalog = !command || (s.voiceAuthority && command.kind === 'invoke' && !command.review)
+        ? this.applications : undefined;
       let destination;
       if (!guarded && !command?.semantic) {
         destination = desktopDestination(goal, catalog);
-        if (!destination && voice && !command && s.voiceAuthority?.())
-          destination = spokenSearch(goal);
+        if (!destination && voice && !command && s.voiceAuthority?.()) destination = spokenSearch(goal);
       }
       if (voice && !destination && uncertainSite(goal, command)) {
         s.previous = undefined;
@@ -1202,10 +1121,7 @@ export class RealtimeComputer {
           }
         }
       }
-      if (
-        destination ||
-        (!guarded && ownerCalculatorCalculation(goal) && this.task && this.desktopModel(s))
-      ) {
+      if (destination || (!guarded && ownerCalculatorCalculation(goal) && this.task && this.desktopModel(s))) {
         await this.desktopAction(s, utterance, destination, signal);
         return this.snapshot();
       }
@@ -1216,21 +1132,12 @@ export class RealtimeComputer {
       const ambiguous =
         command &&
         !command.semantic &&
-        (!command.role ||
-          (command.role === 'Button' &&
-            voice &&
-            s.voiceAuthority?.() &&
-            s.observation?.readState &&
-            this.task)) &&
+        (!command.role || (command.role === 'Button' && voice && s.voiceAuthority?.() &&
+          s.observation?.readState && this.task)) &&
         !command.review &&
-        (command.kind === 'invoke' ||
-          command.kind === 'set' ||
-          (command.kind === 'select' &&
-            voice &&
-            s.voiceAuthority?.() &&
-            s.observation?.readState &&
-            this.task &&
-            positionRequest(command.label))) &&
+        (command.kind === 'invoke' || command.kind === 'set' ||
+          (command.kind === 'select' && voice && s.voiceAuthority?.() &&
+            s.observation?.readState && this.task && positionRequest(command.label))) &&
         !/["«“]/u.test(utterance);
       if (!command || (ambiguous && this.interpret && this.desktopModel(s))) {
         await this.modelRequest(s, utterance, voice, signal);
@@ -1241,13 +1148,10 @@ export class RealtimeComputer {
       try {
         // A non-navigation action will read a full tree through the bound
         // observer. Skip the redundant tab scan unless a page must be matched.
-        const detail =
-          s.observation && !navigation && !command.sourcePage && !s.scope.hasPage
-            ? 'metadata'
-            : 'instant';
+        const detail = s.observation && !navigation && !command.sourcePage && !s.scope.hasPage
+          ? 'metadata' : 'instant';
         const discover = () => s.instant.view(null, signal, detail);
-        view =
-          scrollView ??
+        view = scrollView ??
           (s.channels ? await s.channels.acquire(discover, signal, detail) : await discover());
       } catch (error) {
         signal.throwIfAborted();
@@ -1259,10 +1163,7 @@ export class RealtimeComputer {
           await this.modelRequest(s, utterance, voice, signal);
           return this.snapshot();
         }
-        if (
-          voice &&
-          ['COMPUTER_TARGET_STALE', 'COMPUTER_APPLICATION_UNAVAILABLE'].includes(error?.code)
-        ) {
+        if (voice && ['COMPUTER_TARGET_STALE','COMPUTER_APPLICATION_UNAVAILABLE'].includes(error?.code)) {
           if (command.kind === 'scroll') {
             scrollView = await recoverScrollView(s, command, signal);
             view = scrollView;
@@ -1293,32 +1194,18 @@ export class RealtimeComputer {
         s.channels
           ? s.channels.read(detail, s.turn?.checkForeground, signal)
           : s.instant.view(s.binding, signal, detail);
-      if (
-        view.tabStripIncomplete &&
-        (s.scope.hasTab || command.sourcePage || requiresTabStrip(command))
-      )
-        view = await completeTabView(view, {
-          signal,
-          capability: s.capability,
-          snapshot: () => read('snapshot'),
-        });
+      if (view.tabStripIncomplete && (s.scope.hasTab || command.sourcePage || requiresTabStrip(command)))
+        view = await completeTabView(view, { signal, capability: s.capability, snapshot: () => read('snapshot') });
       if (!s.scope.observe(view) || (command.sourcePage && command.sourcePage !== pageId(view))) {
         this.show(s, 'changed');
         return;
       }
       if (voice && command.kind === 'invoke' && command.label && !exactTarget(view, command))
         command = { ...command, label: buttonCaption(command.label) };
-      if (
-        command.kind === 'invoke' &&
-        launcherPlay(view, command.label) &&
-        !view.modal &&
-        this.task &&
-        this.desktopModel(s)
-      ) {
+      if (command.kind === 'invoke' && launcherPlay(view, command.label) &&
+          !view.modal && this.task && this.desktopModel(s)) {
         return this.visibleAction(s, utterance, signal, {
-          binding: s.binding,
-          label: command.label,
-          launcher: true,
+          binding:s.binding, label:command.label, launcher:true,
         });
       }
       // Outside browsers, navigate a single identified native tab strip via
@@ -1339,8 +1226,7 @@ export class RealtimeComputer {
           view,
           capability: s.capability,
           snapshot: () => read('snapshot'),
-          read: () =>
-            view.wheelOnly ? s.instant.view(s.binding, signal, 'wheel') : read('instant'),
+          read: () => view.wheelOnly ? s.instant.view(s.binding, signal, 'wheel') : read('instant'),
           onVerified: (before, after) => {
             s.scope.verified(after);
             if (!voice || !['nextTab', 'previousTab'].includes(command.kind)) return;
@@ -1384,8 +1270,9 @@ export class RealtimeComputer {
       return this.show(s, 'plannerUnavailable');
     const reader =
       s.channels ?? this.reader({ binding: s.binding, signal, valid: s.capability.valid });
-    const read = (detail) =>
-      s.channels ? reader.read(detail, s.turn?.checkForeground, signal) : reader.read(detail);
+    const read = (detail) => s.channels
+      ? reader.read(detail, s.turn?.checkForeground, signal)
+      : reader.read(detail);
     let outcome;
     try {
       const options = {
@@ -1415,20 +1302,15 @@ export class RealtimeComputer {
           scroll: (current, step) => s.instant.sequence([step], { ...options, view: current }),
         });
       } else {
-        const variant =
-          voice && s.voiceAuthority?.() && command.steps?.[0]?.name
-            ? await tabVariant(command, view, {
-                match: this.matchFields,
-                model: this.desktopModel(s),
-                signal,
-                read: options.read,
-                valid: s.voiceAuthority,
-              })
-            : undefined;
+        const variant = voice && s.voiceAuthority?.() && command.steps?.[0]?.name
+          ? await tabVariant(command, view, {
+              match: this.matchFields,
+              model: this.desktopModel(s),
+              signal, read: options.read, valid: s.voiceAuthority,
+            })
+          : undefined;
         outcome = await s.instant.sequence(variant?.steps ?? command.steps, {
-          ...options,
-          view: variant?.view ?? view,
-          origin: command.origin,
+          ...options, view: variant?.view ?? view, origin: command.origin,
         });
       }
     } finally {
@@ -1530,13 +1412,7 @@ export class RealtimeComputer {
     if (voice && s.voiceAuthority?.() && this.task) {
       const visible = await spokenTarget(origin, route, goal, model.vision);
       if (visible) {
-        ticket?.stage(
-          visible.entry
-            ? 'fieldVisualFallback'
-            : visible.channel
-              ? 'nativeChannel'
-              : 'nativeButton',
-        );
+        ticket?.stage(visible.entry ? 'fieldVisualFallback' : visible.channel ? 'nativeChannel' : 'nativeButton');
         return this.visibleAction(s, goal, signal, visible);
       }
     }
@@ -1573,12 +1449,7 @@ export class RealtimeComputer {
       default: {
         const adopted = await origin?.adopt(route);
         return this.dispatch(s, {
-          goal,
-          utterance: goal,
-          voice,
-          signal,
-          command: route,
-          scrollView: adopted?.scrollView,
+          goal, utterance: goal, voice, signal, command: route, scrollView: adopted?.scrollView,
         });
       }
     }
@@ -1601,7 +1472,7 @@ export class RealtimeComputer {
     goal,
     destination,
     signal,
-    { previous, withinWindow, tabGuard, applicationName, visible, requestedLabel } = {},
+    {previous, withinWindow, tabGuard, applicationName, visible, requestedLabel} = {},
   ) {
     const checkOrigin = !destination && taskOrigin(s, visible);
     if (checkOrigin) await checkOrigin(signal);
@@ -1622,28 +1493,10 @@ export class RealtimeComputer {
     if (destination) this.show(s, 'acting');
     else this.beginThinking(s, signal);
     s.planning = true;
-    s.ticket?.stage(
-      visible
-        ? 'visibleControl'
-        : destination?.url
-          ? 'openUrl'
-          : destination?.mail
-            ? 'openInbox'
-            : destination
-              ? 'openApplication'
-              : withinWindow
-                ? 'windowTask'
-                : 'desktopTask',
-    );
-    this.trace(
-      visible?.entry
-        ? 'fieldLookup'
-        : visible
-          ? 'button_lookup'
-          : destination
-            ? 'launch'
-            : 'planner',
-    );
+    s.ticket?.stage(visible ? 'visibleControl' : destination?.url ? 'openUrl' :
+      destination?.mail ? 'openInbox' : destination ? 'openApplication' :
+      withinWindow ? 'windowTask' : 'desktopTask');
+    this.trace(visible?.entry ? 'fieldLookup' : visible ? 'button_lookup' : destination ? 'launch' : 'planner');
     if (destination) s.lastLaunch = null;
     try {
       signal.throwIfAborted();
@@ -1651,17 +1504,9 @@ export class RealtimeComputer {
       let result = destination
         ? await launchDestination(destination, {
             applications: this.applications,
-            onAction: () => {
-              session.steps++;
-            },
+            onAction: () => { session.steps++; },
             onWindow: ({ windowId, processId, startedAtTicks, provider }) => {
-              s.lastLaunch = {
-                windowId,
-                processId: String(processId),
-                startedAtTicks,
-                provider,
-                until: this.now() + 45000,
-              };
+              s.lastLaunch = { windowId, processId: String(processId), startedAtTicks, provider, until: this.now() + 45000 };
             },
             signal,
             validate,
@@ -1709,16 +1554,8 @@ export class RealtimeComputer {
       }
       signal.throwIfAborted();
       validate();
-      if (visible)
-        this.trace(
-          visible.entry
-            ? result.ok
-              ? 'fieldWritten'
-              : 'fieldUnverified'
-            : result.ok
-              ? 'button_pressed'
-              : 'button_unverified',
-        );
+      if (visible) this.trace(visible.entry ? (result.ok ? 'fieldWritten' : 'fieldUnverified')
+        : result.ok ? 'button_pressed' : 'button_unverified');
       if (result.failure?.code) s.ticket?.stage(result.failure.code);
       if (result.failure?.code === 'COMPUTER_PROTECTED_INPUT') {
         this.trace('protected_input');
@@ -1786,17 +1623,9 @@ export class RealtimeComputer {
   }
   async perform(s, { goal, command, voice, confirmed, signal, expected }) {
     const language = this.language();
-    const probe =
-      confirmed &&
-      voice &&
-      s.desktop &&
-      !confirmed.form &&
-      !confirmed.visual &&
-      !confirmed.media &&
-      !confirmed.proposed &&
-      ['set', 'invoke'].includes(confirmed.op?.operation);
-    let view = probe
-      ? await s.observer.readTarget(confirmed.field)
+    const probe = confirmed && voice && s.desktop && !confirmed.form && !confirmed.visual &&
+      !confirmed.media && !confirmed.proposed && ['set', 'invoke'].includes(confirmed.op?.operation);
+    let view = probe ? await s.observer.readTarget(confirmed.field)
       : await s.observer.read({ force: !!confirmed });
     signal.throwIfAborted();
     if (view.sensitive) return this.show(s, 'sensitive');
@@ -1828,26 +1657,13 @@ export class RealtimeComputer {
     }
     if (s.desktop && confirmed?.visual) {
       const request = confirmed.visual;
-      if (
-        this.now() >= confirmed.expires ||
-        !view.foreground ||
-        view.modal ||
-        !sameWindow(request.binding, view) ||
-        pageId(view) !== confirmed.page ||
-        request.stamp !== view.stamp
-      )
+      if (this.now() >= confirmed.expires || !view.foreground || view.modal ||
+          !sameWindow(request.binding,view) || pageId(view) !== confirmed.page || request.stamp !== view.stamp)
         return this.show(s, 'changed');
-      return this.visibleAction(s, request.label, signal, { ...request, approved: true });
+      return this.visibleAction(s, request.label, signal, {...request, approved:true});
     }
-    if (
-      s.desktop &&
-      voice &&
-      !confirmed &&
-      !expected &&
-      this.interpret &&
-      this.desktopModel(s) &&
-      unboundStateChange(goal, command, view)
-    ) {
+    if (s.desktop && voice && !confirmed && !expected && this.interpret && this.desktopModel(s) &&
+        unboundStateChange(goal, command, view)) {
       this.unbindWindow(s);
       return this.modelRequest(s, goal, voice, signal);
     }
@@ -1877,18 +1693,9 @@ export class RealtimeComputer {
         s.ticket?.stage('matchedButton');
         return this.requestApproval(s, identified.view, identified.proposal);
       }
-      const inspect =
-        identified.reason === 'ambiguous' &&
-        !attempted &&
-        voice &&
-        !expected &&
-        s.voiceAuthority?.() &&
-        this.task &&
-        this.desktopModel(s)?.vision &&
-        !guardedRequest(goal) &&
-        ['set', 'invoke'].includes(command.kind) &&
-        command.label &&
-        !fieldMatches(latest, command).length;
+      const inspect = identified.reason === 'ambiguous' && !attempted && voice && !expected &&
+        s.voiceAuthority?.() && this.task && this.desktopModel(s)?.vision && !guardedRequest(goal) &&
+        ['set', 'invoke'].includes(command.kind) && command.label && !fieldMatches(latest, command).length;
       const entry = inspect && picturedEntry(command, latest);
       if (entry) {
         this.trace('fieldVisualFallback');
@@ -1899,89 +1706,46 @@ export class RealtimeComputer {
       if (inspect && command.kind === 'invoke' && command.semantic && !command.role) {
         const description = pressedLabel(commandBody(spokenRequest(goal)));
         const field = description && resolveLabel(latest, command.label);
-        if (
-          field &&
-          field.actions.includes('set') &&
-          !field.truncated &&
-          directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: field.label }, latest)
-        )
+        if (field && field.actions.includes('set') && !field.truncated &&
+            directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: field.label }, latest))
           return this.visibleAction(s, goal, signal, {
-            binding: identity(latest),
-            label: field.label,
-            spoken: true,
-            description,
-            fieldOnly: true,
+            binding: identity(latest), label: field.label, spoken: true, description, fieldOnly: true,
           });
       }
-      if (
-        inspect &&
-        command.kind === 'invoke' &&
-        command.role === 'Button' &&
-        command.semantic &&
-        directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: command.label }, latest)
-      )
+      if (inspect && command.kind === 'invoke' &&
+          command.role === 'Button' && command.semantic &&
+          directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: command.label }, latest))
         return this.visibleAction(s, goal, signal, {
-          binding: identity(latest),
-          label: command.label,
-          spoken: true,
-          description: command.label,
-          buttonOnly: true,
+          binding: identity(latest), label: command.label, spoken: true, description: command.label, buttonOnly: true,
         });
-      if (
-        identified.reason === 'ambiguous' &&
-        !expected &&
-        command.kind === 'invoke' &&
-        command.semantic &&
-        view.foreground &&
-        !view.modal &&
-        !command.role &&
-        !view.controls.some((c) => c.label?.toLowerCase() === command.label.toLowerCase()) &&
-        this.task &&
-        this.desktopModel(s)?.vision
-      ) {
+      if (identified.reason === 'ambiguous' && !expected && command.kind === 'invoke' &&
+          command.semantic && view.foreground && !view.modal && !command.role &&
+          !view.controls.some(c => c.label?.toLowerCase() === command.label.toLowerCase()) &&
+          this.task && this.desktopModel(s)?.vision) {
         // A description of a page item isn't necessarily a button caption.
         // Give the original request to the page agent, bound to this tab.
         const tab = selectedTab(view);
-        if (
-          s.voiceAuthority?.() &&
-          tab?.browserTab &&
-          /\s/u.test(command.label) &&
-          !view.loading &&
-          view.controls.some((c) => c.webContent && c.role === 'Hyperlink')
-        ) {
+        if (s.voiceAuthority?.() && tab?.browserTab && /\s/u.test(command.label) &&
+            !view.loading && view.controls.some(c => c.webContent && c.role === 'Hyperlink')) {
           this.unbindWindow(s);
           const tabGuard = async () => {
             const current = await s.instant.view(identity(view), signal);
-            return (
-              current.foreground &&
-              !current.sensitive &&
-              sameWindow(view, current) &&
-              selectedTab(current)?.id === tab.id
-            );
+            return current.foreground && !current.sensitive && sameWindow(view, current) &&
+              selectedTab(current)?.id === tab.id;
           };
-          return this.desktopAction(s, goal, null, signal, {
-            withinWindow: true,
-            tabGuard,
-            requestedLabel: command.label,
-          });
+          return this.desktopAction(s, goal, null, signal, {withinWindow:true,tabGuard,requestedLabel:command.label});
         }
-        if (
-          voice &&
-          directVoiceInput({ operation: 'invoke' }, { role: 'Button', label: command.label }, view)
-        ) {
+        if (voice && directVoiceInput({ operation: 'invoke' },
+          { role: 'Button', label: command.label }, view)) {
           return this.visibleAction(s, goal, signal, {
-            binding: identity(view),
-            label: command.label,
-            spoken: true,
+            binding: identity(view), label: command.label, spoken: true,
             description: pressedLabel(commandBody(spokenRequest(goal))),
           });
         }
         s.ticket?.stage('visualReview');
-        return this.requestApproval(s, view, {
-          visual: { binding: identity(view), stamp: view.stamp, label: command.label },
-          field: { label: command.label },
-          op: { operation: 'invoke' },
-          proposed: true,
+        return this.requestApproval(s,view,{
+          visual:{binding:identity(view), stamp:view.stamp, label:command.label},
+          field:{label:command.label}, op:{operation:'invoke'}, proposed:true,
         });
       }
       if (identified.reason) return this.show(s, identified.reason);
@@ -2048,20 +1812,19 @@ export class RealtimeComputer {
       if (!s.capability.valid()) return this.stop('advisorChanged');
       if (s.desktop && !this.model()) return this.show(s, 'plannerUnavailable');
       this.beginThinking(s, signal);
-      const ask = () =>
-        awaitInference(signal, () =>
-          this.advise({
-            selected: this.model()?.name,
-            pages: command?.pages,
-            goal,
-            view,
-            language,
-            signal,
-            allowProposal,
-            previous: s.lastStep,
-            followLanguage: s.desktop,
-          }),
-        );
+      const ask = () => awaitInference(signal, () =>
+        this.advise({
+          selected: this.model()?.name,
+          pages: command?.pages,
+          goal,
+          view,
+          language,
+          signal,
+          allowProposal,
+          previous: s.lastStep,
+          followLanguage: s.desktop,
+        }),
+      );
       let answer = await ask();
       if (nativeText && !answer?.evidence && this.model()?.vision) {
         signal.throwIfAborted();
@@ -2165,13 +1928,9 @@ export class RealtimeComputer {
           ...receipt('success', language, 0, true),
           summary: message('opened', language),
         });
-      const direct =
-        s.desktop && voice && !proposed && !command?.draft && directVoiceInput(op, field, view);
-      if (
-        !confirmed &&
-        !direct &&
-        (command?.review || needsConfirmation(op, field, proposed, voice, view))
-      ) {
+      const direct = s.desktop && voice && !proposed && !command?.draft &&
+        directVoiceInput(op, field, view);
+      if (!confirmed && !direct && (command?.review || needsConfirmation(op, field, proposed, voice, view))) {
         return this.requestApproval(s, view, { op, field, proposed });
       }
     }
@@ -2299,10 +2058,7 @@ export class RealtimeComputer {
       // ticket, no background focus transfer and no waiting in Settings.
       s.ticket?.stage('voiceAuthorized');
       return this.perform(s, {
-        goal: '',
-        voice: true,
-        confirmed: pending,
-        signal: AbortSignal.any([s.signal, s.turn.signal]),
+        goal: '', voice: true, confirmed: pending, signal: AbortSignal.any([s.signal, s.turn.signal]),
       });
     }
     s.pending = pending;
@@ -2312,19 +2068,11 @@ export class RealtimeComputer {
       this.show(s, 'expired');
     }, 20000);
     s.confirmationTimer.unref?.();
-    const text =
-      s.desktop && s.voice
-        ? [
-            pending.media
-              ? captureLabel(pending.media, this.language())
-              : pending.form
-                ? pending.form.actions.map((a) => cleanLabel(a.field.label)).join(', ')
-                : cleanLabel(pending.field?.label),
-            message('voiceConfirm', this.language()),
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : message('confirm', this.language());
+    const text = s.desktop && s.voice
+      ? [pending.media ? captureLabel(pending.media, this.language()) :
+          pending.form ? pending.form.actions.map(a => cleanLabel(a.field.label)).join(', ') :
+          cleanLabel(pending.field?.label), message('voiceConfirm', this.language())].filter(Boolean).join(' · ')
+      : message('confirm', this.language());
     this.show(s, 'confirm', text, pending.visual ? null : pending.field);
   }
   done(s, result) {
@@ -2346,13 +2094,7 @@ export class RealtimeComputer {
     )
       this.trace(result.reason);
     s.result = result;
-    const delivered = [
-      'navigationRequested',
-      'mailRequested',
-      'launchRequested',
-      'notFocused',
-      'notMaximized',
-    ].includes(result.reason);
+    const delivered = ['navigationRequested', 'mailRequested', 'launchRequested', 'notFocused', 'notMaximized'].includes(result.reason);
     this.show(s, result.ok ? 'completed' : delivered ? 'answered' : 'review', result.summary);
   }
   async apply(s, op, field, view, signal) {
@@ -2387,14 +2129,12 @@ export class RealtimeComputer {
       for (const ms of [0, 100, 160, 280]) {
         signal.throwIfAborted();
         if (ms) await this.wait(ms, undefined, { signal });
-        const after =
-          s.desktop && op.operation === 'set'
-            ? await observer.readTarget(field)
-            : await observer.read({
-                force: true,
-                invoked:
-                  op.operation === 'invoke' && field.role === 'Button' ? field.id : undefined,
-              });
+        const after = s.desktop && op.operation === 'set'
+          ? await observer.readTarget(field)
+          : await observer.read({
+              force: true,
+              invoked: op.operation === 'invoke' && field.role === 'Button' ? field.id : undefined,
+            });
         signal.throwIfAborted();
         if (!sameWindow(view, after) || after.sensitive || (s.mode === 'live' && !after.foreground))
           break;

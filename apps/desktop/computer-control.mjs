@@ -41,20 +41,11 @@ const hasBounds = (bounds) => bounds?.width > 0 && bounds?.height > 0;
 // controls only on a checked, non-modal surface with actionable content.
 function usableNativeView(view) {
   const browser = isBrowser(view.executable);
-  return (
-    view.liveChecked === true &&
-    !view.modal &&
-    !view.sensitive &&
-    view.untrustedControls?.some(
-      (item) =>
-        !item.surface &&
-        !item.browserAddress &&
-        !item.browserDocumentAddress &&
-        !item.notificationArea &&
-        (!browser || item.pageContent === true) &&
-        (item.editable || (item.clickKind === 'control' && item.untrustedName?.trim())),
-    )
-  );
+  return view.liveChecked === true && !view.modal && !view.sensitive &&
+    view.untrustedControls?.some(item =>
+      !item.surface && !item.browserAddress && !item.browserDocumentAddress && !item.notificationArea &&
+      (!browser || item.pageContent === true) &&
+      (item.editable || (item.clickKind === 'control' && item.untrustedName?.trim())));
 }
 const containsPoint = (bounds, x, y) =>
   hasBounds(bounds) &&
@@ -72,12 +63,8 @@ const boundsKeys = ['x', 'y', 'width', 'height'];
 const emptyFieldHash = createHash('sha256').update('').digest('hex');
 
 function steamFilterArea(window, x, y) {
-  return (
-    containsPoint(window, x, y) &&
-    x < window.x + window.width * 0.35 &&
-    y > window.y + window.height * 0.07 &&
-    y < window.y + window.height * 0.45
-  );
+  return containsPoint(window, x, y) && x < window.x + window.width * 0.35 &&
+    y > window.y + window.height * 0.07 && y < window.y + window.height * 0.45;
 }
 function visualFieldTargets(native, point, x, y) {
   const fields = native.filter(
@@ -214,8 +201,8 @@ export class ComputerControl {
       (session.realtime
         ? session.realtime.valid()
         : session.idleCursor
-          ? session.idleCursor()
-          : this.canStart() && session.turn === this.currentTurn())
+        ? session.idleCursor()
+        : this.canStart() && session.turn === this.currentTurn())
     );
   }
   /** The same owner callbacks cover chat turns and explicitly started workflows. */
@@ -253,8 +240,7 @@ export class ComputerControl {
     const signal = session.controller.signal;
     const observer = this.createTaskObserver({
       signal,
-      valid: () =>
-        this.session === session && this.#authorized(session) && this.now() < session.deadline,
+      valid: () => this.session === session && this.#authorized(session) && this.now() < session.deadline,
     });
     session.observer = observer;
     signal.addEventListener('abort', () => observer.close(), { once: true });
@@ -291,9 +277,7 @@ export class ComputerControl {
     if (this.session || !this.allowed() || !realtime.valid())
       throw new Error('Realtime computer control is unavailable.');
     return this.#begin('Realtime computer control', {
-      maxSteps: this.maxSteps,
-      signal,
-      realtime,
+      maxSteps: this.maxSteps, signal, realtime,
     });
   }
   async runIdleCursor(
@@ -433,11 +417,8 @@ export class ComputerControl {
             boundary.throwIfAborted();
             if (this.session !== session || !this.#authorized(session))
               throw new Error('Computer control cancelled.');
-            return this.showBorder({
-              idleCursor: Boolean(idleCursor),
-              preview,
-              ...(realtime && { realtime: realtime.mode, voice: realtime.voice }),
-            });
+            return this.showBorder({ idleCursor: Boolean(idleCursor), preview,
+              ...(realtime && {realtime:realtime.mode,voice:realtime.voice}) });
           })
           .then((value) => {
             if (this.session !== session && !this.session) {
@@ -567,8 +548,7 @@ export class ComputerControl {
     }
     if (!matches || this.requireSession() !== session || this.now() - target.at > 30000)
       throw Object.assign(new Error('The visual target changed. Observe again before input.'), {
-        code: 'COMPUTER_TARGET_STALE',
-        inputPerformed: false,
+        code: 'COMPUTER_TARGET_STALE', inputPerformed: false,
       });
   }
   // Host-only readiness probe. It does not create actionable targets.
@@ -587,17 +567,7 @@ export class ComputerControl {
   async execute(
     args,
     signal,
-    {
-      discordMutation,
-      workflowPath,
-      recordedClick = false,
-      exactClickLabel,
-      realtimeView,
-      capability,
-      preferNative = false,
-      windowOnly = false,
-      spokenEntry,
-    } = {},
+    { discordMutation, workflowPath, recordedClick = false, exactClickLabel, realtimeView, capability, preferNative = false, windowOnly = false, spokenEntry } = {},
   ) {
     if (args.action === 'control_status') return { ok: true, ...this.snapshot() };
     if (args.action === 'end_control') return this.stop();
@@ -605,15 +575,12 @@ export class ComputerControl {
     const session = this.requireSession();
     const combined = AbortSignal.any([session.controller.signal, ...(signal ? [signal] : [])]);
     combined.throwIfAborted();
-    if (
-      session.realtime &&
-      (session.realtime !== capability ||
-        !['live', 'background'].includes(session.realtime.mode) ||
+    if (session.realtime && (session.realtime !== capability ||
+        !['live','background'].includes(session.realtime.mode) ||
         !realtimeView ||
         !session.realtime.matches(realtimeView) ||
         (session.realtime.mode === 'live' && !realtimeView.foreground) ||
-        (session.realtime.mode === 'background' && args.action !== 'uia'))
-    )
+        (session.realtime.mode === 'background' && args.action !== 'uia')))
       throw new Error('This realtime session does not allow that action.');
     if (session.pending)
       throw new Error('Wait for the current computer action, then observe again.');
@@ -637,9 +604,7 @@ export class ComputerControl {
       const live = this.liveObservation;
       const checkForeground = session.observer
         ? await session.observer.pin(combined)
-        : live && this.pinObservation
-          ? await this.pinObservation(combined)
-          : null;
+        : live && this.pinObservation ? await this.pinObservation(combined) : null;
       // A checked UI Automation read is also useful to the classic planner.
       // Keep post-vision checks and input policy separate from live control.
       const checkedRead = live || Boolean(session.observer);
@@ -662,7 +627,7 @@ export class ComputerControl {
         return {
           ...view,
           desktopSurfaces: [],
-          untrustedControls: view.untrustedControls?.filter((item) => !item.surface),
+          untrustedControls: view.untrustedControls?.filter(item => !item.surface),
         };
       };
       const protect = (view) => {
@@ -675,8 +640,7 @@ export class ComputerControl {
       const nativeOnly = session.nativeOnlyApplications?.includes(before.applicationKind) === true;
       const steamClient = isSteamClient(before.executable);
       const launcherClient = isCyberpunkLauncherWindow(before);
-      const visual =
-        canSee && !(preferNative && !steamClient && !launcherClient && usableNativeView(before));
+      const visual = canSee && !(preferNative && !steamClient && !launcherClient && usableNativeView(before));
       const game =
         !before.modal && (steamClient || launcherClient)
           ? (session.steamGame ?? steamGameGoal(computerTaskCommand(session.goal)))
@@ -694,12 +658,8 @@ export class ComputerControl {
       let scene = null,
         image = null,
         steamText = [],
-        visionStatus =
-          args.vision === false || nativeOnly
-            ? 'not_requested'
-            : canSee && !visual
-              ? 'native'
-              : 'unavailable';
+        visionStatus = args.vision === false || nativeOnly ? 'not_requested' :
+          canSee && !visual ? 'native' : 'unavailable';
       try {
         const window = args.visualWindow;
         const matchingWindow =
@@ -710,18 +670,14 @@ export class ComputerControl {
               window.startedAtTicks === before.startedAtTicks)) &&
             (window.windowId === before.windowId ||
               (before.modal === true && window.startedAtTicks)));
-        if (
-          args.vision !== false &&
-          !nativeOnly &&
-          (checkedRead ? visual : this.visionAvailable())
-        ) {
+        if (args.vision !== false && !nativeOnly && (checkedRead ? visual : this.visionAvailable())) {
           if (!matchingWindow) visionStatus = 'window_mismatch';
           else {
             this.observationTrace?.('captureFrame');
             image = await this.capture(captureOptions);
             if (!live && image && this.decodeFrame) {
               sample = sampleClient(image, before, this.decodeFrame);
-              if (sample?.every((channel) => channel <= 3)) {
+              if (sample?.every(channel => channel <= 3)) {
                 // A just-restored window may not have painted yet. Also use
                 // the non-exclusion overlay path for this one read only.
                 frameIssue = 'black_retry';
@@ -729,7 +685,7 @@ export class ComputerControl {
                 if (checkForeground) await checkForeground();
                 image = await this.capture({ ...captureOptions, suspendOverlay: true });
                 sample = sampleClient(image, before, this.decodeFrame);
-                if (sample?.every((channel) => channel <= 3)) {
+                if (sample?.every(channel => channel <= 3)) {
                   image = null;
                   frameIssue = 'black_unavailable';
                 }
@@ -742,17 +698,14 @@ export class ComputerControl {
         image = null;
       }
       const checkFrame = async () => {
-        const view =
-          checkedRead && !visual && before.liveChecked === true ? before : await observe(false);
+        const view = checkedRead && !visual && before.liveChecked === true ? before : await observe(false);
         combined.throwIfAborted();
         protect(view);
         if (this.requireSession() !== session) throw new Error('Computer control session changed.');
         const controls = view.untrustedControls ?? [];
         const ids = new Map(controls.map((item) => [item.id, item]));
         if (checkedRead && ids.size !== controls.length)
-          throw Object.assign(Error('Ambiguous control identities'), {
-            code: 'COMPUTER_OBSERVATION_CHANGED',
-          });
+          throw Object.assign(Error('Ambiguous control identities'), { code: 'COMPUTER_OBSERVATION_CHANGED' });
         if (
           before.windowId !== view.windowId ||
           before.processId !== view.processId ||
@@ -762,14 +715,10 @@ export class ComputerControl {
             new Error('The foreground window changed during observation. Observe it again.'),
             { code: 'COMPUTER_OBSERVATION_CHANGED' },
           );
-        if (
-          image &&
-          boundsKeys.some(
-            (key) =>
-              before[key] !== view[key] ||
-              (view.displayBounds && image.bounds?.[key] !== view.displayBounds[key]),
-          )
-        ) {
+        if (image && boundsKeys.some((key) =>
+          before[key] !== view[key] ||
+          (view.displayBounds && image.bounds?.[key] !== view.displayBounds[key])
+        )) {
           image = null;
           scene = null;
           steamText = [];
@@ -788,37 +737,21 @@ export class ComputerControl {
         try {
           // A native launcher caption and a matching local OCR hit provide
           // both identity and position. Avoid waiting on remote vision here.
-          const nativeLauncher =
-            checked &&
-            cyberpunkLauncher &&
-            this.readSteamText &&
-            checked.after.untrustedControls?.some(
-              (item) => item.untrustedName === 'Cyberpunk 2077',
-            ) &&
-            checked.after.untrustedControls.some(
-              (item) =>
-                isCyberpunkPlayLabel(item.untrustedName) &&
-                (item.clickKind === 'candidate' || item.type === 'ControlType.Button'),
-            );
+          const nativeLauncher = checked && cyberpunkLauncher && this.readSteamText &&
+            checked.after.untrustedControls?.some(item => item.untrustedName === 'Cyberpunk 2077') &&
+            checked.after.untrustedControls.some(item =>
+              isCyberpunkPlayLabel(item.untrustedName) &&
+              (item.clickKind === 'candidate' || item.type === 'ControlType.Button'));
           // Live tasks already have a per-task cache. Never share descriptions
           // across sessions, or reuse them without a complete foreground identity.
           const windowKey = [before.windowId, before.processId, before.startedAtTicks];
-          const describe =
-            session.describeFrame && windowKey.every(Boolean)
-              ? session.describeFrame
-              : (input) => this.describe(input);
-          const describeScene = () =>
-            Promise.resolve()
+          const describe = session.describeFrame && windowKey.every(Boolean)
+            ? session.describeFrame
+            : (input) => this.describe(input);
+          const describeScene = () => Promise.resolve()
               .then(() =>
                 describe({
-                  ...(live &&
-                    session.spokenCaption && {
-                      native: checked?.after,
-                      bounds: image.bounds,
-                      ocrPng: image.ocrPng,
-                      ocrWidth: image.ocrWidth,
-                      ocrHeight: image.ocrHeight,
-                    }),
+                  ...(live && session.spokenCaption && {native:checked?.after,bounds:image.bounds,ocrPng:image.ocrPng,ocrWidth:image.ocrWidth,ocrHeight:image.ocrHeight}),
                   png: image.png,
                   width: image.width,
                   height: image.height,
@@ -836,18 +769,11 @@ export class ComputerControl {
           [scene, steamText] = await Promise.all([
             nativeLauncher ? null : describeScene(),
             (steamGame || cyberpunkLauncher) && this.readSteamText
-              ? Promise.resolve()
-                  .then(() => this.readSteamText(image.ocrPng ?? image.png, combined))
-                  .catch(() => [])
+              ? Promise.resolve().then(() => this.readSteamText(image.ocrPng ?? image.png, combined)).catch(() => [])
               : [],
           ]);
           if (nativeLauncher && !live) {
-            if (
-              steamText.some(
-                (line) =>
-                  Array.isArray(line) && line.some((word) => isCyberpunkPlayLabel(word.text)),
-              )
-            )
+            if (steamText.some(line => Array.isArray(line) && line.some(word => isCyberpunkPlayLabel(word.text))))
               refreshControls = false;
             else scene = await describeScene();
           }
@@ -864,18 +790,12 @@ export class ComputerControl {
       // surface becomes a real page during remote vision. Discard its
       // obsolete description before the planner can act on it.
       if (sample && image && !scene?.targets?.length && !(cyberpunkLauncher && steamText.length)) {
-        const fresh = await this.capture({ ...captureOptions, verifyVisual: true }).catch(
-          () => null,
-        );
+        const fresh = await this.capture({ ...captureOptions, verifyVisual: true }).catch(() => null);
         combined.throwIfAborted();
-        if (
-          fresh &&
-          (boundsKeys.some((key) => fresh.bounds?.[key] !== image.bounds[key]) ||
-            clientRepainted(sample, sampleClient(fresh, before, this.decodeFrame)))
-        ) {
+        if (fresh && (boundsKeys.some(key => fresh.bounds?.[key] !== image.bounds[key]) ||
+            clientRepainted(sample, sampleClient(fresh, before, this.decodeFrame)))) {
           throw Object.assign(Error('The window repainted during observation.'), {
-            code: 'COMPUTER_OBSERVATION_CHANGED',
-            frameIssue: 'repainted',
+            code: 'COMPUTER_OBSERVATION_CHANGED', frameIssue: 'repainted',
           });
         }
       }
@@ -983,14 +903,8 @@ export class ComputerControl {
         const native = [...targets.values()];
         // Only a native document rectangle can place a pixel inside the page.
         // The surrounding browser chrome is outside a page-scoped command.
-        const documents = isBrowser(after.executable)
-          ? native.filter(
-              (t) =>
-                t.browserDocumentAddress &&
-                t.role === 'ControlType.Document' &&
-                hasBounds(t.bounds),
-            )
-          : [];
+        const documents = isBrowser(after.executable) ? native.filter(t =>
+          t.browserDocumentAddress && t.role === 'ControlType.Document' && hasBounds(t.bounds)) : [];
         const observedWindowBounds = boundsKeys.every((key) => Number.isInteger(after[key]))
           ? Object.fromEntries(boundsKeys.map((key) => [key, after[key]]))
           : undefined;
@@ -1033,50 +947,33 @@ export class ComputerControl {
           }
         }
         const detections = [...(scene?.targets ?? [])];
-        if (
-          steamGame &&
-          viewport &&
-          !after.modal &&
-          ['library', 'game'].includes(scene?.steamLibrary?.page)
-        ) {
+        if (steamGame && viewport && !after.modal &&
+            ['library', 'game'].includes(scene?.steamLibrary?.page)) {
           const list = steamListViewport(steamText, viewport);
           if (list) {
-            const x = bounds.x + Math.floor((list.x * bounds.width) / ocrWidth);
-            const y = bounds.y + Math.floor((list.y * bounds.height) / ocrHeight);
-            if (
-              containsPoint(after, x, y) &&
-              containsPoint(bounds, x, y) &&
-              !surfaces.some((s) => containsPoint(s, x, y))
-            )
+            const x = bounds.x + Math.floor(list.x * bounds.width / ocrWidth);
+            const y = bounds.y + Math.floor(list.y * bounds.height / ocrHeight);
+            if (containsPoint(after, x, y) && containsPoint(bounds, x, y) &&
+                !surfaces.some(s => containsPoint(s, x, y)))
               steamList = { x, y, key: list.key, observedWindowBounds };
           }
           // Some embedded clients expose the filter as an unnamed Edit.
           // Require a unique input above the locally observed list, in its
           // column. A second field or a conflicting visual role is ambiguous.
-          if (steamList && !detections.some((p) => p.steamRole === 'library_search')) {
-            const edits = native.filter(
-              (t) =>
-                t.role === 'ControlType.Edit' &&
-                t.editable &&
-                !t.surface &&
-                !t.browserAddress &&
-                hasBounds(t.bounds) &&
-                steamFilterArea(after, t.x, t.y) &&
-                t.y < steamList.y &&
-                t.bounds.x <= steamList.x &&
-                t.bounds.x + t.bounds.width > steamList.x &&
-                t.bounds.x + t.bounds.width <= after.x + after.width * 0.35,
-            );
+          if (steamList && !detections.some(p => p.steamRole === 'library_search')) {
+            const edits = native.filter(t =>
+              t.role === 'ControlType.Edit' && t.editable && !t.surface && !t.browserAddress &&
+              hasBounds(t.bounds) && steamFilterArea(after, t.x, t.y) && t.y < steamList.y &&
+              t.bounds.x <= steamList.x && t.bounds.x + t.bounds.width > steamList.x &&
+              t.bounds.x + t.bounds.width <= after.x + after.width * 0.35);
             if (edits.length === 1 && !edits[0].label?.trim() && !edits[0].value)
               edits[0].steamRole = 'library_search';
           }
           // OCR alone must match the complete title exactly. A fuzzy hit
           // only refines a row already identified by the visual model.
           const row = { label: steamGame, steamRole: 'game_row', role: 'item' };
-          if (
-            !detections.some((p) => p.steamRole === 'game_row') &&
-            steamTextPoint(steamText, row, viewport, { exact: true })
-          )
+          if (!detections.some(p => p.steamRole === 'game_row') &&
+              steamTextPoint(steamText, row, viewport, { exact: true }))
             detections.push(row);
         }
         if (
@@ -1113,16 +1010,12 @@ export class ComputerControl {
           if (steamGame && this.readSteamText && point.steamRole) {
             // CEF can expose an unnamed edit while the screenshot shows a
             // placeholder. Match a single real edit at the reported position.
-            if (
-              point.steamRole === 'library_search' &&
-              viewport &&
-              ['library', 'game'].includes(scene.steamLibrary?.page)
-            ) {
-              const x = bounds.x + ((point.x + 0.5) * bounds.width) / image.width;
-              const y = bounds.y + ((point.y + 0.5) * bounds.height) / image.height;
-              const fields = visualFieldTargets(native, point, x, y).filter(
-                (field) => !field.browserAddress && steamFilterArea(after, field.x, field.y),
-              );
+            if (point.steamRole === 'library_search' && viewport &&
+                ['library', 'game'].includes(scene.steamLibrary?.page)) {
+              const x = bounds.x + (point.x + 0.5) * bounds.width / image.width;
+              const y = bounds.y + (point.y + 0.5) * bounds.height / image.height;
+              const fields = visualFieldTargets(native, point, x, y).filter(field =>
+                !field.browserAddress && steamFilterArea(after, field.x, field.y));
               if (fields.length === 1 && steamFilterArea(after, x, y)) {
                 fields[0].steamRole = 'library_search';
                 fields[0].visualConfirmed = true;
@@ -1136,9 +1029,7 @@ export class ComputerControl {
                   ? normalizeSteamTitle(target.label) === normalizeSteamTitle(point.label)
                   : sameLabel(target.label, point.label)) &&
                 (point.steamRole === 'library_search'
-                  ? target.editable &&
-                    !target.browserAddress &&
-                    steamFilterArea(after, target.x, target.y)
+                  ? target.editable && !target.browserAddress && steamFilterArea(after, target.x, target.y)
                   : target.clickKind === 'control') &&
                 containsPoint(after, target.x, target.y),
             );
@@ -1150,12 +1041,8 @@ export class ComputerControl {
             const located = steamTextPoint(steamText, point, viewport);
             // Never dispatch to a model-estimated Steam position when the text
             // or a unique, actionable Windows control could not place it.
-            if (
-              !located ||
-              (point.steamRole === 'library_search' &&
-                !steamFilterArea(viewport, located.x, located.y))
-            )
-              continue;
+            if (!located || (point.steamRole === 'library_search' &&
+                !steamFilterArea(viewport, located.x, located.y))) continue;
             point = {
               ...point,
               x: (located.x * image.width) / ocrWidth,
@@ -1171,24 +1058,12 @@ export class ComputerControl {
           // first switch foreground and obtain a new native window identity.
           if (!surface && hasBounds(after) && !containsPoint(after, x, y)) continue;
           if (point.role === 'dragPoint') {
-            if (
-              !live ||
-              surface ||
-              !observedWindowBounds ||
-              after.modal ||
-              after.sensitive ||
-              (isBrowser(after.executable) &&
-                (documents.length !== 1 || !containsPoint(documents[0].bounds, x, y)))
-            )
+            if (!live || surface || !observedWindowBounds || after.modal || after.sensitive ||
+                (isBrowser(after.executable) && (documents.length !== 1 || !containsPoint(documents[0].bounds, x, y))))
               continue;
             targets.set(observationId + '-image-' + index, {
-              source: 'vision',
-              actionRole: 'dragPoint',
-              label: point.label,
-              x,
-              y,
-              observedWindowBounds,
-              pageContent: documents.length === 1,
+              source: 'vision', actionRole: 'dragPoint', label: point.label, x, y,
+              observedWindowBounds, pageContent: documents.length === 1,
             });
             continue;
           }
@@ -1228,23 +1103,16 @@ export class ComputerControl {
             // OCR located the placeholder, but the edit may have been outside
             // the bounded UIA scan. The bridge must still find a real empty
             // edit at this point before it can type anything.
-            ...(steamGame &&
-              this.readSteamText &&
-              !surface &&
-              point.steamRole === 'library_search' &&
-              point.role === 'field' &&
-              steamFilterArea(after, x, y) &&
-              ['library', 'game'].includes(scene?.steamLibrary?.page) && {
-                editable: true,
-                filterQuery: steamGame,
-              }),
+            ...(steamGame && this.readSteamText && !surface && point.steamRole === 'library_search' &&
+              point.role === 'field' && steamFilterArea(after, x, y) &&
+              ['library', 'game'].includes(scene?.steamLibrary?.page) &&
+              { editable: true, filterQuery: steamGame }),
             clickKind: 'visual',
             x,
             y,
-            ...(documents.length === 1 &&
-              !surface && {
-                pageContent: containsPoint(documents[0].bounds, x, y),
-              }),
+            ...(documents.length === 1 && !surface && {
+              pageContent: containsPoint(documents[0].bounds, x, y),
+            }),
             ...(observedWindowBounds && !surface ? { observedWindowBounds } : {}),
             ...(surface ? { surface, pageContent: false } : {}),
           });
@@ -1252,29 +1120,16 @@ export class ComputerControl {
       }
       if (checkForeground) await checkForeground();
       combined.throwIfAborted();
-      const pointerPaths =
-        process.platform === 'win32' &&
-        !live &&
-        !session.realtime &&
-        !after.modal &&
-        !nativeOnly &&
-        !steamGame &&
-        !cyberpunkLauncher &&
-        after.applicationKind !== 'discord' &&
-        hasBounds(after);
+      const pointerPaths = process.platform === 'win32' && !live && !session.realtime &&
+        !after.modal && !nativeOnly && !steamGame && !cyberpunkLauncher &&
+        after.applicationKind !== 'discord' && hasBounds(after);
       if (live && windowOnly && checkForeground && !session.spokenCaption) {
         const area = pointerArea(after, isBrowser(after.executable));
         if (area) targets.set(observationId + '-pointer', area);
       }
       session.target = {
         pointerPaths,
-        ...after,
-        observationId,
-        at: this.now(),
-        targets,
-        application,
-        checkForeground,
-        steamList,
+        ...after, observationId, at: this.now(), targets, application, checkForeground, steamList,
         matchesVisual: live && image ? visualGuard(image, targets, this.decodeFrame) : null,
         highResolution: Boolean(steamGame || cyberpunkLauncher || session.spokenCaption),
       };
@@ -1307,9 +1162,7 @@ export class ComputerControl {
                       },
                     }
                   : {}),
-                ...(after.discordNavigationComplete === true && {
-                  discordNavigationComplete: true,
-                }),
+                ...(after.discordNavigationComplete === true && { discordNavigationComplete: true }),
                 ...(after.discordUserPanel?.complete === true &&
                 typeof after.discordUserPanel.settingsPresent === 'boolean' &&
                 typeof after.discordUserPanel.disconnectPresent === 'boolean'
@@ -1334,9 +1187,7 @@ export class ComputerControl {
         },
         ...(pointerPaths && { pointerPaths }),
         scene: scene?.summary ?? null,
-        ...(session.spokenCaption &&
-          scene?.uniqueMatch === true &&
-          scene.targets?.length === 1 &&
+        ...(session.spokenCaption && scene?.uniqueMatch === true && scene.targets?.length === 1 &&
           !scene.visualPeerCount && { uniqueVisualMatch: true }),
         ...(scene?.visualPeerCount && { visualPeerCount: scene.visualPeerCount }),
         ...(steamList && { steamListKey: steamList.key }),
@@ -1398,22 +1249,15 @@ export class ComputerControl {
     if (session.steps >= session.maxSteps)
       throw new Error('The computer action limit was reached. Only observation is available.');
     if (realtimeView) {
-      if (
-        !['scroll', 'press_keys', 'uia'].includes(args.action) ||
-        (realtimeView.wheelOnly && args.action !== 'scroll') ||
-        !realtimeView.observationId ||
-        realtimeView.used ||
-        !/^[a-f0-9]{64}$/.test(realtimeView.stamp) ||
-        !(this.now() - realtimeView.at >= 0 && this.now() - realtimeView.at < 2500) ||
-        (args.action === 'uia' && !session.realtime) ||
-        (args.action !== 'uia' && !realtimeView.foreground) ||
-        realtimeView.sensitive ||
-        args.observationId !== realtimeView.observationId
-      )
-        throw Object.assign(new Error('Observe this window again.'), {
-          code: 'COMPUTER_TARGET_STALE',
-          inputPerformed: false,
-        });
+      if (!['scroll','press_keys','uia'].includes(args.action) ||
+          (realtimeView.wheelOnly && args.action !== 'scroll') ||
+          !realtimeView.observationId || realtimeView.used ||
+          !/^[a-f0-9]{64}$/.test(realtimeView.stamp) ||
+          !(this.now() - realtimeView.at >= 0 && this.now() - realtimeView.at < 2500) ||
+          (args.action === 'uia' && !session.realtime) ||
+          (args.action !== 'uia' && !realtimeView.foreground) ||
+          realtimeView.sensitive || args.observationId !== realtimeView.observationId)
+        throw Object.assign(new Error('Observe this window again.'), {code:'COMPUTER_TARGET_STALE',inputPerformed:false});
       realtimeView.used = true;
       session.target = { ...realtimeView, targets: new Map() };
     }
@@ -1423,10 +1267,7 @@ export class ComputerControl {
     const requireFreshTarget = () => {
       const age = this.now() - target?.at;
       if (realtimeView && !(age >= 0 && age < 2500))
-        throw Object.assign(new Error('Observe this window again.'), {
-          code: 'COMPUTER_TARGET_STALE',
-          inputPerformed: false,
-        });
+        throw Object.assign(new Error('Observe this window again.'), {code:'COMPUTER_TARGET_STALE',inputPerformed:false});
       if (!target || (args.action !== 'resolve_assemble' && (age < 0 || age > 30000)))
         throw Object.assign(new Error('Observe the current target before input.'), {
           code: 'COMPUTER_OBSERVATION_CHANGED',
@@ -1446,29 +1287,16 @@ export class ComputerControl {
     let calculatorResult;
     let visualPoints;
     const pointerPosition = resolvePointerPosition(target, args);
-    const multi =
-      args.pathTargetIds !== undefined || (args.action === 'drag' && args.button !== undefined);
+    const multi = args.pathTargetIds !== undefined ||
+      (args.action === 'drag' && args.button !== undefined);
     let path;
     if (multi) {
-      if (
-        !target.pointerPaths ||
-        session.realtime ||
-        workflowPath ||
-        recordedClick ||
-        exactClickLabel ||
-        discordMutation ||
-        args.observationId !== target.observationId
-      )
+      if (!target.pointerPaths || session.realtime || workflowPath || recordedClick || exactClickLabel ||
+          discordMutation || args.observationId !== target.observationId)
         throw new Error('Use current targets within the same active window.');
-      path = pointerPath(args, (id) => target.targets.get(id));
-      if (
-        path.some(
-          (point) =>
-            !Number.isInteger(point.x) ||
-            !Number.isInteger(point.y) ||
-            !containsPoint(target, point.x, point.y),
-        )
-      )
+      path = pointerPath(args, id => target.targets.get(id));
+      if (path.some(point => !Number.isInteger(point.x) || !Number.isInteger(point.y) ||
+          !containsPoint(target, point.x, point.y)))
         throw new Error('Pointer path outside the observed window.');
       if (args.action === 'click' && session.steps + path.length > session.maxSteps)
         throw new Error('The remaining action limit is too small for this path.');
@@ -1477,106 +1305,50 @@ export class ComputerControl {
       windowId: target.windowId,
       processId: target.processId,
       startedAtTicks: target.startedAtTicks,
-      ...(realtimeView && { realtimeStamp: target.stamp }),
-      ...(realtimeView?.provider && { provider: target.provider }),
+      ...(realtimeView && {realtimeStamp:target.stamp}),
+      ...(realtimeView?.provider && {provider:target.provider}),
     };
     if (args.action === 'uia' && realtimeView) {
       const field = target.controls.find(({ id }) => id === args.controlId);
-      if (
-        !field ||
-        field.truncated ||
-        !field.actions.includes(args.operation) ||
-        !['invoke', 'select', 'set', 'toggle', 'scroll', 'double', 'openItem'].includes(
-          args.operation,
-        ) ||
-        (session.realtime.mode === 'background' &&
-          args.operation !== 'scroll' &&
-          !(args.operation === 'set' && field.backgroundSet === true)) ||
-        (args.operation === 'set' &&
-          (typeof args.text !== 'string' ||
-            !args.text.trim() ||
-            args.text.length > 512 ||
-            /[\p{Cc}\p{Cf}]/u.test(args.text))) ||
-        (args.operation === 'scroll' &&
-          (!Number.isInteger(args.amount) || !args.amount || Math.abs(args.amount) > 10))
-      )
+      if (!field || field.truncated || !field.actions.includes(args.operation) ||
+          !['invoke','select','set','toggle','scroll','double','openItem'].includes(args.operation) ||
+          (session.realtime.mode === 'background' && args.operation !== 'scroll' &&
+            !(args.operation === 'set' && field.backgroundSet === true)) ||
+          (args.operation==='set' && (typeof args.text !== 'string'|| !args.text.trim() || args.text.length>512 || /[\p{Cc}\p{Cf}]/u.test(args.text))) ||
+          (args.operation==='scroll' && (!Number.isInteger(args.amount)||!args.amount||Math.abs(args.amount)>10)))
         throw new Error('Choose an accessible control in this window.');
-      Object.assign(command, {
-        action: 'computer_realtime_apply',
-        controlId: field.id,
-        operation: args.operation,
-        realtimeMode: session.realtime.mode,
-        ...(args.operation === 'set' && { text: args.text }),
-        ...(args.operation === 'scroll' && { amount: args.amount }),
-      });
-      if (args.operation === 'scroll' && args.boundary === true) command.boundary = true;
+      Object.assign(command,{action:'computer_realtime_apply',controlId:field.id,operation:args.operation,
+        realtimeMode:session.realtime.mode,
+        ...(args.operation==='set' && {text:args.text}),
+        ...(args.operation==='scroll' && {amount:args.amount})});
+      if (args.operation==='scroll' && args.boundary===true) command.boundary = true;
       if (args.restorePercent !== undefined) {
-        if (
-          args.operation !== 'scroll' ||
-          session.realtime.mode !== 'live' ||
-          !session.realtime.desktop ||
-          field.role !== 'Document' ||
-          !field.webContent ||
-          field.scroll !== 0 ||
-          args.boundary ||
-          args.revealField !== undefined ||
-          args.amount >= 0 ||
-          !Number.isFinite(args.restorePercent) ||
-          args.restorePercent <= 0 ||
-          args.restorePercent > 100
-        )
+        if (args.operation !== 'scroll' || session.realtime.mode !== 'live' || !session.realtime.desktop ||
+            field.role !== 'Document' || !field.webContent || field.scroll !== 0 ||
+            args.boundary || args.revealField !== undefined || args.amount >= 0 ||
+            !Number.isFinite(args.restorePercent) || args.restorePercent <= 0 || args.restorePercent > 100)
           throw new Error('The active document cannot be restored.');
         command.restorePercent = args.restorePercent;
       }
-      if (args.browserFind || field.browserFind) {
-        if (
-          args.browserFind !== true ||
-          field.browserFind !== true ||
-          field.webContent ||
-          !target.findFocused ||
-          target.focusId !== field.id ||
-          field.role !== 'Edit' ||
-          args.operation !== 'set' ||
-          session.realtime.mode !== 'live' ||
-          !session.realtime.desktop ||
-          typeof args.text !== 'string' ||
-          !args.text.trim() ||
-          args.text.length > 160 ||
-          /[\p{Cc}\p{Cf}]/u.test(args.text)
-        )
+      if(args.browserFind || field.browserFind) {
+        if (args.browserFind!==true || field.browserFind!==true || field.webContent || !target.findFocused ||
+            target.focusId!==field.id || field.role!=='Edit' || args.operation!=='set' ||
+            session.realtime.mode!=='live' || !session.realtime.desktop || typeof args.text!=='string' ||
+            !args.text.trim() || args.text.length>160 || /[\p{Cc}\p{Cf}]/u.test(args.text))
           throw new Error('The active browser Find field changed.');
         command.browserFind = true;
       }
-      if (args.operation === 'scroll' && args.revealField !== undefined) {
-        if (
-          session.realtime.mode !== 'live' ||
-          !session.realtime.desktop ||
-          !field.webContent ||
-          field.role !== 'Document' ||
-          args.boundary ||
-          typeof args.revealField !== 'string' ||
-          ![undefined, 'set', 'toggle', 'invoke'].includes(args.revealKind) ||
-          !args.revealField.trim() ||
-          args.revealField.length > 100 ||
-          /[\p{Cc}\p{Cf}]/u.test(args.revealField)
-        )
+      if (args.operation==='scroll' && args.revealField !== undefined) {
+        if (session.realtime.mode!=='live' || !session.realtime.desktop || !field.webContent ||
+            field.role!=='Document' || args.boundary || typeof args.revealField!=='string' ||
+            ![undefined,'set','toggle','invoke'].includes(args.revealKind) ||
+            !args.revealField.trim() || args.revealField.length>100 || /[\p{Cc}\p{Cf}]/u.test(args.revealField))
           throw new Error('Choose a visible document and an exact field name.');
         command.revealField = args.revealField;
-        if (args.revealKind) command.revealKind = args.revealKind;
+        if(args.revealKind)command.revealKind=args.revealKind;
       }
-      for (const key of [
-        'role',
-        'label',
-        'version',
-        'x',
-        'y',
-        'width',
-        'height',
-        'selected',
-        'toggled',
-        'scroll',
-      ])
-        if (Object.hasOwn(field, key)) command[key] = field[key];
+      for (const key of ['role','label','version','x','y','width','height','selected','toggled','scroll'])
+        if (Object.hasOwn(field,key)) command[key] = field[key];
     } else if (args.action === 'calculate_in_window') {
       // The model cannot select an expression for this host-only action.
       const request = ownerCalculatorCalculation(session.goal);
@@ -1636,12 +1408,10 @@ export class ComputerControl {
         action: 'computer_keys',
         keys: args.keys,
         ...(args.keyboardNavigation === true && { keyboardNavigation: true }),
-        ...(realtimeView && target.focusId && { focusedControlId: target.focusId }),
-        ...(realtimeView &&
-          args.keys.join('+') === 'CTRL+Z' && {
-            editVersion: target.controls.find((c) => c.id === target.focusId && c.role === 'Edit')
-              ?.version,
-          }),
+        ...(realtimeView && target.focusId && {focusedControlId:target.focusId}),
+        ...(realtimeView && args.keys.join('+') === 'CTRL+Z' && {
+          editVersion: target.controls.find(c=>c.id===target.focusId && c.role==='Edit')?.version,
+        }),
         holdMs: args.holdMs ?? 0,
         ...(target.untrustedControls?.find((item) => item.focused)?.id
           ? { focusedControlId: target.untrustedControls.find((item) => item.focused).id }
@@ -1680,10 +1450,7 @@ export class ComputerControl {
         action: args.action === 'click' ? 'computer_click' : 'computer_pointer',
         x: point.x,
         y: point.y,
-        ...(!pointerPosition && {
-          button: args.button ?? 'left',
-          clickCount: args.clickCount ?? 1,
-        }),
+        ...(!pointerPosition && { button: args.button ?? 'left', clickCount: args.clickCount ?? 1 }),
         durationMs: this.pointerDuration(),
         ...(point.nativeId ? { controlId: point.nativeId } : {}),
         ...(point.observedWindowBounds ? { observedWindowBounds: point.observedWindowBounds } : {}),
@@ -1728,14 +1495,8 @@ export class ComputerControl {
       if (this.liveObservation)
         visualPoints = [from, to].filter((point) => point.source === 'vision');
       if (from.actionRole === 'dragPoint' || to.actionRole === 'dragPoint') {
-        if (
-          !this.liveObservation ||
-          from.actionRole !== 'dragPoint' ||
-          to.actionRole !== 'dragPoint' ||
-          from.label !== 'Start' ||
-          to.label !== 'End' ||
-          (from.x === to.x && from.y === to.y)
-        )
+        if (!this.liveObservation || from.actionRole !== 'dragPoint' || to.actionRole !== 'dragPoint' ||
+            from.label !== 'Start' || to.label !== 'End' || (from.x === to.x && from.y === to.y))
           throw new Error('Use a pair of current canvas endpoints.');
         command.observedWindowBounds = from.observedWindowBounds;
       }
@@ -1764,45 +1525,19 @@ export class ComputerControl {
       // Only the live dictation path can bind the original text to a pictured
       // field. Windows resolves the hit back to an empty Edit at input time.
       const dictation = spokenEntry !== undefined;
-      if (
-        dictation &&
-        !(
-          this.liveObservation &&
-          session.liveInput?.realtime &&
-          session.spokenCaption &&
-          spokenEntry === args.text &&
-          args.mode === 'replace' &&
-          field?.actionRole === 'field' &&
-          (field.visualConfirmed || field.source === 'vision') &&
-          !field.surface &&
-          !field.value &&
-          !field.browserAddress &&
-          !field.browserDocumentAddress &&
-          !target.modal &&
-          !target.sensitive &&
-          target.applicationKind !== 'discord' &&
-          (!isBrowser(target.executable) || field.pageContent === true)
-        )
-      )
+      if (dictation && !(this.liveObservation && session.liveInput?.realtime && session.spokenCaption &&
+          spokenEntry === args.text && args.mode === 'replace' && field?.actionRole === 'field' &&
+          (field.visualConfirmed || field.source === 'vision') && !field.surface && !field.value &&
+          !field.browserAddress && !field.browserDocumentAddress && !target.modal && !target.sensitive &&
+          target.applicationKind !== 'discord' && (!isBrowser(target.executable) || field.pageContent === true)))
         throw Object.assign(Error('Observe an empty field again.'), {
-          code: 'COMPUTER_FIELD_STALE',
-          inputPerformed: false,
+          code: 'COMPUTER_FIELD_STALE', inputPerformed: false,
         });
-      const visualEdit =
-        dictation &&
-        process.platform === 'win32' &&
-        field.source === 'vision' &&
-        !field.nativeId &&
-        field.observedWindowBounds;
-      const locateFilter =
-        visualEdit ||
-        (field?.filterQuery &&
-          field.filterQuery === args.text &&
-          !field.nativeId &&
-          (args.mode ?? 'replace') === 'replace' &&
-          !target.modal &&
-          isSteamClient(target.executable) &&
-          field.observedWindowBounds);
+      const visualEdit = dictation && process.platform === 'win32' &&
+        field.source === 'vision' && !field.nativeId && field.observedWindowBounds;
+      const locateFilter = visualEdit || field?.filterQuery && field.filterQuery === args.text &&
+        !field.nativeId && (args.mode ?? 'replace') === 'replace' && !target.modal &&
+        isSteamClient(target.executable) && field.observedWindowBounds;
       if (
         (!field?.nativeId && !locateFilter) ||
         (!field.editable && !visualEdit) ||
@@ -1816,20 +1551,12 @@ export class ComputerControl {
       if (visualEdit) visualPoints = [field];
       Object.assign(command, {
         action: 'computer_type',
-        ...(dictation &&
-          process.platform === 'win32' && {
-            expectedValueSha256: emptyFieldHash,
-            dictationField: true,
-            x: field.x,
-            y: field.y,
-          }),
+        ...(dictation && process.platform === 'win32' && {
+          expectedValueSha256: emptyFieldHash,
+          dictationField: true, x: field.x, y: field.y,
+        }),
         ...(locateFilter
-          ? {
-              locateFilter: true,
-              x: field.x,
-              y: field.y,
-              observedWindowBounds: field.observedWindowBounds,
-            }
+          ? { locateFilter: true, x: field.x, y: field.y, observedWindowBounds: field.observedWindowBounds }
           : { controlId: field.nativeId }),
         text: args.text,
         mode: args.mode ?? 'replace',
@@ -1844,41 +1571,28 @@ export class ComputerControl {
         throw new Error('Choose one to ten scroll steps.');
       Object.assign(command, { action: 'computer_scroll', amount: args.amount });
       if (realtimeView?.wheelOnly) command.wheelOnly = true;
-      if (realtimeView)
-        Object.assign(command, { pointerX: target.pointerX, pointerY: target.pointerY });
+      if (realtimeView) Object.assign(command,{pointerX:target.pointerX,pointerY:target.pointerY});
       else if (args.listKey !== undefined || args.targetId !== undefined) {
         const list = args.listKey !== undefined;
         const point = list ? target.steamList : target.targets.get(args.targetId);
-        if (
-          !point ||
-          point.surface ||
-          point.actionRole === 'dragPoint' ||
-          (list && (target.modal || point.key !== args.listKey)) ||
-          !Number.isInteger(point.x) ||
-          !Number.isInteger(point.y)
-        )
+        if (!point || point.surface || point.actionRole === 'dragPoint' || (list && (target.modal || point.key !== args.listKey)) ||
+            !Number.isInteger(point.x) || !Number.isInteger(point.y))
           throw Object.assign(new Error('Observe the scroll area again.'), {
-            code: 'COMPUTER_TARGET_STALE',
-            inputPerformed: false,
+            code: 'COMPUTER_TARGET_STALE', inputPerformed: false,
           });
         if (this.liveObservation && point.source === 'vision') visualPoints = [point];
         Object.assign(command, {
-          x: point.x,
-          y: point.y,
-          durationMs: Math.min(120, this.pointerDuration()),
+          x: point.x, y: point.y, durationMs: Math.min(120, this.pointerDuration()),
           ...(point.nativeId && { controlId: point.nativeId }),
           ...(point.observedWindowBounds && { observedWindowBounds: point.observedWindowBounds }),
         });
       }
     } else throw new Error('Unsupported computer action.');
     if (path) {
-      command.observedWindowBounds = Object.fromEntries(
-        boundsKeys.map((key) => [key, target[key]]),
-      );
+      command.observedWindowBounds = Object.fromEntries(boundsKeys.map(key => [key, target[key]]));
       command.button = args.button ?? 'left';
-      command.pointerPath = path.map((point) => ({
-        x: point.x,
-        y: point.y,
+      command.pointerPath = path.map(point => ({
+        x: point.x, y: point.y,
         ...(point.nativeId && { controlId: point.nativeId }),
         ...(args.action === 'click' && point.label && { label: point.label }),
       }));
@@ -1921,13 +1635,9 @@ export class ComputerControl {
     session.target = null;
     session.steps += path && args.action === 'click' ? path.length : 1;
     this.publish();
-    const pointerClick =
-      command.action === 'computer_realtime_apply' &&
-      ['double', 'openItem'].includes(command.operation);
-    const needsRelease =
-      pointerClick ||
-      command.keys ||
-      ['computer_click', 'computer_drag', 'computer_type'].includes(command.action);
+    const pointerClick = command.action === 'computer_realtime_apply' && ['double','openItem'].includes(command.operation);
+    const needsRelease = pointerClick ||
+      command.keys || ['computer_click', 'computer_drag', 'computer_type'].includes(command.action);
     const input = needsRelease
       ? {
           started: false,
@@ -1937,8 +1647,7 @@ export class ComputerControl {
               command.keys ??
               command.modifiers ??
               (command.action === 'computer_type' ? ['CTRL', 'SHIFT', 'L', 'HOME', 'END'] : []),
-            ...(pointerClick ||
-            ['computer_click', 'computer_drag', 'computer_type'].includes(command.action)
+            ...(pointerClick || ['computer_click', 'computer_drag', 'computer_type'].includes(command.action)
               ? { button: command.button ?? 'left' }
               : {}),
           },
@@ -1968,29 +1677,20 @@ export class ComputerControl {
       combined.throwIfAborted();
       requireFreshTarget();
       if (input) input.started = true;
-      const dispatch =
-        realtimeView && session.realtime?.dispatch
-          ? session.realtime.dispatch
-          : (action, options) => this.bridge(action, options);
-      const result =
-        command.action === 'resolve_assemble'
-          ? await this.applicationAdapter.execute(target, args, target.application, combined)
-          : await dispatch(command, {
-              signal: combined,
-              stillAllowed: () =>
-                this.session === session &&
-                this.#authorized(session) &&
-                this.now() < session.deadline &&
-                (command.action !== 'computer_calculate' || this.calculateInWindowAllowed()),
-            });
-      if (
-        path &&
-        args.action === 'click' &&
-        result?.pathInterrupted &&
-        Number.isInteger(result.completedClicks) &&
-        result.completedClicks > 0 &&
-        result.completedClicks < path.length
-      )
+      const dispatch = realtimeView && session.realtime?.dispatch
+        ? session.realtime.dispatch : (action, options) => this.bridge(action, options);
+      const result = command.action === 'resolve_assemble'
+        ? await this.applicationAdapter.execute(target, args, target.application, combined)
+        : await dispatch(command, {
+            signal: combined,
+            stillAllowed: () =>
+              this.session === session &&
+              this.#authorized(session) && this.now() < session.deadline &&
+              (command.action !== 'computer_calculate' || this.calculateInWindowAllowed()),
+          });
+      if (path && args.action === 'click' && result?.pathInterrupted &&
+          Number.isInteger(result.completedClicks) && result.completedClicks > 0 &&
+          result.completedClicks < path.length)
         session.steps -= path.length - result.completedClicks;
       if (result?.ok === true && result.inputPerformed !== false) commit?.();
       return result;

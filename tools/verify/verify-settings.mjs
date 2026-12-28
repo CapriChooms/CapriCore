@@ -174,15 +174,11 @@ try {
   assert.equal(await settings.locator('#developer-live').count(), 0);
   assert.equal(await settings.locator('#credits-major-title').count(), 0);
   await idleSearch.fill('Live refresh');
-  await settings
-    .locator('[data-setting-result="developer-live"][data-result-section="developer"]')
-    .press('Enter');
+  await settings.locator('[data-setting-result="developer-live"][data-result-section="developer"]').press('Enter');
   await settings.waitForFunction(() => document.activeElement.id === 'developer-live');
   assert.equal(await settings.locator('#credits-major-title').count(), 0);
   await idleSearch.fill('Major supporters');
-  await settings
-    .locator('[data-setting-result="credits-major-title"][data-result-section="credits"]')
-    .press('Enter');
+  await settings.locator('[data-setting-result="credits-major-title"][data-result-section="credits"]').press('Enter');
   await settings.waitForFunction(() => document.activeElement.id === 'credits-major-title');
   await idleSearch.press('Escape');
   await navigate('general');
@@ -199,10 +195,8 @@ try {
   assert.equal(await pastChats.isEnabled(), false);
   await memorySkill.check();
   await pastChats.check();
-  const searchEnabled = () =>
-    settings.evaluate(
-      async () => (await window.capri.bootstrap()).skills['capri.owner-memory'].searchPastChats,
-    );
+  const searchEnabled = () => settings.evaluate(async () =>
+    (await window.capri.bootstrap()).skills['capri.owner-memory'].searchPastChats);
   assert.equal(await searchEnabled(), false);
   await saveSettings(settings);
   assert.equal(await searchEnabled(), true);
@@ -228,9 +222,7 @@ try {
   assert.equal(await settings.locator('#skill-settings-title').textContent(), 'Coding mode');
   await skill('capri.coding').check();
   await saveSettings(settings);
-  await page.waitForSelector('#coding-toggle[data-skill-enabled="true"]:not([hidden])', {
-    state: 'visible',
-  });
+  await page.waitForSelector('#coding-toggle[data-skill-enabled="true"]:not([hidden])', { state: 'visible' });
   await page.waitForFunction(
     () => document.getElementById('coding-toggle').dataset.skillEnabled === 'true',
   );
@@ -376,8 +368,7 @@ try {
     try {
       await youtubeMusicOpen.click();
       await settings.waitForFunction(
-        () =>
-          document.getElementById('youtube-music-status').textContent === 'Opened YouTube Music.',
+        () => document.getElementById('youtube-music-status').textContent === 'Opened YouTube Music.',
       );
       const reply = await page.evaluate(async () => {
         await window.capri.send({ id: crypto.randomUUID(), text: 'Open YouTube Music' });
@@ -467,7 +458,7 @@ try {
       .evaluate((control) =>
         Boolean(
           control.closest('.setting-search-match') ||
-          [...control.labels].some((label) => label.closest('.setting-search-match')),
+            [...control.labels].some((label) => label.closest('.setting-search-match')),
         ),
       ),
     true,
@@ -825,10 +816,7 @@ try {
       { timeout: 6000 },
     );
     await fullAccessDialog.locator('[data-choice="cancel"]').click();
-    assert.equal(
-      (await settings.evaluate(() => window.capri.computerAccessStatus())).enabled,
-      false,
-    );
+    assert.equal((await settings.evaluate(() => window.capri.computerAccessStatus())).enabled, false);
     record('Full-computer access waits three seconds and cancellation keeps the grant disabled');
     const encrypted = await application.evaluate(async ({ safeStorage }) => {
       const value = 'capri-test-credential-not-a-real-key';
@@ -1043,7 +1031,9 @@ try {
         await settings.locator('[data-section="avatar-skill"]').textContent(),
         'Avatar-Interaktion',
       );
-      record('German skill settings translate descriptions and visibility switches');
+      record(
+        'German skill settings translate descriptions and visibility switches',
+      );
     }
     await settings.screenshot({ path: path.join(folder, 'settings-' + locale + '.png') });
   }

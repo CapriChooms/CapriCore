@@ -157,11 +157,7 @@ export async function readVoicePcm(response) {
 // including when a transport fragments the four-byte header across reads.
 async function readFramedVoicePcm(response, onChunk) {
   const header = new Uint8Array(4);
-  let frame = header,
-    offset = 0,
-    total = 0,
-    count = 0,
-    eof = false;
+  let frame = header, offset = 0, total = 0, count = 0, eof = false;
   for await (const chunk of response.body) {
     for (let pos = 0; pos < chunk.length;) {
       if (eof) throw new Error('Invalid PCM audio');
@@ -286,10 +282,7 @@ export class VoiceService {
     const controller = (this.prepareController = new AbortController()),
       language = this.language;
     const requestId = `prepare:${language}:${Date.now()}`;
-    const signal = AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(VOICE_STARTUP_TIMEOUT_MS),
-    ]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(VOICE_STARTUP_TIMEOUT_MS)]);
     this.setReady(false);
     let adapter;
     try {
@@ -324,8 +317,7 @@ export class VoiceService {
       const prepared = await response.json?.().catch(() => null);
       if (this.prepareController === controller && this.language === language) {
         const computeDevice = /^(?:cpu|cuda:\d{1,2})$/.test(prepared?.computeDevice)
-          ? prepared.computeDevice
-          : null;
+          ? prepared.computeDevice : null;
         this.tokenStreaming = prepared?.tokenStreaming === true;
         this.setReady(true, { computeDevice });
       }
@@ -410,9 +402,7 @@ export class VoiceService {
   cancel() {
     const turn = this.turn;
     if (turn) {
-      this.#finishStartupWait(
-        this.error ? 'CAPRI_VOICE_WAIT_FAILED' : 'CAPRI_VOICE_WAIT_CANCELLED',
-      );
+      this.#finishStartupWait(this.error ? 'CAPRI_VOICE_WAIT_FAILED' : 'CAPRI_VOICE_WAIT_CANCELLED');
       clearTimeout(turn.startupTimer);
       turn.controller.abort();
       this.turn = null;
@@ -608,25 +598,20 @@ export class VoiceService {
       if (!this.ready) {
         // A managed local cold start can outlast the fallback wait. Readiness drains
         // only the current turn. Failure, cancellation and replacement clear it.
-        const managedStartup =
-          !queued.external && Boolean(this.ensureReady || this.prepareController);
+        const managedStartup = !queued.external && Boolean(this.ensureReady || this.prepareController);
         queued.waitStart = performance.now();
-        queued.startupTimer = setTimeout(
-          () => {
-            if (this.turn !== queued || this.ready) return;
-            if (queued.timing)
-              markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
-            // Keep warming the shared service, but never play an expired reply later.
-            this.#finishStartupWait('CAPRI_VOICE_WAIT_EXPIRED');
-            this.cancel();
-            this.emit({
-              type: 'voice.warning',
-              turnId: queued.id,
-              message: VOICE_START_WARNING,
-            });
-          },
-          managedStartup ? VOICE_STARTUP_TIMEOUT_MS : VOICE_FALLBACK_WAIT_MS,
-        );
+        queued.startupTimer = setTimeout(() => {
+          if (this.turn !== queued || this.ready) return;
+          if (queued.timing) markResponseTiming('voice_wait_expired', {}, { turn: queued.timing });
+          // Keep warming the shared service, but never play an expired reply later.
+          this.#finishStartupWait('CAPRI_VOICE_WAIT_EXPIRED');
+          this.cancel();
+          this.emit({
+            type: 'voice.warning',
+            turnId: queued.id,
+            message: VOICE_START_WARNING,
+          });
+        }, managedStartup ? VOICE_STARTUP_TIMEOUT_MS : VOICE_FALLBACK_WAIT_MS);
         queued.startupTimer.unref();
       }
     }
@@ -724,10 +709,7 @@ export class VoiceService {
           )
             throw new Error('Unexpected voice audio format');
           const framing = response.headers.get('x-stream-framing');
-          if (
-            framing &&
-            (framing !== 'length-prefixed-f32le' || turn.external || turn.native || turn.batch)
-          )
+          if (framing && (framing !== 'length-prefixed-f32le' || turn.external || turn.native || turn.batch))
             throw new Error('Unexpected voice audio format');
           const streamGroup = framing ? turn.requestId : null;
           let chunkIndex = 0;
@@ -757,14 +739,8 @@ export class VoiceService {
               });
             }
             const packet = {
-              text,
-              sampleRate: 24000,
-              pcm,
-              ...(streamGroup && {
-                streamGroup,
-                streamIndex: index,
-                ...(index && { streamContinuation: true }),
-              }),
+              text, sampleRate: 24000, pcm,
+              ...(streamGroup && { streamGroup, streamIndex: index, ...(index && { streamContinuation: true }) }),
             };
             if (!preface) this.replyCache.collect(turn, packet);
             const event = {

@@ -6,8 +6,7 @@ const activeClock = (object) => ['running', 'paused'].includes(object.state);
 const remainingDuration = (ms) => {
   const seconds = Math.ceil(Math.max(0, ms) / 1000);
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((value) => String(value).padStart(2, '0'))
-    .join(':');
+    .map((value) => String(value).padStart(2, '0')).join(':');
 };
 
 export function formatClockText(text, values = {}) {
@@ -29,16 +28,15 @@ export class TimeConversation {
       this.focus = null;
       return null;
     }
-    if (request === 'follow' && (!this.focus || this.now() - this.focus.at >= 120000)) return null;
+    if (request === 'follow' && (!this.focus || this.now() - this.focus.at >= 120000))
+      return null;
     const mode = request === 'follow' ? this.focus.mode : request;
     const clocks = this.service().snapshot().filter(activeClock);
     if (mode === 'list') return this.listTimers(clocks);
-    const candidates =
-      mode === 'remaining'
-        ? clocks.filter((clock) => clock.kind === 'timer' && Number.isFinite(clock.remainingMs))
-        : clocks.filter((clock) => ['stopwatch', 'timer'].includes(clock.kind));
-    const object =
-      candidates.find(({ id }) => id === this.focus?.id) ??
+    const candidates = mode === 'remaining'
+      ? clocks.filter((clock) => clock.kind === 'timer' && Number.isFinite(clock.remainingMs))
+      : clocks.filter((clock) => ['stopwatch', 'timer'].includes(clock.kind));
+    const object = candidates.find(({ id }) => id === this.focus?.id) ??
       (candidates.length === 1 ? candidates[0] : null);
     if (!object) {
       if (mode !== 'remaining') return null;
@@ -50,9 +48,7 @@ export class TimeConversation {
       : this.formatElapsed(object.displayElapsed);
   }
   listTimers(clocks) {
-    const timers = clocks.filter(
-      (clock) => clock.kind === 'timer' && Number.isFinite(clock.remainingMs),
-    );
+    const timers = clocks.filter((clock) => clock.kind === 'timer' && Number.isFinite(clock.remainingMs));
     if (!timers.length) return this.formatClock('No active timers.');
     const visible = timers.slice(0, 10);
     const lines = visible.map((timer, index) => {
@@ -60,8 +56,7 @@ export class TimeConversation {
       const state = this.formatClock(timer.state === 'paused' ? 'Paused' : 'Running');
       return '- ' + title + ' · ' + remainingDuration(timer.remainingMs) + ' · ' + state;
     });
-    if (timers.length > visible.length)
-      lines.push(this.formatClock('And {count} more.', { count: timers.length - visible.length }));
+    if (timers.length > visible.length) lines.push(this.formatClock('And {count} more.', { count: timers.length - visible.length }));
     return [this.formatClock('Active timers:'), ...lines].join('\n');
   }
   context() {

@@ -43,10 +43,7 @@ export function captureSoundControls({ ui, preview }) {
     const slider = card.querySelector('input[type="range"]');
     const button = card.querySelector('button');
     rows.push({
-      kind,
-      enabled,
-      slider,
-      button,
+      kind, enabled, slider, button,
       title: card.querySelector('span'),
       label: card.querySelector('label[for]'),
       value: card.querySelector('output'),

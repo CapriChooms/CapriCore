@@ -3,10 +3,7 @@ import { letterSeason } from './season.mjs';
 import { hatSocket, loadSantaHat, paintSanta } from './santa-skin.mjs';
 
 // Each renderer owns one decoded accessory. Closing the letter does not affect it.
-let enabled = false,
-  image,
-  loading,
-  timer;
+let enabled = false, image, loading, timer;
 const listeners = new Set();
 export const santaHat = () => image;
 export function watchSantaHat(refresh) {
@@ -32,9 +29,7 @@ function refreshSeason() {
     .catch(() => {
       // Missing optional artwork must not block startup or the base sprite.
     })
-    .finally(() => {
-      loading = null;
-    });
+    .finally(() => { loading = null; });
 }
 export function configureSantaHat(show) {
   if (enabled === show) return;
@@ -85,14 +80,21 @@ export class SantaTexture {
     if (!image || !source || !id || !hatSocket(id)) return source;
     const size = source.naturalWidth ?? source.width;
     if (!size) return source;
-    const key = [source, source.currentSrc, source.avatarTextureRevision, id, size];
+    const key = [source, source.currentSrc, source.avatarTextureRevision, id, size, image];
     if (this.key?.every((item, index) => item === key[index])) return this.canvas;
-    const canvas = (this.canvas ??= document.createElement('canvas'));
+    const canvas = this.canvas ??= document.createElement('canvas');
     if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(source, 0, 0, size, size);
     drawSantaHat(ctx, id, size, project, grip);
+    // A stationary accessory preserves the face region. A warped pose may
+    // move the hat outside it, so it always needs the complete texture.
+    const region = !project && !grip && source.avatarTextureRegion;
+    if (this.region !== region || this.key?.[3] !== id || this.key?.[5] !== image) {
+      this.region = region;
+      canvas.avatarTextureRegion = region ? { ...region } : null;
+    }
     canvas.avatarArtKey = source.avatarArtKey;
     canvas.avatarTextureRevision = (canvas.avatarTextureRevision ?? 0) + 1;
     this.key = key;

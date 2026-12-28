@@ -289,13 +289,8 @@ function unwrapPlannerEnvelope(content) {
   } catch {
     // Never propagate JSON parser excerpts containing model output.
   }
-  if (
-    !envelope ||
-    typeof envelope !== 'object' ||
-    Array.isArray(envelope) ||
-    Object.keys(envelope).length !== 1 ||
-    !Object.hasOwn(envelope, 'result')
-  )
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) ||
+      Object.keys(envelope).length !== 1 || !Object.hasOwn(envelope, 'result'))
     throw Object.assign(new Error('API model returned an invalid tool-free response.'), {
       code: 'CAPRI_API_INVALID_ENVELOPE',
     });
@@ -339,9 +334,8 @@ export function apiSettings(value = DEFAULT) {
     Array.isArray(value) ||
     Object.keys(value).some(
       (key) =>
-        !['profileId', 'tools', 'authMode', 'accountId', 'visionMode', 'allowLanHttp'].includes(
-          key,
-        ) && !Object.hasOwn(DEFAULT, key),
+        !['profileId', 'tools', 'authMode', 'accountId', 'visionMode', 'allowLanHttp'].includes(key) &&
+        !Object.hasOwn(DEFAULT, key),
     )
   )
     throw new Error('Invalid API settings.');
@@ -452,8 +446,7 @@ export function readApiSettings(root) {
   }
 }
 const requiresKey = (settings) =>
-  settings.authMode !== 'chatgpt' &&
-  !isLocalApiEndpoint(new URL(settings.baseUrl)) &&
+  settings.authMode !== 'chatgpt' && !isLocalApiEndpoint(new URL(settings.baseUrl)) &&
   !(settings.allowLanHttp && isLanApiEndpoint(new URL(settings.baseUrl)));
 
 function withoutTools(payload) {
@@ -697,10 +690,7 @@ export function scopedProviderDenial(api, role = 'owner', pairedPhone) {
   if (!['owner', 'guest'].includes(role)) return 'provider-unsupported';
   if (config.authMode === 'chatgpt') {
     // SIWC plan usage belongs to the signed-in user, never a paired guest.
-    if (
-      !config.enabled ||
-      (pairedPhone !== undefined ? pairedPhone?.() !== true : role !== 'owner')
-    )
+    if (!config.enabled || (pairedPhone !== undefined ? pairedPhone?.() !== true : role !== 'owner'))
       return 'provider-unsupported';
     if (api.chatgpt?.planAccessGranted?.(config.accountId) !== true) return 'chatgpt-consent';
   }
@@ -728,12 +718,8 @@ export function scopedDialogueProvider({
   const snapshot = JSON.stringify(config);
   const check = (signal) => {
     signal?.throwIfAborted();
-    if (
-      allowed() !== true ||
-      api.config !== config ||
-      JSON.stringify(api.config) !== snapshot ||
-      scopedProviderDenial(api, role, pairedPhone)
-    )
+    if (allowed() !== true || api.config !== config || JSON.stringify(api.config) !== snapshot ||
+        scopedProviderDenial(api, role, pairedPhone))
       throw new Error('Scoped dialogue provider changed or unavailable.');
   };
   if (scopedProviderDenial(api, role, pairedPhone))
@@ -748,17 +734,8 @@ export function scopedDialogueProvider({
       check(signal);
       validateScopedText(messages, temperature, timeoutMs);
       const text = await api.completeScopedText(messages, {
-        signal,
-        timeoutMs,
-        temperature,
-        role,
-        pairedPhone,
-        scope,
-        attachment,
-        allowed: () => {
-          check(signal);
-          return true;
-        },
+        signal, timeoutMs, temperature, role, pairedPhone, scope, attachment,
+        allowed: () => { check(signal); return true; },
       });
       check(signal);
       return text;
@@ -818,55 +795,39 @@ export function scopedDialogueProvider({
         signal: completionSignal,
       });
       if (!response.ok || !response.body) throw new Error('Invalid scoped local response.');
-      if (
-        typeof progress === 'function' &&
-        response.headers.get('content-type')?.startsWith('text/event-stream')
-      ) {
-        const decoder = new TextDecoder('utf-8', { fatal: true });
-        let total = 0,
-          content = '',
-          pending = '',
-          finish = null;
-        for await (const chunk of responseBytes(response.body, completionSignal)) {
+      if (typeof progress==='function' && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        const decoder = new TextDecoder('utf-8',{fatal:true});
+        let total=0, content='', pending='', finish=null;
+        for await (const chunk of responseBytes(response.body,completionSignal)) {
           check(completionSignal);
-          if ((total += chunk.byteLength) > 2 * 1024 * 1024) throw Error();
-          pending += decoder.decode(chunk, { stream: true });
+          if ((total+=chunk.byteLength)>2*1024*1024) throw Error();
+          pending+=decoder.decode(chunk,{stream:true});
           let end;
-          while ((end = pending.indexOf('\n')) >= 0) {
-            const line = pending.slice(0, end).trim();
-            pending = pending.slice(end + 1);
-            if (!line || line.startsWith(':')) continue;
-            if (!line.startsWith('data:')) throw Error();
-            const payload = line.slice(5).trim();
-            if (payload === '[DONE]') continue;
-            const packet = JSON.parse(payload);
-            if (packet.error || !Array.isArray(packet.choices)) throw Error();
-            if (!packet.choices.length && packet.usage) continue;
-            const choice = packet.choices[0];
-            const delta = choice?.delta;
-            if (
-              finish ||
-              packet.choices.length !== 1 ||
-              !delta ||
-              (delta.role && delta.role !== 'assistant') ||
-              delta.tool_calls?.length ||
-              delta.function_call ||
-              (delta.content != null && typeof delta.content !== 'string')
-            )
-              throw Error();
-            if (delta.content) {
-              content += delta.content;
+          while ((end=pending.indexOf('\n'))>=0) {
+            const line=pending.slice(0,end).trim();
+            pending=pending.slice(end+1);
+            if(!line || line.startsWith(':'))continue;
+            if(!line.startsWith('data:')) throw Error();
+            const payload=line.slice(5).trim();
+            if(payload==='[DONE]') continue;
+            const packet=JSON.parse(payload);
+            if(packet.error || !Array.isArray(packet.choices))throw Error();
+            if(!packet.choices.length && packet.usage)continue;
+            const choice=packet.choices[0];
+            const delta=choice?.delta;
+            if(finish || packet.choices.length!==1 || !delta || (delta.role && delta.role!=='assistant') ||
+                delta.tool_calls?.length || delta.function_call || (delta.content!=null && typeof delta.content!=='string')) throw Error();
+            if(delta.content) {
+              content+=delta.content;
               // Never project provider metadata or separate reasoning fields onto the phone.
-              if (content.length <= 31000) progress(content);
+              if(content.length<=31000) progress(content);
             }
-            finish = choice.finish_reason;
+            finish=choice.finish_reason;
           }
         }
         check(completionSignal);
-        if ((pending + decoder.decode()).trim() && pending.trim() !== 'data: [DONE]') throw Error();
-        return scopedVisibleText({
-          choices: [{ finish_reason: finish, message: { role: 'assistant', content } }],
-        });
+        if((pending+decoder.decode()).trim() && pending.trim()!=='data: [DONE]') throw Error();
+        return scopedVisibleText({choices:[{finish_reason:finish,message:{role:'assistant',content}}]});
       }
       const packet = JSON.parse(await bounded(response.body, 2 * 1024 * 1024, completionSignal));
       check(completionSignal);
@@ -1139,8 +1100,7 @@ export class InferenceApi {
     if (
       endpoint.origin !== 'https://opencode.ai' ||
       !/^\/inference\/(?:go\/)?openai\/v1\/?$/u.test(endpoint.pathname)
-    )
-      return {};
+    ) return {};
     let id = this.#providerSessions.get(scope);
     if (!id) {
       id = 'ses_' + randomBytes(16).toString('hex');
@@ -1214,9 +1174,7 @@ export class InferenceApi {
       failedAtMs: Date.now(),
       monotonicMs: Math.round(performance.now()),
       ...(networkCode ? { networkCode } : {}),
-      ...(/^CAPRI_API_FIELD_(TOOLS|TOKENS|MESSAGES|REASONING|FORMAT|MODEL)$/.test(
-        error.rejectedField,
-      )
+      ...(/^CAPRI_API_FIELD_(TOOLS|TOKENS|MESSAGES|REASONING|FORMAT|MODEL)$/.test(error.rejectedField)
         ? { failureCode: error.rejectedField }
         : {}),
       ...(Number.isInteger(error.providerStatus) &&
@@ -1551,25 +1509,11 @@ export class InferenceApi {
    * Authorization and history selection are the caller's responsibility.
    * Do not pass an arbitrary provider, model, tools or credential from a chat.
    */
-  async completeScopedText(
-    messages,
-    {
-      signal,
-      timeoutMs = 180000,
-      temperature = 0.85,
-      role = 'owner',
-      pairedPhone,
-      scope,
-      attachment,
-      allowed = () => true,
-    } = {},
-  ) {
+  async completeScopedText(messages, {
+    signal, timeoutMs = 180000, temperature = 0.85, role = 'owner', pairedPhone, scope, attachment, allowed = () => true,
+  } = {}) {
     const config = this.config;
-    if (
-      !config.enabled ||
-      scopedProviderDenial(this, role, pairedPhone) ||
-      typeof allowed !== 'function'
-    )
+    if (!config.enabled || scopedProviderDenial(this, role, pairedPhone) || typeof allowed !== 'function')
       throw new Error('Scoped API text profile unavailable.');
     validateScopedText(messages, temperature, timeoutMs);
     const payload = conversationReasoning(
@@ -1590,12 +1534,8 @@ export class InferenceApi {
     this.controllers.add(controller);
     const check = () => {
       effective.throwIfAborted();
-      if (
-        this.config !== config ||
-        JSON.stringify(this.config) !== profileSnapshot ||
-        allowed() !== true ||
-        scopedProviderDenial(this, role, pairedPhone)
-      )
+      if (this.config !== config || JSON.stringify(this.config) !== profileSnapshot ||
+          allowed() !== true || scopedProviderDenial(this, role, pairedPhone))
         throw new Error('Scoped API profile changed.');
     };
     try {
@@ -1603,11 +1543,7 @@ export class InferenceApi {
       const key = await this.key();
       check();
       const { response } = await this.upstream(
-        payload,
-        effective,
-        config,
-        key,
-        role === 'guest' ? (scope ?? null) : 'owner',
+        payload, effective, config, key, role === 'guest' ? (scope ?? null) : 'owner',
       );
       const packet = JSON.parse(await bounded(response.body, 2 * 1024 * 1024, effective));
       check();
@@ -1617,16 +1553,9 @@ export class InferenceApi {
       const failure = new Error('Scoped API completion did not finish.');
       if (role === 'owner' && providerStatusMessage(error.providerStatus))
         failure.httpStatus = error.providerStatus;
-      if (
-        config.authMode === 'chatgpt' &&
-        error instanceof ChatGPTPlanError &&
-        [
-          'CAPRI_CHATGPT_CONSENT',
-          'CAPRI_CHATGPT_LIMIT',
-          'CAPRI_CHATGPT_CONNECTION',
-          'CAPRI_CHATGPT_RESPONSE',
-        ].includes(error.code)
-      )
+      if (config.authMode === 'chatgpt' && error instanceof ChatGPTPlanError &&
+          ['CAPRI_CHATGPT_CONSENT', 'CAPRI_CHATGPT_LIMIT', 'CAPRI_CHATGPT_CONNECTION',
+            'CAPRI_CHATGPT_RESPONSE'].includes(error.code))
         failure.code = error.code;
       throw failure;
     } finally {
@@ -1674,10 +1603,9 @@ export class InferenceApi {
     let response;
     try {
       const lan = config.allowLanHttp === true && isLanApiEndpoint(endpoint);
-      const url =
-        lan && endpoint.pathname.endsWith('/chat/completions')
-          ? config.baseUrl
-          : config.baseUrl + '/chat/completions';
+      const url = lan && endpoint.pathname.endsWith('/chat/completions')
+        ? config.baseUrl
+        : config.baseUrl + '/chat/completions';
       const options = {
         method: 'POST',
         redirect: 'error',
@@ -1692,12 +1620,11 @@ export class InferenceApi {
           model: config.model,
         }),
       };
-      response =
-        !remote || lan
-          ? await postDirectHttp(url, options)
-          : proxyApi && this.proxySession
-            ? await postProxyApi(this.proxySession(), this.fetchImpl, url, options)
-            : await this.fetchImpl(url, options);
+      response = !remote || lan
+        ? await postDirectHttp(url, options)
+        : proxyApi && this.proxySession
+          ? await postProxyApi(this.proxySession(), this.fetchImpl, url, options)
+          : await this.fetchImpl(url, options);
     } catch (error) {
       const networkCode = failureNetworkCode(error);
       const proxyTimeout =
@@ -1734,13 +1661,12 @@ export class InferenceApi {
     }
     if (!response.ok || !response.body) {
       const withImages = hasImageInput(payload);
-      const detail =
-        response.body &&
-        ([400, 422].includes(response.status) ||
-          (withImages && [404, 415].includes(response.status)))
-          ? await providerErrorDetails(response, signal)
-          : null;
-      if (withImages && providerRejectsImages(detail)) throw imagesUnsupported();
+      const detail = response.body &&
+        ([400, 422].includes(response.status) || (withImages && [404, 415].includes(response.status)))
+        ? await providerErrorDetails(response, signal)
+        : null;
+      if (withImages && providerRejectsImages(detail))
+        throw imagesUnsupported();
       await response.body?.cancel();
       const failure = Object.assign(
         new Error(providerStatusMessage(response.status) ?? 'API request failed.'),
@@ -1895,14 +1821,9 @@ export class InferenceApi {
         if (envelopeFormat || (ollama && input.format && this.config.authMode !== 'chatgpt')) {
           let hint;
           if (envelopeFormat)
-            hint =
-              'Put the JSON response under the single root property "result", as required by the supplied schema. Do not add other root properties.';
-          else if (
-            !structuredOutput &&
-            typeof input.format_hint === 'string' &&
-            input.format_hint.trim() &&
-            input.format_hint.length <= 8192
-          )
+            hint = 'Put the JSON response under the single root property "result", as required by the supplied schema. Do not add other root properties.';
+          else if (!structuredOutput && typeof input.format_hint === 'string' &&
+                   input.format_hint.trim() && input.format_hint.length <= 8192)
             hint = input.format_hint;
           else if (input.format === 'json') hint = 'Reply with a single JSON object.';
           else hint = 'Return JSON matching this output schema: ' + JSON.stringify(input.format);

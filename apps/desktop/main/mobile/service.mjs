@@ -13,12 +13,8 @@ export function openMobileSession(session, ports, present = openPairing) {
   const current = () => session.current() && available();
   const phone = { grants, current };
   const owner = grants.includes('history');
-  const providerFiles = () =>
-    current() && grants.includes('inference') && skillEnabled('capri.attachment-viewer')
-      ? ports.vision?.() === true
-        ? 'vision'
-        : 'text'
-      : null;
+  const providerFiles = () => current() && grants.includes('inference') &&
+    skillEnabled('capri.attachment-viewer') ? (ports.vision?.() === true ? 'vision' : 'text') : null;
   const sync = desktopSync({
     ...ports.sync,
     grants,
@@ -45,21 +41,9 @@ export function openMobileSession(session, ports, present = openPairing) {
     signal,
     onClose,
     onChange,
-    async chat({
-      id,
-      text,
-      scope,
-      signal,
-      progress,
-      providerHistory,
-      providerProfile,
-      menu,
-      attachment,
-      approving,
-    }) {
+    async chat({ id, text, scope, signal, progress, providerHistory, providerProfile, menu, attachment, approving }) {
       if (!current() || (providerHistory && !grants.includes('inference'))) throw Error();
-      if (menu && (providerHistory ? menu.target !== 'phone' : menu.target !== 'pc' || !actions))
-        throw Error();
+      if (menu && (providerHistory ? menu.target !== 'phone' : menu.target !== 'pc' || !actions)) throw Error();
       const route = menu && mobileSkillRoute({ menu, id, actions, current, ru, approving });
       const shared = owner && !providerHistory;
       let transport = route ? { ...phone, complete: route.complete } : phone;

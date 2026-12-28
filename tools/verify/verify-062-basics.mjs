@@ -55,8 +55,7 @@ try {
   application.on('window', (page) =>
     page.on('pageerror', (error) => report.errors.push(error.message)),
   );
-  const page =
-    application.windows().find((win) => win.url().endsWith('/index.html')) ??
+  const page = application.windows().find((win) => win.url().endsWith('/index.html')) ??
     (await application.firstWindow());
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await page.locator('[data-quick="applications"]').click();

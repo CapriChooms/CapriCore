@@ -348,6 +348,13 @@ try {
   await service.execute('hidden-status', { action: 'status' });
   await waitForFocus(inactive, true);
   await waitForFocus(music, false);
+  const verified = await service.execute('verify-background', { action: 'verify' });
+  assert.deepEqual(verified, { ok: true, status: 'ready' });
+  await waitForFocus(inactive, true);
+  await waitForFocus(music, false);
+  assert.deepEqual(launched, [], 'Checking a hidden player must not launch another tab.');
+  service.close();
+  service = makeService();
   const opened = await service.execute('cold-open', { action: 'open' });
   assert.deepEqual(launched, [], 'The open action must not launch a duplicate tab.');
   assert.equal(opened.ok, true, JSON.stringify(opened));
@@ -572,6 +579,15 @@ try {
   );
   service.close();
   service = makeService();
+  assert.deepEqual(await service.execute('verify-minimized', { action: 'verify' }), {
+    ok: true,
+    status: 'ready',
+  });
+  assert.equal(
+    (await windowSession.send('Browser.getWindowBounds', { windowId })).bounds.windowState,
+    'minimized',
+    'Checking the connection must leave the browser minimized.',
+  );
   const restored = await service.execute('restore-existing-tab', { action: 'open' });
   assert.equal(restored.ok, true, JSON.stringify(restored));
   assert.deepEqual(launched, [], 'A minimized music tab must be restored without opening another.');
@@ -583,6 +599,9 @@ try {
   await hideTab(lookalike, inactive);
   service.close();
   service = makeService();
+  const impostor = await service.execute('verify-lookalike', { action: 'verify' });
+  assert.equal(impostor.ok, false, JSON.stringify(impostor));
+  await waitForFocus(inactive, true);
   const rejected = await service.execute('reject-lookalike', { action: 'open' });
   assert.equal(rejected.ok, false, JSON.stringify(rejected));
   assert.equal(await inactive.evaluate(() => document.hasFocus()), true);
@@ -590,6 +609,9 @@ try {
   assert.deepEqual(launched, [], 'A matching title cannot verify an unrelated site.');
 
   await lookalike.close();
+  const absent = await service.execute('verify-absent', { action: 'verify' });
+  assert.equal(absent.status, 'tab_not_found');
+  assert.deepEqual(launched, [], 'Verify must not open the browser.');
   const first = await service.execute('open-when-none-exists', { action: 'open' });
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.deepEqual(launched, [musicUrl]);

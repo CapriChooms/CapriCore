@@ -234,7 +234,9 @@ try {
   );
   await emitMusic(false);
   await companion.emulateMedia({ reducedMotion: 'reduce' });
-  await companion.waitForFunction(() => document.body.dataset.musicListening === 'false');
+  await companion.waitForFunction(
+    () => document.body.dataset.musicListening === 'false',
+  );
   await companion.evaluate(() => window.capri.windowAction('reset-avatar'));
   console.log(
     'PASS framed music pose, moving notes and body rhythm survive hold, pan and release.',

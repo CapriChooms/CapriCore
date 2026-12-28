@@ -489,9 +489,7 @@ try {
   };
   const crash = (id) =>
     application.evaluate(({ BrowserWindow }, id) => {
-      BrowserWindow.getAllWindows()
-        .find((view) => view.id === id)
-        .webContents.forcefullyCrashRenderer();
+      BrowserWindow.getAllWindows().find((view) => view.id === id).webContents.forcefullyCrashRenderer();
     }, id);
   const ready = () =>
     application.evaluate(async ({ BrowserWindow }, id) => {
@@ -530,10 +528,13 @@ try {
   await companion.waitForFunction(() =>
     document.getElementById('notice-message').textContent.includes('Settings closed unexpectedly'),
   );
-  await application.evaluate(({ BrowserWindow }, id) => {
-    const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
-    return owner.webContents.executeJavaScript("window.capri.openSettings('general')");
-  }, ownerId);
+  await application.evaluate(
+    ({ BrowserWindow }, id) => {
+      const owner = BrowserWindow.getAllWindows().find((view) => view.id === id);
+      return owner.webContents.executeJavaScript("window.capri.openSettings('general')");
+    },
+    ownerId,
+  );
   await wait(
     async () => (await visibility())['/settings.html'] === true,
     'Settings did not reopen after the crash',

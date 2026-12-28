@@ -110,12 +110,8 @@ export const fileAccessSkill = skill(
   {
     snapshot: { input: noInput, output: fileAccessSnapshot, sources: ['host'] },
     grant: {
-      input: (value) =>
-        string(value) ||
-        (isRecord(value) &&
-          string(value.root) &&
-          value.launchOnly === true &&
-          Object.keys(value).length === 2),
+      input: (value) => string(value) || (isRecord(value) && string(value.root) &&
+        value.launchOnly === true && Object.keys(value).length === 2),
       output: fileAccessSnapshot,
       sources: settingsAndCompanion,
     },

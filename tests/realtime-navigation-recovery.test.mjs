@@ -98,37 +98,28 @@ test('login spellings use the same guarded native action and never become a low-
   for (const label of ['Login', 'Log in', 'Sign in', 'Войти'])
     assert.equal(directVoiceInput({ operation: 'invoke' }, { role: 'Button', label }, page), false);
 });
-test('slow native discovery can yield to a pinned lookup, never across a tab or focus change', async (t) => {
+test('slow native discovery can yield to a pinned lookup, never across a tab or focus change', async t => {
   const budget = new AbortController();
   t.mock.method(AbortSignal, 'timeout', () => budget.signal);
   for (const mode of ['native', 'browser', 'switch']) {
     const active = {
-      ok: true,
-      foreground: true,
-      windowId: '4',
-      processId: '5',
-      startedAtTicks: '6',
+      ok: true, foreground: true, windowId: '4', processId: '5', startedAtTicks: '6',
       executable: mode === 'browser' ? 'chrome.exe' : 'editor.exe',
     };
     const pending = Promise.withResolvers();
     const stages = [];
     const s = {
-      ticket: { stage: (code) => stages.push(code) },
+      ticket: { stage: code => stages.push(code) },
       capability: { valid: () => true },
       scope: { matchesWindow: () => true },
-      observation: {
-        readState: async () => {
-          if (mode === 'browser') pending.reject(Error('No page binding'));
-          return active;
-        },
-      },
+      observation: { readState: async () => {
+        if (mode === 'browser') pending.reject(Error('No page binding'));
+        return active;
+      } },
       instant: { view: () => pending.promise },
-      turn: {
-        checkForeground: async () => {
-          if (mode === 'switch')
-            throw Object.assign(Error(), { code: 'COMPUTER_FOREGROUND_CHANGED' });
-        },
-      },
+      turn: { checkForeground: async () => {
+        if (mode === 'switch') throw Object.assign(Error(), { code: 'COMPUTER_FOREGROUND_CHANGED' });
+      } },
     };
     using source = prepareOrigin(s, new AbortController().signal, false);
     const result = source.nativeTarget(true);

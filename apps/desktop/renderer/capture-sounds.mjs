@@ -12,18 +12,13 @@ export function readCaptureSounds() {
   } catch {
     // A missing or unreadable preference should not interrupt capture.
   }
-  return Object.fromEntries(
-    captureKinds.map((kind) => {
-      const level = saved?.[kind]?.volume;
-      return [
-        kind,
-        {
-          enabled: saved?.[kind]?.enabled !== false,
-          volume: Number.isInteger(level) && level >= 0 && level <= 100 ? level : 100,
-        },
-      ];
-    }),
-  );
+  return Object.fromEntries(captureKinds.map(kind => {
+    const level = saved?.[kind]?.volume;
+    return [kind, {
+      enabled: saved?.[kind]?.enabled !== false,
+      volume: Number.isInteger(level) && level >= 0 && level <= 100 ? level : 100,
+    }];
+  }));
 }
 
 export function saveCaptureSounds(settings) {
@@ -31,9 +26,9 @@ export function saveCaptureSounds(settings) {
 }
 
 export function captureLevels(settings) {
-  return Object.fromEntries(
-    captureKinds.map((kind) => [kind, settings[kind].enabled ? settings[kind].volume : 0]),
-  );
+  return Object.fromEntries(captureKinds.map(kind =>
+    [kind, settings[kind].enabled ? settings[kind].volume : 0],
+  ));
 }
 
 // The output context also plays wake and teleport sounds. Only change the
@@ -82,14 +77,9 @@ export class CaptureSounds {
       if (context.state === 'suspended') await context.resume();
       if (!this.samples.has(kind)) {
         const sample = kind === 'video' ? this.api.videoClipSound() : this.api.screenshotSound();
-        this.samples.set(
-          kind,
-          sample
-            .then((bytes) =>
-              bytes?.length ? context.decodeAudioData(Uint8Array.from(bytes).buffer) : null,
-            )
-            .catch(() => null),
-        );
+        this.samples.set(kind, sample
+          .then(bytes => bytes?.length ? context.decodeAudioData(Uint8Array.from(bytes).buffer) : null)
+          .catch(() => null));
       }
       const buffer = await this.samples.get(kind);
       if (this.pending.get(kind) !== ticket || context.state === 'closed') return;

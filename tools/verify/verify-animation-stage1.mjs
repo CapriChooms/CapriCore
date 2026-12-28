@@ -167,8 +167,7 @@ try {
         return {
           atMs: Number(now.toFixed(1)),
           frame: sprite.dataset.frame ?? null,
-          faceRevision:
-            sprite.parentElement.querySelector('.avatar-mouth-plate')?.avatarTextureRevision ?? 0,
+          faceRevision: sprite.parentElement.querySelector('.avatar-mouth-plate')?.avatarTextureRevision ?? 0,
           avatar: sprite.dataset.avatar ?? null,
           activity: document.body.dataset.activity ?? null,
           state: document.body.dataset.signal ?? null,
@@ -310,11 +309,8 @@ try {
     if (isPortrait) {
       assert.ok(
         // The current rig blinks on a face layer without replacing the body sprite.
-        new Set(
-          visibleFrameSamples
-            .filter((entry) => entry.activity === 'wink')
-            .map((entry) => entry.faceRevision),
-        ).size > 1,
+        new Set(visibleFrameSamples.filter((entry) => entry.activity === 'wink')
+          .map((entry) => entry.faceRevision)).size > 1,
         'Wink was never shown',
       );
       assert.ok(

@@ -142,8 +142,7 @@ export class StartupProgress {
     const stage = this.stages[key];
     if (!stage) return;
     stage.state = failed ? 'failed' : 'ready';
-    if (failed && key === 'models' && Object.hasOwn(modelPreparationErrors, code))
-      stage.code = code;
+    if (failed && key === 'models' && Object.hasOwn(modelPreparationErrors, code)) stage.code = code;
     else delete stage.code;
     if (!failed && stage.started)
       this.history[key] = Math.max(1, (this.now() - stage.started) / 1000);

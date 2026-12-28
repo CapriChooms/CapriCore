@@ -2,10 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CaptureSounds,
-  captureLevels,
-  readCaptureSounds,
-  saveCaptureSounds,
+  CaptureSounds, captureLevels, readCaptureSounds, saveCaptureSounds,
 } from '../apps/desktop/renderer/capture-sounds.mjs';
 
 function fixture(t) {
@@ -13,70 +10,45 @@ function fixture(t) {
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: {
-      getItem: () => saved,
-      setItem: (_, value) => {
-        saved = value;
-      },
-    },
+    value: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
   });
   t.after(() => {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;
   });
-  const played = [],
-    opened = [],
-    reads = [];
+  const played = [], opened = [], reads = [];
   const context = {
     sampleRate: 24000,
     state: 'running',
     destination: {},
     createBuffer: () => ({ fallback: true, copyToChannel() {} }),
-    decodeAudioData: async (bytes) => new Uint8Array(bytes)[0],
+    decodeAudioData: async bytes => new Uint8Array(bytes)[0],
     createGain: () => ({
       gain: {},
-      connect(target) {
-        assert.equal(target, context.destination);
-      },
-      disconnect() {
-        this.stopped = true;
-      },
+      connect(target) { assert.equal(target, context.destination); },
+      disconnect() { this.stopped = true; },
     }),
     createBufferSource: () => ({
-      connect(gain) {
-        this.output = gain;
-      },
+      connect(gain) { this.output = gain; },
       disconnect() {},
-      start() {
-        played.push(this);
-      },
+      start() { played.push(this); },
     }),
   };
   const api = {
-    screenshotSound: async () => {
-      reads.push('screenshot');
-      return [1];
-    },
-    videoClipSound: async () => {
-      reads.push('video');
-      return [2];
-    },
+    screenshotSound: async () => { reads.push('screenshot'); return [1]; },
+    videoClipSound: async () => { reads.push('video'); return [2]; },
   };
-  const create = () =>
-    new CaptureSounds(api, async () => {
-      opened.push(context);
-      return context;
-    });
+  const create = () => new CaptureSounds(api, async () => {
+    opened.push(context);
+    return context;
+  });
   return { create, played, opened, reads, api };
 }
 
-test('capture sounds keep separate levels across reloads, previews and discard', async (t) => {
+test('capture sounds keep separate levels across reloads, previews and discard', async t => {
   const { create, played, opened, reads } = fixture(t);
   assert.deepEqual(captureLevels(readCaptureSounds()), { video: 100, screenshot: 100 });
-  saveCaptureSounds({
-    video: { enabled: false, volume: 39 },
-    screenshot: { enabled: true, volume: 74 },
-  });
+  saveCaptureSounds({ video: { enabled: false, volume: 39 }, screenshot: { enabled: true, volume: 74 } });
   const sounds = create();
   await sounds.play('video');
   assert.equal(opened.length, 0);
@@ -101,7 +73,7 @@ test('capture sounds keep separate levels across reloads, previews and discard',
   assert.deepEqual(reloaded.levels, { video: 39, screenshot: 0 });
 });
 
-test('muting while a sample loads cancels it, and fallback playback respects the same level', async (t) => {
+test('muting while a sample loads cancels it, and fallback playback respects the same level', async t => {
   const { create, api, played } = fixture(t);
   const pending = Promise.withResolvers();
   api.videoClipSound = () => pending.promise;

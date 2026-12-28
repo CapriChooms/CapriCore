@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  characterWakeAddress,
-  findWakePhrase,
-  WakePhraseGate,
-} from '../apps/desktop/wake-phrase.mjs';
+import { characterWakeAddress, findWakePhrase, WakePhraseGate } from '../apps/desktop/wake-phrase.mjs';
 import { MicrophoneService } from '../apps/desktop/microphone-service.mjs';
 import { MicrophoneClient } from '../apps/desktop/renderer/microphone.mjs';
 import { PresenceModel } from '../apps/desktop/renderer/presence-model.mjs';
@@ -50,11 +46,7 @@ test('only the active character responds to a wake address', async () => {
     'Джонни Сильверхинт',
     'Join me, Silver Hand',
   ]) {
-    assert.equal(
-      findWakePhrase(`${address}, play music.`, false, johnny)?.body,
-      'play music.',
-      address,
-    );
+    assert.equal(findWakePhrase(`${address}, play music.`, false, johnny)?.body, 'play music.', address);
     assert.equal(findWakePhrase(address), null, address);
   }
   for (const phrase of ['Hey Capri', 'Join me in the lobby', 'I saw Johnny Silverhand'])

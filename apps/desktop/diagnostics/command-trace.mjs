@@ -94,8 +94,7 @@ export class CommandTrace {
         entry.actions = trace.slice(-10).map(({ action, outcome, code: reason }) => ({
           action: code(action),
           outcome: code(outcome),
-          ...(typeof reason === 'string' &&
-            /^COMPUTER_[A-Z_]{1,54}$/u.test(reason) && { code: reason }),
+          ...(typeof reason === 'string' && /^COMPUTER_[A-Z_]{1,54}$/u.test(reason) && { code: reason }),
         }));
       },
       finish: (phase, result) => {

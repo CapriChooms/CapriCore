@@ -13,8 +13,8 @@ function cancellablePlan(plan, trace) {
   const wrap = (fn) =>
     typeof fn === 'function'
       ? Object.assign(
-          (state, options) =>
-            awaitInference(options.signal, () => fn(state, { ...options, live: true, trace })),
+          (state, options) => awaitInference(options.signal, () =>
+            fn(state, { ...options, live: true, trace })),
           fn,
         )
       : fn;
@@ -34,17 +34,7 @@ export async function desktopTask(
   signal,
   agentOptions,
   previousTask,
-  {
-    withinWindow = false,
-    tabGuard,
-    beforeInput,
-    applicationName,
-    visible,
-    traceActions,
-    trace,
-    voiceAuthority,
-    requestedLabel,
-  } = {},
+  { withinWindow = false, tabGuard, beforeInput, applicationName, visible, traceActions, trace, voiceAuthority, requestedLabel } = {},
 ) {
   const owner = parent.requireSession();
   if (
@@ -75,52 +65,34 @@ export async function desktopTask(
     try {
       return await operation();
     } catch (error) {
-      if (
-        !bound.aborted &&
-        !changed.signal.aborted &&
-        (monitor || error?.code === 'COMPUTER_FOREGROUND_CHANGED')
-      ) {
-        trace?.(
-          error?.code === 'COMPUTER_FOREGROUND_CHANGED'
-            ? 'foregroundChanged'
-            : 'foregroundCheckFailed',
-        );
+      if (!bound.aborted && !changed.signal.aborted && (monitor || error?.code === 'COMPUTER_FOREGROUND_CHANGED')) {
+        trace?.(error?.code === 'COMPUTER_FOREGROUND_CHANGED' ? 'foregroundChanged' : 'foregroundCheckFailed');
         changed.abort();
       }
       throw error;
     }
   };
-  const checkTab =
-    tabGuard &&
-    (() =>
-      guard(async () => {
-        if (!(await tabGuard())) throw Error('The active tab changed.');
-      }, true));
+  const checkTab = tabGuard && (() => guard(async () => {
+    if (!(await tabGuard())) throw Error('The active tab changed.');
+  }, true));
   const control = new ComputerControl({
     ...parent,
     liveObservation: true,
     // Check the page for every planned input. A successful click can
     // legitimately navigate, so compare against the latest observation.
-    checkSurface: (target, signal) =>
-      guard(async () => {
-        const command = { action: 'computer_state', liveObservation: 'controls', windowOnly: true };
-        const observer = capability.observation;
-        const fresh = observer
-          ? await observer.readState({ ...command, verifySurface: true }, { signal })
-          : await parent.bridge(command, { signal });
-        if (
-          !fresh?.ok ||
-          fresh.sensitive ||
-          !target.windowId ||
-          fresh.windowId !== target.windowId ||
+    checkSurface: (target, signal) => guard(async () => {
+      const command = { action: 'computer_state', liveObservation: 'controls', windowOnly: true };
+      const observer = capability.observation;
+      const fresh = observer
+        ? await observer.readState({ ...command, verifySurface: true }, { signal })
+        : await parent.bridge(command, { signal });
+      if (!fresh?.ok || fresh.sensitive || !target.windowId || fresh.windowId !== target.windowId ||
           !sameProcess(target, fresh) ||
-          !sameObservedPage(target, fresh, target.untrustedTitle, fresh.untrustedTitle)
-        )
-          throw Object.assign(Error('The active document changed.'), {
-            code: 'COMPUTER_FOREGROUND_CHANGED',
-            inputPerformed: false,
-          });
-      }, true),
+          !sameObservedPage(target, fresh, target.untrustedTitle, fresh.untrustedTitle))
+        throw Object.assign(Error('The active document changed.'), {
+          code: 'COMPUTER_FOREGROUND_CHANGED', inputPerformed: false,
+        });
+    }, true),
     ...(capability.observation && {
       // Pin each observation separately. A verified launch can legitimately
       // switch applications before the next step takes a new observation.
@@ -130,7 +102,7 @@ export async function desktopTask(
       },
     }),
     observationTrace: trace,
-    describe: liveVision(async (original) => {
+    describe: liveVision(async original => {
       const focus = visible?.description && !visible.launcher && parent.focusFrame?.(original);
       if (focus) trace?.('visionWindow');
       const input = focus?.frame ?? original;
@@ -140,31 +112,25 @@ export async function desktopTask(
         trace?.('captionConfirmed');
         return focus ? focus.project(confirmed) : confirmed;
       }
-      const { native, bounds, ocrPng, ocrWidth, ocrHeight, ...frame } = input;
+      const {native, bounds, ocrPng, ocrWidth, ocrHeight, ...frame}=input;
       const scene = await parent.describe({
         ...frame,
         trace,
-        ...(visible &&
-          !visible.launcher &&
-          (visible.description
-            ? {
-                locateControl: {
-                  label: visible.label,
-                  ...(!visible.entry &&
-                    visible.description !== visible.label && {
-                      description: visible.description,
-                    }),
-                  ...(visible.entry
-                    ? { field: true }
-                    : { position: positionRequest(visible.description) }),
-                  ...(visible.buttonOnly && { buttonOnly: true }),
-                },
-              }
-            : { locateButton: visible.label })),
+        ...(visible && !visible.launcher && (visible.description
+          ? { locateControl: {
+              label: visible.label,
+              ...(!visible.entry && visible.description !== visible.label && {
+                description: visible.description,
+              }),
+              ...(visible.entry ? { field: true } : { position: positionRequest(visible.description) }),
+              ...(visible.buttonOnly && { buttonOnly: true }),
+            } }
+          : { locateButton: visible.label })),
         readText,
         selectCaption: agentOptions.plan?.selectVisible,
       });
-      if (visible && scene) trace?.(scene.targets?.length ? 'visionHasTargets' : 'visionNoTargets');
+      if (visible && scene)
+        trace?.(scene.targets?.length ? 'visionHasTargets' : 'visionNoTargets');
       return focus ? focus.project(scene) : scene;
     }, trace),
     ...((tabGuard || visible || capability.observation) && {
@@ -177,15 +143,9 @@ export async function desktopTask(
           if (checkTab && command.action === 'computer_state') await checkTab();
           taskSignal.throwIfAborted();
         }
-        const result =
-          capability.observation && command.action === 'computer_state' && command.liveObservation
-            ? await guard(() =>
-                capability.observation.readState(
-                  visible?.channel ? { ...command, navigationOnly: true } : command,
-                  options,
-                ),
-              )
-            : await parent.bridge(command, options);
+        const result = capability.observation && command.action === 'computer_state' && command.liveObservation
+          ? await guard(() => capability.observation.readState(visible?.channel ? { ...command, navigationOnly: true } : command, options))
+          : await parent.bridge(command, options);
         if (
           visible &&
           command.action === 'computer_state' &&
@@ -226,13 +186,11 @@ export async function desktopTask(
   const watchdog = setTimeout(() => stalled.abort(), 90000);
   watchdog.unref?.();
   let steps = 0;
-  const checkInput =
-    (beforeInput || checkTab) &&
-    (async (signal) => {
-      const commit = beforeInput && (await guard(() => beforeInput(signal), true));
-      if (checkTab) await checkTab();
-      return commit;
-    });
+  const checkInput = (beforeInput || checkTab) && (async (signal) => {
+    const commit = beforeInput && await guard(() => beforeInput(signal), true);
+    if (checkTab) await checkTab();
+    return commit;
+  });
   try {
     if (visible) {
       const result = await activateVisible(
@@ -243,8 +201,7 @@ export async function desktopTask(
         agent.language(),
         agentOptions.applications,
         checkInput,
-        agentOptions.plan?.selectVisible,
-        trace,
+        agentOptions.plan?.selectVisible, trace,
       );
       steps = result.steps;
       return result;

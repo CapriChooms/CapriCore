@@ -4,13 +4,18 @@ import {
   readFileSync,
   mkdirSync,
   mkdtempSync,
-  copyFileSync,
+  constants,
+  lstatSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
   appendFileSync,
   openSync,
   closeSync,
 } from 'node:fs';
 import path from 'node:path';
+import { copyFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Preferences } from './preferences.mjs';
@@ -46,6 +51,39 @@ import { stageUpdate } from '../../packages/updater/src/stage.mjs';
 import { rememberPreparedUpdate } from '../../packages/updater/src/cache.mjs';
 import { fileHash } from '../../packages/installer/src/download.mjs';
 import { prepareUpdateHost } from '../../packages/updater/src/launcher.mjs';
+
+async function prepareInstaller(archive, asset, signal) {
+  noLinks(archive);
+  const base = path.join(path.dirname(archive), asset.sha256);
+  const cached = base + '.exe';
+  const previous = lstatSync(cached, { throwIfNoEntry: false });
+  // A previously launched EXE can acquire another NTFS name. Never write
+  // through, remove or launch that file. Keep the original ZIP as the source.
+  const nonce = randomBytes(12).toString('hex');
+  const executable =
+    previous?.isFile() && previous.nlink > 1 ? base + '-' + nonce + '.exe' : cached;
+  noLinks(executable);
+  const pending = base + '-' + nonce + '.exe.part';
+  await copyFile(archive, pending, constants.COPYFILE_EXCL);
+  try {
+    noLinks(pending);
+    if ((await fileHash(pending, signal)) !== asset.sha256)
+      throw new Error('Installer checksum verification failed.');
+    signal.throwIfAborted();
+    noLinks(pending);
+    noLinks(executable);
+    renameSync(pending, executable);
+  } catch (error) {
+    try {
+      noLinks(pending);
+      unlinkSync(pending);
+    } catch {
+      // Leave inaccessible or linked files untouched.
+    }
+    throw error;
+  }
+  return { executable, asset, archive };
+}
 
 function isExperimentalRelease(release) {
   // A private preview can be marked Latest on GitHub only as a regular release.
@@ -128,11 +166,9 @@ export class UpdateService {
     this.linuxInstallation =
       this.archiveKind === 'linux-x64' && linuxUpdateInstallation(root, metadata.tag);
     if (this.linuxInstallation) this.mode = 'linux';
-    this.macInstallation =
-      this.archiveKind?.startsWith('macos-') && macUpdateInstallation(executable);
+    this.macInstallation = this.archiveKind?.startsWith('macos-') && macUpdateInstallation(executable);
     if (this.macInstallation) this.mode = 'macos';
-    const failed =
-      (this.mode === 'linux' && linuxUpdateFailed(root)) ||
+    const failed = (this.mode === 'linux' && linuxUpdateFailed(root)) ||
       (this.mode === 'macos' && existsSync(path.join(root, 'logs/macos-update-failed')));
     let previous;
     if (installSupported) {
@@ -149,10 +185,9 @@ export class UpdateService {
     this.value = {
       phase: this.mode === 'manual' ? 'manual' : failed ? 'error' : 'idle',
       ...(failed && {
-        error:
-          this.mode === 'macos'
-            ? 'The macOS update could not be completed. See logs/macos-update.log.'
-            : 'The Linux update could not be completed. See logs/linux-update.log.',
+        error: this.mode === 'macos'
+          ? 'The macOS update could not be completed. See logs/macos-update.log.'
+          : 'The Linux update could not be completed. See logs/linux-update.log.',
       }),
       current: this.current,
       mode: this.mode,
@@ -615,19 +650,13 @@ export class UpdateService {
           this.publish({ phase: 'downloading', progress: null });
           archive = await this.download(installer, folder, downloadOptions);
           this.controller.signal.throwIfAborted();
-          const executable = path.join(path.dirname(archive), installer.sha256 + '.exe');
-          noLinks(executable);
-          copyFileSync(archive, executable);
-          this.prepared = { executable, asset: installer, archive };
+          this.prepared = await prepareInstaller(archive, installer, this.controller.signal);
           this.publish({ installerReason });
         } else this.prepared = { source, tag: this.selected.tag_name, asset, archive };
       } else if (this.mode === 'linux' || this.mode === 'macos') {
         this.prepared = { asset, archive, tag: this.selected.tag_name };
       } else {
-        const executable = path.join(path.dirname(archive), asset.sha256 + '.exe');
-        noLinks(executable);
-        copyFileSync(archive, executable);
-        this.prepared = { executable, asset, archive };
+        this.prepared = await prepareInstaller(archive, asset, this.controller.signal);
       }
       rememberPreparedUpdate(this.root, this.prepared);
       return this.publish({
@@ -692,8 +721,10 @@ export class UpdateService {
     }
     if (this.mode === 'managed') this.patchNotes.remember(this.selected);
     if (prepared.executable) {
+      noLinks(prepared.executable);
       if ((await fileHash(prepared.executable)) !== prepared.asset.sha256)
         throw new Error('Installer checksum verification failed.');
+      noLinks(prepared.executable);
       // Older installers reject extra arguments. A process-local hint lets a
       // compatible Setup prefill this installation while older ones still open.
       const env = { ...process.env };

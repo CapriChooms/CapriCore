@@ -209,10 +209,7 @@ try {
     /Memory controls/,
   );
   gatewayAvailable = false;
-  await assert.rejects(
-    owner.evaluate(() => window.capri.reconnect()),
-    /HTTP 503/,
-  );
+  await assert.rejects(owner.evaluate(() => window.capri.reconnect()), /HTTP 503/);
   assert.equal(await backendPhase(), 'offline');
   await send('What is my name?', 'No matching memories.');
   const prompt = owner.locator('#message');

@@ -431,9 +431,7 @@ async function verifyWakePreview() {
     assert.ok(
       tones.every(({ type, volume }) => type === 'tone' && Math.abs(volume - 0.02125) < 1e-6),
     );
-    await settings.waitForFunction(() =>
-      window.wakePreviewContexts.every(({ state }) => state === 'closed'),
-    );
+    await settings.waitForFunction(() => window.wakePreviewContexts.every(({ state }) => state === 'closed'));
     await sound.selectOption('file');
     await settings.locator('#wake-import').click();
     await volume.fill('0.4');

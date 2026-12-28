@@ -30,9 +30,7 @@ function bounded(value, fallback, min, max) {
 }
 
 function normalizeColor(color) {
-  return typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color)
-    ? color.toLowerCase()
-    : '#ffffff';
+  return typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color) ? color.toLowerCase() : '#ffffff';
 }
 
 export function normalizeLighting(value) {
@@ -58,14 +56,10 @@ export function normalizeLightingOptions(raw) {
   let lightingPreset = raw?.lightingPreset;
   if (typeof lightingPreset !== 'string') {
     const snapshot = JSON.stringify(lighting);
-    lightingPreset =
-      Object.keys(lightingPresets).find(
-        (id) => JSON.stringify(normalizeLighting(lightingPresets[id])) === snapshot,
-      ) ?? 'custom';
+    lightingPreset = Object.keys(lightingPresets).find((id) =>
+      JSON.stringify(normalizeLighting(lightingPresets[id])) === snapshot) ?? 'custom';
   }
-  const builtIn = Object.hasOwn(lightingPresets, lightingPreset)
-    ? lightingPresets[lightingPreset]
-    : null;
+  const builtIn = Object.hasOwn(lightingPresets, lightingPreset) ? lightingPresets[lightingPreset] : null;
   const saved = savedPresets.find((preset) => preset.id === lightingPreset);
   return {
     lighting: normalizeLighting(builtIn ?? saved?.value ?? customLighting),

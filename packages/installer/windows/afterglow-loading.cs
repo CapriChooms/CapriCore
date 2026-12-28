@@ -541,7 +541,7 @@ namespace Capri.Setup.Cyberpunk {
                 window.StartPosition=FormStartPosition.Manual;
                 window.ClientSize=new Size(d(422),d(132));
                 window.Location=new Point(area.Left+(area.Width-window.Width)/2,area.Top+(area.Height-window.Height)/2);
-                window.Icon=icon;window.Text="CapriCore Setup";
+                TaskbarIcon.Attach(window,icon);window.Text="CapriCore Setup";
                 window.Font=font;window.BackColor=Ink.Canvas;window.ForeColor=Ink.Text;
                 SetupWindow.DragFrom(window);
                 var brand=new PictureBox{Image=logo,SizeMode=PictureBoxSizeMode.Zoom};

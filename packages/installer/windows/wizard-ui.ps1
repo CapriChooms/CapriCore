@@ -163,7 +163,9 @@ function New-CapriFont([double]$Points,[Drawing.FontStyle]$Style='Regular',[stri
 }
 function Set-CapriBounds($Control,[double]$X,[double]$Y,[double]$Width,[double]$Height){$Control.SetBounds((D $X),(D $Y),(D $Width),(D $Height))}
 $form=New-Object Capri.Setup.WizardForm;
-$form.Icon=New-Object Drawing.Icon -ArgumentList (Join-Path $sourceRoot 'assets/default/app.ico');
+$setupIcon=[Drawing.Icon]::new((Join-Path $sourceRoot 'assets/default/app.ico'))
+[Capri.Setup.Cyberpunk.TaskbarIcon]::Attach($form,$setupIcon)
+$form.Add_Disposed({$setupIcon.Dispose()})
 $form.ClientSize=New-Object Drawing.Size((D 1088),(D 728));
 $form.MinimumSize=New-Object Drawing.Size((D 700),(D 520));
 $form.StartPosition='CenterScreen';

@@ -20,18 +20,13 @@ export async function avatarSelector(app, page, root) {
   );
   await page.evaluate(() => window.capri.bootstrap().then(() => undefined));
   assert.ok(await app.evaluate(() => Boolean(globalThis.__verificationAvatar)));
-  return (pose, events = []) =>
-    app.evaluate(
-      ({ BrowserWindow }, { id, events }) => {
-        const owner = BrowserWindow.getAllWindows().find((win) =>
-          win.webContents.getURL().endsWith('/index.html'),
-        );
-        for (const event of events) owner.webContents.send('capri:event', event);
-        if (!id) return;
-        const selection = globalThis.__verificationAvatar.request(id);
-        if (selection)
-          owner.webContents.send('capri:event', { type: 'avatar.selection', selection });
-      },
-      { id: pose, events },
+  return (pose, events = []) => app.evaluate(({ BrowserWindow }, { id, events }) => {
+    const owner = BrowserWindow.getAllWindows().find((win) =>
+      win.webContents.getURL().endsWith('/index.html'),
     );
+    for (const event of events) owner.webContents.send('capri:event', event);
+    if (!id) return;
+    const selection = globalThis.__verificationAvatar.request(id);
+    if (selection) owner.webContents.send('capri:event', { type: 'avatar.selection', selection });
+  }, { id: pose, events });
 }

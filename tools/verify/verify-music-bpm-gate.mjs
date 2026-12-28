@@ -208,11 +208,10 @@ try {
   report.checks.push('A Settings perch keeps its normal sitting pose before BPM is acquired');
   await classify(120, 0.8);
   await assertMoving(overlay);
-  assert.match(
-    await overlay.locator('#parked-avatar img').getAttribute('src'),
-    /\/pose-sit-edge\.png$/u,
+  assert.match(await overlay.locator('#parked-avatar img').getAttribute('src'), /\/pose-sit-edge\.png$/u);
+  report.checks.push(
+    'First BPM animates the perched avatar without replacing its sitting pose',
   );
-  report.checks.push('First BPM animates the perched avatar without replacing its sitting pose');
   assert.equal(modelRequests, 0);
   assert.deepEqual(report.errors, []);
   report.passed = true;

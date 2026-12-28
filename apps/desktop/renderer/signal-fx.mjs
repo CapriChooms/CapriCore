@@ -47,6 +47,7 @@ export class SignalFX {
     );
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.running = false;
+    this.nativeVisible = true;
     this.lastDraw = 0;
     this.lastKey = '';
     this.imageCache = null;
@@ -79,6 +80,15 @@ export class SignalFX {
   }
   invalidate() {
     this.dirty = true;
+  }
+  setNativeVisible(visible) {
+    if (this.nativeVisible === visible) return;
+    this.nativeVisible = visible;
+    if (visible) {
+      this.lastKey = '';
+      this.invalidate();
+      this.start();
+    }
   }
   configure(value) {
     clearTimeout(this.previewTimer);
@@ -204,7 +214,9 @@ export class SignalFX {
     const previous = this.floatY;
     const dt = Math.min(50, Math.max(0, now - (this.lastFloatFrame ?? now)));
     this.lastFloatFrame = now;
-    if (changed || !this.motionMeasuredAt || now - this.motionMeasuredAt > 500) {
+    const floating =
+      !reduced && this.floatSettings.floatEnabled && this.floatSettings.floatAmplitude > 0;
+    if (floating && (changed || !this.motionMeasuredAt || now - this.motionMeasuredAt > 500)) {
       const rectangles = [
         ...document.querySelectorAll(
           '#handle,#quick-actions,#input-dock,#subtitle-stage,#portrait-panel,.preferences-panel,#history-panel,#startup-progress,#wake-feedback,#action-approval,#time-alert,#stopwatch-controls',
@@ -217,8 +229,7 @@ export class SignalFX {
       this.motionLimits = floatLimits(rectangles, innerHeight);
       this.motionMeasuredAt = now;
     }
-    if (reduced || !this.floatSettings.floatEnabled || !this.floatSettings.floatAmplitude)
-      this.floatY = 0;
+    if (!floating) this.floatY = 0;
     else if (
       !this.model.interacting &&
       !document.body.hasAttribute('data-window-resizing') &&
@@ -235,7 +246,7 @@ export class SignalFX {
       this.floatY += (bounded - this.floatY) * (1 - 0.935 ** (dt / (1000 / 30)));
       this.floatY = Math.max(this.motionLimits.min, Math.min(this.motionLimits.max, this.floatY));
     }
-    if (Math.abs(previous - this.floatY) > 0.001 || reduced)
+    if (Math.abs(previous - this.floatY) > 0.001)
       document.body.style.setProperty('--float-y', `${this.floatY.toFixed(3)}px`);
     if (now - this.lastRegion > 90 && Math.abs(this.floatY - (this.publishedFloat ?? 0)) > 0.08) {
       this.publishedFloat = this.floatY;
@@ -269,38 +280,36 @@ export class SignalFX {
     const interference = introActive
       ? { ...scheduledInterference, strength: 0, x: 0, y: 0 }
       : scheduledInterference;
-    document.body.dataset.glitch = interference.strength > 0.04 ? 'active' : 'quiet';
-    document.body.style.setProperty('--glitch-strength', interference.strength.toFixed(3));
-    document.body.style.setProperty('--glitch-x', `${interference.x.toFixed(2)}px`);
-    document.body.style.setProperty('--glitch-y', `${interference.y.toFixed(2)}px`);
-    if (this.onGlitch && interference.strength > 0.04 && !this.sentGlitch)
+    const damage = interference.strength > 0.04;
+    if (damage !== this.sentGlitch) {
+      document.body.dataset.glitch = damage ? 'active' : 'quiet';
+      this.canvas.dataset.effect = document.body.dataset.glitch;
+    }
+    // The CSS displacement fades below the canvas threshold before reaching zero.
+    if (interference.strength || !this.glitchSettled) {
+      document.body.style.setProperty('--glitch-strength', interference.strength.toFixed(3));
+      document.body.style.setProperty('--glitch-x', `${interference.x.toFixed(2)}px`);
+      document.body.style.setProperty('--glitch-y', `${interference.y.toFixed(2)}px`);
+      this.glitchSettled = !interference.strength;
+    }
+    if (this.onGlitch && damage && !this.sentGlitch)
       this.onGlitch({
         start: now,
         timestamp: Date.now(),
         eventAt: Number.isFinite(this.glitches.eventAt) ? this.glitches.eventAt : -1e12,
         settings: this.glitches.settings,
       });
-    this.sentGlitch = interference.strength > 0.04;
-    const ratio = Math.min(devicePixelRatio || 1, 1.25),
-      origin = this.canvas.getBoundingClientRect();
-    for (const [canvas, ctx] of [
-      [this.canvas, this.ctx],
-      [this.frameCanvas, this.frameCtx],
-    ]) {
-      if (
-        canvas.width !== Math.round(innerWidth * ratio) ||
-        canvas.height !== Math.round(innerHeight * ratio)
-      ) {
-        canvas.width = Math.round(innerWidth * ratio);
-        canvas.height = Math.round(innerHeight * ratio);
-      }
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, innerWidth, innerHeight);
-      ctx.translate(-origin.x, -origin.y);
-    }
-    const frame = this.frame.getBoundingClientRect();
+    this.sentGlitch = damage;
+    // Hidden Electron windows may still receive animation frames. Keep the
+    // camera, detached avatar and event clocks above running independently.
+    if (!this.nativeVisible) return;
     const spriteEffects = document.body.dataset.characterRig !== 'mesh3d';
-    if (spriteEffects)
+    const screen = spriteEffects && snapshot.expanded && !detached && intro !== 'pending';
+    const portrait = snapshot.expanded && !detached && !arriving && !introActive;
+    const ratio = Math.min(devicePixelRatio || 1, 1.25);
+    const origin = screen || portrait || damage ? this.canvas.getBoundingClientRect() : null;
+    const frame = screen || portrait ? this.frame.getBoundingClientRect() : null;
+    if (screen) {
       this.crt.draw({
         now,
         frame,
@@ -309,17 +318,38 @@ export class SignalFX {
         ratio,
         glitch: interference.strength,
         reduced,
-        visible: snapshot.expanded && !detached && intro !== 'pending',
+        visible: true,
       });
-    if (snapshot.expanded && !detached && !arriving && !introActive) {
+    } else if (spriteEffects) this.crt.setMode('fallback');
+    this.prepareLayer(this.ctx, portrait, origin, ratio);
+    if (portrait) {
       if (spriteEffects) this.drawPortrait(interference, now, frame);
       this.drawVoiceMeter(now, snapshot, frame);
     }
-    if (interference.strength > 0.04) this.drawFrameDamage(interference, detached || arriving);
-    this.canvas.dataset.effect = document.body.dataset.glitch;
+    this.prepareLayer(this.frameCtx, damage, origin, ratio);
+    if (damage) this.drawFrameDamage(interference, detached || arriving);
     // The portrait scales during reveal. Recompute its image anchor until the
     // transition settles; otherwise the first drag would resize the sprite.
     if (changed || revealAge < 500) this.onLayout();
+  }
+  prepareLayer(ctx, active, origin, ratio) {
+    // Drop an inactive backing store once. Resizing resets the transform and
+    // clears the entire canvas, including pixels outside the new window bounds.
+    const { canvas } = ctx;
+    if (!active) {
+      if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1;
+      return;
+    }
+    const width = Math.round(innerWidth * ratio);
+    const height = Math.round(innerHeight * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    } else {
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, width, height);
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, -origin.x * ratio, -origin.y * ratio);
   }
   drawPortrait(interference, now, frame) {
     const ctx = this.ctx;

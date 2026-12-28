@@ -35,29 +35,16 @@ test('a button becoming disabled confirms just that press on the same visible su
   const view = { ...sample(), documentId: '4.9', documentKey: 'b'.repeat(64) };
   const result = { ok: true, undisturbed: true, windowId: view.windowId };
   const after = { ...view, controls: [], disabledButtonId: button.id };
-  const verified = (change = {}, native = {}) =>
-    verifiedPattern(
-      { operation: 'invoke' },
-      button,
-      { ...after, ...change },
-      { ...result, ...native },
-      view,
-    );
+  const verified = (change = {}, native = {}) => verifiedPattern(
+    { operation: 'invoke' }, button, { ...after, ...change }, { ...result, ...native }, view,
+  );
   assert.equal(verified(), true);
   for (const change of [
-    { disabledButtonId: undefined },
-    { disabledButtonId: '2' },
-    { controls: [button] },
-    { processId: '19' },
-    { startedAtTicks: '6' },
-    { foreground: false },
-    { loading: true },
-    { sensitive: true },
-    { stamp: 'c'.repeat(64) },
-    { documentId: '4.10' },
+    { disabledButtonId: undefined }, { disabledButtonId: '2' }, { controls: [button] },
+    { processId: '19' }, { startedAtTicks: '6' }, { foreground: false }, { loading: true },
+    { sensitive: true }, { stamp: 'c'.repeat(64) }, { documentId: '4.10' },
     { documentKey: 'd'.repeat(64) },
-  ])
-    assert.equal(verified(change), false, JSON.stringify(change));
+  ]) assert.equal(verified(change), false, JSON.stringify(change));
   assert.equal(verified({}, { ok: false }), false);
   assert.equal(verified({}, { undisturbed: false }), false);
 });
@@ -80,13 +67,7 @@ test('native observations do not pay for a preview or a redundant metadata read'
     binding: view,
     signal: signal(),
     preview: () => false,
-    reader: {
-      read: async (detail) => {
-        reads.push(detail);
-        return structuredClone(view);
-      },
-      close() {},
-    },
+    reader: { read: async (detail) => { reads.push(detail); return structuredClone(view); }, close() {} },
     capture: async (_v, _s, options) => {
       frames.push(options?.format);
       return { png: Buffer.from('detail') };
@@ -130,14 +111,10 @@ test('targeted proof never replaces the full tree or becomes a concurrent poll',
   const view = { ...sample(), controls: [field, { ...button, id: '2' }] };
   let resolve;
   const ob = new WindowObserver({
-    binding: view,
-    signal: signal(),
+    binding: view, signal: signal(),
     reader: {
       read: async () => structuredClone(view),
-      target: () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
+      target: () => new Promise(done => { resolve = done; }),
       close() {},
     },
   });
@@ -151,22 +128,14 @@ test('targeted proof never replaces the full tree or becomes a concurrent poll',
     assert.equal((await poll).controls.length, 2);
     assert.equal(ob.current.controls.length, 2);
     assert.equal(ob.current.revision, full.revision);
-    for (const change of [
-      { sensitive: true },
-      { startedAtTicks: '567' },
-      { controls: [] },
-      { foreground: false },
-      { stamp: 'b'.repeat(64) },
-      { controls: [{ ...field, id: '3' }] },
-    ]) {
+    for (const change of [{ sensitive: true }, { startedAtTicks: '567' }, { controls: [] },
+      { foreground: false }, { stamp: 'b'.repeat(64) }, { controls: [{ ...field, id: '3' }] }]) {
       const stale = ob.readTarget(field);
       resolve({ ...partial, ...change });
       await assert.rejects(stale, { code: 'COMPUTER_TARGET_STALE' });
     }
     assert.equal(ob.counts.targeted, 1);
-  } finally {
-    ob.close();
-  }
+  } finally { ob.close(); }
 });
 
 test('instant commands require a complete utterance and explicit repeat context', () => {

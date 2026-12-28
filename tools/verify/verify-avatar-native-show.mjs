@@ -154,16 +154,12 @@ try {
   });
   await settingsView(app, 'general');
   await app.evaluate(({ BrowserWindow, screen }) => {
-    const host = (globalThis.fixtureHost = BrowserWindow.getAllWindows().find(
+    const host = globalThis.fixtureHost = BrowserWindow.getAllWindows().find(
       (win) => win.webContents.getURL() === 'capri://desktop/settings.html',
-    ));
+    );
     const area = screen.getPrimaryDisplay().workArea;
-    host.setBounds({
-      x: area.x + Math.round(area.width * 0.15),
-      y: area.y + Math.round(area.height * 0.45),
-      width: 600,
-      height: 420,
-    });
+    host.setBounds({ x: area.x + Math.round(area.width * 0.15),
+      y: area.y + Math.round(area.height * 0.45), width: 600, height: 420 });
     globalThis.fixtureBounds = host.getBounds();
     globalThis.fixtureTop = area.y - 64;
   });

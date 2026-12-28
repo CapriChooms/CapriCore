@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  editorSilenceDb,
-  maxEditorVolume,
-} from '../../../packages/skills/src/clipping/settings.mjs';
+import { editorSilenceDb, maxEditorVolume } from '../../../packages/skills/src/clipping/settings.mjs';
 export const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -151,10 +148,8 @@ export class AudioTrack extends Timeline {
   }
   setPeakDb(db, peak) {
     if (!Number.isFinite(db) || !Number.isFinite(peak) || peak <= 0) return;
-    this.volume =
-      db <= editorSilenceDb
-        ? 0
-        : Math.min(maxEditorVolume, (100 * 10 ** (Math.min(db, 0) / 20)) / peak);
+    this.volume = db <= editorSilenceDb ? 0
+      : Math.min(maxEditorVolume, (100 * 10 ** (Math.min(db, 0) / 20)) / peak);
   }
   waveform(peaks) {
     const { bars, peak } = this.measure(peaks);
@@ -163,9 +158,7 @@ export class AudioTrack extends Timeline {
     const db = level ? Math.round(200 * Math.log10(level)) / 10 : editorSilenceDb;
     const gain = this.muted ? 0 : this.volume / 100;
     return {
-      bars: gain
-        ? bars.map(({ time, height }) => ({ time, height: Math.min(1, height * gain) }))
-        : [],
+      bars: gain ? bars.map(({ time, height }) => ({ time, height: Math.min(1, height * gain) })) : [],
       peak: peak * gain,
       sourcePeak: peak,
       db,

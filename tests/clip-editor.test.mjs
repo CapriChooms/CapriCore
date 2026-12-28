@@ -2,16 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { savedClip, streamClip } from '../apps/desktop/main/clip-source.mjs';
@@ -157,13 +148,10 @@ test('library actions reject paths, picked files, stale IDs, changed folders and
 test('reveal and recycle use the original file, with no unlink fallback and no concurrent access', async (t) => {
   const gate = Promise.withResolvers();
   const started = Promise.withResolvers();
-  let revealed,
-    attempts = 0;
+  let revealed, attempts = 0;
   const { file, editor, request } = await libraryFixture(t, {
     shell: {
-      showItemInFolder(p) {
-        revealed = p;
-      },
+      showItemInFolder(p) { revealed = p; },
       async trashItem(p) {
         if (++attempts === 1) throw Error('recycle bin unavailable');
         started.resolve(p);
@@ -202,12 +190,11 @@ test('library limits concurrent images, shares tool setup and discards requests 
   const start = Promise.withResolvers();
   const gate = Promise.withResolvers();
   let lookups = 0;
-  const read = ({ id }) =>
-    request('thumbnail', { id }, (signal, options) => {
-      lookups++;
-      start.resolve({ signal, options });
-      return gate.promise;
-    });
+  const read = ({ id }) => request('thumbnail', { id }, (signal, options) => {
+    lookups++;
+    start.resolve({ signal, options });
+    return gate.promise;
+  });
   const first = read(clips[0]);
   const second = read(clips[1]);
   try {
@@ -227,44 +214,17 @@ test('library limits concurrent images, shares tool setup and discards requests 
 
 test('library thumbnail is an in-memory JPEG and an open or exporting clip cannot be trashed', async (t) => {
   const tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
-  if (
-    !/\blibx264\b/.test(spawnSync('ffmpeg', ['-encoders'], processOptions()).stdout) ||
-    spawnSync('ffprobe', ['-version'], processOptions()).status !== 0
-  )
+  if (!/\blibx264\b/.test(spawnSync('ffmpeg', ['-encoders'], processOptions()).stdout) ||
+      spawnSync('ffprobe', ['-version'], processOptions()).status !== 0)
     return t.skip('Requires FFmpeg with libx264 and ffprobe');
   let removed = false;
   const { dir, file, request } = await libraryFixture(t, {
-    shell: {
-      trashItem() {
-        removed = true;
-      },
-    },
+    shell: { trashItem() { removed = true; } },
   });
-  await run(
-    'ffmpeg',
-    [
-      '-nostdin',
-      '-y',
-      '-v',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'testsrc2=s=320x180:r=30',
-      '-t',
-      '3',
-      '-c:v',
-      'libx264',
-      '-g',
-      '15',
-      '-bf',
-      '0',
-      '-preset',
-      'ultrafast',
-      file,
-    ],
-    processOptions(),
-  );
+  await run('ffmpeg', [
+    '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30',
+    '-t', '3', '-c:v', 'libx264', '-g', '15', '-bf', '0', '-preset', 'ultrafast', file,
+  ], processOptions());
   const [{ id }] = (await request('list')).clips;
   const { bytes } = await request('thumbnail', { id }, () => tools);
   assert.ok(bytes instanceof Uint8Array);

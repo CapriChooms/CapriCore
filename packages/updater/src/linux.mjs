@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { accessSync, constants, existsSync, lstatSync, readFileSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+} from 'node:fs';
 import { launchArchiveInstaller } from './archive-installer.mjs';
 import path from 'node:path';
 import { noLinks } from '../../installer/src/policy.mjs';
@@ -67,15 +73,7 @@ export async function launchLinuxUpdate({
   const installer = path.join(root, linuxInstaller);
   const handoff = path.join(root, handoffScript);
   return launchArchiveInstaller({
-    platform: 'linux',
-    installer,
-    handoff,
-    root,
-    prepared,
-    name,
-    parentPid,
-    launch,
-    shutdown,
+    platform: 'linux', installer, handoff, root, prepared, name, parentPid, launch, shutdown,
     env: {
       ...process.env,
       CAPRI_HOME: installation.home ?? '',

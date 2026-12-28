@@ -15,7 +15,9 @@
   },
   "hello": {
     "v": 1,
-    "capabilities": ["chat"],
+    "capabilities": [
+      "chat"
+    ],
     "busy": false
   }
 }

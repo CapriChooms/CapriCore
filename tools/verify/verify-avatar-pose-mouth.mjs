@@ -355,11 +355,9 @@ try {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await motion.waitFor({ timeout: 5000 }).catch(async () => {
         const state = await motion.evaluate((svg) => ({
-          active: svg.hasAttribute('data-active'),
-          limbs: svg.querySelectorAll('g').length,
+          active: svg.hasAttribute('data-active'), limbs: svg.querySelectorAll('g').length,
           classes: svg.parentElement.getAttributeNames(),
-          visibility: getComputedStyle(svg).visibility,
-          display: getComputedStyle(svg).display,
+          visibility: getComputedStyle(svg).visibility, display: getComputedStyle(svg).display,
           rect: svg.getBoundingClientRect().toJSON(),
           reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
         }));

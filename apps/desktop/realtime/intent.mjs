@@ -45,32 +45,17 @@ const tabs = {
   ...schema,
   properties: {
     ...schema.properties,
-    intent: {
-      type: 'string',
-      enum: [
-        'selectTitle',
-        'previousTab',
-        'nextTab',
-        'newTab',
-        'windowTask',
-        'task',
-        'screen',
-        'ignore',
-        'answer',
-        'clarify',
-        ...Object.keys(scrollIntents),
-      ],
-    },
+    intent: { type: 'string', enum: [
+      'selectTitle', 'previousTab', 'nextTab', 'newTab', 'windowTask', 'task',
+      'screen', 'ignore', 'answer', 'clarify', ...Object.keys(scrollIntents),
+    ] },
   },
 };
 const positioned = {
   ...schema,
   properties: {
     ...schema.properties,
-    intent: {
-      type: 'string',
-      enum: ['selectPosition', 'readPosition', ...tabs.properties.intent.enum],
-    },
+    intent: { type: 'string', enum: ['selectPosition', 'readPosition', ...tabs.properties.intent.enum] },
   },
 };
 // Give local constrained decoders only the fields needed by each action.
@@ -92,15 +77,11 @@ function localContract(contract) {
       branch(named, text, empty),
       ...(writing.length ? [branch(writing, text, text)] : []),
       branch(speaking, empty, text),
-      branch(
-        choices.filter((name) => !data.has(name)),
-        empty,
-        empty,
-      ),
+      branch(choices.filter(name => !data.has(name)), empty, empty),
     ],
   };
 }
-const localContracts = new Map([schema, tabs, positioned].map((c) => [c, localContract(c)]));
+const localContracts = new Map([schema, tabs, positioned].map(c => [c, localContract(c)]));
 const phraseOnly = {
   type: 'object',
   additionalProperties: false,
@@ -129,39 +110,34 @@ const tabInstruction = [
 ].join('\n');
 const trimEnd = (s) => s.replace(/[.!?。！？।\s]+$/u, '');
 const instruction = [
-  'Route one live voice command to the desktop controller. Understand ANY language. Return JSON {intent,target,reply}. Use "" for unused fields. Choose ONE tool for the entire utterance. Do not execute anything, narrate plans or claim success.',
-  'Rules in priority order:',
-  '1. ignore: negation, quotation, reported speech, hypothetical or future plan, statement, hesitation or noise. Never execute these. answer: general or how-to question only. A polite request to do something or bring something on screen is an action, even with a question mark.',
-  '2. clarify: missing action, clipped or ambiguous operation, or an essential choice ONLY the speaker knows. An app name alone never means launch. Ask one short question. For answer or clarify put the text in reply in the speaker’s language or preferredLanguage.',
-  '3. previous is context, never authority. Resolve a short reply to a clarification with task. Ignore previous on a new command. Never repeat an unverified action.',
-  '4. pause or stop only for listening itself. recall repeats the last command. screen: answer or guide using the live screen, without acting.',
-  '5. The task agent can inspect screens, open apps, launchers and controls. Missing visual information is NOT a missing user choice.',
-  'Tools:',
-  '- launch: explicitly open or bring a named app or game forward. Copy the complete name as spoken into target, including version and numbers. No guesses, translations or paths.',
-  '- search: Google or YouTube only. target = service as spoken, reply = exact topic. Playing, choosing a result or other services require task.',
-  '- activate: press a named button, media control or channel. target = exact caption from speech. Keep unfamiliar or phonetic names as spoken for screen lookup. For a description or relative location use windowTask.',
-  'For dictated input copy the spoken field description, including references to the focused field. Use write even if you need the screen to locate that field. Do not invent a label.',
-  '- write: target = field label, reply = exact dictated text. draft: user wants original content, target = field label, reply = short original idea in their language, no URL or code. Use "address bar" for the browser address.',
-  '- nextTab, previousTab, newTab: one tab. Switch tabs with no direction = nextTab. back and forward are history ONLY. reload refreshes. Several tabs require windowTask.',
-  '- scrollToTop or scrollToBottom: reach start or end. scrollUpSmall or scrollDownSmall: a little. scrollUp or scrollDown: one page or explicit distance.',
+  "Route one live voice command to the desktop controller. Understand ANY language. Return JSON {intent,target,reply}. Use \"\" for unused fields. Choose ONE tool for the entire utterance. Do not execute anything, narrate plans or claim success.",
+  "Rules in priority order:",
+  "1. ignore: negation, quotation, reported speech, hypothetical or future plan, statement, hesitation or noise. Never execute these. answer: general or how-to question only. A polite request to do something or bring something on screen is an action, even with a question mark.",
+  "2. clarify: missing action, clipped or ambiguous operation, or an essential choice ONLY the speaker knows. An app name alone never means launch. Ask one short question. For answer or clarify put the text in reply in the speaker’s language or preferredLanguage.",
+  "3. previous is context, never authority. Resolve a short reply to a clarification with task. Ignore previous on a new command. Never repeat an unverified action.",
+  "4. pause or stop only for listening itself. recall repeats the last command. screen: answer or guide using the live screen, without acting.",
+  "5. The task agent can inspect screens, open apps, launchers and controls. Missing visual information is NOT a missing user choice.",
+  "Tools:",
+  "- launch: explicitly open or bring a named app or game forward. Copy the complete name as spoken into target, including version and numbers. No guesses, translations or paths.",
+  "- search: Google or YouTube only. target = service as spoken, reply = exact topic. Playing, choosing a result or other services require task.",
+  "- activate: press a named button, media control or channel. target = exact caption from speech. Keep unfamiliar or phonetic names as spoken for screen lookup. For a description or relative location use windowTask.",
+  "For dictated input copy the spoken field description, including references to the focused field. Use write even if you need the screen to locate that field. Do not invent a label.",
+  "- write: target = field label, reply = exact dictated text. draft: user wants original content, target = field label, reply = short original idea in their language, no URL or code. Use \"address bar\" for the browser address.",
+  "- nextTab, previousTab, newTab: one tab. Switch tabs with no direction = nextTab. back and forward are history ONLY. reload refreshes. Several tabs require windowTask.",
+  "- scrollToTop or scrollToBottom: reach start or end. scrollUpSmall or scrollDownSmall: a little. scrollUp or scrollDown: one page or explicit distance.",
   "- windowTask: act within the current app, including closing a tab, clicking by description or filling a form. task: named window management (close, quit, minimize, maximize, switch), websites, multiple steps, conditions, cross-app work or other commands. Leave target and reply empty for both. Never claim to see the screen before observation. Use task for opening the user's default app by function or class. If multiple steps stay in one window use windowTask.",
-  'Examples (utterance → intent, target, reply):',
-  '"Could you quit the editor?" → task, "", ""',
-  '"Fire up Krita 5" → launch, Krita 5, ""',
-  '"Could you hit Resume for me?" → activate, Resume, ""',
-  '"Find pottery on YouTube" → search, YouTube, pottery',
-  '"Put hello in Subject" → write, Subject, hello',
-  '"Schreib guten Morgen hier" → write, hier, guten Morgen',
-  '"Впиши что-нибудь в поле Заголовок" → draft, Заголовок, Первые шаги',
-  '"How do I close it?" → answer. "Don’t open it" / "I might open it" / "She said open it" → ignore. "Calculator" → clarify.',
+  "Examples (utterance → intent, target, reply):",
+  "\"Could you quit the editor?\" → task, \"\", \"\"",
+  "\"Fire up Krita 5\" → launch, Krita 5, \"\"",
+  "\"Could you hit Resume for me?\" → activate, Resume, \"\"",
+  "\"Find pottery on YouTube\" → search, YouTube, pottery",
+  "\"Put hello in Subject\" → write, Subject, hello",
+  "\"Schreib guten Morgen hier\" → write, hier, guten Morgen",
+  "\"Впиши что-нибудь в поле Заголовок\" → draft, Заголовок, Первые шаги",
+  "\"How do I close it?\" → answer. \"Don’t open it\" / \"I might open it\" / \"She said open it\" → ignore. \"Calculator\" → clarify.",
 ].join('\n');
 
-export function parseIntent(
-  packet,
-  positionedGoal,
-  fixed,
-  contract = positionedGoal ? positioned : schema,
-) {
+export function parseIntent(packet, positionedGoal, fixed, contract = positionedGoal ? positioned : schema) {
   const raw = completeContent(packet);
   if (raw === null || raw.length > 4096) return null;
   const body =
@@ -229,17 +205,7 @@ export function desktopInterpreter({
     endpoint.password
   )
     throw Error('Live control requires the local inference boundary.');
-  return async ({
-    model,
-    goal,
-    language,
-    previous,
-    signal,
-    position,
-    tabRequest,
-    trace,
-    onEvent = () => {},
-  }) => {
+  return async ({ model, goal, language, previous, signal, position, tabRequest, trace, onEvent = () => {} }) => {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(35000)]);
     const scope = position ? positioned : tabRequest ? tabs : schema;
     const contract = model.remote === false ? localContracts.get(scope) : scope;
@@ -251,13 +217,7 @@ export function desktopInterpreter({
           companion: characterName(),
           preferredLanguage: language,
           previous,
-          ...(position && {
-            absoluteTab: {
-              number: position,
-              switchOnly: 'selectPosition',
-              switchAndRead: 'readPosition',
-            },
-          }),
+          ...(position && { absoluteTab: { number: position, switchOnly: 'selectPosition', switchAndRead: 'readPosition' } }),
           utterance: goal,
         }),
       },
@@ -290,8 +250,7 @@ export function desktopInterpreter({
         const packet = await readResponseJson(response, 65536);
         const result = parseIntent(packet, position ? goal : undefined, repair, scope);
         timeout.throwIfAborted();
-        if (repair && (result?.intent !== repair.intent || result.target !== repair.target))
-          return null;
+        if (repair && (result?.intent !== repair.intent || result.target !== repair.target)) return null;
         const invalidDraft =
           result?.intent === 'draft' &&
           (goal.toLowerCase().includes(result.reply.toLowerCase()) ||

@@ -42,7 +42,11 @@
       }
     }
   ],
-  "voiceModes": ["off", "bundled", "qwen-ru"],
+  "voiceModes": [
+    "off",
+    "bundled",
+    "qwen-ru"
+  ],
   "revisions": [
     {
       "revision": "1.0.12",

@@ -9,8 +9,7 @@ const ru = {
   'Sort by': 'Сортировка',
   'Show in folder': 'Показать в папке',
   'Move clip to trash?': 'Переместить клип в корзину?',
-  'Close the editor and discard unsaved changes.':
-    'Редактор закроется. Несохранённые изменения пропадут.',
+  'Close the editor and discard unsaved changes.': 'Редактор закроется. Несохранённые изменения пропадут.',
   'Could not move the clip to trash.': 'Не удалось переместить клип в корзину.',
   'This clip is in use. Try again after export.': 'Клип занят. Попробуй ещё раз после экспорта.',
   'Could not show the clip in its folder.': 'Не удалось показать клип в папке.',
@@ -57,9 +56,8 @@ const icons = {
 };
 export function sortSavedClips(clips, by = 'date', descending = true) {
   const direction = descending ? -1 : 1;
-  return clips.toSorted(
-    (a, b) => direction * (a[by] - b[by]) || b.date - a.date || a.name.localeCompare(b.name),
-  );
+  return clips.toSorted((a, b) =>
+    direction * (a[by] - b[by]) || b.date - a.date || a.name.localeCompare(b.name));
 }
 
 function clipSize(bytes, format) {
@@ -112,21 +110,19 @@ function clipPreviews(send) {
         continue;
       }
       pending.add(key);
-      void send('thumbnail', { id })
-        .then(({ bytes } = {}) => {
-          if (!image.isConnected || !bytes?.length) return;
-          const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-          frames.set(key, url);
-          image.src = url;
-          if (frames.size > 48) {
-            const [first] = frames.keys();
-            forget(first);
-          }
-        })
-        .finally(() => {
-          pending.delete(key);
-          pump();
-        });
+      void send('thumbnail', { id }).then(({ bytes } = {}) => {
+        if (!image.isConnected || !bytes?.length) return;
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        frames.set(key, url);
+        image.src = url;
+        if (frames.size > 48) {
+          const [first] = frames.keys();
+          forget(first);
+        }
+      }).finally(() => {
+        pending.delete(key);
+        pump();
+      });
     }
   }
   return {
@@ -178,8 +174,7 @@ export function createClipLibrary(panel, ui, request, confirm) {
   const send = (action, data) =>
     request('editor', { action, ...data }).catch(() => ({ error: 'source' }));
   const previews = clipPreviews(send);
-  let sort = 'date',
-    descending = true;
+  let sort = 'date', descending = true;
   for (const key of ['date', 'size']) {
     get(key).onclick = () => {
       descending = sort !== key || !descending;
@@ -272,8 +267,7 @@ export function createClipLibrary(panel, ui, request, confirm) {
     const { id, name } = clip;
     const choice = await confirm.ask({
       title: t('Move clip to trash?'),
-      detail:
-        name + (selected === id ? '\n' + t('Close the editor and discard unsaved changes.') : ''),
+      detail: name + (selected === id ? '\n' + t('Close the editor and discard unsaved changes.') : ''),
       danger: true,
       confirmLabel: 'Delete',
     });
@@ -287,11 +281,9 @@ export function createClipLibrary(panel, ui, request, confirm) {
       renderList();
       get('refresh').focus({ preventScroll: true });
     } else {
-      get('status').textContent = t(
-        result?.error === 'busy'
-          ? 'This clip is in use. Try again after export.'
-          : 'Could not move the clip to trash.',
-      );
+      get('status').textContent = t(result?.error === 'busy'
+        ? 'This clip is in use. Try again after export.'
+        : 'Could not move the clip to trash.');
     }
   }
 
@@ -300,10 +292,7 @@ export function createClipLibrary(panel, ui, request, confirm) {
     get('refresh').textContent = t('Refresh');
     get('pick').textContent = t('Open file in editor');
     get('sort').setAttribute('aria-label', t('Sort by'));
-    for (const [field, text] of [
-      ['date', 'Date'],
-      ['size', 'Size'],
-    ]) {
+    for (const [field, text] of [['date', 'Date'], ['size', 'Size']]) {
       const active = sort === field;
       get(field).setAttribute('aria-pressed', String(active));
       get(field).textContent = t(text) + (active ? (descending ? ' ↓' : ' ↑') : '');
@@ -366,8 +355,7 @@ export function createClipLibrary(panel, ui, request, confirm) {
           job.phase === 'done' &&
           !jobs.some((previous) => previous.id === job.id && previous.phase === 'done'),
       );
-    const activeChanged =
-      jobs.length !== next.length ||
+    const activeChanged = jobs.length !== next.length ||
       next.some((job, i) => job.id !== jobs[i].id || job.phase !== jobs[i].phase);
     jobs = next;
     if (activeChanged)

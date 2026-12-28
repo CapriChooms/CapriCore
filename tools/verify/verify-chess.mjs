@@ -89,9 +89,7 @@ try {
   const checkDirection = async (enabled) => {
     await outward.setChecked(enabled);
     assert.equal(
-      await page.evaluate(
-        async () => (await window.capri.chess('status')).frameStyle.particlesOutward,
-      ),
+      await page.evaluate(async () => (await window.capri.chess('status')).frameStyle.particlesOutward),
       !enabled,
     );
     await apply();

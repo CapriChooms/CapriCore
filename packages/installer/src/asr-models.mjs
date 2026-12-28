@@ -70,8 +70,7 @@ function cohereRuntimeReceipt(root) {
       stamp.torch === torchVersion &&
       Object.hasOwn(torchWheels, stamp.backend) &&
       statSync(runtimePython(root, COHERE_ASR_ENV)).isFile()
-    )
-      return stamp;
+    ) return stamp;
   } catch {}
   return null;
 }
@@ -260,11 +259,7 @@ async function provisionRuntime(
     },
   );
   let backend = existing?.backend ?? platformWheels.get(process.platform + ':' + process.arch);
-  if (
-    !existing &&
-    backend === 'windows-cpu' &&
-    (await hardware()).gpus?.some((gpu) => gpu.vendor === 'nvidia')
-  )
+  if (!existing && backend === 'windows-cpu' && (await hardware()).gpus?.some((gpu) => gpu.vendor === 'nvidia'))
     backend = 'windows-cuda';
   const torch = torchWheels[backend]?.[version];
   const torchaudio = torchaudioWheels[backend]?.[version];
@@ -313,18 +308,14 @@ async function provisionRuntime(
       signal,
       env,
       fetchImpl,
-      progress: (received) =>
-        emit({
-          recognitionStage: 'runtime-download',
-          currentFile: 'PyTorch',
-          progress: byteProgress(transferred + received, total),
-        }),
+      progress: (received) => emit({
+        recognitionStage: 'runtime-download',
+        currentFile: 'PyTorch',
+        progress: byteProgress(transferred + received, total),
+      }),
     });
     transferred += wheel.bytes;
-    wheelFiles.push({
-      file,
-      requirement: name + ' @ ' + pathToFileURL(file).href + '#sha256=' + wheel.sha256,
-    });
+    wheelFiles.push({ file, requirement: name + ' @ ' + pathToFileURL(file).href + '#sha256=' + wheel.sha256 });
   }
   emit({ recognitionStage: 'runtime-install', currentFile: 'PyTorch', progress: null });
   await execute(

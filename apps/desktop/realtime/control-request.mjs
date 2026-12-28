@@ -37,8 +37,7 @@ export const controlVerbs = [...states, ...operations]
 
 const description =
   /^(?:the |el |la |le |die )?(?:(?:checkbox|check box|switch|(?<button>button|кнопк[ауе])|флажок|чекбокс|галочк[ау]|переключатель|вкладку|casilla|case|caixa) )?(?:(?:labeled|labelled|called|named|с надписью|с названием|под названием) )?/iu;
-const role =
-  / (?:checkbox|check box|switch|(?<button>button|кнопка)|флажок|чекбокс|переключатель)$/iu;
+const role = / (?:checkbox|check box|switch|(?<button>button|кнопка)|флажок|чекбокс|переключатель)$/iu;
 const enabled =
   /^(?:checked|ticked|on|включ[её]н[аоы]?|отмечен[аоы]?|установлен[аоы]?|marcad[oa]|cochée?|aktiviert)$/iu;
 const disabled =
@@ -122,34 +121,25 @@ export function controlRequest(text) {
   const state = states.find(([, re]) => re.test(instruction));
   const operation = state ?? operations.find(([, re]) => re.test(instruction));
   if (!operation) return null;
-  let operand = instruction
-    .replace(operation[1], '')
-    .replace(/^(?:on|на|в поле|у|sobre|sur|auf) /iu, '');
+  let operand = instruction.replace(operation[1], '').replace(/^(?:on|на|в поле|у|sobre|sur|auf) /iu, '');
   // Strip a courtesy qualifier only next to a named UI role. Never
   // shorten arbitrary captions, quoted labels, or text supplied for entry.
   if (state && !/["«»“”]/u.test(operand)) {
-    const adjusted = commandBody(operand.replace(/^(?:мне|нам)[, ]+/iu, '')).replace(
-      / (?:for me|for us)$/iu,
-      '',
-    );
+    const adjusted = commandBody(operand.replace(/^(?:мне|нам)[, ]+/iu, ''))
+      .replace(/ (?:for me|for us)$/iu, '');
     if (adjusted && (checkbox.test(adjusted.split(' ')[0]) || role.test(adjusted)))
       operand = adjusted;
   }
   // The text after a relative clause is still an explicit button label,
   // not a second instruction. Keep the requested caption intact.
   if (operation[0] === 'invoke' && press.test(instruction)) {
-    const named =
-      /^(?:(?:the|that|ту|эту|la|le) )?(?:button|кнопк[уа]|bouton|botón)[, ]+(?:that (?:says|reads)|где написано|на которой написано|qui (?:dit|indique)|que dice)[: ]+(.{1,100})$/iu.exec(
-        operand,
-      );
+    const named = /^(?:(?:the|that|ту|эту|la|le) )?(?:button|кнопк[уа]|bouton|botón)[, ]+(?:that (?:says|reads)|где написано|на которой написано|qui (?:dit|indique)|que dice)[: ]+(.{1,100})$/iu.exec(operand);
     if (named) return { kind: 'invoke', label: unquote(named[1]), role: 'Button' };
   }
   const label = controlLabel(operand);
   if (!label || label.length > 100) return null;
-  if (
-    ['select', 'invoke'].includes(operation[0]) &&
-    (description.exec(operand)?.groups.button || role.exec(operand)?.groups.button)
-  )
+  if (['select', 'invoke'].includes(operation[0]) &&
+      (description.exec(operand)?.groups.button || role.exec(operand)?.groups.button))
     return { kind: 'invoke', label, role: 'Button' };
   return state
     ? changeState(label, state[0], /["«“]/u.test(instruction))

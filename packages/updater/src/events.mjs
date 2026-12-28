@@ -31,6 +31,7 @@ export function updateFailureDetails(error, failedPhase) {
           ENOSPC: 'UPDATE_DISK_FULL',
           ENOENT: 'UPDATE_FILE_MISSING',
           UPDATE_INSTALLER_REQUIRED: 'UPDATE_INSTALLER_REQUIRED',
+          UPDATE_LAUNCHER_HARDLINK: 'UPDATE_LAUNCHER_HARDLINK',
         }[failure.code];
     if (typeof reason === 'string') {
       code = reason;

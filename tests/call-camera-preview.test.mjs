@@ -18,20 +18,14 @@ test('camera edits distinguish image selection, a solid color and restored revis
 });
 
 test('reject unsupported or oversized call camera files before decoding', async () => {
-  for (const file of [
-    { type: 'text/plain', size: 12 },
-    { type: 'image/png', size: 13 * 1024 ** 2 },
-  ]) {
+  for (const file of [{ type: 'text/plain', size: 12 }, { type: 'image/png', size: 13 * 1024 ** 2 }]) {
     await assert.rejects(cameraBackgroundPng(file), /PNG or JPEG/);
   }
 });
 
 test('late camera images never replace the local draft or repaint hidden settings', async (t) => {
   const original = globalThis.createImageBitmap;
-  const closed = [],
-    pictures = [],
-    requests = [],
-    visibility = [];
+  const closed = [], pictures = [], requests = [], visibility = [];
   globalThis.createImageBitmap = async (blob) => {
     const id = (await blob.bytes())[0];
     return { id, close: () => closed.push(id) };

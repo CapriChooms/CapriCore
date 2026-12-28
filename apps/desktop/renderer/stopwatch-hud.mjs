@@ -12,6 +12,7 @@ function clockText(seconds) {
 export class TimeHUD {
   timers = [];
   hasTimer = false;
+  nativeVisible = true;
   revision = 0;
 
   constructor({
@@ -41,6 +42,7 @@ export class TimeHUD {
     }
     this.controls = document.getElementById('stopwatch-controls');
     element.setAttribute('aria-controls', 'stopwatch-controls');
+    element.setAttribute('aria-expanded', 'false');
     element.onclick = () => this.open(this.controls.hidden);
     document.getElementById('stopwatch-close').onclick = () => this.open(false);
     document.getElementById('stopwatch-all').onclick = () => {
@@ -84,15 +86,29 @@ export class TimeHUD {
       },
       { capture: true },
     );
-    this.timer = setInterval(() => {
-      if (!document.hidden) this.draw();
-    }, 250);
-    this.sync = setInterval(() => {
-      if (!document.hidden) this.refresh();
-    }, 10000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.refresh();
-    });
+    this.visibilityChanged = () => {
+      this.watch();
+      if (this.visible) {
+        this.tick();
+        void this.refresh();
+      }
+    };
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    this.watch();
+  }
+  get visible() {
+    return this.nativeVisible && !document.hidden;
+  }
+  setNativeVisible(visible) {
+    if (this.destroyed || visible === this.nativeVisible) return;
+    this.nativeVisible = visible;
+    this.visibilityChanged();
+  }
+  watch() {
+    clearTimeout(this.timer);
+    clearInterval(this.sync);
+    // Keep a fallback for missed change events, even when no clocks are shown.
+    if (this.visible) this.sync = setInterval(() => void this.refresh(), 10000);
   }
   open(open) {
     this.controls.hidden = !open;
@@ -117,7 +133,7 @@ export class TimeHUD {
     }
   }
   async refresh() {
-    if (this.refreshing) return;
+    if (this.refreshing || this.destroyed) return;
     this.refreshing = true;
     try {
       const revision = this.revision;
@@ -131,6 +147,7 @@ export class TimeHUD {
     }
   }
   show(objects) {
+    if (this.destroyed) return;
     this.revision++;
     this.timers = objects
       .filter(
@@ -149,15 +166,16 @@ export class TimeHUD {
       (o) => o.kind === 'stopwatch' && ['running', 'paused'].includes(o.state),
     );
     this.object = clocks.find((o) => o.id === this.selected) ?? clocks[0];
-    this.selected = this.object?.id;
+    if (this.selected !== this.object?.id) {
+      this.selected = this.object?.id;
+      this.persistSelection();
+    }
     this.received = this.now();
     this.count = clocks.length;
-    this.persistSelection();
     this.draw();
   }
-  drawCountdown() {
+  drawCountdown(delta) {
     // All running timers share the same sample, so their order stays fixed.
-    const delta = Math.max(0, this.now() - this.received);
     const index = this.timers.findIndex(
       (timer) => timer.state === 'paused' || timer.remainingMs > delta,
     );
@@ -166,9 +184,10 @@ export class TimeHUD {
       this.hasTimer = Boolean(timer);
       this.onChange();
     }
-    if (!timer) return;
+    if (!timer) return Infinity;
     const paused = timer.state === 'paused';
     const remaining = timer.remainingMs - (paused ? 0 : delta);
+    const next = paused ? Infinity : remaining % 1000 || 1000;
     const digits = clockText(Math.ceil(remaining / 1000)).replace(/^00:/, '');
     const others = this.timers.length - index - 1;
     const more = others ? '+' + others : '';
@@ -183,13 +202,14 @@ export class TimeHUD {
       this.countdown.title === title &&
       this.countdown.hasAttribute('data-paused') === paused
     )
-      return;
-    this.value.textContent = digits;
-    this.more.textContent = more;
-    this.more.hidden = !others;
+      return next;
+    if (this.value.textContent !== digits) this.value.textContent = digits;
+    if (this.more.textContent !== more) this.more.textContent = more;
+    if (this.more.hidden !== !others) this.more.hidden = !others;
     this.countdown.toggleAttribute('data-paused', paused);
-    this.countdown.title = title;
+    if (this.countdown.title !== title) this.countdown.title = title;
     this.countdown.setAttribute('aria-label', [title, digits, more].filter(Boolean).join(' '));
+    return next;
   }
   layout(visible, portrait, lightsVisible) {
     const rect = visible && this.hasTimer ? portrait.getBoundingClientRect() : null;
@@ -214,27 +234,48 @@ export class TimeHUD {
     button.style.top = Math.round(rect.top + top) + 'px';
     button.style.right = Math.round(innerWidth - rect.right + right) + 'px';
   }
+  tick() {
+    clearTimeout(this.timer);
+    if (this.destroyed || !this.visible) return;
+    if (!this.object && !this.hasTimer && !this.timers.length) return;
+    // The countdown rounds up, the stopwatch rounds down. Wake for whichever
+    // digit changes first, using the original sample even after a delayed frame.
+    const delta = Math.max(0, this.now() - this.received);
+    let delay = this.drawCountdown(delta);
+    if (this.object) {
+      const running = this.object.state === 'running';
+      const ms = this.object.elapsedMs + (running ? delta : 0);
+      const text = stopwatchText(ms);
+      if (this.element.textContent !== text) this.element.textContent = text;
+      if (running) delay = Math.min(delay, 1000 - (ms % 1000));
+    }
+    if (Number.isFinite(delay)) this.timer = setTimeout(() => this.tick(), Math.ceil(delay));
+  }
   draw() {
-    if (this.hasTimer || this.timers.length) this.drawCountdown();
+    this.tick();
     const o = this.object;
     const visibilityChanged = this.element.hidden !== !o;
-    this.element.hidden = !o;
+    if (visibilityChanged) this.element.hidden = !o;
     if (!o) {
       const wasOpen = !this.controls.hidden;
-      this.controls.hidden = true;
-      this.element.setAttribute('aria-expanded', 'false');
+      if (wasOpen) {
+        this.controls.hidden = true;
+        this.element.setAttribute('aria-expanded', 'false');
+      }
       if (wasOpen || visibilityChanged) this.onChange();
       return;
     }
-    const ms = o.elapsedMs + (o.state === 'running' ? Math.max(0, this.now() - this.received) : 0);
-    this.element.textContent = stopwatchText(ms);
-    this.element.dataset.running = String(o.state === 'running');
-    this.element.title =
+    const running = String(o.state === 'running');
+    if (this.element.dataset.running !== running) this.element.dataset.running = running;
+    const title =
       (o.title || this.ui.text('Stopwatch')) +
       ' · ' +
       this.ui.text(o.state === 'running' ? 'Running' : 'Paused') +
       (this.count > 1 ? ' +' + (this.count - 1) : '');
-    this.element.setAttribute('aria-label', this.ui.text('Stopwatch controls'));
+    if (this.element.title !== title) this.element.title = title;
+    const label = this.ui.text('Stopwatch controls');
+    if (this.element.getAttribute('aria-label') !== label)
+      this.element.setAttribute('aria-label', label);
     if (!this.controls.hidden) {
       document.getElementById('stopwatch-controls-title').textContent =
         o.title || this.ui.text('Stopwatch');
@@ -258,7 +299,9 @@ export class TimeHUD {
     }
   }
   destroy() {
-    clearInterval(this.timer);
+    this.destroyed = true;
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
+    clearTimeout(this.timer);
     clearInterval(this.sync);
   }
 }

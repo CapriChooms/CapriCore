@@ -11,26 +11,16 @@ export async function captureApplication(display, displayCount, signal, getHelpe
     const helper = await getHelper();
     const x = Math.floor(display.left + display.width / 2);
     const y = Math.floor(display.top + display.height / 2);
-    const { stdout } = await run(
-      helper,
-      ['--app', String(x), String(y), String(process.pid)],
-      options,
-    );
+    const { stdout } = await run(helper, ['--app', String(x), String(y), String(process.pid)], options);
     return stdout.trim();
   }
   // A frontmost process alone can't identify a different monitor.
   if (displayCount !== 1) return;
   if (process.platform === 'darwin') {
-    const { stdout } = await run(
-      '/usr/bin/osascript',
-      [
-        '-l',
-        'JavaScript',
-        '-e',
-        "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js",
-      ],
-      options,
-    );
+    const { stdout } = await run('/usr/bin/osascript', [
+      '-l', 'JavaScript', '-e',
+      "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js",
+    ], options);
     return stdout.trim();
   }
   if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE !== 'wayland') {

@@ -24,9 +24,7 @@ if (typeof registerProcessor === 'function') {
     constructor() {
       super();
       this.framer = new PCMFramer(sampleRate, 16000, MUSIC_PACKET_SAMPLES, (value, frames) =>
-        this.port.postMessage({ ...value, capturedTime: currentTime + frames / sampleRate }, [
-          value.pcm,
-        ]),
+        this.port.postMessage({ ...value, capturedTime: currentTime + frames / sampleRate }, [value.pcm]),
       );
     }
     process(inputs, outputs) {

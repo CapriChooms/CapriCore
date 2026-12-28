@@ -130,15 +130,8 @@ const EXIT_SIGNALS = new Set([
   'SIGQUIT',
 ]);
 const llamaStopReasons = new Set([
-  'worker-exited',
-  'model-changed',
-  'configuration-changed',
-  'compatibility-retry',
-  'keep-alive',
-  'cancelled-busy',
-  'idle',
-  'explicit',
-  'shutdown',
+  'worker-exited', 'model-changed', 'configuration-changed', 'compatibility-retry',
+  'keep-alive', 'cancelled-busy', 'idle', 'explicit', 'shutdown',
 ]);
 
 export function privateLogRecord(input, { service, stream, stage } = {}) {
@@ -182,8 +175,7 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
       event: parsed.event,
       role: parsed.role,
       reason: parsed.reason,
-      ...(Number.isInteger(parsed.exitCode) &&
-        parsed.exitCode >= -2147483648 &&
+      ...(Number.isInteger(parsed.exitCode) && parsed.exitCode >= -2147483648 &&
         parsed.exitCode <= 4294967295 && { exitCode: parsed.exitCode }),
     };
   }
@@ -191,12 +183,10 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     return {
       ...record,
       event: parsed.event,
-      ...(['FwpmEngineOpen0', 'FwpmSubLayerAdd0', 'FwpmFilterAdd0'].includes(
-        parsed.networkOperation,
-      ) && { networkOperation: parsed.networkOperation }),
-      ...(Number.isInteger(parsed.win32Code) &&
-        parsed.win32Code >= 0 &&
-        parsed.win32Code <= 0xffffffff && { win32Code: parsed.win32Code }),
+      ...(['FwpmEngineOpen0', 'FwpmSubLayerAdd0', 'FwpmFilterAdd0'].includes(parsed.networkOperation) &&
+        { networkOperation: parsed.networkOperation }),
+      ...(Number.isInteger(parsed.win32Code) && parsed.win32Code >= 0 && parsed.win32Code <= 0xffffffff &&
+        { win32Code: parsed.win32Code }),
     };
   }
   if (/^[a-z0-9-]{1,64}$/i.test(service ?? '')) record.service = service;
@@ -205,8 +195,7 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
     record.service = 'speech-install';
   if (record.service === 'speech-install' && ['failure', 'exited'].includes(parsed?.event)) {
     if (['preflight', 'install', 'activate'].includes(parsed.step)) record.step = parsed.step;
-    if (['recognition', 'voice', 'speech'].includes(parsed.component))
-      record.component = parsed.component;
+    if (['recognition', 'voice', 'speech'].includes(parsed.component)) record.component = parsed.component;
   }
   const selectedStage = stage ?? parsed?.stage;
   if (STAGES.has(selectedStage)) record.stage = selectedStage;
@@ -274,9 +263,10 @@ export function privateLogRecord(input, { service, stream, stage } = {}) {
 
 function writeDesktopRecord(directory, filename, fields) {
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) return false;
-  const record = privateLogRecord(JSON.stringify({ schemaVersion: 1, ...fields }), {
-    service: 'desktop',
-  });
+  const record = privateLogRecord(
+    JSON.stringify({ schemaVersion: 1, ...fields }),
+    { service: 'desktop' },
+  );
   record.time = new Date().toISOString();
   try {
     writePrivateBytesAtomic(
@@ -293,13 +283,9 @@ function writeDesktopRecord(directory, filename, fields) {
 /** Persist only the latest selected ID; never capture general child stdout. */
 export function writeModelSelectionLog(directory, value) {
   const modelId = diagnosticModelId(value);
-  return (
-    !!modelId &&
-    writeDesktopRecord(directory, 'desktop-model.jsonl', {
-      event: 'model-selected',
-      modelId,
-    })
-  );
+  return !!modelId && writeDesktopRecord(directory, 'desktop-model.jsonl', {
+    event: 'model-selected', modelId,
+  });
 }
 
 /** Keep the last failure across restarts, including when the UI cannot export a report. */

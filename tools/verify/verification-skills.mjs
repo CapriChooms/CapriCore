@@ -8,8 +8,7 @@ import { SKILL_SETTINGS } from '../../packages/skills/src/settings-catalog.mjs';
 export function enableVerificationSkills(folder, ...ids) {
   const settings = {};
   for (const id of ids) {
-    if (!SKILL_SETTINGS.some((skill) => skill.id === id))
-      throw new Error('Unknown verification skill');
+    if (!SKILL_SETTINGS.some((skill) => skill.id === id)) throw new Error('Unknown verification skill');
     settings[id] = { enabled: true, showButton: true };
   }
   mkdirSync(join(folder, 'desktop'), { recursive: true });

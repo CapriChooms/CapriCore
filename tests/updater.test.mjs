@@ -10,6 +10,7 @@ import {
   copyFileSync,
   readdirSync,
   linkSync,
+  lstatSync,
   unlinkSync,
 } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -437,6 +438,80 @@ test('an explicit check can use a draft update channel without persisting it', a
   assert.deepEqual(service.setSettings({ experimental: true }).release, preview.release);
   assert.equal(new UpdateService(settings).snapshot().experimental, true);
   service.close();
+});
+
+test('retrying a closed installer isolates hard-linked cached executables', async () => {
+  for (const managed of [true, false]) {
+    const plan = fixture();
+    if (!managed) unlinkSync(path.join(plan.root, '.capri-install.json'));
+    const bytes = Buffer.from('synthetic setup');
+    const item = release(plan.tag);
+    item.assets.push({
+      id: 2,
+      name: 'CapriSetup-0.3.0.exe',
+      state: 'uploaded',
+      size: bytes.length,
+      digest: 'sha256:' + digest(bytes),
+    });
+    let corrupt = false;
+    const service = new UpdateService({
+      root: plan.root,
+      state: path.join(plan.root, 'data/desktop'),
+      node: process.execPath,
+      installSupported: true,
+      credential: async () => null,
+      releases: async () => [item],
+      stage: async () => {
+        throw Object.assign(new Error('compatibility'), { code: 'UPDATE_INSTALLER_REQUIRED' });
+      },
+      download: async (asset, dir) => {
+        const name = asset.sha256 + '.zip';
+        put(dir, name, corrupt ? 'changed' : bytes);
+        return path.join(dir, name);
+      },
+    });
+    service.setSettings({ experimental: true });
+    await service.check();
+    assert.equal((await service.prepare()).phase, 'ready');
+    const first = service.prepared.executable;
+    const other = path.join(plan.root, 'kept.exe');
+    linkSync(first, other);
+    writeFileSync(other, 'preserve both names');
+    const retry = await service.prepare();
+    assert.equal(retry.phase, 'ready', retry.error);
+    const next = service.prepared.executable;
+    assert.notEqual(next, first);
+    assert.deepEqual(readFileSync(next), bytes);
+    assert.equal(lstatSync(next).nlink, 1);
+    assert.equal(readFileSync(other, 'utf8'), 'preserve both names');
+    assert.equal(readFileSync(first, 'utf8'), 'preserve both names');
+    const receipt = json(path.join(plan.root, '.runtime/updates/prepared-artifacts.json'));
+    assert.ok(receipt.paths.includes('downloads/' + path.basename(next)));
+    linkSync(next, path.join(plan.root, 'later.exe'));
+    await assert.rejects(service.install({}), /filesystem links/);
+    corrupt = true;
+    assert.equal((await service.prepare()).phase, 'error');
+    assert.equal(service.prepared, null);
+  }
+});
+
+test('hard-linked installed launcher stops backup before modifying the installation', async () => {
+  const plan = fixture();
+  const original = path.join(plan.root, 'apps/desktop/sample.mjs');
+  put(plan.root, 'kept', 'unchanged');
+  linkSync(path.join(plan.root, 'kept'), path.join(plan.root, 'Capri.exe'));
+  await assert.rejects(
+    applyUpdate(plan, { execute: async () => {} }),
+    (error) => {
+      assert.match(error.cause?.message, /filesystem links/);
+      assert.match(error.message, /Capri\.exe.*full installer/);
+      assert.equal(updateFailureDetails(error, 'recovering').code, 'UPDATE_LAUNCHER_HARDLINK');
+      return true;
+    },
+  );
+  assert.equal(readFileSync(original, 'utf8'), 'old source');
+  assert.equal(readFileSync(path.join(plan.root, 'kept'), 'utf8'), 'unchanged');
+  assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);
 });
 
 test('a runtime upgrade downloads the full installer and admits only one install action', async () => {

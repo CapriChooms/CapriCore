@@ -291,6 +291,12 @@ test(
         assert.equal(existsSync(signal), false);
       }
       writeTag('v1.5.0-experimental.10');
+      const secondName = path.join(run, 'program-copy.exe');
+      linkSync(executable, secondName);
+      await assert.rejects(startDesktop(), /Capri\.exe has another hard link/);
+      assert.equal(existsSync(signal), false);
+      assert.equal(child.exitCode, null);
+      rmSync(secondName);
       const linked = path.join(run, 'preserve');
       writeFileSync(linked, 'preserve');
       linkSync(linked, signal);

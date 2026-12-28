@@ -4,11 +4,7 @@ import assert from 'node:assert/strict';
 import { ComputerAgent } from '../apps/desktop/computer-agent.mjs';
 import { computerPlanner, computerActionSchema } from '../apps/desktop/computer-planner.mjs';
 import { ChatService } from '../apps/desktop/chat-service.mjs';
-import {
-  steamActionAllowed,
-  steamGameGoal,
-  steamMilestones,
-} from '../apps/desktop/steam-task-state.mjs';
+import { steamActionAllowed, steamGameGoal, steamMilestones } from '../apps/desktop/steam-task-state.mjs';
 import { matchSteamTitle } from '../apps/desktop/steam-library.mjs';
 import { cyberpunkSteamLaunch } from '../apps/desktop/steam-game-launch.mjs';
 import {
@@ -651,35 +647,19 @@ const reportedSteamGoal =
 const reportedSteamLaunch = 'Используй компьютер, открой стим, найди там киберпанк и запусти его';
 
 test('Steam separates finding a title, launching it, and continuing inside the game', () => {
-  for (const suffix of [
-    '',
-    ', do not launch it',
-    ', launch another app',
-    ' and click Play trailer',
-    ', if installed, launch it and continue',
-  ]) {
-    assert.deepEqual(steamGameGoal('Open Steam, find Portal 2' + suffix), {
-      name: 'Portal 2',
-      play: false,
-    });
+  for (const suffix of ['', ', do not launch it', ', launch another app', ' and click Play trailer',
+    ', if installed, launch it and continue']) {
+    assert.deepEqual(steamGameGoal('Open Steam, find Portal 2' + suffix), { name: 'Portal 2', play: false });
   }
   assert.deepEqual(steamGameGoal('Open Steam, find Portal 2, launch the game.'), {
-    name: 'Portal 2',
-    play: true,
+    name: 'Portal 2', play: true,
   });
   assert.deepEqual(steamGameGoal('Открой Steam, найди Portal 2, запусти её и открой настройки'), {
-    name: 'Portal 2',
-    play: true,
-    continueAfterLaunch: true,
+    name: 'Portal 2', play: true, continueAfterLaunch: true,
   });
-  assert.deepEqual(
-    steamGameGoal('Open Steam, find Portal 2 and launch it, then find the video settings'),
-    {
-      name: 'Portal 2',
-      play: true,
-      continueAfterLaunch: true,
-    },
-  );
+  assert.deepEqual(steamGameGoal('Open Steam, find Portal 2 and launch it, then find the video settings'), {
+    name: 'Portal 2', play: true, continueAfterLaunch: true,
+  });
 });
 
 test('Steam Library evidence distinguishes the game in the sidebar from the game in its main pane', async () => {
@@ -985,24 +965,17 @@ test('the Steam task rejects unrelated tabs, games and repeat Play, then verifie
   assert.deepEqual(planned, []);
 });
 
-async function assertSteamLaunch(
-  goal,
-  installedGame = null,
-  requestedName = 'алхими фактори',
-  options,
-  {
-    observationError = 'COMPUTER_APPLICATION_UNAVAILABLE',
-    launchQuery = 'Steam',
-    catalogMiss = false,
-    requireHostPlan = false,
-    library,
-  } = {},
-) {
+async function assertSteamLaunch(goal, installedGame = null, requestedName = 'алхими фактори', options, {
+  observationError = 'COMPUTER_APPLICATION_UNAVAILABLE',
+  launchQuery = 'Steam',
+  catalogMiss = false,
+  requireHostPlan = false,
+  library,
+} = {}) {
   const gameTitle = installedGame?.name ?? 'Alchemy Factory';
   const visibleTitle = gameTitle.replace(/™/gu, '');
   const actions = [];
-  let lookups = 0,
-    plannerCalls = 0;
+  let lookups = 0, plannerCalls = 0;
   let state = 'before',
     revision = 0;
   const f = fixture(async ({ currentObservation: view }, { review }) => {
@@ -1022,10 +995,7 @@ async function assertSteamLaunch(
       summary: 'Continue',
     };
   });
-  if (requireHostPlan)
-    f.agent.plan.outline = async () => {
-      plannerCalls++;
-    };
+  if (requireHostPlan) f.agent.plan.outline = async () => { plannerCalls++; };
   f.agent.applications.findApplications = async (name) => {
     if (name === requestedName && !options?.applicationName) return [];
     assert.equal(name, 'Steam');
@@ -1081,7 +1051,11 @@ async function assertSteamLaunch(
     return { ok: true, windowId: '42' };
   };
   const result = await f.agent.run(goal, options);
-  assert.equal(result.verified, true, JSON.stringify({ result, ...f.agent.diagnostics() }));
+  assert.equal(
+    result.verified,
+    true,
+    JSON.stringify({ result, ...f.agent.diagnostics() }),
+  );
   assert.deepEqual(actions, ['Steam', visibleTitle, 'Играть']);
   if (catalogMiss) assert.equal(lookups, 2);
   if (requireHostPlan) assert.equal(plannerCalls, 0);
@@ -1092,16 +1066,10 @@ test('ordinary chat can start an installed game with no foreground or model outl
     ['Use my pc and open cyberpunk 2077 from steam', 'Cyberpunk 2077'],
     ['Используй мой ПК и открой Portal 2 из Steam', 'Portal 2'],
   ]) {
-    await assertSteamLaunch(
-      goal,
-      { name, installed: true },
-      name,
-      {},
-      {
-        observationError: 'COMPUTER_OBSERVATION_CHANGED',
-        requireHostPlan: true,
-      },
-    );
+    await assertSteamLaunch(goal, { name, installed: true }, name, {}, {
+      observationError: 'COMPUTER_OBSERVATION_CHANGED',
+      requireHostPlan: true,
+    });
   }
 });
 
@@ -1112,17 +1080,11 @@ test('typed launches can omit a unique Steam edition number without an active wi
     ['Open Portal from Steam', 'Portal', 'Portal 2'],
   ]) {
     const game = { name, appId: '42', installed: true };
-    await assertSteamLaunch(
-      goal,
-      game,
-      title,
-      {},
-      {
-        observationError: 'COMPUTER_FOREGROUND_CHANGED',
-        requireHostPlan: true,
-        library: [game],
-      },
-    );
+    await assertSteamLaunch(goal, game, title, {}, {
+      observationError: 'COMPUTER_FOREGROUND_CHANGED',
+      requireHostPlan: true,
+      library: [game],
+    });
   }
 });
 
@@ -1138,23 +1100,16 @@ test('typed Steam shortcuts respect edition numbers, exact matches and ambiguous
 });
 
 test('a translated launch alias survives a changed foreground and an initial empty catalog', async () => {
-  await assertSteamLaunch(
-    'Open Alchemy Factory from Steam',
-    null,
-    'Alchemy Factory',
-    {},
-    {
-      observationError: 'COMPUTER_OBSERVATION_CHANGED',
-      launchQuery: ' Стим ',
-      catalogMiss: true,
-    },
-  );
+  await assertSteamLaunch('Open Alchemy Factory from Steam', null, 'Alchemy Factory', {}, {
+    observationError: 'COMPUTER_OBSERVATION_CHANGED',
+    launchQuery: ' Стим ',
+    catalogMiss: true,
+  });
 });
 
 test('refreshing an empty application catalog never launches a missing or ambiguous client', async () => {
   for (const matches of [[], [{ id: 'one' }, { id: 'two' }]]) {
-    let lookups = 0,
-      dispatches = 0;
+    let lookups = 0, dispatches = 0;
     const f = fixture(async () => ({ action: 'launch', query: 'стим' }));
     f.control.execute = async () => {
       throw Object.assign(Error('Changed'), { code: 'COMPUTER_OBSERVATION_CHANGED' });
@@ -1164,17 +1119,13 @@ test('refreshing an empty application catalog never launches a missing or ambigu
       assert.equal(options.exact, true);
       return ++lookups === 1 ? [] : matches;
     };
-    f.agent.applications.execute = async () => {
-      dispatches++;
-    };
+    f.agent.applications.execute = async () => { dispatches++; };
     const result = await f.agent.run('Open Portal 2 via Steam');
     assert.equal(result.ok, false);
     assert.equal(dispatches, 0);
     assert.equal(lookups, 2);
-    assert.equal(
-      f.agent.diagnostics().actions.find((a) => a.action === 'launch')?.code,
-      matches.length ? 'application_ambiguous' : 'application_not_found',
-    );
+    assert.equal(f.agent.diagnostics().actions.find(a => a.action === 'launch')?.code,
+      matches.length ? 'application_ambiguous' : 'application_not_found');
   }
 });
 
@@ -1185,10 +1136,7 @@ test('a failed live name lookup checks installed games but never inspects an unr
     queries.push(name);
     return [];
   };
-  const result = await f.agent.run('Open Unknown Studio.', {
-    realtime: true,
-    applicationName: 'Unknown Studio',
-  });
+  const result = await f.agent.run('Open Unknown Studio.', { realtime: true, applicationName: 'Unknown Studio' });
   assert.deepEqual(queries, ['Steam']);
   assert.equal(result.ok, false);
   assert.equal(f.agent.lastOutcome.reason, 'missingApp');
@@ -1205,10 +1153,7 @@ test('live planning never starts a second observation loop after format recovery
   assert.equal(result.ok, false);
   assert.equal(requests, 1);
   assert.equal(f.agent.lastFailure.code, 'COMPUTER_PLAN_JSON');
-  assert.deepEqual(
-    f.calls.map((c) => c.action),
-    ['observe'],
-  );
+  assert.deepEqual(f.calls.map(c => c.action), ['observe']);
 });
 
 test('a live catalog miss goes straight to the unique installed Steam title', async () => {
@@ -1844,11 +1789,7 @@ test('an owner executable request preserves the exact path and accepts no append
     'Open https://example.com/app.exe',
   ]) {
     assert.equal(ownerExecutableLaunch(unsafe), null, unsafe);
-    assert.equal(
-      executableDraftIsLocal(unsafe, { platform: 'win32', coding: false }),
-      false,
-      unsafe,
-    );
+    assert.equal(executableDraftIsLocal(unsafe, { platform: 'win32', coding: false }), false, unsafe);
   }
 });
 
@@ -1872,9 +1813,7 @@ test('an explicit executable route dispatches one existing catalog action and re
   });
   const cancelled = new AbortController();
   cancelled.abort();
-  await assert.rejects(f.agent.run(byPathGoal, { signal: cancelled.signal }), {
-    name: 'AbortError',
-  });
+  await assert.rejects(f.agent.run(byPathGoal, { signal: cancelled.signal }), { name: 'AbortError' });
   assert.equal(deliveries.length, 2);
   assert.deepEqual(deliveries[0], { action: 'launch_executable', executable: localExecutable });
   assert.deepEqual(deliveries[1], deliveries[0]);
@@ -1928,9 +1867,7 @@ test('a local executable launch is never sent to the model or web before existin
 });
 
 test('a File access launch works with Full access off while explicit Full mode uses the existing computer task', async () => {
-  const events = [],
-    launches = [],
-    fullTasks = [];
+  const events = [], launches = [], fullTasks = [];
   const activeSkills = new Set(['capri.files', 'capri.web-search']);
   const records = new Map();
   let computerSkillSupported = true;
@@ -1965,12 +1902,7 @@ test('a File access launch works with Full access off while explicit Full mode u
   });
   const send = (suffix, options = {}) =>
     service.send(
-      {
-        id: '11111111-1111-4111-8111-11111111111' + suffix,
-        text: byPathGoal,
-        internet: true,
-        ...options,
-      },
+      { id: '11111111-1111-4111-8111-11111111111' + suffix, text: byPathGoal, internet: true, ...options },
       (event) => events.push(event),
     );
   await send('5');
@@ -2551,11 +2483,7 @@ test('the reported YouTube request waits for the real results document and verif
     } else {
       assert.equal(result.status, 'completed');
       assert.equal(result.verified, true);
-      assert.equal(
-        resultObservations,
-        4,
-        'wait for document/title and then check the videos again',
-      );
+      assert.equal(resultObservations, 4, 'wait for document/title and then check the videos again');
       for (const video of videos) assert.ok(result.summary.includes(video.url));
     }
   }
@@ -2664,33 +2592,18 @@ test('a direct browser request never discards another requested action or URL cr
 });
 
 test('a search result is terminal only when the owner requested that exact final surface', () => {
-  assert.deepEqual(
-    finalBrowserSearch(
-      'Open Chrome and search Google for CSS Grid. Leave the Google results open.',
-    ),
-    {
-      browser: 'Chrome',
-      site: 'google',
-      query: 'CSS Grid',
-    },
-  );
-  assert.deepEqual(
-    finalBrowserSearch(
-      'Open Edge then search YouTube for "jazz and blues". Keep the results visible.',
-    ),
-    {
-      browser: 'Edge',
-      site: 'youtube',
-      query: 'jazz and blues',
-    },
-  );
+  assert.deepEqual(finalBrowserSearch('Open Chrome and search Google for CSS Grid. Leave the Google results open.'), {
+    browser: 'Chrome', site: 'google', query: 'CSS Grid',
+  });
+  assert.deepEqual(finalBrowserSearch('Open Edge then search YouTube for "jazz and blues". Keep the results visible.'), {
+    browser: 'Edge', site: 'youtube', query: 'jazz and blues',
+  });
   for (const command of [
     'Open Chrome and search Google for CSS Grid, then open the first result. Leave the results open.',
     'Open Chrome and search Google for "CSS Grid". Leave the YouTube results open.',
     'Open Chrome and search Google for CSS Grid. Leave the results open. Copy the first link.',
     'Do not open Chrome and search Google for CSS Grid. Leave the results open.',
-  ])
-    assert.equal(finalBrowserSearch(command), null, command);
+  ]) assert.equal(finalBrowserSearch(command), null, command);
 });
 
 test('a related music video or an unverified publisher cannot satisfy the requested teaser', () => {
@@ -2730,80 +2643,46 @@ test('legacy retries only a failed review and reobserves the result, without sen
   const calls = [];
   const f = fixture(async (context, opts) => {
     calls.push(opts.review ? (opts.recovery ? 'retry' : 'review') : 'action');
-    if (opts.review && !opts.recovery)
-      throw Object.assign(Error('Gateway'), { code: 'COMPUTER_PLAN_HTTP', httpStatus: 502 });
+    if (opts.review && !opts.recovery) throw Object.assign(Error('Gateway'), {code:'COMPUTER_PLAN_HTTP', httpStatus:502});
     const save = context.currentObservation.targets[1];
-    if (save.untrustedLabel === 'Save')
-      return { action: 'click', targetId: save.targetId, summary: 'Save' };
-    return { action: 'finish', evidence: 'Saved draft', summary: 'Saved the draft.' };
+    if (save.untrustedLabel === 'Save') return {action:'click',targetId:save.targetId,summary:'Save'};
+    return {action:'finish',evidence:'Saved draft',summary:'Saved the draft.'};
   });
-  const result = await f.agent.run('Save the current draft', { legacy: true });
-  assert.equal(result.verified, true, JSON.stringify(result));
-  assert.deepEqual(calls, ['action', 'action', 'review', 'retry']);
-  assert.equal(f.calls.filter((c) => c.action === 'click').length, 1);
-  assert.equal(f.calls.at(-1).action, 'observe');
+  const result = await f.agent.run('Save the current draft', {legacy:true});
+  assert.equal(result.verified,true,JSON.stringify(result));
+  assert.deepEqual(calls,['action','action','review','retry']);
+  assert.equal(f.calls.filter(c=>c.action==='click').length,1);
+  assert.equal(f.calls.at(-1).action,'observe');
 });
 
-test('legacy recognizes a library continuation in Steam and advances the three verified stages', async () => {
-  const f = fixture(async () => {
-    throw Error('Explicit stages must not require model calls');
-  });
-  const actions = [],
-    progress = [];
-  f.agent.onPlan = (plan) => progress.push(plan.steps.map((step) => step.state));
-  f.agent.applications.findApplications = async (name) =>
-    name === 'Steam' ? [{ id: 'steam', name, executable: 'C:\\Steam\\steam.exe' }] : [];
+test('legacy recognizes a library continuation in Steam and advances the three verified stages',async () => {
+  const f = fixture(async () => {throw Error('Explicit stages must not require model calls');});
+  const actions = [], progress = [];
+  f.agent.onPlan = (plan) => progress.push(plan.steps.map(step=>step.state));
+  f.agent.applications.findApplications = async name=>name === 'Steam' ? [{id:'steam',name,executable:'C:\\Steam\\steam.exe'}] : [];
   f.agent.resolveSteamGame = async (_exe, title, _signal, _library, options) =>
-    matchSteamTitle(
-      title,
-      [{ name: 'Cyberpunk 2077', appId: '1091500', installed: true }],
-      options,
-    );
-  let page = 'store',
-    revision = 0;
-  f.control.execute = async (args) => {
+    matchSteamTitle(title,[{name:'Cyberpunk 2077',appId:'1091500',installed:true}],options);
+  let page = 'store', revision = 0;
+  f.control.execute = async args => {
     if (args.action === 'observe') {
-      f.control.session.target = { windowId: '42', executable: 'C:\\Steam\\steamwebhelper.exe' };
-      return {
-        window: { windowId: '42', applicationKind: 'steam', untrustedTitle: 'Steam' },
-        observationId: String(++revision),
-        screenAvailable: true,
-        steamLibrary: {
-          page: page === 'running' ? 'game' : page,
-          gameTitle: page === 'store' || page === 'library' ? null : 'Cyberpunk 2077',
-          launchState: page === 'running' ? 'running' : 'ready',
-        },
-        targets: [
-          {
-            targetId: page + revision,
-            steamRole: page === 'store' ? 'library' : page === 'library' ? 'game_row' : 'play',
-            untrustedLabel:
-              page === 'store' ? 'Library' : page === 'library' ? 'Cyberpunk 2077' : 'Play',
-          },
-        ],
-      };
+      f.control.session.target = {windowId:'42',executable:'C:\\Steam\\steamwebhelper.exe'};
+      return {window:{windowId:'42',applicationKind:'steam',untrustedTitle:'Steam'},
+        observationId:String(++revision),screenAvailable:true,
+        steamLibrary:{page:page==='running'?'game':page,gameTitle:page==='store'||page==='library'?null:'Cyberpunk 2077',launchState:page==='running'?'running':'ready'},
+        targets:[{targetId:page+revision,steamRole:page==='store'?'library':page==='library'?'game_row':'play',
+        untrustedLabel:page==='store'?'Library':page==='library'?'Cyberpunk 2077':'Play'}]};
     }
-    assert.equal(args.action, 'click');
-    assert.equal(args.targetId, page + revision);
+    assert.equal(args.action,'click');
+    assert.equal(args.targetId,page+revision);
     actions.push(page);
-    page = { store: 'library', library: 'game', game: 'running' }[page];
-    return { ok: true, windowId: '42' };
+    page = {store:'library',library:'game',game:'running'}[page];
+    return {ok:true,windowId:'42'};
   };
-  const result = await f.agent.run('Capri, try again. The go to library and open Cyberpunk.', {
-    legacy: true,
-  });
-  assert.equal(
-    result.verified,
-    true,
-    JSON.stringify({ result, progress, actions, ...f.agent.diagnostics() }),
-  );
-  assert.deepEqual(actions, ['store', 'library', 'game']);
-  assert.match(result.summary, /Cyberpunk 2077/);
-  assert.equal(
-    new Set(progress.filter((p) => p.length === 3).map((p) => p.join(','))).size >= 4,
-    true,
-    JSON.stringify(progress),
-  );
+  const result = await f.agent.run('Capri, try again. The go to library and open Cyberpunk.',{legacy:true});
+  assert.equal(result.verified,true,JSON.stringify({result,progress,actions,...f.agent.diagnostics()}));
+  assert.deepEqual(actions,['store','library','game']);
+  assert.match(result.summary,/Cyberpunk 2077/);
+  assert.equal(new Set(progress.filter(p=>p.length===3).map(p=>p.join(','))).size >= 4,true,JSON.stringify(progress));
 });
 
 test('classic Steam navigation follows fresh list pages until the exact game is running', async () => {

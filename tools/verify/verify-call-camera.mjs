@@ -131,21 +131,20 @@ async function verifyPreview() {
   assert.equal(await toggle.isChecked(), false);
   await preview.waitFor({ state: 'visible' });
   await preview.scrollIntoViewIfNeeded();
-  const expectSprite = () =>
-    settings.waitForFunction(
-      ([selector, width, height]) => {
-        const canvas = document.querySelector(selector);
-        if (canvas.width !== width || canvas.height !== height) return false;
-        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-        let spritePixels = 0;
-        for (let i = 0; i < data.length; i += 16)
-          if (data[i] > 115 && data[i] > data[i + 1] * 1.8 && data[i] > data[i + 2] * 1.4)
-            spritePixels++;
-        return spritePixels > 500;
-      },
-      [previewSelector, CAMERA_WIDTH, CAMERA_HEIGHT],
-      { timeout: 12000, polling: 200 },
-    );
+  const expectSprite = () => settings.waitForFunction(
+    ([selector, width, height]) => {
+      const canvas = document.querySelector(selector);
+      if (canvas.width !== width || canvas.height !== height) return false;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+      let spritePixels = 0;
+      for (let i = 0; i < data.length; i += 16)
+        if (data[i] > 115 && data[i] > data[i + 1] * 1.8 && data[i] > data[i + 2] * 1.4)
+          spritePixels++;
+      return spritePixels > 500;
+    },
+    [previewSelector, CAMERA_WIDTH, CAMERA_HEIGHT],
+    { timeout: 12000, polling: 200 },
+  );
   await expectSprite();
   const expectPreviewBackground = async (left, right = left) => {
     await settings.locator('#companion[aria-busy="false"]').waitFor({ state: 'attached' });

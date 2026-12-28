@@ -129,10 +129,7 @@ export function inspectCharacterFiles(
 // install require the catalog-pinned inventory and authenticate every byte
 // still on disk. A changed file or an unexpected path blocks replacement.
 export function isIncompleteCharacterPack(root, expected) {
-  const { files } = inspectCharacterFiles(root, expected, {
-    verifyBytes: false,
-    readPackage: false,
-  });
+  const { files } = inspectCharacterFiles(root, expected, { verifyBytes:false, readPackage:false });
   let missing = false;
   for (const entry of files) {
     const filename = checkedCharacterPath(root, entry.path);

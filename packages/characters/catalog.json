@@ -8,7 +8,13 @@
       "name": "Capri",
       "portrait": "capri",
       "accessTier": "free",
-      "voiceModes": ["off", "bundled", "custom", "qwen", "qwen-ru"],
+      "voiceModes": [
+        "off",
+        "bundled",
+        "custom",
+        "qwen",
+        "qwen-ru"
+      ],
       "revisions": [
         {
           "revision": "1.0.0",

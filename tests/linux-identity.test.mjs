@@ -13,10 +13,7 @@ test('Linux windows carry the CapriCore desktop name and WM class', () => {
 });
 
 test('the installed Linux wrapper uses the desktop file and WM class written by Setup', () => {
-  const installer = readFileSync(
-    new URL('../scripts/install/install-capri.sh', import.meta.url),
-    'utf8',
-  );
+  const installer = readFileSync(new URL('../scripts/install/install-capri.sh', import.meta.url), 'utf8');
   const desktop = installer.match(/menu="\$APPS_DIR\/([^"]+\.desktop)"/)?.[1];
   assert.ok(desktop);
   assert.match(installer, /export CAPRI_BIN_DIR=/);

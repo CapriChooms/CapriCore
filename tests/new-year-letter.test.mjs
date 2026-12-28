@@ -7,14 +7,168 @@ import { createDesktopResources } from '../apps/desktop/main/resources.mjs';
 import {
   isLetterPreviewShortcut,
   letterSeason,
+  scheduleLetter,
 } from '../apps/desktop/renderer/new-year/season.mjs';
 import { dockBounds, recipientLabel } from '../apps/desktop/renderer/new-year/letter.mjs';
-import { messages } from '../apps/desktop/renderer/new-year/messages.mjs';
+import { hideForDay, messages } from '../apps/desktop/renderer/new-year/messages.mjs';
 import catalog from '../apps/shared/interface-locales.json' with { type: 'json' };
 import { sourceFiles } from '../packages/installer/src/payload.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const base = 'apps/desktop/renderer/new-year';
+
+const day = 24 * 60 * 60 * 1000;
+
+function letterFixture(t, now = new Date(2026, 11, 31, 23, 45)) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: +now });
+  const saved = new Map();
+  const nodes = new Map();
+  const bounds = { x: 0, y: 0, left: 0, bottom: 200, width: 300, height: 200 };
+  const node = (name) => nodes.get('ny-' + name);
+  const element = () =>
+    Object.assign(new EventTarget(), {
+      dataset: {},
+      style: { removeProperty() {} },
+      append(child) {
+        nodes.set(child.className, child);
+      },
+      remove() {
+        nodes.delete(this.className);
+      },
+      replaceChildren() {},
+      setPointerCapture() {},
+      hasPointerCapture: () => false,
+      setAttribute() {},
+      removeAttribute() {},
+      focus() {},
+      getBoundingClientRect: () => bounds,
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+    });
+  globalThis.document = Object.assign(new EventTarget(), {
+    body: element(),
+    createElement: element,
+  });
+  globalThis.window = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, String(value)),
+    },
+  });
+  globalThis.matchMedia = () => ({ matches: true });
+  let letter, hit;
+  const layout = () => {
+    hit = letter.layout(true, bounds);
+  };
+  const launch = async (preview = false) => {
+    letter?.dispose();
+    hit = undefined;
+    letter = scheduleLetter({ onLayout: layout, portrait: element(), language: () => 'ru' });
+    if (preview) letter.preview('Tester');
+    await new Promise(setImmediate);
+  };
+  t.after(() => {
+    letter?.dispose();
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.matchMedia;
+  });
+  const click = (name) => node(name).dispatchEvent(new CustomEvent('click', { detail: 0 }));
+  const swipe = (dx) => {
+    for (const type of ['pointerdown', 'pointerup']) {
+      node('mini').dispatchEvent(
+        Object.assign(new Event(type), {
+          button: 0,
+          pointerId: 1,
+          isPrimary: true,
+          clientX: type === 'pointerdown' ? 0 : dx,
+          clientY: 0,
+        }),
+      );
+    }
+  };
+  return {
+    launch,
+    node,
+    saved,
+    click,
+    swipe,
+    visible: () => !!hit && node('dock')?.hidden === false,
+  };
+}
+
+test('dismissing the envelope survives midnight and relaunch for 24 hours, folding keeps it visible', async (t) => {
+  const { launch, node, click, visible } = letterFixture(t);
+  await launch();
+  assert.equal(node('dismiss').ariaLabel, 'Скрыть на 24 часа');
+  click('mini');
+  click('wax');
+  t.mock.timers.tick(0);
+  click('fold');
+  assert.ok(visible());
+  click('dismiss');
+  assert.ok(!visible());
+  t.mock.timers.tick(3600000);
+  await launch();
+  assert.ok(!visible());
+  t.mock.timers.tick(day - 3600000 - 1);
+  assert.ok(!visible());
+  t.mock.timers.tick(1);
+  assert.ok(visible());
+  assert.equal(node('dock').dataset.opened, 'true');
+  click('mini');
+  assert.equal(node('dialog').dataset.phase, 'read');
+});
+
+test('wake checks elapsed time even if local storage is unavailable', async (t) => {
+  const { launch, click, visible } = letterFixture(t);
+  delete window.localStorage;
+  await launch();
+  click('dismiss');
+  t.mock.timers.setTime(Date.now() + day - 1);
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(!visible());
+  t.mock.timers.setTime(Date.now() + 1);
+  window.dispatchEvent(new Event('focus'));
+  assert.ok(visible());
+});
+
+test('only a full swipe hides the unopened envelope and each dismissal starts a fresh day', async (t) => {
+  const { launch, node, swipe, click, visible } = letterFixture(t);
+  await launch();
+  swipe(20);
+  assert.ok(visible());
+  swipe(-210);
+  assert.ok(!visible());
+  t.mock.timers.tick(day - 1);
+  assert.ok(!visible());
+  t.mock.timers.tick(1);
+  assert.ok(visible());
+  assert.equal(node('dock').dataset.opened, 'false');
+  click('dismiss');
+  await launch();
+  assert.ok(!visible());
+  t.mock.timers.tick(day);
+  assert.ok(visible());
+});
+
+test('preview never saves a dismissal and the envelope cannot return after the season ends', async (t) => {
+  const { launch, saved, click, visible } = letterFixture(t, new Date(2026, 11, 23));
+  await launch(true);
+  click('dismiss');
+  assert.ok(!visible());
+  assert.equal(saved.size, 0);
+  t.mock.timers.setTime(+new Date(2027, 0, 8, 12));
+  await launch();
+  assert.ok(visible());
+  click('dismiss');
+  t.mock.timers.tick(day);
+  assert.ok(!visible());
+});
 
 test('letter follows local midnight and is not an annual promotion', () => {
   const opening = new Date(2026, 11, 24);
@@ -94,6 +248,7 @@ test('envelope remains above the caption in the lower left of the avatar panel',
 
 test('every desktop language has a complete letter and localized controls', () => {
   assert.deepEqual(Object.keys(messages).sort(), Object.keys(catalog.locales).sort());
+  assert.deepEqual(Object.keys(hideForDay).sort(), Object.keys(messages).sort());
   for (const [id, m] of Object.entries(messages)) {
     assert.equal(m.paragraphs.length, 6, id);
     for (const text of [
@@ -103,6 +258,7 @@ test('every desktop language has a complete letter and localized controls', () =
       m.reader,
       m.pull,
       m.hide,
+      hideForDay[id],
       m.fold,
       m.role,
       ...m.paragraphs,

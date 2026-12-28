@@ -10,12 +10,7 @@ import {
   validClipSettings,
   resolveClip,
 } from '../../../packages/skills/src/clipping/settings.mjs';
-import {
-  captureApplication,
-  deviceProvider,
-  run,
-  processOptions,
-} from '../../../integrations/clipping/devices.mjs';
+import { captureApplication, deviceProvider, run, processOptions } from '../../../integrations/clipping/devices.mjs';
 import { record } from '../../../integrations/clipping/ffmpeg.mjs';
 import { findTools, toolPreparation } from '../../../integrations/clipping/toolchain.mjs';
 import { recordWindow } from '../../../integrations/clipping/window-recording.mjs';
@@ -78,10 +73,7 @@ export function registerClipping({
             run(ffmpeg, ['-version'], options),
             run(ffprobe, ['-version'], options),
           ]);
-          return (
-            video.stdout.startsWith('ffmpeg version ') &&
-            probe.stdout.startsWith('ffprobe version ')
-          );
+          return video.stdout.startsWith('ffmpeg version ') && probe.stdout.startsWith('ffprobe version ');
         },
       });
     } catch (error) {
@@ -131,22 +123,17 @@ export function registerClipping({
   const registered = new Map();
   const jobs = new Set();
   let windowJob;
-  const canRecordWindow = () => enabled() && available() && !verification && !windowJob;
-  async function captureWindow({ seconds, frame, validate, signal, app }) {
-    if (!canRecordWindow()) throw Error('inactive');
-    const owner = (windowJob = new AbortController());
-    const active = AbortSignal.any([signal, owner.signal]);
-    const task = (async () => {
-      const tools = await findTools(root, { signal: active, allowInstall: false });
+  const canRecordWindow=()=>enabled()&&available()&&!verification&&!windowJob;
+  async function captureWindow({seconds,frame,validate,signal,app}){
+    if(!canRecordWindow())throw Error('inactive');
+    const owner=windowJob=new AbortController();
+    const active=AbortSignal.any([signal,owner.signal]);
+    const task=(async()=>{
+      const tools=await findTools(root,{signal:active,allowInstall:false});
       active.throwIfAborted();
-      if (!enabled() || !available()) throw Error('inactive');
+      if(!enabled()||!available())throw Error('inactive');
       const saved = await recordWindow({
-        seconds,
-        frame,
-        validate,
-        tools,
-        folder: outputFolder(),
-        signal: active,
+        seconds, frame, validate, tools, folder: outputFolder(), signal: active,
         capture: { app, date: new Date() },
         onSaved: clipEditor?.remember,
       });
@@ -157,11 +144,10 @@ export function registerClipping({
       return saved;
     })();
     jobs.add(task);
-    try {
-      return await task;
-    } finally {
+    try{return await task;}
+    finally{
       jobs.delete(task);
-      if (windowJob === owner) windowJob = null;
+      if(windowJob===owner)windowJob=null;
     }
   }
   const replaySeconds = (options) =>
@@ -454,13 +440,8 @@ export function registerClipping({
     },
     async request({ action, settings } = {}, { role }) {
       if (action === 'edit') {
-        if (
-          !clipEditor ||
-          !available() ||
-          !enabled() ||
-          !(role === 'companion' || (role === 'settings' && visible()))
-        )
-          return false;
+        if (!clipEditor || !available() || !enabled() ||
+          !(role === 'companion' || (role === 'settings' && visible()))) return false;
         return clipEditor.open(settings);
       }
       if (role !== 'settings' || (action !== 'inspect' && !visible()))

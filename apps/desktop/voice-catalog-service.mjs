@@ -218,10 +218,7 @@ export function selectedJohnnyVoiceModel(
   language,
   selectionRoot = characterDirectory(path.join(root, 'data'), 'johnny'),
 ) {
-  return johnnyVoiceModel(
-    language,
-    readVoiceSelections(selectionRoot, builtinCatalog.models)[language],
-  );
+  return johnnyVoiceModel(language, readVoiceSelections(selectionRoot, builtinCatalog.models)[language]);
 }
 
 export function voiceModelSupportedOnPlatform(model, platform = process.platform) {
@@ -239,9 +236,7 @@ export function voiceRuntimes(root, model, platform = process.platform) {
     ];
   const preferredBackends = model.id === RUSSIAN_QWEN_ID ? ['cuda', 'rocm'] : ['rocm', 'cuda'];
   return [
-    ...(platform === 'win32'
-      ? preferredBackends.map((backend) => qwenGpuRuntime(root, backend))
-      : []),
+    ...(platform === 'win32' ? preferredBackends.map((backend) => qwenGpuRuntime(root, backend)) : []),
     {
       backend: 'cpu',
       python: runtimePython(root, 'qwen-tts-venv', platform),
@@ -267,8 +262,7 @@ export function compatibleVoiceDevice(root, model, deviceKey, platform = process
   // A saved choice may belong to a previously selected engine or character.
   if (model.backend === 'qwen3-tts')
     return voiceRuntimes(root, model, platform).some((runtime) => runtime.backend === backend)
-      ? deviceKey
-      : 'auto';
+      ? deviceKey : 'auto';
   return model.backend !== 'breeze-tts' && backend === 'vulkan' ? 'auto' : deviceKey;
 }
 
@@ -354,8 +348,7 @@ export class VoiceCatalogService {
         this.models.push({
           id: base.id,
           backend: base.backend,
-          name:
-            'Johnny Silverhand · ' + (language === 'en' ? 'Chatterbox Turbo' : 'Qwen3-TTS 1.7B'),
+          name: 'Johnny Silverhand · ' + (language === 'en' ? 'Chatterbox Turbo' : 'Qwen3-TTS 1.7B'),
           languages: [language],
           repository: base.repository,
           devices: base.devices,
@@ -422,20 +415,14 @@ export class VoiceCatalogService {
       chatterboxInstallBlock: this.chatterboxInstallBlock ?? null,
       breezeSupported: this.platform === 'win32' && process.arch === 'x64',
       breezeVoice: breeze ? { name: breeze.name } : null,
-      models: this.models
-        .map((model) => ({
-          ...model,
-          installed: this.installed(model),
-          ...(model.voiceIdentity === 'character-adapter' && {
-            packAvailable:
-              this.platform === 'win32' &&
-              this.characterVoicePackAvailable(this.characterId, model.languages[0]),
-          }),
-        }))
-        .filter(
-          (model) =>
-            model.voiceIdentity !== 'character-adapter' || model.installed || model.packAvailable,
-        ),
+      models: this.models.map((model) => ({
+        ...model,
+        installed: this.installed(model),
+        ...(model.voiceIdentity === 'character-adapter' && {
+          packAvailable: this.platform === 'win32' &&
+            this.characterVoicePackAvailable(this.characterId, model.languages[0]),
+        }),
+      })).filter((model) => model.voiceIdentity !== 'character-adapter' || model.installed || model.packAvailable),
       defaults:
         this.platform === 'linux'
           ? linuxVoiceDefaults
@@ -451,11 +438,8 @@ export class VoiceCatalogService {
     };
   }
   async refresh() {
-    if (
-      (this.capriProfile || this.characterId === 'johnny') &&
-      this.platform === 'win32' &&
-      this.chatterboxInstallBlock === undefined
-    )
+    if ((this.capriProfile || this.characterId === 'johnny') &&
+        this.platform === 'win32' && this.chatterboxInstallBlock === undefined)
       await Promise.resolve()
         .then(() => this.hardware())
         .then((hardware) => {

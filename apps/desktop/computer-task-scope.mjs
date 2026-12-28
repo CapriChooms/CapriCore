@@ -25,17 +25,10 @@ export function reviewSurface(view, identity) {
   const address = browserExecutable && observedBrowserPageUrl(view)?.href;
   return (fresh, current) => {
     if (!windowId || fresh.window?.windowId !== windowId) return false;
-    if ((processId || startedAtTicks) && !sameProcess({ processId, startedAtTicks }, current))
-      return false;
+    if ((processId || startedAtTicks) && !sameProcess({ processId, startedAtTicks }, current)) return false;
     if (browserExecutable !== fresh.window.browserExecutable) return false;
     if (address && observedBrowserPageUrl(fresh)?.href !== address) return false;
-    return sameObservedPage(
-      identity,
-      current,
-      untrustedTitle,
-      fresh.window.untrustedTitle,
-      address,
-    );
+    return sameObservedPage(identity, current, untrustedTitle, fresh.window.untrustedTitle, address);
   };
 }
 const inputActions = new Set([
@@ -199,13 +192,8 @@ export class ComputerTaskScope {
     if (view.window?.windowId === bound.windowId) return !bound.startedAtTicks || sameInstance;
     // The browser's focused find edit can live in a separate native
     // widget. The bridge checks ownership, focus and process identity.
-    if (
-      view.window?.browserExecutable &&
-      view.window.browserFindOwner === bound.windowId &&
-      bound.startedAtTicks &&
-      sameInstance
-    )
-      return true;
+    if (view.window?.browserExecutable && view.window.browserFindOwner === bound.windowId &&
+        bound.startedAtTicks && sameInstance) return true;
     // A modal can have its own HWND. Require the original process instance.
     return view.window?.modal === true && Boolean(bound.startedAtTicks) && sameInstance;
   }
@@ -216,20 +204,11 @@ export class ComputerTaskScope {
     const routes = { rejected: rejected.slice(-3) };
     if (this.web || (!this.opening && !this.window)) return routes;
     const active = this.ownsForeground(view, identity) && this.window.app;
-    const names = new Set([
-      this.opening?.name,
-      this.window?.app?.name,
-      ...available.map((app) => app.name),
-    ]);
-    routes.launchQueries = [...names].filter(
-      (name) =>
-        name &&
-        name.length <= 80 &&
-        !/[:/\\\r\n]/u.test(name) &&
-        this.requestedApplication(name) &&
-        !unavailable(name) &&
-        !(active && exactApplications([active], name).length),
-    );
+    const names = new Set([this.opening?.name, this.window?.app?.name, ...available.map(app => app.name)]);
+    routes.launchQueries = [...names].filter(name =>
+      name && name.length <= 80 && !/[:/\\\r\n]/u.test(name) &&
+      this.requestedApplication(name) && !unavailable(name) &&
+      !(active && exactApplications([active], name).length));
     if (this.opening && !this.window) {
       const match = this.taskbarRestoreTarget(view, this.opening);
       routes.entryTargetIds = match ? [match.targetId] : [];

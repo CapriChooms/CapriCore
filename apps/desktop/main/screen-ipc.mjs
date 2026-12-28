@@ -50,10 +50,7 @@ export function registerScreenIpc(
     const video = kind === 'video';
     for (const file of [
       path.join(root, video ? 'data/sounds/clip.mp3' : 'data/sounds/screenshot.mp3'),
-      path.join(
-        root,
-        video ? 'assets/default/clip-saved.mp3' : 'assets/default/screenshot-capture.mp3',
-      ),
+      path.join(root, video ? 'assets/default/clip-saved.mp3' : 'assets/default/screenshot-capture.mp3'),
     ])
       try {
         const folder = path.dirname(file);
@@ -110,10 +107,9 @@ export function registerScreenIpc(
       const options = observationOptions(value);
       code = 'CAPRI_SCREEN_WATCH_SELECTION_UNAVAILABLE';
       screenPreviews.clear();
-      const capture =
-        value.retryId === undefined
-          ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
-          : capturePolicy.retryWatch(value.retryId, value.sourceId, value.retryReason);
+      const capture = value.retryId === undefined
+        ? capturePolicy.prepare(value.sourceId, { mode: 'watch', ...options })
+        : capturePolicy.retryWatch(value.retryId, value.sourceId, value.retryReason);
       code = 'CAPRI_SCREEN_WATCH_ARMED';
       return capture;
     } finally {
@@ -148,8 +144,7 @@ export function registerScreenIpc(
     const stage = value?.failure?.stage;
     const liveFailure = liveWatchFailures.get(stage);
     const code =
-      liveFailure ??
-      (stage === 'first-frame'
+      liveFailure ?? (stage === 'first-frame'
         ? 'CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED'
         : stage === 'capture'
           ? 'CAPRI_SCREEN_WATCH_CAPTURE_' +

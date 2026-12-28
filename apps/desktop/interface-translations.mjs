@@ -11,11 +11,5 @@ export const { interfaceLocale, uiText } = createInterfaceTranslator(
 );
 
 export function characterUiText(key, locale, character) {
-  return activeCharacterCopy(
-    key,
-    uiText(key, locale),
-    locale,
-    interfaceLocale(locale).messages,
-    character,
-  );
+  return activeCharacterCopy(key, uiText(key, locale), locale, interfaceLocale(locale).messages, character);
 }

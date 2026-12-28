@@ -23,7 +23,12 @@ import { downloadUpdate } from '../../updater/src/download.mjs';
 import { compareVersions } from '../../updater/src/releases.mjs';
 import { processStartedAt } from '../../runtime/src/host/processes.mjs';
 import { johnnyVoiceModel, JOHNNY_STOCK_VOICE } from '../../characters/src/voice-binding.mjs';
-import { cohereAsrInstalled, cohereAsrModel, installCohereAsr, PARAKEET_ASR_MODEL } from './asr-models.mjs';
+import {
+  cohereAsrInstalled,
+  cohereAsrModel,
+  installCohereAsr,
+  PARAKEET_ASR_MODEL,
+} from './asr-models.mjs';
 
 export { SPEECH_GPU_UNSUPPORTED } from '../../runtime/src/hardware/voice-gpu.mjs';
 export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
@@ -32,7 +37,9 @@ export const SPEECH_INSTALL_PLATFORM_UNSUPPORTED =
 export function speechComponentSelection(value) {
   if (
     !value ||
-    Object.keys(value).some((key) => !['speech', 'recognition', 'modelId', 'recognitionModel'].includes(key)) ||
+    Object.keys(value).some(
+      (key) => !['speech', 'recognition', 'modelId', 'recognitionModel'].includes(key),
+    ) ||
     !['off', ...LANGUAGE_PACKS.filter((p) => p.speechReady).map((p) => p.id)].includes(
       value.speech,
     ) ||
@@ -42,12 +49,15 @@ export function speechComponentSelection(value) {
     (value.speech === 'off' && value.recognition === 'off') ||
     (value.recognitionModel !== undefined &&
       (value.recognition !== 'en' ||
-        (value.recognitionModel !== PARAKEET_ASR_MODEL && !cohereAsrModel(value.recognitionModel)))) ||
-    (value.modelId !== undefined && johnnyVoiceModel(value.speech, value.modelId)?.id !== value.modelId)
+        (value.recognitionModel !== PARAKEET_ASR_MODEL &&
+          !cohereAsrModel(value.recognitionModel)))) ||
+    (value.modelId !== undefined &&
+      johnnyVoiceModel(value.speech, value.modelId)?.id !== value.modelId)
   )
     throw new Error('Choose a supported voice or recognition language.');
   return {
-    speech: value.speech, recognition: value.recognition,
+    speech: value.speech,
+    recognition: value.recognition,
     ...(value.modelId && { modelId: value.modelId }),
     ...(value.recognitionModel && { recognitionModel: value.recognitionModel }),
   };
@@ -130,13 +140,15 @@ export async function installSpeechComponents(
       await prepareCharacterVoice(signal);
       signal?.throwIfAborted();
     }
-    const voiceInstalled = () => voiceReady(root, selection.speech, voiceCharacter, platform, selection.modelId);
+    const voiceInstalled = () =>
+      voiceReady(root, selection.speech, voiceCharacter, platform, selection.modelId);
     const needVoice = selection.speech !== 'off' && !voiceInstalled();
-    const johnnyRussian = needVoice && !stockVoice && voiceCharacter === 'johnny' && selection.speech === 'ru';
+    const johnnyRussian =
+      needVoice && !stockVoice && voiceCharacter === 'johnny' && selection.speech === 'ru';
     const needAsr =
       selection.recognition !== 'off' && !recognitionReady(root, selection.recognition, config);
-    const needCohere = cohereAsrModel(selection.recognitionModel) &&
-      !cohereReady(root, selection.recognitionModel);
+    const needCohere =
+      cohereAsrModel(selection.recognitionModel) && !cohereReady(root, selection.recognitionModel);
     if (!needVoice && !needAsr && !needCohere) return;
     if (platform !== 'win32' && (needVoice || needAsr))
       throw Object.assign(new Error(SPEECH_INSTALL_PLATFORM_UNSUPPORTED), {
@@ -149,7 +161,9 @@ export async function installSpeechComponents(
       delete env.CAPRI_INSTALL_PAUSE_FILE;
       await installCohere(selection.recognitionModel, { root, signal, emit: report, env });
       if (!cohereReady(root, selection.recognitionModel))
-        throw new Error('Recognition files are still incomplete. Retry installation or save a diagnostic report.');
+        throw new Error(
+          'Recognition files are still incomplete. Retry installation or save a diagnostic report.',
+        );
     };
     if (!needVoice && !needAsr) return await downloadCohere();
     let rocmVoice = false;
@@ -364,7 +378,10 @@ export async function installSpeechComponents(
       });
       if (selection.speech !== 'en' || stockVoice)
         await step('voice-models', () =>
-          ps('tools/setup/setup-multilingual-voice.ps1', stockVoice ? ['-Language', 'all', '-StockVoice'] : ['-Language', selection.speech]),
+          ps(
+            'tools/setup/setup-multilingual-voice.ps1',
+            stockVoice ? ['-Language', 'all', '-StockVoice'] : ['-Language', selection.speech],
+          ),
         );
     }
     await step('verify', async () => {

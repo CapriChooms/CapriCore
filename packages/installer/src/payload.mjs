@@ -54,7 +54,12 @@ export function sourceFiles(sourceRoot = root) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name),
         name = path.relative(sourceRoot, file).split(path.sep).join('/');
-      if (['apps/mobile-android','apps/mobile-ios','apps/mobile-relay'].includes(name) || forbiddenSource.test(name) || characterOnlySource(name)) continue;
+      if (
+        ['apps/mobile-android', 'apps/mobile-ios', 'apps/mobile-relay'].includes(name) ||
+        forbiddenSource.test(name) ||
+        characterOnlySource(name)
+      )
+        continue;
       if (entry.isSymbolicLink()) throw new Error('A source export cannot follow a link: ' + name);
       if (entry.isDirectory()) walk(file);
       else if (entry.isFile()) result.push(name);
@@ -124,7 +129,10 @@ export async function verifySetupPayload(sourceRoot, signal) {
         break;
       } catch (error) {
         // A scanner can hold an extracted file briefly. Keep verification mandatory.
-        if (process.platform !== 'win32' || !['ENOENT', 'EPERM', 'EACCES', 'EBUSY'].includes(error.code))
+        if (
+          process.platform !== 'win32' ||
+          !['ENOENT', 'EPERM', 'EACCES', 'EBUSY'].includes(error.code)
+        )
           throw error;
         if (attempt >= backoff.length)
           throw Object.assign(

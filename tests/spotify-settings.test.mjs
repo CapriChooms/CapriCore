@@ -93,7 +93,11 @@ test('Spotify applies after stopping only its Gateway and rolls back if relaunch
       f.prepare();
     },
     stopService: async (name) => {
-      assert.equal(name, f.rt.logPrefix, 'Voice and model workers must stay out of this transaction');
+      assert.equal(
+        name,
+        f.rt.logPrefix,
+        'Voice and model workers must stay out of this transaction',
+      );
       steps.push('stop');
     },
   });

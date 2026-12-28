@@ -101,9 +101,20 @@ body {
   height: 100%;
   object-fit: fill;
 }
-:is(.character-mesh, .character-pose-teleport) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.avatar-portrait.mesh-ready > :is(img,.avatar-mouth-plate) { visibility: hidden; }
-.avatar-portrait.mesh-ready { pointer-events: auto; touch-action: none; }
+:is(.character-mesh, .character-pose-teleport) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.avatar-portrait.mesh-ready > :is(img, .avatar-mouth-plate) {
+  visibility: hidden;
+}
+.avatar-portrait.mesh-ready {
+  pointer-events: auto;
+  touch-action: none;
+}
 #parked-avatar > .avatar-wave {
   position: absolute;
   inset: 0;
@@ -181,7 +192,9 @@ body {
   height: max(var(--crt-thickness, 0px), calc(100% * var(--crt-y, 0)));
   border-radius: var(--crt-thickness, 0px);
   background: white;
-  box-shadow: 0 0 3px 1px currentColor, 0 0 9px currentColor;
+  box-shadow:
+    0 0 3px 1px currentColor,
+    0 0 9px currentColor;
   opacity: var(--crt-glow, 0);
 }
 

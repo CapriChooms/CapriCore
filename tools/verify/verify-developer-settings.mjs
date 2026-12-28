@@ -139,7 +139,10 @@ try {
   await view.locator('[data-section="bug"]').click();
   const attach = view.locator('#bug-logs');
   await attach.waitFor({ state: 'visible' });
-  assert.equal(await view.locator('[aria-labelledby="bug-logs-title"] input[type=checkbox]').count(), 1);
+  assert.equal(
+    await view.locator('[aria-labelledby="bug-logs-title"] input[type=checkbox]').count(),
+    1,
+  );
   assert.equal(await view.locator('#bug-log-details').isVisible(), true);
   assert.equal(await attach.isChecked(), false);
   await attach.check();

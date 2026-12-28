@@ -70,8 +70,13 @@ test('a delegated Wayland source is consumed verbatim, without reopening the pic
 test('Wayland diagnoses each stage and retries a timeout only on refresh', async () => {
   const { policy } = fixture(true);
   let choices = 0;
-  policy.choosePortalType = () => { choices++; return 'window'; };
-  policy.sources = async () => { throw Object.assign(new Error('private'), { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' }); };
+  policy.choosePortalType = () => {
+    choices++;
+    return 'window';
+  };
+  policy.sources = async () => {
+    throw Object.assign(new Error('private'), { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' });
+  };
   await assert.rejects(policy.discover());
   assert.equal(policy.diagnostics().lastSourceFailure.discoveryStep, 'electron');
   assert.equal(choices, 0);
@@ -96,7 +101,14 @@ test('Wayland diagnoses each stage and retries a timeout only on refresh', async
   assert.equal(policy.diagnostics().lastDiscovery.unexpectedThumbnail, true);
   assert.equal(policy.diagnostics().lastSourceFailure.discoveryStep, 'catalog');
   assert.equal(policy.diagnostics().lastDiscovery.acceptedCount, null);
-  policy.sources = async () => [{ id: 'window:9:0:s', get name() { throw new Error('private'); } }];
+  policy.sources = async () => [
+    {
+      id: 'window:9:0:s',
+      get name() {
+        throw new Error('private');
+      },
+    },
+  ];
   await assert.rejects(policy.discover());
   assert.equal(policy.diagnostics().lastSourceFailure.code, 'CAPRI_SCREEN_CATALOG_FAILED');
   assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /private|window:9/);
@@ -108,13 +120,19 @@ test('Wayland can recover on explicit refresh with just the selected portal type
     const portal = { id: type + ':46:0:s', name: 'Private title' };
     const calls = [];
     let choices = 0;
-    f.policy.choosePortalType = async () => { choices++; return type; };
-    f.policy.sources = boundedScreenSources(async (options) => {
-      calls.push(options.types);
-      assert.deepEqual(options.thumbnailSize, { width: 0, height: 0 });
-      if (options.types.length > 1) throw new Error('Failed to get sources.');
-      return [portal];
-    }, { platform: 'linux', wayland: true });
+    f.policy.choosePortalType = async () => {
+      choices++;
+      return type;
+    };
+    f.policy.sources = boundedScreenSources(
+      async (options) => {
+        calls.push(options.types);
+        assert.deepEqual(options.thumbnailSize, { width: 0, height: 0 });
+        if (options.types.length > 1) throw new Error('Failed to get sources.');
+        return [portal];
+      },
+      { platform: 'linux', wayland: true },
+    );
     await assert.rejects(f.policy.discover(), { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED' });
     assert.equal(choices, 0);
     assert.equal(calls.length, 1);
@@ -275,7 +293,9 @@ test('concurrent checks share only the current source lookup and reject an expir
   f.policy.sources = (options) => {
     assert.deepEqual(options.types, ['screen']);
     checks++;
-    return new Promise((resolve) => { release = resolve; });
+    return new Promise((resolve) => {
+      release = resolve;
+    });
   };
   const background = f.policy.checkActive(grant.id);
   const foreground = f.policy.checkActive(grant.id);

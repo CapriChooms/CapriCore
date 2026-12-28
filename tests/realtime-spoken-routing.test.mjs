@@ -538,7 +538,10 @@ test('an ASR fragment naming an app is never a launch command, with or without p
   for (const guess of ['task', 'activate', 'launch', 'ignore']) {
     assert.equal((await classify('Discord.', guess, 'Discord')).key, 'missingAction');
   }
-  assert.equal((await classify('Could you bring up the calculator?', 'launch', 'calculator')).kind, 'destination');
+  assert.equal(
+    (await classify('Could you bring up the calculator?', 'launch', 'calculator')).kind,
+    'destination',
+  );
   assert.equal((await classify('打开Steam', 'launch', 'Steam')).kind, 'destination');
 });
 
@@ -552,7 +555,10 @@ test('a short answer to a clarification is passed to the task with its context, 
     interpret: async () => ({ intent: 'launch', target: 'Discord', reply: '' }),
   };
   assert.deepEqual(await modelRoute(request), { kind: 'task' });
-  assert.equal((await modelRoute({ ...request, previous: { outcome: 'verified' } })).key, 'missingAction');
+  assert.equal(
+    (await modelRoute({ ...request, previous: { outcome: 'verified' } })).key,
+    'missingAction',
+  );
 });
 
 test('a tab direction cannot turn into a title lookup or a browser history action', async () => {
@@ -565,16 +571,30 @@ test('a tab direction cannot turn into a title lookup or a browser history actio
   }
   assert.equal(desktopCommand('Next tab?'), null);
   assert.equal(desktopCommand('How do I go to my previous tab?'), null);
-  assert.deepEqual(navigationPlan('Open tab named My Next')?.steps, [{kind:'tab',name:'my next'}]);
-  assert.deepEqual((await classify('Geh bitte zwei Tabs zurück.', 'back')), {kind:'task',withinWindow:true});
+  assert.deepEqual(navigationPlan('Open tab named My Next')?.steps, [
+    { kind: 'tab', name: 'my next' },
+  ]);
+  assert.deepEqual(await classify('Geh bitte zwei Tabs zurück.', 'back'), {
+    kind: 'task',
+    withinWindow: true,
+  });
   assert.equal((await classify('Go back in browser history', 'back')).kind, 'back');
 });
 
 test('courtesy can separate a window verb and its object without entering its title', async () => {
   const { windowRequest } = await import('../apps/desktop/realtime/window-command.mjs');
-  assert.deepEqual(windowRequest('Schließe bitte Spotify.'), { operation:'close', name:'Spotify' });
-  assert.deepEqual(windowRequest('Ferme la fenêtre de Firefox.'), { operation:'close', name:'Firefox' });
-  assert.deepEqual(windowRequest('Close the tab named Winter.'), {operation:'closeTab', name:'Winter'});
+  assert.deepEqual(windowRequest('Schließe bitte Spotify.'), {
+    operation: 'close',
+    name: 'Spotify',
+  });
+  assert.deepEqual(windowRequest('Ferme la fenêtre de Firefox.'), {
+    operation: 'close',
+    name: 'Firefox',
+  });
+  assert.deepEqual(windowRequest('Close the tab named Winter.'), {
+    operation: 'closeTab',
+    name: 'Winter',
+  });
   assert.equal(windowRequest('Close please.'), undefined);
   assert.equal(windowRequest('Do not close Explorer.'), undefined);
 });

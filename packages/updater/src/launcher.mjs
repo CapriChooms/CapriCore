@@ -29,7 +29,14 @@ export async function prepareUpdateHost(root) {
         process.env.SystemRoot ?? 'C:\\Windows',
         'Microsoft.NET/Framework64/v4.0.30319/csc.exe',
       ),
-      ['/nologo', '/target:winexe', '/optimize+', '/win32icon:' + icon, '/out:' + executable, source],
+      [
+        '/nologo',
+        '/target:winexe',
+        '/optimize+',
+        '/win32icon:' + icon,
+        '/out:' + executable,
+        source,
+      ],
       { cwd: folder, env, windowsHide: true, timeoutMs: 30000 },
     );
   }

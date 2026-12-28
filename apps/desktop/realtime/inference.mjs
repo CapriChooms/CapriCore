@@ -48,8 +48,10 @@ export function observationModel({ url, fetchImpl = fetch, model }) {
       messages,
     });
     signal.throwIfAborted();
-    if (choice?.finish_reason !== 'stop' ||
-        (choice.done_reason !== undefined && choice.done_reason !== 'stop'))
+    if (
+      choice?.finish_reason !== 'stop' ||
+      (choice.done_reason !== undefined && choice.done_reason !== 'stop')
+    )
       return null;
     const content = choice.message?.content;
     if (typeof content !== 'string') return null;

@@ -113,7 +113,12 @@ try {
     const { VOICE_EFFECT_PRESETS, VOICE_EFFECT_LIMITS } =
       await import('./voice-effects-settings.mjs');
     const { pcm: raw, sampleRate } = window.__fxAudio[0];
-    if (sampleRate !== 24000 || !(raw instanceof Uint8Array) || !raw.byteLength || raw.byteLength % 4)
+    if (
+      sampleRate !== 24000 ||
+      !(raw instanceof Uint8Array) ||
+      !raw.byteLength ||
+      raw.byteLength % 4
+    )
       throw new Error('Expected 24 kHz float32 PCM in a byte array');
     const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4),
       frames = pcm.length + 48000;

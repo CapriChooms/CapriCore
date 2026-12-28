@@ -218,9 +218,12 @@ export class SpeechInstallService {
           JSON.stringify({
             event: controller.signal.aborted ? 'exited' : 'failure',
             step,
-            component: selection.recognition !== 'off'
-              ? (selection.speech !== 'off' ? 'speech' : 'recognition')
-              : 'voice',
+            component:
+              selection.recognition !== 'off'
+                ? selection.speech !== 'off'
+                  ? 'speech'
+                  : 'recognition'
+                : 'voice',
             code: unsupported ?? error.code,
             exitCode: error.exitCode,
             status: error.httpStatus,

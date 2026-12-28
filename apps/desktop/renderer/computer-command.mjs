@@ -25,7 +25,8 @@ export const action =
 
 // Keep conversational openers consistent with screen follow-ups. Only a
 // separate introductory clause can be omitted from an action request.
-export const acknowledgement = /^(?:ok(?:ay)?|alright|all right|right|ладно|окей|хорошо|d'accord|vale|certo|gut)/iu;
+export const acknowledgement =
+  /^(?:ok(?:ay)?|alright|all right|right|ладно|окей|хорошо|d'accord|vale|certo|gut)/iu;
 const lead = new RegExp(acknowledgement.source + '[,，.!:]+\\s+(?=\\S)', 'iu');
 export const requestText = (text) =>
   String(text)
@@ -52,7 +53,8 @@ export const personalComputerCommand = (request) => {
     : null;
 };
 
-export const followingCommand = /(?:(?:uh+|um+|erm+|э+|эм)[,\s]+){0,4}(?:go\s+to|switch\s+to|click|open|launch|search|find|google|type|write|press|show|play|do|close|quit|перейди|переключись|открой|нажми|найди|напиши|введи|запусти|закрой|va|ouvre|ouvrez|lance|lancez|clique|cliquez|cherche|recherche|tape|écris|ferme|quitte)(?:\s|$)/iu;
+export const followingCommand =
+  /(?:(?:uh+|um+|erm+|э+|эм)[,\s]+){0,4}(?:go\s+to|switch\s+to|click|open|launch|search|find|google|type|write|press|show|play|do|close|quit|перейди|переключись|открой|нажми|найди|напиши|введи|запусти|закрой|va|ouvre|ouvrez|lance|lancez|clique|cliquez|cherche|recherche|tape|écris|ferme|quitte)(?:\s|$)/iu;
 export const chainSeparator = new RegExp(
   String.raw`(?:[,.;:!?]\s*(?:(?:then|потом|затем|puis|ensuite)\s+)?|\s+(?:and\s+(?:then\s+)?|then\s+|потом\s+|затем\s+|и\s+|et\s+(?:(?:puis|ensuite)\s+)?|puis\s+|ensuite\s+))(?=${followingCommand.source})`,
   'iu',
@@ -79,26 +81,35 @@ export function ownerExecutableLaunch(text) {
   if (!found) return null;
   const [, prefix, literal] = found;
   const command = computerTaskCommand(prefix);
-  const verb = /^(?:open|launch|start|открой|открыть|запусти|запустить|выполни\s+запуск)(?:\s+мне)?(?=$|[\s:])/iu.exec(command);
+  const verb =
+    /^(?:open|launch|start|открой|открыть|запусти|запустить|выполни\s+запуск)(?:\s+мне)?(?=$|[\s:])/iu.exec(
+      command,
+    );
   const qualifier = verb ? command.slice(verb[0].length).trim() : '';
   if (
     !verb ||
     chainSeparator.test(command) ||
-    /\bas\s+(?:an?\s+)?admin(?:istrator)?\b|(?:^|\s)от\s+имени\s+администратора(?:\s|$)/iu.test(qualifier) ||
+    /\bas\s+(?:an?\s+)?admin(?:istrator)?\b|(?:^|\s)от\s+имени\s+администратора(?:\s|$)/iu.test(
+      qualifier,
+    ) ||
     (qualifier &&
       qualifier !== ':' &&
-      !/^(?:[\p{L}\p{N}_. -]{1,80}\s+)?(?:(?:действуя\s+)?по\s+пути|(?:from|at|using)\s+(?:the\s+)?path)\s*:?$/iu.test(qualifier))
+      !/^(?:[\p{L}\p{N}_. -]{1,80}\s+)?(?:(?:действуя\s+)?по\s+пути|(?:from|at|using)\s+(?:the\s+)?path)\s*:?$/iu.test(
+        qualifier,
+      ))
   )
     return null;
   const quoted = /^(?:"([^"]+)"|«([^»]+)»|“([^”]+)”)[.!?]?$/u.exec(literal);
-  const file = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? literal.replace(/(?<=\.exe)[.?]$/iu, '');
+  const file =
+    quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? literal.replace(/(?<=\.exe)[.?]$/iu, '');
   if (
     file.length > 1024 ||
-    !/^[a-z]:[\\/](?:[^\\/:*?"<>|«»“”\p{Cc}]+[\\/])*[^\\/:*?"<>|«»“”\p{Cc}]+\.exe$/iu.test(
-      file,
-    ) ||
+    !/^[a-z]:[\\/](?:[^\\/:*?"<>|«»“”\p{Cc}]+[\\/])*[^\\/:*?"<>|«»“”\p{Cc}]+\.exe$/iu.test(file) ||
     /\.exe\s/iu.test(file) ||
-    file.slice(3).split(/[\\/]/u).some((part) => part.trim() !== part || part.endsWith('.'))
+    file
+      .slice(3)
+      .split(/[\\/]/u)
+      .some((part) => part.trim() !== part || part.endsWith('.'))
   )
     return null;
   return file;

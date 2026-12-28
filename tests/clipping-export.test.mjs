@@ -128,18 +128,28 @@ test('a quiet track can reach 0 dBFS before the final AAC encode', local, async 
     assert.ok(track.volume > maxClipVolume);
     assert.ok(Math.abs(track.gain(1) * sourcePeak - 1) < 1e-8);
     const mix = await exportClip({
-      ...input, start: 0, end: 3, tracks: [track.export(), { muted: true }],
+      ...input,
+      start: 0,
+      end: 3,
+      tracks: [track.export(), { muted: true }],
     });
     const result = await preparePlayback({
-      file: mix.file, info: await inspectClip({ file: mix.file, tools }), tools,
-      memory: true, kind: 'audio-0',
+      file: mix.file,
+      info: await inspectClip({ file: mix.file, tools }),
+      tools,
+      memory: true,
+      kind: 'audio-0',
     });
     try {
       // AAC is lossy and can introduce small overshoots.
       const peakDb = 20 * Math.log10(Math.max(...result.peaks));
       assert.ok(Math.abs(peakDb) < 1, 'decoded peak ' + peakDb + ' dBFS');
-    } finally { await result.dispose(); }
-  } finally { await preview.dispose(); }
+    } finally {
+      await result.dispose();
+    }
+  } finally {
+    await preview.dispose();
+  }
 });
 
 test('editor validates timings, gains, fades and source track count before spawning a process', () => {

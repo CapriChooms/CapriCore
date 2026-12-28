@@ -99,7 +99,10 @@ const otherClosingPhrases = new Set([
 
 // Android compiles these same expressions into its local voice conversation policy.
 export function voiceClosingRules() {
-  return { expressions: closingPhrases.map((pattern) => pattern.source), phrases: [...otherClosingPhrases] };
+  return {
+    expressions: closingPhrases.map((pattern) => pattern.source),
+    phrases: [...otherClosingPhrases],
+  };
 }
 
 export function endsVoiceConversation(text) {

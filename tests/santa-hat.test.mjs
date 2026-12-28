@@ -12,21 +12,40 @@ import { describeOwnAvatar } from '../apps/desktop/avatar-awareness.mjs';
 import { lemonadeDialogue } from '../apps/desktop/lemonade-dialogue.mjs';
 
 test('only visible Capri with a loaded hat and matching frame knows she is wearing it', () => {
-  const current = (options = {}) => describeOwnAvatar({
-    character: true, mode: 'portrait', frame: { id: 'happy', pose: 'idle' },
-    now: new Date(2026, 11, 24), santaHatReady: true, ...options,
-  });
+  const current = (options = {}) =>
+    describeOwnAvatar({
+      character: true,
+      mode: 'portrait',
+      frame: { id: 'happy', pose: 'idle' },
+      now: new Date(2026, 11, 24),
+      santaHatReady: true,
+      ...options,
+    });
   assert.equal(current().headwear, 'santa-hat');
-  assert.equal(current({ mode: 'desktop', frame: { id: 'pose-sit-edge', pose: 'seat' },
-    now: new Date(2027, 0, 8, 23, 59) }).headwear, 'santa-hat');
+  assert.equal(
+    current({
+      mode: 'desktop',
+      frame: { id: 'pose-sit-edge', pose: 'seat' },
+      now: new Date(2027, 0, 8, 23, 59),
+    }).headwear,
+    'santa-hat',
+  );
   assert.equal(current({ santaHatReady: false }).headwear, 'none');
   for (const options of [
-    { now: new Date(2026, 11, 23, 23, 59) }, { now: new Date(2027, 0, 9) },
-    { characterId: 'johnny' }, { character: false }, { frame: { id: 'unknown' } },
-    { mode: 'hidden' }, { mode: 'compact' }, { mode: 'dialogue' },
-  ]) assert.equal(current(options).headwear, undefined);
+    { now: new Date(2026, 11, 23, 23, 59) },
+    { now: new Date(2027, 0, 9) },
+    { characterId: 'johnny' },
+    { character: false },
+    { frame: { id: 'unknown' } },
+    { mode: 'hidden' },
+    { mode: 'compact' },
+    { mode: 'dialogue' },
+  ])
+    assert.equal(current(options).headwear, undefined);
   const voice = lemonadeDialogue({
-    input: { text: 'Что это у тебя на голове?' }, history: [], persona: 'Capri',
+    input: { text: 'Что это у тебя на голове?' },
+    history: [],
+    persona: 'Capri',
     avatarSelf: current(),
   });
   assert.match(voice.messages[0].content, /wearing a red Santa hat/);

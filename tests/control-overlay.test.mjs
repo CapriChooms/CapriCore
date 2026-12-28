@@ -145,11 +145,18 @@ test('a black-frame retry suspends just our overlay and restores the normal excl
   const { overlay, views } = fixture({ excludeFromCapture: true });
   await overlay.show('Active');
   try {
-    await overlay.captureWithoutOverlay(() => {
-      assert(views.every(v => !v.contentProtected && v.scripts.some(s => s.includes('suspendCapture'))));
-    }, { suspend: true });
-    assert(views.every(v => v.scripts.some(s => s.includes('resumeCapture'))));
-    await overlay.captureWithoutOverlay(() => assert(views.every(v => v.contentProtected)));
+    await overlay.captureWithoutOverlay(
+      () => {
+        assert(
+          views.every(
+            (v) => !v.contentProtected && v.scripts.some((s) => s.includes('suspendCapture')),
+          ),
+        );
+      },
+      { suspend: true },
+    );
+    assert(views.every((v) => v.scripts.some((s) => s.includes('resumeCapture'))));
+    await overlay.captureWithoutOverlay(() => assert(views.every((v) => v.contentProtected)));
   } finally {
     overlay.hide();
   }

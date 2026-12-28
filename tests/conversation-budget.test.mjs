@@ -14,7 +14,10 @@ test('only an unmeasured slow local agent turn gets extra prefill time', () => {
   assert.equal(localAgentDeadline(unknown, 120000, 180000), 150000);
   assert.equal(localAgentDeadline(unknown, 120000, 130000), 120000);
   assert.equal(localAgentDeadline(unknown, 30000, 180000), 30000);
-  assert.equal(localAgentDeadline({ source: 'gateway-usage', promptTokens: 3000 }, 120000, 300000), 120000);
+  assert.equal(
+    localAgentDeadline({ source: 'gateway-usage', promptTokens: 3000 }, 120000, 300000),
+    120000,
+  );
   assert.equal(localAgentDeadline(undefined, 120000, 300000), 120000);
 });
 const session = {

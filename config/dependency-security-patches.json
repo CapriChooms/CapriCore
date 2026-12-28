@@ -9,10 +9,7 @@
       "beforeSha256": "6fa5591de7a725cee4790d5efca79d7c6afb52c6f97a6bb041b1dda984baac2f",
       "afterSha256": "6fa5591de7a725cee4790d5efca79d7c6afb52c6f97a6bb041b1dda984baac2f",
       "edits": [],
-      "advisories": [
-        "GHSA-c859-jr93-m5j4",
-        "GHSA-qxr8-q827-836c"
-      ]
+      "advisories": ["GHSA-c859-jr93-m5j4", "GHSA-qxr8-q827-836c"]
     },
     {
       "package": "minimatch",
@@ -22,10 +19,7 @@
       "beforeSha256": "dd317e6d63a19e946c1f839ad6ca8089299e33c38ee0ad64a143d5cca0fffb8e",
       "afterSha256": "dd317e6d63a19e946c1f839ad6ca8089299e33c38ee0ad64a143d5cca0fffb8e",
       "edits": [],
-      "advisories": [
-        "GHSA-c859-jr93-m5j4",
-        "GHSA-qxr8-q827-836c"
-      ]
+      "advisories": ["GHSA-c859-jr93-m5j4", "GHSA-qxr8-q827-836c"]
     }
   ]
 }

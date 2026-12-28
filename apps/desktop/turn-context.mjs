@@ -61,7 +61,11 @@ const screenContinuation = (text) => screenFollowUp.test(text.trim().replace(fol
 
 /** An ambiguous follow-up may inherit a recent, uninterrupted screen question. */
 export function screenReadRequest(text, history) {
-  const normalize = (value) => value.normalize('NFKC').trim().replace(/^please\s+/iu, '');
+  const normalize = (value) =>
+    value
+      .normalize('NFKC')
+      .trim()
+      .replace(/^please\s+/iu, '');
   const prompt = normalize(text);
   if (screenQuestion(prompt)) return true;
   if (!screenContinuation(prompt)) return false;

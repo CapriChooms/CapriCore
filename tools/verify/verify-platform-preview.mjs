@@ -260,10 +260,12 @@ try {
       if (!existsSync(file)) continue;
       for (const line of readFileSync(file, 'utf8').trim().split('\n').slice(-20)) {
         try {
-          const {stage, elapsedMs, durationMs, status} = JSON.parse(line);
+          const { stage, elapsedMs, durationMs, status } = JSON.parse(line);
           if (/^[a-z_]{1,60}$/.test(stage))
-            console.error(log, stage, [elapsedMs,durationMs,status].filter(Number.isFinite));
-        } catch { /* Last record may still be in flight. */ }
+            console.error(log, stage, [elapsedMs, durationMs, status].filter(Number.isFinite));
+        } catch {
+          /* Last record may still be in flight. */
+        }
       }
     }
   }

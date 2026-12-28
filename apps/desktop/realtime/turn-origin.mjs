@@ -15,9 +15,15 @@ async function foregroundIdentity(s, signal) {
   await s.turn.checkForeground();
   signal.throwIfAborted();
   if (
-    !current?.ok || !current.foreground || current.sensitive || current.modal ||
-    current.loading || !sameWindow(current, current) || !s.capability.valid()
-  ) throw changed();
+    !current?.ok ||
+    !current.foreground ||
+    current.sensitive ||
+    current.modal ||
+    current.loading ||
+    !sameWindow(current, current) ||
+    !s.capability.valid()
+  )
+    throw changed();
   return current;
 }
 
@@ -25,9 +31,18 @@ async function foregroundIdentity(s, signal) {
 // relative wheel request can use the surface under the pointer. Absolute
 // positions, repeats and sequences still require the original document.
 export async function recoverScrollView(s, command, signal) {
-  if (command?.kind !== 'scroll' || command.boundary || command.restorePercent !== undefined ||
-      command.document || command.sourcePage || command.steps || !s.voiceAuthority?.() ||
-      !s.turn?.checkForeground || !s.observation?.readState) return;
+  if (
+    command?.kind !== 'scroll' ||
+    command.boundary ||
+    command.restorePercent !== undefined ||
+    command.document ||
+    command.sourcePage ||
+    command.steps ||
+    !s.voiceAuthority?.() ||
+    !s.turn?.checkForeground ||
+    !s.observation?.readState
+  )
+    return;
   const current = await foregroundIdentity(s, signal);
   if (!current.executable || !s.scope.matchesWindow(current)) throw changed();
   const browser = isBrowser(current.executable);
@@ -35,10 +50,16 @@ export async function recoverScrollView(s, command, signal) {
   await s.turn.checkForeground();
   signal.throwIfAborted();
   if (
-    !s.voiceAuthority() || !sameWindow(current, view) || !view.foreground ||
-    view.sensitive || view.modal || view.loading || view.tabStripIncomplete ||
+    !s.voiceAuthority() ||
+    !sameWindow(current, view) ||
+    !view.foreground ||
+    view.sensitive ||
+    view.modal ||
+    view.loading ||
+    view.tabStripIncomplete ||
     (browser ? current.untrustedTitle !== view.untrustedTitle : !view.wheelOnly)
-  ) throw changed();
+  )
+    throw changed();
   s.ticket?.stage('scrollViewRecovered');
   return view;
 }
@@ -91,16 +112,27 @@ export function prepareOrigin(s, signal, restricted) {
   const nativeBudget = AbortSignal.timeout(1800);
   let discovering = true;
   let unavailable;
-  const reading = reference(s, AbortSignal.any([signal, controller.signal]), (code) => {
-    unavailable = code;
-  }, () => { discovering = false; }).catch((error) => {
-    if (!controller.signal.aborted && !signal.aborted)
-      s.ticket?.stage(
-        unavailable ??
-          (error?.code === 'COMPUTER_FOREGROUND_CHANGED' ? 'originChanged' : 'originUnavailable'),
-      );
-    return null;
-  }).finally(() => { discovering = false; });
+  const reading = reference(
+    s,
+    AbortSignal.any([signal, controller.signal]),
+    (code) => {
+      unavailable = code;
+    },
+    () => {
+      discovering = false;
+    },
+  )
+    .catch((error) => {
+      if (!controller.signal.aborted && !signal.aborted)
+        s.ticket?.stage(
+          unavailable ??
+            (error?.code === 'COMPUTER_FOREGROUND_CHANGED' ? 'originChanged' : 'originUnavailable'),
+        );
+      return null;
+    })
+    .finally(() => {
+      discovering = false;
+    });
   return {
     // A reply, cancellation or explicit launch never waits for a page.
     [Symbol.dispose]: () => controller.abort(),
@@ -119,8 +151,13 @@ export function prepareOrigin(s, signal, restricted) {
           signal.throwIfAborted();
           if (!nativeBudget.aborted) throw error;
           const current = await foregroundIdentity(s, signal);
-          if (discovering && current.executable && !isBrowser(current.executable) &&
-              current.applicationKind !== 'discord' && s.scope.matchesWindow(current)) {
+          if (
+            discovering &&
+            current.executable &&
+            !isBrowser(current.executable) &&
+            current.applicationKind !== 'discord' &&
+            s.scope.matchesWindow(current)
+          ) {
             controller.abort();
             s.ticket?.stage('originReadTimeout');
             return { binding: identity(current), executable: current.executable, kind: 'surface' };
@@ -151,7 +188,7 @@ export function prepareOrigin(s, signal, restricted) {
       if (!source && unavailable) {
         await s.turn?.checkForeground?.();
         signal.throwIfAborted();
-        const view = !restricted && await recoverScrollView(s, command, signal);
+        const view = !restricted && (await recoverScrollView(s, command, signal));
         if (view) return { scrollView: view };
         throw realtimeError('COMPUTER_APPLICATION_UNAVAILABLE');
       }

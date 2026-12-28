@@ -131,7 +131,11 @@ if (checkPageCache) {
   const report = JSON.parse(readFileSync(path.join(folder, 'page-cache.json'), 'utf8'));
   assert.equal(report.passed, true);
   assert.equal(report.pagesPrepared, cacheViews.length);
-  verifyScreenshots(['model-after-character.png', 'character-after-model.png', 'license-feedback.png']);
+  verifyScreenshots([
+    'model-after-character.png',
+    'character-after-model.png',
+    'license-feedback.png',
+  ]);
   assert.ok(report.roundTrips >= 5, 'Rapid page changes were not verified');
   assert.equal(report.initialDpi, dpi);
   assert.notEqual(report.newDpi, dpi);
@@ -165,7 +169,10 @@ for (const language of languages) {
   assert.ok(available.includes(choice.interfaceLanguage), `Invalid app locale for ${language}`);
   assert.ok(choice.conversationLanguage, `Missing conversation language for ${language}`);
   assert.ok(choice.characterId, `Missing selected character for ${language}`);
-  assert.ok(['local', 'api'].includes(choice.inferenceMode), `Invalid inference mode for ${language}`);
+  assert.ok(
+    ['local', 'api'].includes(choice.inferenceMode),
+    `Invalid inference mode for ${language}`,
+  );
   if (choice.inferenceMode === 'local' && choice.modelSource === 'catalog') {
     assert.ok(modelIds.includes(choice.profile), `Invalid selected model for ${language}`);
   }
@@ -173,7 +180,11 @@ for (const language of languages) {
   assert.equal(layout.languageCount, available.length, `Incomplete locales for ${language}`);
   assert.equal(layout.rtl, locales.find(({ id }) => id === language).direction === 'rtl');
   assert.equal(layout.title, catalog[language].title, `Invalid installer title for ${language}`);
-  assert.equal(layout.versionLabel.replace(/^v/, ''), displayVersion, `Wrong version for ${language}`);
+  assert.equal(
+    layout.versionLabel.replace(/^v/, ''),
+    displayVersion,
+    `Wrong version for ${language}`,
+  );
   if (
     layout.dpi !== dpi ||
     layout.fontUnit !== 'Pixel' ||

@@ -95,8 +95,16 @@ export class MusicDecision {
       this.moodWindows = 0;
       return;
     }
-    const vote = activity >= 0.12 ? 'active' : activity <= -0.12 ? 'calm'
-      : tempo >= 132 ? 'active' : tempo > 0 && tempo <= 105 ? 'calm' : null;
+    const vote =
+      activity >= 0.12
+        ? 'active'
+        : activity <= -0.12
+          ? 'calm'
+          : tempo >= 132
+            ? 'active'
+            : tempo > 0 && tempo <= 105
+              ? 'calm'
+              : null;
     // The classifier already averages three windows. Require repeated
     // evidence before switching styles during an established track.
     this.musicMood ??= vote ?? 'calm';

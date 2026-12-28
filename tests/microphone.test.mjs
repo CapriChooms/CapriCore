@@ -50,12 +50,27 @@ test('a queued voice command keeps its own ASR timing when a later decode is bla
     onLost() {},
     onSpeech() {},
   });
-  for (const utterance of [1, 2]) f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
-  f.worker.emit('transcript', { sessionId, utterance: 1, final: true, text: 'Next tab',
-    audioSeconds: 1.4, recognitionMs: 125, liveRetry: true, privateData: 'excluded' });
+  for (const utterance of [1, 2])
+    f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
+  f.worker.emit('transcript', {
+    sessionId,
+    utterance: 1,
+    final: true,
+    text: 'Next tab',
+    audioSeconds: 1.4,
+    recognitionMs: 125,
+    liveRetry: true,
+    privateData: 'excluded',
+  });
   assert.deepEqual(heard, []);
-  f.worker.emit('transcript', { sessionId, utterance: 2, final: true, text: '',
-    audioSeconds: 2, recognitionMs: 390 });
+  f.worker.emit('transcript', {
+    sessionId,
+    utterance: 2,
+    final: true,
+    text: '',
+    audioSeconds: 2,
+    recognitionMs: 390,
+  });
   assert.deepEqual(heard, [['Next tab', { audioSeconds: 1.4, recognitionMs: 125, retry: true }]]);
   release();
 });
@@ -104,13 +119,19 @@ test('a late command waits for the ongoing voice and is revoked on handoff or mi
     });
     const say = (utterance, text) =>
       f.worker.emit('transcript', { sessionId, utterance, text, final: true });
-    for (const utterance of [1, 2]) f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
+    for (const utterance of [1, 2])
+      f.worker.emit('activity', { sessionId, utterance, phase: 'speech' });
     say(1, 'Открой почту');
     await settle();
     assert.deepEqual(heard, []);
     if (ending === 'handoff') release();
     say(2, ending === 'stop' ? 'Stop listening' : ending === 'empty' ? '' : 'Next tab');
-    const expected = { empty: ['Открой почту'], new: ['Открой почту', 'Next tab'], stop: [], handoff: [] };
+    const expected = {
+      empty: ['Открой почту'],
+      new: ['Открой почту', 'Next tab'],
+      stop: [],
+      handoff: [],
+    };
     assert.deepEqual(heard, expected[ending], ending);
     assert.deepEqual(f.submitted, []);
     release();

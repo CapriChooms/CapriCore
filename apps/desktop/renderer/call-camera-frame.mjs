@@ -47,7 +47,9 @@ function drawCharacter(context, image, x, y, width, height, motion) {
 
 export function cameraPoseMotion(id, now = Date.now(), characterRig = 'capri') {
   const segments = avatarPoseSegments(id, characterRig);
-  return segments.length ? { segments, now, key: `${characterRig}:${id}:${Math.floor(now / (1000 / 12))}` } : null;
+  return segments.length
+    ? { segments, now, key: `${characterRig}:${id}:${Math.floor(now / (1000 / 12))}` }
+    : null;
 }
 
 export function cameraI420(rgba, pixels, width, height) {
@@ -193,7 +195,9 @@ export class CameraFramePublisher {
     const background = this.background;
     this.previewPending = true;
     try {
-      const png = await new Promise((resolve) => this.foreground.canvas.toBlob(resolve, 'image/png'));
+      const png = await new Promise((resolve) =>
+        this.foreground.canvas.toBlob(resolve, 'image/png'),
+      );
       if (!png) return;
       const bytes = new Uint8Array(await png.arrayBuffer());
       if (generation !== this.previewGeneration || background !== this.background) return;

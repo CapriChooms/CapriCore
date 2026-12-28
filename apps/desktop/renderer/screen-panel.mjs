@@ -1,5 +1,10 @@
 import { ScreenWatch, waitForScreenFrame } from './screen-watch.mjs';
-import { API_IMAGE_WARNING, IMAGE_WARNING, screenImageWarning, screenSourcesError } from './screen-source-errors.mjs';
+import {
+  API_IMAGE_WARNING,
+  IMAGE_WARNING,
+  screenImageWarning,
+  screenSourcesError,
+} from './screen-source-errors.mjs';
 import {
   screenFrameCanvas,
   screenMosaic,
@@ -17,9 +22,10 @@ export function screenSourceLabel(ui, kind, label) {
 }
 
 export function screenObservationText(ui, status = {}) {
-  if (status.warning) return status.blocked
-    ? ui.text(IMAGE_WARNING) + ' · ' + ui.text('Settings') + ' → ' + ui.text('Language model')
-    : ui.text(IMAGE_WARNING);
+  if (status.warning)
+    return status.blocked
+      ? ui.text(IMAGE_WARNING) + ' · ' + ui.text('Settings') + ' → ' + ui.text('Language model')
+      : ui.text(IMAGE_WARNING);
   if (status.blocked)
     return (
       ui.text(API_IMAGE_WARNING) +

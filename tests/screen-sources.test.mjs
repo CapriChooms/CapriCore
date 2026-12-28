@@ -22,12 +22,26 @@ test('screen sources are listed when the desktop answers', async () => {
 });
 
 test('the Wayland recovery dialog localizes the types and treats closing as cancellation', async () => {
-  for (const [response, expected] of [[0, 'screen'], [1, 'window'], [2, 'both'], [3, null], [-1, null]]) {
-    const type = await chooseWaylandSourceType(async (options) => {
-      assert.deepEqual(options.buttons, ['t:Monitor', 't:Window', 't:Refresh sources', 't:Cancel']);
-      assert.equal(options.cancelId, 3);
-      return { response };
-    }, (text) => 't:' + text);
+  for (const [response, expected] of [
+    [0, 'screen'],
+    [1, 'window'],
+    [2, 'both'],
+    [3, null],
+    [-1, null],
+  ]) {
+    const type = await chooseWaylandSourceType(
+      async (options) => {
+        assert.deepEqual(options.buttons, [
+          't:Monitor',
+          't:Window',
+          't:Refresh sources',
+          't:Cancel',
+        ]);
+        assert.equal(options.cancelId, 3);
+        return { response };
+      },
+      (text) => 't:' + text,
+    );
     assert.equal(type, expected);
   }
 });
@@ -64,12 +78,15 @@ test('other Linux failures are passed through unchanged', async () => {
 test('Wayland rejection gives actionable guidance, no second prompt and a bounded diagnostic', async () => {
   const failures = [];
   let calls = 0;
-  const sources = boundedScreenSources(async () => {
-    calls++;
-    if (calls === 1) throw 'Failed to get sources.';
-    if (calls === 2) throw new Error('private window title');
-    return [{ id: 'window:31:0:s' }];
-  }, { platform: 'linux', wayland: true, onFailure: (failure) => failures.push(failure) });
+  const sources = boundedScreenSources(
+    async () => {
+      calls++;
+      if (calls === 1) throw 'Failed to get sources.';
+      if (calls === 2) throw new Error('private window title');
+      return [{ id: 'window:31:0:s' }];
+    },
+    { platform: 'linux', wayland: true, onFailure: (failure) => failures.push(failure) },
+  );
   const options = { types: ['window', 'screen'] };
   await assert.rejects(sources(options), { message: SCREEN_PORTAL_MESSAGE });
   assert.equal(calls, 1);
@@ -126,7 +143,9 @@ test('Windows source timeouts never display Linux portal instructions or schedul
   const sources = boundedScreenSources(
     () => {
       calls++;
-      return new Promise((_, reject) => { rejectLookup = reject; });
+      return new Promise((_, reject) => {
+        rejectLookup = reject;
+      });
     },
     { platform: 'win32', timeoutMs: 1 },
   );
@@ -148,10 +167,14 @@ test('a different pending Wayland request reports busy without opening a second 
   const pending = Promise.withResolvers();
   const failures = [];
   const list = boundedScreenSources(() => pending.promise, {
-    platform: 'linux', wayland: true, onFailure: (failure) => failures.push(failure),
+    platform: 'linux',
+    wayland: true,
+    onFailure: (failure) => failures.push(failure),
   });
   const first = list({ types: ['screen'] });
-  await assert.rejects(list({ types: ['window', 'screen'] }), { code: 'CAPRI_SCREEN_SOURCES_BUSY' });
+  await assert.rejects(list({ types: ['window', 'screen'] }), {
+    code: 'CAPRI_SCREEN_SOURCES_BUSY',
+  });
   assert.deepEqual(failures, [{ code: 'CAPRI_SCREEN_SOURCES_BUSY', wayland: true }]);
   pending.resolve([{ id: 'secret' }]);
   assert.equal((await first).length, 1);
@@ -197,7 +220,11 @@ test('a macOS listing failure distinguishes confirmed permission denial from a c
     async () => {
       throw cause;
     },
-    { platform: 'darwin', permission: () => status, onFailure: (failure) => recorded.push(failure) },
+    {
+      platform: 'darwin',
+      permission: () => status,
+      onFailure: (failure) => recorded.push(failure),
+    },
   );
   await assert.rejects(sources({}), (error) => {
     assert.equal(error.message, 'Screen sources could not be listed.');
@@ -205,11 +232,16 @@ test('a macOS listing failure distinguishes confirmed permission denial from a c
     assert.equal(error.cause, cause);
     return true;
   });
-  assert.deepEqual(recorded, [{ code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED', screenPermission: 'granted' }]);
-  const rejectedAfterPrompt = boundedScreenSources(async () => {
-    status = 'denied';
-    throw cause;
-  }, { platform: 'darwin', permission: () => status });
+  assert.deepEqual(recorded, [
+    { code: 'CAPRI_SCREEN_SOURCE_LIST_FAILED', screenPermission: 'granted' },
+  ]);
+  const rejectedAfterPrompt = boundedScreenSources(
+    async () => {
+      status = 'denied';
+      throw cause;
+    },
+    { platform: 'darwin', permission: () => status },
+  );
   await assert.rejects(rejectedAfterPrompt({}), { code: 'CAPRI_SCREEN_PERMISSION' });
   const slow = boundedScreenSources(() => new Promise(() => {}), {
     platform: 'darwin',

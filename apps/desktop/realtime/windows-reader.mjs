@@ -206,7 +206,8 @@ export class WindowsObservation {
       let request = detail;
       if (detail === 'controls') {
         if (command.navigationOnly && command.windowOnly) request = 'navigation';
-        else if (command.windowOnly === true) request = command.deferVisualTree ? 'windowPreview' : 'window';
+        else if (command.windowOnly === true)
+          request = command.deferVisualTree ? 'windowPreview' : 'window';
         else if (command.deferVisualTree) request = 'preview';
       }
       // A replacement worker has no cached UIA references. Take a new
@@ -251,7 +252,8 @@ export class WindowsReader extends WindowChannel {
     super(options);
   }
   async read(detail = 'snapshot', invoked) {
-    if (detail === 'snapshot' && invoked !== undefined) return this.request('button:' + readId(invoked));
+    if (detail === 'snapshot' && invoked !== undefined)
+      return this.request('button:' + readId(invoked));
     if (!['snapshot', 'metadata', 'instant'].includes(detail))
       throw realtimeError('COMPUTER_INPUT_BUSY');
     return this.request(detail);

@@ -81,18 +81,23 @@ test('phone activity expires without a heartbeat and cannot outlive one 15-minut
 
 test('Discord phone action needs a live approved session, accepts no text and can only clear its own status', async () => {
   const { presence, sockets } = fixture();
-  let enabled = false, response = 0, approved = 0;
-  const create = () => mobileActions({
-    current: () => true,
-    enabled: (id) => enabled && id === 'capri.discord-presence',
-    presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
-    dialog: { async showMessageBox(opts) {
-      assert.match(opts.message, /15 minutes/);
-      assert.equal(opts.defaultId, 0);
-      approved++;
-      return { response };
-    } },
-  });
+  let enabled = false,
+    response = 0,
+    approved = 0;
+  const create = () =>
+    mobileActions({
+      current: () => true,
+      enabled: (id) => enabled && id === 'capri.discord-presence',
+      presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
+      dialog: {
+        async showMessageBox(opts) {
+          assert.match(opts.message, /15 minutes/);
+          assert.equal(opts.defaultId, 0);
+          approved++;
+          return { response };
+        },
+      },
+    });
   const actions = create();
   const request = { id: 'phone', signal: new AbortController().signal, action: 'discordShow' };
   assert.deepEqual(actions.available(), []);
@@ -208,11 +213,18 @@ test('lightweight renewals bind only to one approved phone activity and cannot c
   let time = 0;
   let active = true;
   const actions = mobileActions({
-    current: () => active, enabled: (id) => id === 'capri.discord-presence', now: () => time,
+    current: () => active,
+    enabled: (id) => id === 'capri.discord-presence',
+    now: () => time,
     presence: { available: () => presence.canShowPhone(), start: () => presence.showPhone() },
-    dialog: { async showMessageBox() { return { response: 1 }; } },
+    dialog: {
+      async showMessageBox() {
+        return { response: 1 };
+      },
+    },
   });
-  const start = (id) => actions.run({ id, signal: new AbortController().signal, action: 'discordShow' });
+  const start = (id) =>
+    actions.run({ id, signal: new AbortController().signal, action: 'discordShow' });
   presence.start();
   try {
     sockets[0].emit('data', discordFrame(1, { evt: 'READY' }));
@@ -233,5 +245,7 @@ test('lightweight renewals bind only to one approved phone activity and cannot c
     active = false;
     assert.equal(actions.presenceLease('c', true).remaining, 0);
     assert.equal(presence.canShowPhone(), true);
-  } finally { presence.close(); }
+  } finally {
+    presence.close();
+  }
 });

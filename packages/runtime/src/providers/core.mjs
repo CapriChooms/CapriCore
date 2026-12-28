@@ -152,7 +152,8 @@ export async function startCore(
       // The service and model inventory were already verified. The first real
       // request may load the model lazily even if optional priming failed.
       console.warn('CAPRI_MODEL_WARMUP_FAILED: models will load on demand.');
-      if (Object.hasOwn(modelPreparationErrors, error?.code)) onStage('models', 'failed', error.code);
+      if (Object.hasOwn(modelPreparationErrors, error?.code))
+        onStage('models', 'failed', error.code);
       else onStage('models', 'failed');
     }
   }

@@ -11,8 +11,8 @@ export function phoneSnapshots(sync) {
     const next = sync.snapshot(cursor, { phone: true });
     if (next.cursor === cursor) return next;
     const context = hash(JSON.stringify([next.character, next.capabilities]));
-    const base = previous && previous.cursor === cursor && previous.context === context
-      ? previous : undefined;
+    const base =
+      previous && previous.cursor === cursor && previous.context === context ? previous : undefined;
     const record = { cursor: next.cursor, context };
     if (next.history) {
       const rows = next.history.value;
@@ -44,7 +44,12 @@ export function phoneSnapshots(sync) {
 // A provider may revise its most recent words. Only append when the phone
 // has exactly the same prefix at the same UTF-16 boundary.
 export function progressSince(receipt, { offset, prefix }) {
-  if (receipt?.status !== 'running' || !receipt.partial || offset > receipt.partial.length ||
-      hash(receipt.partial.slice(0, offset)) !== prefix) return receipt;
+  if (
+    receipt?.status !== 'running' ||
+    !receipt.partial ||
+    offset > receipt.partial.length ||
+    hash(receipt.partial.slice(0, offset)) !== prefix
+  )
+    return receipt;
   return { id: receipt.id, status: 'running', offset, suffix: receipt.partial.slice(offset) };
 }

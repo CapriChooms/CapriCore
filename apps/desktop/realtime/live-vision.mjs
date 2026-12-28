@@ -88,14 +88,22 @@ export function captionPoint(lines, label, width, height) {
 // A model may translate a caption or describe an icon by function.
 // The selector can confirm that interpretation but can never choose a
 // different part of the window.
-export async function corroborateCaption({ lines, width, height, target, lookup }, select, signal, trace) {
+export async function corroborateCaption(
+  { lines, width, height, target, lookup },
+  select,
+  signal,
+  trace,
+) {
   const wanted = caption(target.label);
   if (!wanted || !lookup.label) return;
   const spoken = caption(lookup.label);
   const candidates = new Map();
   for (const row of lines) {
     if (!Array.isArray(row) || !row.length) continue;
-    const label = row.map(w => w?.text).join(' ').trim();
+    const label = row
+      .map((w) => w?.text)
+      .join(' ')
+      .trim();
     if (!label) continue;
     // A literal caption elsewhere or duplicates must never be overridden.
     if ([wanted, spoken].includes(caption(label))) return;
@@ -118,10 +126,14 @@ export async function corroborateCaption({ lines, width, height, target, lookup 
     candidates.set(target.label, target);
   } else if (wanted !== spoken) return;
   if (!select || lookup.position) return;
-  const items = [...candidates].sort((a, b) => a[1].distance - b[1].distance).map(([label, point], i) => ({
-    id: i + 1, role: target.role, labels: [label],
-    position: [Math.round(point.x * 100 / width), Math.round(point.y * 100 / height)],
-  }));
+  const items = [...candidates]
+    .sort((a, b) => a[1].distance - b[1].distance)
+    .map(([label, point], i) => ({
+      id: i + 1,
+      role: target.role,
+      labels: [label],
+      position: [Math.round((point.x * 100) / width), Math.round((point.y * 100) / height)],
+    }));
   signal.throwIfAborted();
   trace?.('captionCheck');
   const id = await select(
@@ -171,7 +183,10 @@ export async function confirmedCaption(input, request, readText) {
   const button = target?.type === 'ControlType.Button' && target.clickKind === 'control';
   if (
     !target ||
-    (!button && (native.controlsTruncated || target.type !== 'ControlType.Text' || target.clickKind !== 'text')) ||
+    (!button &&
+      (native.controlsTruncated ||
+        target.type !== 'ControlType.Text' ||
+        target.clickKind !== 'text')) ||
     target.truncated ||
     target.editable ||
     !target.label ||
@@ -185,8 +200,8 @@ export async function confirmedCaption(input, request, readText) {
   if (button) {
     const box = target.bounds;
     if (!box) return;
-    const x = bounds.x + (point.x + 0.5) * bounds.width / width;
-    const y = bounds.y + (point.y + 0.5) * bounds.height / height;
+    const x = bounds.x + ((point.x + 0.5) * bounds.width) / width;
+    const y = bounds.y + ((point.y + 0.5) * bounds.height) / height;
     if (!(x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height)) return;
   } else if (
     !Number.isFinite(target.x) ||

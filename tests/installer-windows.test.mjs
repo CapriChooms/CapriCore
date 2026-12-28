@@ -304,7 +304,12 @@ test(
       },
       { ...base, inferenceMode: 'api', recognition: true },
       { ...base, inferenceMode: 'api', recognition: true, asrModel: 'cohere-transcribe-2.0' },
-      { ...base, recognition: true, asrModel: 'cohere-transcribe-2.0-nano', conversationLanguage: 'ru' },
+      {
+        ...base,
+        recognition: true,
+        asrModel: 'cohere-transcribe-2.0-nano',
+        conversationLanguage: 'ru',
+      },
       { ...base, recognition: false, asrModel: 'cohere-transcribe-2.0-nano' },
       {
         ...base,
@@ -559,7 +564,9 @@ exit $code
     // Interactive retries should return to the existing UI, even while
     // that UI is still preparing the removal inventory.
     const retry = path.join(folder(), 'activate-uninstall.ps1');
-    writeFileSync(retry, String.raw`param($Uninstaller,$InstallRoot)
+    writeFileSync(
+      retry,
+      String.raw`param($Uninstaller,$InstallRoot)
 $id=(Get-Content -LiteralPath (Join-Path $InstallRoot '.capri-install.json') -Raw | ConvertFrom-Json).installId
 $mutex=[Threading.Mutex]::new($true,('Local\Capri.Uninstall.'+$id))
 $activate=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,('Local\Capri.Uninstall.Activate.'+$id))
@@ -571,7 +578,8 @@ try {
   if($p -and !$p.HasExited){$p.Kill()}
   $activate.Dispose();$mutex.ReleaseMutex();$mutex.Dispose()
 }
-`);
+`,
+    );
     const activated = ps(retry, [path.join(root, uninstaller), target]);
     assert.equal(activated.status, 0, activated.stderr);
     assert.equal(readFileSync(path.join(target, 'data/history.txt'), 'utf8'), 'private canary');

@@ -231,20 +231,22 @@ test('an explicit public lookup does not need the model to authorize it again', 
   await f.send('Search the web for Stockfish 19 release notes.', { internet: false });
   await f.send('Джони, поищи в интернете историю Deep Rock Galactic.', { internet: true });
   await f.send('Найди историю SoundCloud в интернете.');
-  assert.deepEqual(f.searches.map(([query]) => query), [
-    'Stockfish 19 release notes',
-    'историю Deep Rock Galactic',
-    'историю SoundCloud',
-  ]);
+  assert.deepEqual(
+    f.searches.map(([query]) => query),
+    ['Stockfish 19 release notes', 'историю Deep Rock Galactic', 'историю SoundCloud'],
+  );
   assert.equal(f.selections.length, 0);
   assert.deepEqual(f.events.at(-1).assistant.webSources, [source]);
 });
 
 test('local paths and plain screen descriptions never enter the web selector', async () => {
   const f = fixture({ selectWebSearch: async () => 'Deep Rock Galactic FSD troubleshooting' });
-  await f.send(String.raw`Выполни запуск FSD действуя по пути: C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD.exe`, {
-    internet: true,
-  });
+  await f.send(
+    String.raw`Выполни запуск FSD действуя по пути: C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD.exe`,
+    {
+      internet: true,
+    },
+  );
   await f.send('Search the web for owner@example.test.', { internet: true });
   const result = await f.chat.searchIfSelected(
     { id: randomUUID(), text: 'Describe this screenshot.', internet: true },

@@ -17,7 +17,8 @@ export function declinesInternetSearch(text) {
     .some((clause) => offlineRequest.some((pattern) => pattern.test(clause.trim())));
 }
 
-const address = /^(?:(?:hey|hi|привет)[,\s]+)?(?:capri|капри|johnny(?: silverhand)?|джон+и(?: сильверхенд)?)[,:]\s*/iu;
+const address =
+  /^(?:(?:hey|hi|привет)[,\s]+)?(?:capri|капри|johnny(?: silverhand)?|джон+и(?: сильверхенд)?)[,:]\s*/iu;
 const polite = /^(?:(?:can|could|would) you\s+|можешь\s+)?(?:(?:please|пожалуйста)[,\s]+)?/iu;
 const webCommands = [
   /^(?:search|look up|look)\s+(?:(?:on|in)\s+)?(?:the\s+)?(?:web|internet|online)\s+(?:(?:for|about)\s+)?(.+)$/iu,

@@ -32,8 +32,11 @@ export const avatarParts = Object.freeze({
 });
 
 export function meshClickPart(value) {
-  return value === 'glasses' || value === 'hair' ? 'head' :
-    typeof value === 'string' && Object.hasOwn(avatarParts, value) ? value : null;
+  return value === 'glasses' || value === 'hair'
+    ? 'head'
+    : typeof value === 'string' && Object.hasOwn(avatarParts, value)
+      ? value
+      : null;
 }
 
 export function avatarReactionTone(part) {
@@ -311,20 +314,32 @@ export function avatarBodyPartAt(
 ) {
   if (characterRig === 'mannequin') {
     const inBounds = (x, y, [left, top, right, bottom]) =>
-      x * spriteExtent >= left && x * spriteExtent <= right &&
-      y * spriteExtent >= top && y * spriteExtent <= bottom;
-    const segments = reducedMotion ? [] : avatarPoseSegments(poseId, characterRig, characterGeometry);
+      x * spriteExtent >= left &&
+      x * spriteExtent <= right &&
+      y * spriteExtent >= top &&
+      y * spriteExtent <= bottom;
+    const segments = reducedMotion
+      ? []
+      : avatarPoseSegments(poseId, characterRig, characterGeometry);
     for (const segment of segments) {
       const [x, y] = beforeRotation(
-        u, v, segment.pivot.map((value) => value / spriteExtent), avatarPoseSwing(now, segment),
+        u,
+        v,
+        segment.pivot.map((value) => value / spriteExtent),
+        avatarPoseSwing(now, segment),
       );
       if (inBounds(x, y, segment.bounds) && opaque(x, y)) return 'body';
     }
     if (segments.some((segment) => inBounds(u, v, segment.bounds)) || !opaque(u, v)) return null;
     const geometry = characterGeometry ?? undefined;
-    const [x, y, , , scale = 1] = mannequinFaceLayout(poseId, geometry) ?? mannequinFaceLayout('neutral', geometry);
-    return Math.hypot((u * spriteExtent - x) / (144 * scale), (v * spriteExtent - y) / (152 * scale)) <= 1
-      ? 'hair' : 'body';
+    const [x, y, , , scale = 1] =
+      mannequinFaceLayout(poseId, geometry) ?? mannequinFaceLayout('neutral', geometry);
+    return Math.hypot(
+      (u * spriteExtent - x) / (144 * scale),
+      (v * spriteExtent - y) / (152 * scale),
+    ) <= 1
+      ? 'hair'
+      : 'body';
   }
   const reviewed = reviewedAliases.get(poseId) ?? poseId;
   const regions = Object.hasOwn(reviewedRegions, reviewed) ? reviewedRegions[reviewed] : null;

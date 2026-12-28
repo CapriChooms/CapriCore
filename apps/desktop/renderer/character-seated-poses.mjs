@@ -22,13 +22,21 @@ async function decodePoseOverlay(body, neutral, frames, clipFrames, rate, label)
     header.getUint32(4, true) !== meshPositionFingerprint(neutral) ||
     header.getUint16(8, true) !== clipFrames ||
     header.getUint16(10, true) !== rate
-  ) return null;
+  )
+    return null;
   decodeMeshFrames(data, { vertices, frameEncoding: deltaFrameEncoding }, headerBytes, frames);
   return data.subarray(headerBytes);
 }
 
 export async function decodeSeatedPoses(body, neutral) {
-  const data = await decodePoseOverlay(body, neutral, 1 + edgeFrames, edgeFrames, edgeRate, 'Seated pose');
+  const data = await decodePoseOverlay(
+    body,
+    neutral,
+    1 + edgeFrames,
+    edgeFrames,
+    edgeRate,
+    'Seated pose',
+  );
   if (!data) return [];
   const windowStart = neutral.byteLength;
   return [
@@ -38,7 +46,7 @@ export async function decodeSeatedPoses(body, neutral) {
       position: data.subarray(windowStart),
       frames: edgeFrames,
       rate: edgeRate,
-      duration: 1000 * (edgeFrames - 1) / edgeRate,
+      duration: (1000 * (edgeFrames - 1)) / edgeRate,
       repeat: true,
     },
   ];
@@ -48,9 +56,13 @@ export async function decodeFloorGuitar(body, neutral) {
   const overlay = await readStrumOverlay(body, neutral, 2, 'Floor guitar');
   if (!overlay) return [];
   const { data, ...clip } = overlay;
-  decodeMeshFrames(data, { vertices: neutral.byteLength / 6, frameEncoding: deltaFrameEncoding },
-    headerBytes, 2 * clip.frames,
-    clip.strokes > 2 ? { clipFrames: clip.frames, repeatFrames: 2 * clip.rate } : undefined);
+  decodeMeshFrames(
+    data,
+    { vertices: neutral.byteLength / 6, frameEncoding: deltaFrameEncoding },
+    headerBytes,
+    2 * clip.frames,
+    clip.strokes > 2 ? { clipFrames: clip.frames, repeatFrames: 2 * clip.rate } : undefined,
+  );
   const width = clip.frames * neutral.byteLength;
   return Object.values(floorGuitarClips).map((name, index) => ({
     ...clip,

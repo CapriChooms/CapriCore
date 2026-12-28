@@ -125,7 +125,8 @@ export class AudioRoutingPanel {
     for (const [route, select] of Object.entries(this.selects)) {
       const microphoneRoute = route === 'microphone';
       const isSource = route === 'music' || route === 'system';
-      const selection = this.routeDrafts.get(route) ?? (microphoneRoute ? microphone.deviceId : routes[route]);
+      const selection =
+        this.routeDrafts.get(route) ?? (microphoneRoute ? microphone.deviceId : routes[route]);
       const label = microphoneRoute ? microphone.deviceLabel : routeLabels[route];
       select.replaceChildren(
         audioOption('', this.ui.text(route === 'call' ? 'Automatic' : 'System default')),
@@ -198,7 +199,10 @@ export class AudioRoutingPanel {
   }
 
   savedRoute(route) {
-    return (route === 'microphone' ? this.value?.microphone?.deviceId : this.value?.routes?.[route]) ?? '';
+    return (
+      (route === 'microphone' ? this.value?.microphone?.deviceId : this.value?.routes?.[route]) ??
+      ''
+    );
   }
 
   draft() {

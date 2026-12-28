@@ -82,8 +82,13 @@ export class DiscordPresence {
   // Only an already enabled local Discord session can lend its activity to a
   // phone. No user text, model output, IDs or device information enter the RPC.
   canShowPhone() {
-    return this.phase === 'connected' && !this.phone && this.preferences.snapshot().enabled &&
-      !!this.socket && !this.socket.destroyed;
+    return (
+      this.phase === 'connected' &&
+      !this.phone &&
+      this.preferences.snapshot().enabled &&
+      !!this.socket &&
+      !this.socket.destroyed
+    );
   }
   showPhone() {
     if (!this.canShowPhone()) throw Error('Discord unavailable');

@@ -63,11 +63,17 @@ import { interferenceFrame } from './presence-model.mjs';
 import { CALL_VOICE_VOLUME_DEFAULT } from './call-audio-settings.mjs';
 import { dimmingFeatherRatio } from './dimming-settings.mjs';
 import { CAMERA_BACKGROUND_COLOR } from '../call-camera-protocol.mjs';
-import { CameraPreview, cameraBackgroundDraftFor, cameraBackgroundPng } from './call-camera-preview.mjs';
+import {
+  CameraPreview,
+  cameraBackgroundDraftFor,
+  cameraBackgroundPng,
+} from './call-camera-preview.mjs';
 
 let activeCharacterName = 'Capri';
 const raw = window.capri,
-  ui = new InterfaceLanguage({ copy: (...args) => activeCharacterCopy(...args, activeCharacterName) }),
+  ui = new InterfaceLanguage({
+    copy: (...args) => activeCharacterCopy(...args, activeCharacterName),
+  }),
   dirty = new Set(),
   writes = new Set();
 const $ = (id) => document.getElementById(id);
@@ -367,9 +373,10 @@ const clipping = createClippingPanel({
 });
 const captureCues = captureSoundControls({
   ui,
-  preview: (kind) => queuePreview(true)
-    .then(() => raw.previewCaptureSound(kind))
-    .catch(error => notice(error.message)),
+  preview: (kind) =>
+    queuePreview(true)
+      .then(() => raw.previewCaptureSound(kind))
+      .catch((error) => notice(error.message)),
 });
 const interfaceCard = $('interface-sound-volume').closest('.settings-card');
 const clipCue = captureCues.mount(audioRouting.panel, 'video', interfaceCard);
@@ -488,16 +495,21 @@ function showAttachmentFormats(vision) {
 reasoningSettings.querySelector('select').onchange = ({ currentTarget }) =>
   void changeSkill(SKILL_BY_SECTION.reasoning, { effort: currentTarget.value });
 $('web-search-save').hidden = true;
-for (const id of ['web-search-engine', 'web-search-sort', 'web-search-domains', 'web-search-exclude'])
+for (const id of [
+  'web-search-engine',
+  'web-search-sort',
+  'web-search-domains',
+  'web-search-exclude',
+])
   $(id).oninput = () =>
     changeSkill(SKILL_BY_SECTION['web-search'], {
-    search: {
-      engine: $('web-search-engine').value,
-      sort: $('web-search-sort').value,
-      domains: $('web-search-domains').value,
-      exclude: $('web-search-exclude').checked,
-    },
-  });
+      search: {
+        engine: $('web-search-engine').value,
+        sort: $('web-search-sort').value,
+        domains: $('web-search-domains').value,
+        exclude: $('web-search-exclude').checked,
+      },
+    });
 skillPanel('private-memory', $('private-memory-controls'));
 const spotifyAccess = applications.panel.querySelector('.spotify-access');
 spotifyAccess.classList.add('settings-card');
@@ -638,7 +650,11 @@ localVoicePanel.innerHTML =
 voiceLanguageControls.before(voiceSources, localVoicePanel, voiceApi.panel);
 localVoicePanel.append(voiceLanguageControls);
 const spokenDevices = new ModelDevicePanel({
-  api, ui, host: localVoicePanel, onError: notice, voiceOnly: true,
+  api,
+  ui,
+  host: localVoicePanel,
+  onError: notice,
+  voiceOnly: true,
 });
 models.bindRestartDraft(spokenDevices);
 localVoicePanel.append(deliveryCard, models.voices.panel);
@@ -657,21 +673,27 @@ language.localVoiceLabel = (id) => {
   if (!catalog || catalog.characterId !== language.characterId) return '';
   const choices = catalog.models.filter((m) => m.installed && m.languages.includes(id));
   const selected = catalog.selections[id];
-  const model = catalog.characterId === 'johnny'
-    ? choices.find((m) => m.id === (selected ?? catalog.defaults[id] ?? catalog.defaults.multilingual))
-    : choices.find((m) => m.id === selected) ?? choices[0];
+  const model =
+    catalog.characterId === 'johnny'
+      ? choices.find(
+          (m) => m.id === (selected ?? catalog.defaults[id] ?? catalog.defaults.multilingual),
+        )
+      : (choices.find((m) => m.id === selected) ?? choices[0]);
   return model?.name ?? '';
 };
 language.characterVoice = (id) => {
   const catalog = models.voices.value;
   if (catalog?.characterId === language.characterId) {
-    const selected = catalog.selections[id] ?? catalog.defaults[id] ?? catalog.defaults.multilingual;
+    const selected =
+      catalog.selections[id] ?? catalog.defaults[id] ?? catalog.defaults.multilingual;
     const standard = catalog.models.find(
-      (model) => model.voiceIdentity === 'standard' && model.id === selected && model.languages.includes(id),
+      (model) =>
+        model.voiceIdentity === 'standard' && model.id === selected && model.languages.includes(id),
     );
     if (standard) return standard;
   }
-  return latest?.characters?.entries?.find((entry) => entry.id === language.characterId)
+  return latest?.characters?.entries
+    ?.find((entry) => entry.id === language.characterId)
     ?.voices.find(({ language }) => language === id);
 };
 function showVoiceSource(page) {
@@ -731,7 +753,8 @@ function syncDraftActions() {
   document.body.toggleAttribute('data-unsaved-settings', changes.length > 0 || writes.size > 0);
   $('settings-draft-actions').hidden = !changes.length;
   const restarting = changes.some(
-    ({ panel }) => panel === 'model-restart' || (panel === inference.panel.id && inference.requiresRestart?.()),
+    ({ panel }) =>
+      panel === 'model-restart' || (panel === inference.panel.id && inference.requiresRestart?.()),
   );
   $('settings-apply').textContent = ui.text(restarting ? 'Apply and restart' : 'Apply changes');
   const locked = applyingDraft || resettingSettings;
@@ -808,13 +831,17 @@ async function resolveDrafts(save) {
     await previewTail.catch(() => {});
     const modelChange = save && changes.find(({ panel }) => panel === 'model-restart');
     const queue = modelChange ? changes.filter((draft) => draft !== modelChange) : changes;
-    const bundled = modelChange && changes.some(({ panel }) => panel === inference.panel.id)
-      && inference.requiresRestart?.();
+    const bundled =
+      modelChange &&
+      changes.some(({ panel }) => panel === inference.panel.id) &&
+      inference.requiresRestart?.();
     if (modelChange && !bundled) queue.push(modelChange);
     for (const draft of queue) {
       failed = draft;
       const combined = bundled && draft.panel === inference.panel.id;
-      const result = save ? await draft.apply(combined ? models.restartDraft() : undefined) : await draft.discard();
+      const result = save
+        ? await draft.apply(combined ? models.restartDraft() : undefined)
+        : await draft.discard();
       if (result === false) break;
       draft.baseline = draft.read();
       if (combined) modelChange.baseline = modelChange.read();
@@ -915,7 +942,8 @@ automaticMemoryHelp.className = 'settings-help';
 automaticMemoryHelp.textContent =
   'The active model may check short statements about your preferences after a reply. You can edit or delete saved facts here.';
 const pastChats = document.createElement('label');
-pastChats.innerHTML = '<input id="memory-past-chats" type="checkbox"> <span>Search past chats</span>';
+pastChats.innerHTML =
+  '<input id="memory-past-chats" type="checkbox"> <span>Search past chats</span>';
 pastChats.querySelector('input').onchange = ({ currentTarget }) =>
   void changeSkill(SKILL_BY_SECTION.dialogue, { searchPastChats: currentTarget.checked });
 const pastChatsHelp = document.createElement('p');
@@ -927,7 +955,9 @@ const memoryReadiness = document.createElement('p');
 memoryReadiness.className = 'settings-help';
 memoryReadiness.hidden = true;
 memoryReadiness.setAttribute('role', 'status');
-savedMemory.querySelector('h3').after(automaticMemory, automaticMemoryHelp, pastChats, pastChatsHelp, memoryReadiness);
+savedMemory
+  .querySelector('h3')
+  .after(automaticMemory, automaticMemoryHelp, pastChats, pastChatsHelp, memoryReadiness);
 function showMemoryReadiness(capabilities) {
   memoryReadiness.hidden = capabilities?.memory?.phase !== 'unavailable';
   memoryReadiness.textContent = memoryReadiness.hidden
@@ -1098,7 +1128,10 @@ let settingsVisible = false,
   cameraPreviewInView = false;
 
 function syncCameraPreview() {
-  const visible = settingsVisible && cameraPreviewInView && callCamera.supported === true &&
+  const visible =
+    settingsVisible &&
+    cameraPreviewInView &&
+    callCamera.supported === true &&
     skillState['capri.voice-calls']?.enabled === true;
   cameraPreview.update(visible, cameraBackgroundDraft ?? callCamera.background ?? {});
 }
@@ -1120,9 +1153,12 @@ function showCallCamera() {
       ? 'Unavailable'
       : (callCamera.error ?? (callCamera.enabled ? 'Ready' : 'Off')),
   );
-  const { color: savedColor = CAMERA_BACKGROUND_COLOR, imageRevision = null } = callCamera.background ?? {};
+  const { color: savedColor = CAMERA_BACKGROUND_COLOR, imageRevision = null } =
+    callCamera.background ?? {};
   const color = cameraBackgroundDraft?.color ?? savedColor;
-  const hasImage = cameraBackgroundDraft ? Boolean(cameraBackgroundDraft.image) : imageRevision !== null;
+  const hasImage = cameraBackgroundDraft
+    ? Boolean(cameraBackgroundDraft.image)
+    : imageRevision !== null;
   const editable = callCamera.supported && skillEnabled && !cameraBackgroundBusy;
   $('call-camera-background').hidden = !callCamera.supported;
   $('call-camera-color').value = color;
@@ -1163,9 +1199,14 @@ async function stageCameraImage(file) {
   showCallCamera();
   syncDraftActions();
   try {
-    const color = cameraBackgroundDraft?.color ?? callCamera.background?.color ?? CAMERA_BACKGROUND_COLOR;
+    const color =
+      cameraBackgroundDraft?.color ?? callCamera.background?.color ?? CAMERA_BACKGROUND_COLOR;
     const image = await cameraBackgroundPng(file);
-    if (version === cameraBackgroundVersion && settingsVisible && skillState['capri.voice-calls']?.enabled)
+    if (
+      version === cameraBackgroundVersion &&
+      settingsVisible &&
+      skillState['capri.voice-calls']?.enabled
+    )
       stageCameraBackground({ color, image });
   } catch (error) {
     if (version === cameraBackgroundVersion && settingsVisible) notice(error.message);
@@ -1216,7 +1257,8 @@ function showCallSetup() {
   const skill = 'capri.voice-calls';
   const enabled = skillState[skill]?.enabled === true;
   const ready = callAudio.callOutputReady === true && callAudio.mixingMic === true;
-  const pending = pendingSkills.has(skill) || callAudioBusy || callSetupBusy || callSetup.busy === true;
+  const pending =
+    pendingSkills.has(skill) || callAudioBusy || callSetupBusy || callSetup.busy === true;
   const phase = ready ? 'ready' : callSetup.phase === 'ready' ? 'idle' : callSetup.phase;
   const missing = phase === 'missing';
   const statuses = {
@@ -1278,7 +1320,10 @@ async function runCallSetup(action) {
       if (callAudio.supported) callOutputs = await raw.callAudioDevices();
     }
   } catch (error) {
-    const message = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+    const message = error.message.replace(
+      /^Error invoking remote method '[^']+': (?:Error: )?/,
+      '',
+    );
     callSetup = { ...callSetup, phase: 'error', busy: false, error: message };
     notice(message);
   } finally {
@@ -1495,7 +1540,10 @@ addDraft(
   () => showGeneralToggle(loginStartupButton, savedLoginStartup),
 );
 window.addEventListener('focus', () => {
-  void raw.loginStartup().then((value) => showLoginStartup(value)).catch(() => {});
+  void raw
+    .loginStartup()
+    .then((value) => showLoginStartup(value))
+    .catch(() => {});
 });
 for (const id of ['dimming-enabled', 'dimming-level', 'dimming-softness'])
   $(id).oninput = () => dimming(dimmingDraft());
@@ -1664,7 +1712,7 @@ addDraft(
 addDraft(
   'calls',
   'call-camera-background',
-  () => cameraBackgroundDraft ? cameraBackgroundVersion : null,
+  () => (cameraBackgroundDraft ? cameraBackgroundVersion : null),
   async () => {
     callCamera = await raw.setCallCameraBackground(cameraBackgroundDraft);
     cameraBackgroundDraft = undefined;
@@ -1703,7 +1751,14 @@ addDraft(
   () => telegram.applyDraft(),
   () => telegram.discardDraft(),
 );
-addDraft('audio', 'capture-sounds', captureCues.read, captureCues.apply, captureCues.discard, captureCues.preview);
+addDraft(
+  'audio',
+  'capture-sounds',
+  captureCues.read,
+  captureCues.apply,
+  captureCues.discard,
+  captureCues.preview,
+);
 addDraft(
   'audio',
   audioRouting.panel.id,
@@ -1839,7 +1894,8 @@ function refreshScreenText() {
   for (const [i, { kind, label }] of screenState.sources.entries())
     options[i].textContent = screenSourceLabel(ui, kind, label);
   $('screen-watch-status').textContent = screenObservationText(ui, screenState.status);
-  $('screen-watch-status').dataset.severity = screenState.status.warning || screenState.status.blocked ? 'warning' : '';
+  $('screen-watch-status').dataset.severity =
+    screenState.status.warning || screenState.status.blocked ? 'warning' : '';
 }
 let appliedSettingsLocale = ui.language;
 function applyLanguage(locale) {
@@ -1905,7 +1961,9 @@ function showScreen(value) {
     select.value = value.sourceId;
     refreshScreenText();
     if (revision > lastShownRevision)
-      count = [...select.options].filter((o) => o.value && !o.disabled && o.dataset.kind !== 'monitors').length;
+      count = [...select.options].filter(
+        (o) => o.value && !o.disabled && o.dataset.kind !== 'monitors',
+      ).length;
   } finally {
     // Both command replies and pushed snapshots reach here. Count real choices once per listing.
     if (revision > lastShownRevision) {
@@ -1999,7 +2057,8 @@ skillHeader.innerHTML = `
     <label class="skill-display-control" id="skill-composer-control"><input id="skill-show-composer" type="checkbox" role="switch"><span>Show button in the message bar</span></label>
   </div>`;
 const telegramAuthor = skillHeader.querySelector('#telegram-author');
-telegramAuthor.onclick = () => api.communityLink('credits:Numillyash').catch((error) => notice(error.message));
+telegramAuthor.onclick = () =>
+  api.communityLink('credits:Numillyash').catch((error) => notice(error.message));
 const pendingSkills = new Map();
 let skillState = {};
 const skillPatches = () => [...pendingSkills].map(([id, patch]) => ({ id, ...patch }));
@@ -2070,16 +2129,16 @@ function showSkillSettings() {
         (pendingSkills.get(skill.id)?.automatic ?? skillState[skill.id]?.automatic) === true;
       $('memory-automatic').disabled = !supported;
       $('memory-past-chats').checked =
-        (pendingSkills.get(skill.id)?.searchPastChats ?? skillState[skill.id]?.searchPastChats) === true;
-      $('memory-past-chats').disabled = !supported || skillState[skill.id]?.chatSearchSupported === false ||
+        (pendingSkills.get(skill.id)?.searchPastChats ?? skillState[skill.id]?.searchPastChats) ===
+        true;
+      $('memory-past-chats').disabled =
+        !supported ||
+        skillState[skill.id]?.chatSearchSupported === false ||
         !(pendingSkills.get(skill.id)?.enabled ?? skillState[skill.id]?.enabled);
     }
     if (skill.id === 'capri.web-search') {
       const options = pendingSkills.get(skill.id)?.search ?? skillState[skill.id]?.search;
-      if (
-        options &&
-        webSearchOptions.dataset.baseline !== JSON.stringify(options)
-      ) {
+      if (options && webSearchOptions.dataset.baseline !== JSON.stringify(options)) {
         $('web-search-engine').value = options.engine;
         $('web-search-sort').value = options.sort;
         $('web-search-domains').value = options.domains;
@@ -2202,7 +2261,11 @@ const searchIndex = indexSettings(
     description: SKILL_BY_SECTION[section]?.description,
     roots:
       panel !== companion.panel.id
-        ? [$(panel), $(`${section}-template`)?.content, ...(companionSections.get(section) ?? [])].filter(Boolean)
+        ? [
+            $(panel),
+            $(`${section}-template`)?.content,
+            ...(companionSections.get(section) ?? []),
+          ].filter(Boolean)
         : (companionSections.get(section) ?? [
             companion.panel.querySelector(`[data-companion-tab="${section}"]`),
           ]),
@@ -2250,7 +2313,8 @@ function renderNavigation() {
   );
 }
 
-let searchHighlight, navigationRevision = 0;
+let searchHighlight,
+  navigationRevision = 0;
 function revealSearchMatch(match, panel) {
   const { target, label, heading, root } = match;
   if (!target?.isConnected) return;
@@ -2320,7 +2384,10 @@ const sectionLoaders = {
     }
   },
   personality: async () => {
-    if (companion.personalityReady && (dirty.has('personality-text') || dirty.has('communication-style')))
+    if (
+      companion.personalityReady &&
+      (dirty.has('personality-text') || dirty.has('communication-style'))
+    )
       return;
     if (!(await companion.loadPersonality())) return;
     captureDrafts('personality-text');
@@ -2330,7 +2397,8 @@ const sectionLoaders = {
   voice: async () => {
     void spokenDevices.refresh();
     await Promise.all([voiceApi.open(), models.voices.refresh(language.draft().conversation)]);
-    language.windowsVoiceBlock = language.characterId === 'capri' ? models.voices.value?.chatterboxInstallBlock : null;
+    language.windowsVoiceBlock =
+      language.characterId === 'capri' ? models.voices.value?.chatterboxInstallBlock : null;
   },
   models: () => models.refresh({ voice: false }),
   api: () => inference.open(),
@@ -2503,7 +2571,8 @@ async function navigate(id, focus = null, match = null) {
         node.hidden = !allowed.includes(node) || !companionSettingAvailable(node);
       windowDimming.hidden = id !== 'window';
     }
-    if (id === 'voice') showVoiceSource(['local', 'api'].includes(focus) ? focus : preferredVoiceSource());
+    if (id === 'voice')
+      showVoiceSource(['local', 'api'].includes(focus) ? focus : preferredVoiceSource());
     else voiceApi.panel.hidden = true;
     restoreLocation();
     presentSettingsShell();
@@ -2517,9 +2586,7 @@ async function navigate(id, focus = null, match = null) {
     }
     if (id === 'voice') {
       language.details();
-      showVoiceSource(
-        ['api', 'local'].includes(focus) ? focus : preferredVoiceSource(),
-      );
+      showVoiceSource(['api', 'local'].includes(focus) ? focus : preferredVoiceSource());
     }
     captureDrafts();
     syncDraftActions();
@@ -2630,9 +2697,11 @@ function applyReset(value) {
 function show(snapshot) {
   showAttachmentFormats(snapshot.attachmentVision === true);
   latest = snapshot;
-  activeCharacterName = snapshot.characterName ?? snapshot.characters?.entries?.find(
-    ({ id }) => id === snapshot.characters?.active?.characterId,
-  )?.name ?? 'Capri';
+  activeCharacterName =
+    snapshot.characterName ??
+    snapshot.characters?.entries?.find(({ id }) => id === snapshot.characters?.active?.characterId)
+      ?.name ??
+    'Capri';
   charactersPanel?.show(snapshot.characters);
   skillState = snapshot.skills ?? {};
   callCamera = snapshot.callCamera ?? {};
@@ -2646,7 +2715,8 @@ function show(snapshot) {
   models.show(snapshot.models);
   models.setIdleUnload(snapshot.modelIdlePolicy);
   updates.show(snapshot.updates);
-  language.characterId = snapshot.characters?.active?.characterId ?? (snapshot.characters?.firstRun ? null : 'capri');
+  language.characterId =
+    snapshot.characters?.active?.characterId ?? (snapshot.characters?.firstRun ? null : 'capri');
   companion.setCharacter(language.characterId);
   companion.lexicon.setConversation(snapshot.languages);
   companion.show(snapshot.companion);
@@ -2658,7 +2728,8 @@ function show(snapshot) {
   showReplayCache(snapshot.voice.replyCacheSize);
   showVoiceDelivery(snapshot.voice.breezeDeliveryMode);
   effects.availability(!snapshot.activeTurnId && snapshot.voice.language !== 'off');
-  avatarColorsCard.hidden = current !== 'appearance' || !companionSettingAvailable(avatarColorsCard);
+  avatarColorsCard.hidden =
+    current !== 'appearance' || !companionSettingAvailable(avatarColorsCard);
   const guideImage = document.querySelector('#capri-guide .guide-avatar img');
   const johnny = language.characterId === 'johnny';
   guideImage.src = johnny ? 'character-previews/johnny-guide.webp' : 'sprite.png';
@@ -2725,24 +2796,29 @@ function event(value) {
       syncDraftActions();
       companion.savedMemory.close();
       knowledge.clear();
-      void raw.bootstrap().then((snapshot) => {
-        if (epoch !== latest.characters?.epoch || snapshot.characterEpoch !== epoch) return;
-        const galleryActive = current === 'avatar-gallery';
-        avatarGallery?.setActive(false);
-        show(snapshot);
-        avatarGallery?.load(
-          snapshot.avatarGallery,
-          snapshot.musicArtwork?.notes,
-          snapshot.companion,
-          snapshot.characters?.active?.characterId,
-        );
-        avatarGallery?.setActive(galleryActive);
-        if (current === 'voice') return loadSection(current).then(() => {
-          language.details();
-          showVoiceSource(preferredVoiceSource());
-        });
-        if (['personality', 'knowledge', 'private-memory'].includes(current)) return loadSection(current);
-      }).catch((error) => notice(error.message));
+      void raw
+        .bootstrap()
+        .then((snapshot) => {
+          if (epoch !== latest.characters?.epoch || snapshot.characterEpoch !== epoch) return;
+          const galleryActive = current === 'avatar-gallery';
+          avatarGallery?.setActive(false);
+          show(snapshot);
+          avatarGallery?.load(
+            snapshot.avatarGallery,
+            snapshot.musicArtwork?.notes,
+            snapshot.companion,
+            snapshot.characters?.active?.characterId,
+          );
+          avatarGallery?.setActive(galleryActive);
+          if (current === 'voice')
+            return loadSection(current).then(() => {
+              language.details();
+              showVoiceSource(preferredVoiceSource());
+            });
+          if (['personality', 'knowledge', 'private-memory'].includes(current))
+            return loadSection(current);
+        })
+        .catch((error) => notice(error.message));
     }
     return;
   }
@@ -2871,13 +2947,13 @@ function event(value) {
   }
   if (value.type === 'computer-access') {
     applications.showComputerAccess(value.settings);
-    if(current==='computer')void applications.realtime.open();
+    if (current === 'computer') void applications.realtime.open();
     if (value.fileAccess) files.show(value.fileAccess);
     return;
   }
   if (value.type === 'application.access') {
     applications.showAccess(value.settings);
-    if(current==='computer')void applications.realtime.open();
+    if (current === 'computer') void applications.realtime.open();
     return;
   }
   if (value.type === 'brain.status') {
@@ -3005,7 +3081,8 @@ function event(value) {
     models.devices.voiceSetupStatus(value.settings, current === 'models');
   }
   if (value.type === 'voice-catalog.status') {
-    language.voiceAccelerationInstalling = value.phase === 'installing' && (value.cuda || value.rocm);
+    language.voiceAccelerationInstalling =
+      value.phase === 'installing' && (value.cuda || value.rocm);
     models.voices.show(value);
     if (value.phase === 'ready' && spokenDevices.setup?.phase !== 'installing') {
       if (current === 'voice') void spokenDevices.refresh();

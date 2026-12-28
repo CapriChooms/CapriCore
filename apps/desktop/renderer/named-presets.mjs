@@ -4,7 +4,12 @@ export const namedPresetNameLimit = 48;
 
 export function namedPresetName(value) {
   if (typeof value !== 'string') return '';
-  return value.normalize('NFC').trim().replace(/\s+/gu, ' ').slice(0, namedPresetNameLimit).trimEnd();
+  return value
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .slice(0, namedPresetNameLimit)
+    .trimEnd();
 }
 
 export function namedPresetNameTaken(presets, name, reservedNames = []) {
@@ -16,9 +21,11 @@ export function namedPresetNameTaken(presets, name, reservedNames = []) {
 }
 
 export function canCreateNamedPreset(presets, name, reservedNames = []) {
-  return Boolean(namedPresetName(name)) &&
+  return (
+    Boolean(namedPresetName(name)) &&
     presets.length < namedPresetLimit &&
-    !namedPresetNameTaken(presets, name, reservedNames);
+    !namedPresetNameTaken(presets, name, reservedNames)
+  );
 }
 
 export function normalizeNamedPresets(raw, normalizeValue) {
@@ -28,8 +35,14 @@ export function normalizeNamedPresets(raw, normalizeValue) {
   if (!Array.isArray(raw)) return presets;
   for (const entry of raw) {
     if (presets.length === namedPresetLimit) break;
-    if (typeof entry?.id !== 'string' || !/^saved:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(entry.id) ||
-        !entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) continue;
+    if (
+      typeof entry?.id !== 'string' ||
+      !/^saved:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(entry.id) ||
+      !entry.value ||
+      typeof entry.value !== 'object' ||
+      Array.isArray(entry.value)
+    )
+      continue;
     const name = namedPresetName(entry.name);
     if (!name || ids.has(entry.id) || names.has(name.toLowerCase())) continue;
     let value;

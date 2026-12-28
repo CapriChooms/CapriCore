@@ -72,8 +72,10 @@ export const MAX_PENDING_UPDATES = 40;
  * a command merely because a different account is slow.
  */
 export function createUpdateDispatcher(signal, onError = () => {}) {
-  const waiting = [], active = new Map();
-  let closed = false, wake;
+  const waiting = [],
+    active = new Map();
+  let closed = false,
+    wake;
   const notify = () => {
     const resolve = wake;
     wake = undefined;
@@ -96,7 +98,11 @@ export function createUpdateDispatcher(signal, onError = () => {}) {
           if (!closed && !signal.aborted) return run();
         })
         .catch((error) => {
-          try { onError(error); } catch { /* No private diagnostics. */ }
+          try {
+            onError(error);
+          } catch {
+            /* No private diagnostics. */
+          }
         })
         .finally(() => {
           active.delete(account);
@@ -109,12 +115,16 @@ export function createUpdateDispatcher(signal, onError = () => {}) {
   if (signal.aborted) close();
   else signal.addEventListener('abort', close, { once: true });
   return {
-    get size() { return size(); },
+    get size() {
+      return size();
+    },
     async waitForRoom(count) {
       if (!Number.isSafeInteger(count) || count < 1 || count > MAX_PENDING_UPDATES)
         throw Error('Invalid update capacity.');
       while (!closed && size() + count > MAX_PENDING_UPDATES)
-        await new Promise((resolve) => { wake = resolve; });
+        await new Promise((resolve) => {
+          wake = resolve;
+        });
     },
     submit(account, run) {
       if (closed || signal.aborted) return false;
@@ -420,13 +430,17 @@ export class TelegramService {
         const code = Number(value.error_code) || response.status;
         const retryAfter = value.parameters?.retry_after;
         if (outbound && code === 429) {
-          const delay = Number.isFinite(retryAfter) && retryAfter >= 0 && retryAfter <= 3600
-            ? Math.max(1000, retryAfter * 1000) : 5000;
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter >= 0 && retryAfter <= 3600
+              ? Math.max(1000, retryAfter * 1000)
+              : 5000;
           const until = performance.now() + delay;
           this.outboundCooldown = {
             binding,
-            until: Math.max(until, this.outboundCooldown?.binding === binding
-              ? this.outboundCooldown.until : 0),
+            until: Math.max(
+              until,
+              this.outboundCooldown?.binding === binding ? this.outboundCooldown.until : 0,
+            ),
           };
         }
         throw new TelegramError(code, retryAfter);
@@ -1593,43 +1607,65 @@ export class TelegramService {
   }
   dialogueFailureText(role, lang, reason, completed = false) {
     const ru = lang === 'ru' || (typeof lang === 'string' && lang.startsWith('ru-'));
-    const say = (en, russian) => ru ? russian : en;
+    const say = (en, russian) => (ru ? russian : en);
     // Guests never receive provider names, owner settings or internal errors.
     const generic = completed
-      ? say('Dialogue did not complete. Check CapriCore before retrying.',
-          'Диалог не завершён. Проверьте CapriCore перед повтором.')
-      : say('Text dialogue is disabled or unavailable. Check CapriCore Settings.',
-          'Текстовый диалог отключён или недоступен. Проверьте настройки CapriCore.');
+      ? say(
+          'Dialogue did not complete. Check CapriCore before retrying.',
+          'Диалог не завершён. Проверьте CapriCore перед повтором.',
+        )
+      : say(
+          'Text dialogue is disabled or unavailable. Check CapriCore Settings.',
+          'Текстовый диалог отключён или недоступен. Проверьте настройки CapriCore.',
+        );
     if (role !== 'owner') return generic;
     switch (reason) {
       case 'permission-disabled':
-        return say('Text dialogue permission is disabled. Enable owner dialogue in CapriCore Settings.',
-          'Разрешение текстового диалога отключено. Включите диалог владельца в настройках CapriCore.');
+        return say(
+          'Text dialogue permission is disabled. Enable owner dialogue in CapriCore Settings.',
+          'Разрешение текстового диалога отключено. Включите диалог владельца в настройках CapriCore.',
+        );
       case 'fresh-context':
-        return say('Disable Fresh Context in CapriCore Settings before using owner Telegram dialogue.',
-          'Отключите свежий контекст в настройках CapriCore для диалога владельца в Telegram.');
+        return say(
+          'Disable Fresh Context in CapriCore Settings before using owner Telegram dialogue.',
+          'Отключите свежий контекст в настройках CapriCore для диалога владельца в Telegram.',
+        );
       case 'provider-unsupported':
-        return say('The selected inference provider or profile does not support Telegram dialogue.',
-          'Выбранный провайдер или профиль не поддерживает диалог Telegram.');
+        return say(
+          'The selected inference provider or profile does not support Telegram dialogue.',
+          'Выбранный провайдер или профиль не поддерживает диалог Telegram.',
+        );
       case 'provider-not-ready':
-        return say('The selected inference provider is not ready. Check CapriCore Settings.',
-          'Выбранный провайдер не готов. Проверьте настройки CapriCore.');
+        return say(
+          'The selected inference provider is not ready. Check CapriCore Settings.',
+          'Выбранный провайдер не готов. Проверьте настройки CapriCore.',
+        );
       case 'busy':
-        return say('CapriCore is busy. Try again when the active task finishes.',
-          'CapriCore занят. Повторите после завершения активной задачи.');
+        return say(
+          'CapriCore is busy. Try again when the active task finishes.',
+          'CapriCore занят. Повторите после завершения активной задачи.',
+        );
       case 'chatgpt-consent':
       case 'CAPRI_CHATGPT_CONSENT':
-        return say('ChatGPT access or plan permission is unavailable. Check your signed-in account in CapriCore Settings.',
-          'Доступ к ChatGPT или разрешение подписки недоступны. Проверьте аккаунт в настройках CapriCore.');
+        return say(
+          'ChatGPT access or plan permission is unavailable. Check your signed-in account in CapriCore Settings.',
+          'Доступ к ChatGPT или разрешение подписки недоступны. Проверьте аккаунт в настройках CapriCore.',
+        );
       case 'CAPRI_CHATGPT_LIMIT':
-        return say('ChatGPT plan usage is limited or unavailable. Check Manage usage in ChatGPT before retrying.',
-          'Лимит использования ChatGPT достигнут или подписка временно недоступна. Проверьте Usage в ChatGPT.');
+        return say(
+          'ChatGPT plan usage is limited or unavailable. Check Manage usage in ChatGPT before retrying.',
+          'Лимит использования ChatGPT достигнут или подписка временно недоступна. Проверьте Usage в ChatGPT.',
+        );
       case 'CAPRI_CHATGPT_CONNECTION':
-        return say('The ChatGPT connection did not complete. Check the connection before retrying.',
-          'Запрос ChatGPT не завершён. Проверьте подключение перед повтором.');
+        return say(
+          'The ChatGPT connection did not complete. Check the connection before retrying.',
+          'Запрос ChatGPT не завершён. Проверьте подключение перед повтором.',
+        );
       case 'CAPRI_CHATGPT_RESPONSE':
-        return say('The ChatGPT response was incomplete or unsupported. No reply was accepted.',
-          'Ответ ChatGPT неполный или неподдерживаемый. Ответ не принят.');
+        return say(
+          'The ChatGPT response was incomplete or unsupported. No reply was accepted.',
+          'Ответ ChatGPT неполный или неподдерживаемый. Ответ не принят.',
+        );
       default:
         return generic;
     }
@@ -1761,7 +1797,11 @@ export class TelegramService {
       await this.send(
         config,
         role,
-        this.dialogueFailureText(role, lang, this.dialogueDenialReason(role, dialoguePermission(config, role))),
+        this.dialogueFailureText(
+          role,
+          lang,
+          this.dialogueDenialReason(role, dialoguePermission(config, role)),
+        ),
         signal,
       );
       return true;
@@ -1850,14 +1890,7 @@ export class TelegramService {
       return;
     if (
       !input &&
-      (await this.handleDialogueText(
-        update.message.text,
-        role,
-        lang,
-        config,
-        requestId,
-        signal,
-      ))
+      (await this.handleDialogueText(update.message.text, role, lang, config, requestId, signal))
     )
       return;
     signal.throwIfAborted();
@@ -1902,14 +1935,14 @@ export class TelegramService {
         this.sendFailures++;
       },
     );
-    const dispatcher = this.updateDispatcher = createUpdateDispatcher(signal, (error) => {
+    const dispatcher = (this.updateDispatcher = createUpdateDispatcher(signal, (error) => {
       this.sendFailures++;
       if (!signal.aborted && error instanceof TelegramError && error.code === 401) {
         this.phase = 'failed';
         // Stop polling and all queued work on the same transport epoch.
         this.controller?.abort();
       }
-    });
+    }));
     this.connectionStage = 'backlog';
     const menuCache = new Map();
     while (!signal.aborted && this.enabled() && !this.closed) {
@@ -1992,15 +2025,17 @@ export class TelegramService {
         // Durable at-most-once cursor. No replay if a response was uncertain.
         cursor.advance(update.update_id + 1);
         const sender = update.callback_query
-          ? update.callback_query.from?.id : update.message?.from?.id;
+          ? update.callback_query.from?.id
+          : update.message?.from?.id;
         const config = this.accounts.get(String(sender));
         if (!config) continue;
         const role = update.callback_query
           ? callbackRole(update.callback_query, config, botId)
           : roleFor(update.message, baseConfig, readySecond - 1);
         if (!role) continue;
-        dispatcher.submit(accountId(config, role),
-          () => this.dispatchUpdate(update, config, role, botId, signal));
+        dispatcher.submit(accountId(config, role), () =>
+          this.dispatchUpdate(update, config, role, botId, signal),
+        );
       }
     }
   }

@@ -490,16 +490,35 @@ footer {
   cursor: default;
 }
 @keyframes lossless-unavailable {
-  0% { color: #e4f6fb; }
-  10% { color: #ff5269; text-shadow: 0 0 9px #ff304388; transform: translateX(-3px); }
-  18% { transform: translateX(3px); }
-  25% { transform: translateX(-2px); }
-  32% { transform: translateX(1px); }
-  40% { transform: none; }
-  100% { color: #929ca2; text-shadow: none; }
+  0% {
+    color: #e4f6fb;
+  }
+  10% {
+    color: #ff5269;
+    text-shadow: 0 0 9px #ff304388;
+    transform: translateX(-3px);
+  }
+  18% {
+    transform: translateX(3px);
+  }
+  25% {
+    transform: translateX(-2px);
+  }
+  32% {
+    transform: translateX(1px);
+  }
+  40% {
+    transform: none;
+  }
+  100% {
+    color: #929ca2;
+    text-shadow: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  #feedback label.lossless-off { transform: none !important; }
+  #feedback label.lossless-off {
+    transform: none !important;
+  }
 }
 #save {
   max-width: 100%;
@@ -557,7 +576,9 @@ footer {
 }
 .mixer .peak {
   grid-column: 1 / -1;
-  font: 10px/1 Consolas, monospace;
+  font:
+    10px/1 Consolas,
+    monospace;
   color: var(--muted);
   text-align: right;
 }

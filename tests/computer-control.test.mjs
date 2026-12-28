@@ -57,8 +57,9 @@ function fixture() {
 function loadingClient(t, colors) {
   const { control, state } = fixture();
   t.after(() => control.stop());
-  const reads = [], descriptions = [];
-  control.capture = async options => {
+  const reads = [],
+    descriptions = [];
+  control.capture = async (options) => {
     reads.push(options);
     const color = colors.shift();
     const bounds = { x: -200, y: 0, width: 200, height: 100 };
@@ -68,8 +69,14 @@ function loadingClient(t, colors) {
     return { bounds, width: 200, height: 100, [options.verifyVisual ? 'bgra' : 'png']: pixels };
   };
   const bridge = state.bridge;
-  state.bridge = async command => ({ ...await bridge(command), x: -100, y: 0, width: 100, height: 100 });
-  control.decodeFrame = png => png;
+  state.bridge = async (command) => ({
+    ...(await bridge(command)),
+    x: -100,
+    y: 0,
+    width: 100,
+    height: 100,
+  });
+  control.decodeFrame = (png) => png;
   control.describe = async ({ png }) => {
     descriptions.push(png.at(-1));
     return { summary: 'Loading', targets: [] };
@@ -77,7 +84,7 @@ function loadingClient(t, colors) {
   return { control, reads, descriptions };
 }
 
-test('a black client gets one fresh read before vision and a permanently blank one never reaches the model', async t => {
+test('a black client gets one fresh read before vision and a permanently blank one never reaches the model', async (t) => {
   for (const ready of [true, false]) {
     const { control, reads, descriptions } = loadingClient(t, ready ? [0, 18, 18] : [0, 0]);
     await control.begin('Read the active window');
@@ -91,11 +98,13 @@ test('a black client gets one fresh read before vision and a permanently blank o
   }
 });
 
-test('a loading surface that repaints during a slow description invalidates the observation', async t => {
+test('a loading surface that repaints during a slow description invalidates the observation', async (t) => {
   const { control, reads } = loadingClient(t, [12, 180]);
   await control.begin('Read the active window');
-  await assert.rejects(control.execute({ action: 'observe', vision: true }),
-    { code: 'COMPUTER_OBSERVATION_CHANGED', frameIssue: 'repainted' });
+  await assert.rejects(control.execute({ action: 'observe', vision: true }), {
+    code: 'COMPUTER_OBSERVATION_CHANGED',
+    frameIssue: 'repainted',
+  });
   assert.equal(reads[1].verifyVisual, true);
   assert.equal(control.requireSession().target, null);
 });
@@ -166,101 +175,153 @@ test('bound Calculator input is owner-derived, foreground-bound and attempted on
 
 for (const live of [true, false]) {
   const mode = live ? 'live' : 'classic';
-  test(mode + ' native-first observation skips vision for verified page controls, never for chrome alone', async () => {
-    const { state, control } = fixture();
-    const native = state.bridge;
-    let pageContent = true, captures = 0, closed = 0, pins = 0;
-    const take = control.capture;
-    control.capture = async (...args) => { captures++; return take(...args); };
-    control.liveObservation = live;
-    state.bridge = async (command) => {
-      const out = await native(command);
-      if (command.action === 'computer_state') Object.assign(out, {
-        executable: 'chrome.exe', liveChecked: true,
-        untrustedControls: [{
-          id: '12', type: 'ControlType.Button', clickKind: 'control',
-          untrustedName: 'Preview', pageContent, x: 120, y: 120,
-        }],
+  test(
+    mode +
+      ' native-first observation skips vision for verified page controls, never for chrome alone',
+    async () => {
+      const { state, control } = fixture();
+      const native = state.bridge;
+      let pageContent = true,
+        captures = 0,
+        closed = 0,
+        pins = 0;
+      const take = control.capture;
+      control.capture = async (...args) => {
+        captures++;
+        return take(...args);
+      };
+      control.liveObservation = live;
+      state.bridge = async (command) => {
+        const out = await native(command);
+        if (command.action === 'computer_state')
+          Object.assign(out, {
+            executable: 'chrome.exe',
+            liveChecked: true,
+            untrustedControls: [
+              {
+                id: '12',
+                type: 'ControlType.Button',
+                clickKind: 'control',
+                untrustedName: 'Preview',
+                pageContent,
+                x: 120,
+                y: 120,
+              },
+            ],
+          });
+        return out;
+      };
+      control.createTaskObserver = ({ valid }) => ({
+        pin: async () => {
+          pins++;
+          return () => assert.ok(valid());
+        },
+        readState: state.bridge,
+        close: () => {
+          closed++;
+        },
       });
-      return out;
-    };
-    control.createTaskObserver = ({ valid }) => ({
-      pin: async () => {
-        pins++;
-        return () => assert.ok(valid());
-      },
-      readState: state.bridge,
-      close: () => { closed++; },
-    });
-    await control.begin('Read the active document');
-    try {
-      if (!live) control.enableTaskObservation();
-      const observe = () => control.execute({ action: 'observe' }, undefined, { preferNative: true });
-      assert.equal((await observe()).visionStatus, 'native');
-      assert.equal(captures, 0);
-      pageContent = false;
-      await observe();
-      assert.equal(captures, 1);
-      pageContent = true;
-      await control.execute({ action: 'observe' });
-      assert.equal(captures, 2);
-    } finally { await control.stop(); }
-    assert.equal(pins, live ? 0 : 3);
-    assert.equal(closed, live ? 0 : 1);
-  });
+      await control.begin('Read the active document');
+      try {
+        if (!live) control.enableTaskObservation();
+        const observe = () =>
+          control.execute({ action: 'observe' }, undefined, { preferNative: true });
+        assert.equal((await observe()).visionStatus, 'native');
+        assert.equal(captures, 0);
+        pageContent = false;
+        await observe();
+        assert.equal(captures, 1);
+        pageContent = true;
+        await control.execute({ action: 'observe' });
+        assert.equal(captures, 2);
+      } finally {
+        await control.stop();
+      }
+      assert.equal(pins, live ? 0 : 3);
+      assert.equal(closed, live ? 0 : 1);
+    },
+  );
 }
 
 test('visual cards stay inside the native document, excluding browser chrome and ambiguous frames', async (t) => {
   const { control, state } = fixture();
   t.after(() => control.stop());
   const native = state.bridge;
-  const documents = [{
-    id: 'page', type: 'ControlType.Document', browserDocumentAddress: true,
-    bounds: {x: 1000,y: 230,width: 200,height: 70},
-  }];
-  state.bridge = async command => ({
-    ...await native(command), executable: 'chrome.exe', untrustedControls: documents,
-    x:1000, y:200, width:200, height:100,
+  const documents = [
+    {
+      id: 'page',
+      type: 'ControlType.Document',
+      browserDocumentAddress: true,
+      bounds: { x: 1000, y: 230, width: 200, height: 70 },
+    },
+  ];
+  state.bridge = async (command) => ({
+    ...(await native(command)),
+    executable: 'chrome.exe',
+    untrustedControls: documents,
+    x: 1000,
+    y: 200,
+    width: 200,
+    height: 100,
   });
   control.describe = async () => ({
-    summary: '', visualPeerCount: 2,
-    targets: [ { label: 'Chrome', role: 'item', x: 40, y: 8 }, { label: 'Card', role:'item', x: 40, y: 60 } ],
+    summary: '',
+    visualPeerCount: 2,
+    targets: [
+      { label: 'Chrome', role: 'item', x: 40, y: 8 },
+      { label: 'Card', role: 'item', x: 40, y: 60 },
+    ],
   });
   await control.begin('Locate the cards');
-  const read = () => control.execute({action:'observe'});
+  const read = () => control.execute({ action: 'observe' });
   const view = await read();
   assert.equal(view.visualPeerCount, 2);
-  assert.deepEqual(view.targets.filter(t=>t.source==='vision').map(t=>t.pageContent),[false,true]);
-  documents.push({...documents[0], id:'other'});
-  assert.ok((await read()).targets.every(t=>!t.pageContent));
+  assert.deepEqual(
+    view.targets.filter((t) => t.source === 'vision').map((t) => t.pageContent),
+    [false, true],
+  );
+  documents.push({ ...documents[0], id: 'other' });
+  assert.ok((await read()).targets.every((t) => !t.pageContent));
 });
 
 test('a visual canvas drag requires both endpoints on the same unchanged frame', async (t) => {
   const { control, state } = fixture();
   t.after(() => control.stop());
   const bridge = state.bridge;
-  state.bridge = async command => ({
-    ...await bridge(command), x:1000, y:200, width:200, height:100, untrustedControls: [],
+  state.bridge = async (command) => ({
+    ...(await bridge(command)),
+    x: 1000,
+    y: 200,
+    width: 200,
+    height: 100,
+    untrustedControls: [],
   });
   const pixels = Buffer.alloc(100 * 100 * 4);
   const capture = control.capture;
-  control.capture = async () => ({ ...await capture(), bgra: pixels });
+  control.capture = async () => ({ ...(await capture()), bgra: pixels });
   control.decodeFrame = () => pixels;
   control.liveObservation = true;
   control.describe = async () => ({
     summary: 'Tool active',
-    targets: [{role:'dragPoint',label:'Start',x:10,y:15}, {role:'dragPoint',label:'End',x:70,y:75}],
+    targets: [
+      { role: 'dragPoint', label: 'Start', x: 10, y: 15 },
+      { role: 'dragPoint', label: 'End', x: 70, y: 75 },
+    ],
   });
   await control.begin('Drag inside the drawing surface');
-  const read = () => control.execute({action:'observe'});
-  const drag = ([from,to]) => control.execute({action:'drag',targetId:from.targetId,toTargetId:to.targetId});
-  const {targets} = await read();
-  await assert.rejects(control.execute({action:'click',targetId:targets[0].targetId}));
+  const read = () => control.execute({ action: 'observe' });
+  const drag = ([from, to]) =>
+    control.execute({ action: 'drag', targetId: from.targetId, toTargetId: to.targetId });
+  const { targets } = await read();
+  await assert.rejects(control.execute({ action: 'click', targetId: targets[0].targetId }));
   await assert.rejects(drag(targets.toReversed()));
   pixels.fill(255);
-  await assert.rejects(drag(targets), {code:'COMPUTER_TARGET_STALE',inputPerformed:false});
+  await assert.rejects(drag(targets), { code: 'COMPUTER_TARGET_STALE', inputPerformed: false });
   await drag((await read()).targets);
-  assert.deepEqual(state.calls.filter(c=>c.action==='computer_drag').map(c=>[c.x,c.y,c.toX,c.toY]),[[1021,215,1141,275]]);
+  assert.deepEqual(
+    state.calls.filter((c) => c.action === 'computer_drag').map((c) => [c.x, c.y, c.toX, c.toY]),
+    [[1021, 215, 1141, 275]],
+  );
 });
 
 test('a scoped workflow omits taskbar probes on both sides of capture without changing later desktop work', async () => {
@@ -268,51 +329,106 @@ test('a scoped workflow omits taskbar probes on both sides of capture without ch
   control.liveObservation = true;
   await control.begin('Observe a window');
   try {
-    await control.execute({action:'observe'}, undefined, {preferNative:true, windowOnly:true});
-    await control.execute({action:'observe'}, undefined, {preferNative:true});
-    assert.deepEqual(state.calls.filter(c=>c.action==='computer_state').map(c=>[
-      c.liveObservation, !!c.windowOnly, !!c.deferVisualTree
-    ]), [['controls',true,true],['controls',true,false],['controls',false,true],['controls',false,false]]);
-  } finally { await control.stop(); }
+    await control.execute({ action: 'observe' }, undefined, {
+      preferNative: true,
+      windowOnly: true,
+    });
+    await control.execute({ action: 'observe' }, undefined, { preferNative: true });
+    assert.deepEqual(
+      state.calls
+        .filter((c) => c.action === 'computer_state')
+        .map((c) => [c.liveObservation, !!c.windowOnly, !!c.deferVisualTree]),
+      [
+        ['controls', true, true],
+        ['controls', true, false],
+        ['controls', false, true],
+        ['controls', false, false],
+      ],
+    );
+  } finally {
+    await control.stop();
+  }
 });
 
 test('live launcher clicks the verified caption once using only local OCR and drops a changed foreground', async () => {
   const { desktopTask } = await import('../apps/desktop/realtime/task.mjs');
   const { control, state } = fixture();
   const native = state.bridge;
-  let vision = 0, moved = false;
-  state.bridge = async command=>{
+  let vision = 0,
+    moved = false;
+  state.bridge = async (command) => {
     const result = await native(command);
     if (command.action !== 'computer_state') return result;
     return {
-      ...result, windowId: moved ? '987' : '123',
-      executable:'C:\\Programs\\CD Projekt Red\\REDlauncher\\REDlauncher.exe',
-      x:1000, y:200, width:200, height:100,
-      untrustedControls:[
-        {id:'heading',untrustedName:'Cyberpunk 2077',type:'ControlType.Text',clickKind:'text'},
-        {id:'caption',untrustedName:'Играть',type:'ControlType.Text',clickKind:'candidate',
-          x:1040,y:239,captionBounds:{x:1030,y:230,width:34,height:20}},
+      ...result,
+      windowId: moved ? '987' : '123',
+      executable: 'C:\\Programs\\CD Projekt Red\\REDlauncher\\REDlauncher.exe',
+      x: 1000,
+      y: 200,
+      width: 200,
+      height: 100,
+      untrustedControls: [
+        {
+          id: 'heading',
+          untrustedName: 'Cyberpunk 2077',
+          type: 'ControlType.Text',
+          clickKind: 'text',
+        },
+        {
+          id: 'caption',
+          untrustedName: 'Играть',
+          type: 'ControlType.Text',
+          clickKind: 'candidate',
+          x: 1040,
+          y: 239,
+          captionBounds: { x: 1030, y: 230, width: 34, height: 20 },
+        },
       ],
     };
   };
-  control.readSteamText = async () => [[{text:'Играть',x:17,y:34,width:6,height:10}]];
-  control.describe = async () => { vision++; throw Error('Must not contact provider'); };
-  const cap = {id:'live', desktop:true, mode:'live',valid:()=>true, waitForSpeech:async()=>{}};
+  control.readSteamText = async () => [[{ text: 'Играть', x: 17, y: 34, width: 6, height: 10 }]];
+  control.describe = async () => {
+    vision++;
+    throw Error('Must not contact provider');
+  };
+  const cap = {
+    id: 'live',
+    desktop: true,
+    mode: 'live',
+    valid: () => true,
+    waitForSpeech: async () => {},
+  };
   const signal = new AbortController().signal;
-  await control.beginRealtime(cap,signal);
+  await control.beginRealtime(cap, signal);
   try {
-    const run = () => desktopTask(control,cap,'Press Play',signal,{
-      applications:{operation:(_id,_args,run)=>run()},
-    },null,{visible:{binding:{windowId:'123',processId:'456',startedAtTicks:'789'},label:'Play',launcher:true}});
+    const run = () =>
+      desktopTask(
+        control,
+        cap,
+        'Press Play',
+        signal,
+        {
+          applications: { operation: (_id, _args, run) => run() },
+        },
+        null,
+        {
+          visible: {
+            binding: { windowId: '123', processId: '456', startedAtTicks: '789' },
+            label: 'Play',
+            launcher: true,
+          },
+        },
+      );
     const first = await run();
-    assert.equal(first.ok,true,JSON.stringify(first));
+    assert.equal(first.ok, true, JSON.stringify(first));
     moved = true;
     const second = await run();
-    assert.equal(second.ok,false);
+    assert.equal(second.ok, false);
     // Same visible launcher and identical PID, but another app briefly had
     // focus while the caption was being resolved.
     moved = false;
-    let epoch = 0, reads = 0;
+    let epoch = 0,
+      reads = 0;
     cap.observation = {
       readState: async (command, options) => {
         reads++;
@@ -322,60 +438,88 @@ test('live launcher clicks the verified caption once using only local OCR and dr
       pin: async () => {
         const pinned = epoch;
         return async () => {
-          if (pinned !== epoch) throw Object.assign(Error('Changed'), { code: 'COMPUTER_FOREGROUND_CHANGED' });
+          if (pinned !== epoch)
+            throw Object.assign(Error('Changed'), { code: 'COMPUTER_FOREGROUND_CHANGED' });
         };
       },
     };
-    cap.phase = phase => { if (phase === 'acting') epoch += 2; };
+    cap.phase = (phase) => {
+      if (phase === 'acting') epoch += 2;
+    };
     const stale = await run();
     assert.ok(reads > 0);
     assert.equal(stale.reason, 'changed');
-    assert.equal(vision,0);
-    const clicks = state.calls.filter(action=>action.action==='computer_click');
-    assert.equal(clicks.length,1);
-    assert.equal(clicks[0].exactLabel,'Играть');
-    assert.equal(control.session.realtime,cap);
-  } finally { await control.stop(); }
+    assert.equal(vision, 0);
+    const clicks = state.calls.filter((action) => action.action === 'computer_click');
+    assert.equal(clicks.length, 1);
+    assert.equal(clicks[0].exactLabel, 'Играть');
+    assert.equal(control.session.realtime, cap);
+  } finally {
+    await control.stop();
+  }
 });
 
 test('a visual button needs explicit approval, a unique grounded caption and the same foreground identity', async () => {
-  const {visibleButton} = await import('../apps/desktop/realtime/visible-control.mjs');
-  const binding = {windowId:'123',processId:'456',startedAtTicks:'789'};
-  const button = {targetId:'a',source:'vision',actionRole:'button',untrustedLabel:'Rechercher'};
-  const view = {window:binding,screenAvailable:true,targets:[button]};
-  const request = {binding,label:'Найти'};
-  assert.equal(visibleButton(view,binding,request),undefined);
-  const voice = { ...request, spoken:true };
-  assert.equal(visibleButton(view,binding,voice)?.targetId,'a');
-  const risky={...button,untrustedLabel:'Delete'};
-  assert.equal(visibleButton({...view,targets:[risky]},binding,{...voice,label:'Delete'}),undefined);
+  const { visibleButton } = await import('../apps/desktop/realtime/visible-control.mjs');
+  const binding = { windowId: '123', processId: '456', startedAtTicks: '789' };
+  const button = {
+    targetId: 'a',
+    source: 'vision',
+    actionRole: 'button',
+    untrustedLabel: 'Rechercher',
+  };
+  const view = { window: binding, screenAvailable: true, targets: [button] };
+  const request = { binding, label: 'Найти' };
+  assert.equal(visibleButton(view, binding, request), undefined);
+  const voice = { ...request, spoken: true };
+  assert.equal(visibleButton(view, binding, voice)?.targetId, 'a');
+  const risky = { ...button, untrustedLabel: 'Delete' };
+  assert.equal(
+    visibleButton({ ...view, targets: [risky] }, binding, { ...voice, label: 'Delete' }),
+    undefined,
+  );
   request.approved = true;
-  assert.equal(visibleButton(view,binding,request)?.targetId,'a');
-  for(const identity of [{...binding,modal:true},{...binding,sensitive:true},{...binding,processId:'88'}])
-    assert.equal(visibleButton(view,identity,request),undefined);
-  view.targets.push({...button,targetId:'b'});
-  assert.equal(visibleButton(view,binding,request),undefined);
-  assert.equal(visibleButton(view,binding,voice),undefined);
+  assert.equal(visibleButton(view, binding, request)?.targetId, 'a');
+  for (const identity of [
+    { ...binding, modal: true },
+    { ...binding, sensitive: true },
+    { ...binding, processId: '88' },
+  ])
+    assert.equal(visibleButton(view, identity, request), undefined);
+  view.targets.push({ ...button, targetId: 'b' });
+  assert.equal(visibleButton(view, binding, request), undefined);
+  assert.equal(visibleButton(view, binding, voice), undefined);
 });
 
 test('an aborted live task can leave a provider that ignores cancellation without a late click', async () => {
   const { desktopTask } = await import('../apps/desktop/realtime/task.mjs');
   const { control, state } = fixture();
-  const cap = {id:'live',desktop:true,mode:'live',valid:()=>true};
-  const ac = new AbortController(), started = Promise.withResolvers(), delayed = Promise.withResolvers();
-  await control.beginRealtime(cap,new AbortController().signal);
+  const cap = { id: 'live', desktop: true, mode: 'live', valid: () => true };
+  const ac = new AbortController(),
+    started = Promise.withResolvers(),
+    delayed = Promise.withResolvers();
+  await control.beginRealtime(cap, new AbortController().signal);
   try {
-    const run = desktopTask(control,cap,'Arrange these documents',ac.signal,{
-      applications:{},plan:async()=>{started.resolve();return delayed.promise;},
+    const run = desktopTask(control, cap, 'Arrange these documents', ac.signal, {
+      applications: {},
+      plan: async () => {
+        started.resolve();
+        return delayed.promise;
+      },
     });
-    await Promise.race([started.promise,run.then(result=>assert.fail(JSON.stringify(result)))]);
+    await Promise.race([
+      started.promise,
+      run.then((result) => assert.fail(JSON.stringify(result))),
+    ]);
     ac.abort();
-    await assert.rejects(run,{name:'AbortError'});
-    delayed.resolve({action:'click',targetId:'field'});
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.ok(!state.calls.some(c=>c.action==='computer_click'));
-    assert.equal(control.session.realtime,cap);
-  }finally{await control.stop();}
+    await assert.rejects(run, { name: 'AbortError' });
+    delayed.resolve({ action: 'click', targetId: 'field' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(!state.calls.some((c) => c.action === 'computer_click'));
+    assert.equal(control.session.realtime, cap);
+  } finally {
+    await control.stop();
+  }
 });
 
 test('idle cursor requires permission and animates only the confirmed native move', async () => {
@@ -819,8 +963,12 @@ test('direct live keys wait for speech, then recheck the age and authorization o
     const gate = new SpeechGate();
     const turn = new AbortController();
     const capability = {
-      id: 'test', desktop: true, mode: 'live', voice: true,
-      valid: () => state.allowed, matches: () => true,
+      id: 'test',
+      desktop: true,
+      mode: 'live',
+      voice: true,
+      valid: () => state.allowed,
+      matches: () => true,
       waitForSpeech: (signal) => gate.wait(signal),
     };
     let now = 100;
@@ -828,16 +976,27 @@ test('direct live keys wait for speech, then recheck the age and authorization o
     t.after(() => control.stop());
     await control.beginRealtime(capability, new AbortController().signal);
     const view = {
-      at: now, stamp: 'a'.repeat(64), observationId: 'live', foreground: true,
-      windowId: '123', processId: '456', startedAtTicks: '789', controls: [],
+      at: now,
+      stamp: 'a'.repeat(64),
+      observationId: 'live',
+      foreground: true,
+      windowId: '123',
+      processId: '456',
+      startedAtTicks: '789',
+      controls: [],
     };
     gate.start(17);
-    const operation = control.execute(
-      { action: 'press_keys', observationId: 'live', keys: ['CTRL','TAB'] },
-      turn.signal,
-      { capability, realtimeView: view },
-    ).then(() => null, (error) => error);
-    await new Promise(resolve => setImmediate(resolve));
+    const operation = control
+      .execute(
+        { action: 'press_keys', observationId: 'live', keys: ['CTRL', 'TAB'] },
+        turn.signal,
+        { capability, realtimeView: view },
+      )
+      .then(
+        () => null,
+        (error) => error,
+      );
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(state.calls.length, 0, 'No key down or release during speech');
     if (result === 'old') now += 2500;
     if (result === 'cancel') turn.abort();
@@ -845,7 +1004,10 @@ test('direct live keys wait for speech, then recheck the age and authorization o
     gate.finish(17);
     const error = await operation;
     assert.equal(!error, result === 'resume', result + ': ' + error?.message);
-    assert.equal(state.calls.filter(c => c.action === 'computer_keys').length, result === 'resume' ? 1 : 0);
+    assert.equal(
+      state.calls.filter((c) => c.action === 'computer_keys').length,
+      result === 'resume' ? 1 : 0,
+    );
     assert.equal(control.session?.inputs.size ?? 0, 0);
     await control.stop();
   }
@@ -857,14 +1019,21 @@ test('only an explicit successful release of all keys avoids a redundant helper'
   const native = state.bridge;
   await control.begin('Switch tabs in the owned fixture');
   for (const result of [
-    { ok: true }, { ok: true, keysReleased: false }, { ok: true, keysReleased: 'true' },
-    { ok: false, keysReleased: true }, { ok: true, keysReleased: true },
+    { ok: true },
+    { ok: true, keysReleased: false },
+    { ok: true, keysReleased: 'true' },
+    { ok: false, keysReleased: true },
+    { ok: true, keysReleased: true },
   ]) {
     const view = await control.execute({ action: 'observe', vision: false });
-    state.bridge = (command, options) => command.action === 'computer_keys'
-      ? Promise.resolve(result) : native(command, options);
+    state.bridge = (command, options) =>
+      command.action === 'computer_keys' ? Promise.resolve(result) : native(command, options);
     state.calls.length = 0;
-    await control.execute({ action: 'press_keys', observationId: view.observationId, keys: ['CTRL', 'TAB'] });
+    await control.execute({
+      action: 'press_keys',
+      observationId: view.observationId,
+      keys: ['CTRL', 'TAB'],
+    });
     const releases = state.calls.filter((c) => c.action === 'computer_release');
     assert.equal(releases.length, result.ok && result.keysReleased === true ? 0 : 1);
     assert.equal(control.requireSession().inputs.size, 0);
@@ -1794,103 +1963,161 @@ test('live foreground changes invalidate both pending vision and previously plan
   control.pinObservation = async () => {
     const pinned = epoch;
     return async () => {
-      if (epoch !== pinned) throw Object.assign(Error('Changed'), {
-        code: 'COMPUTER_FOREGROUND_CHANGED', inputPerformed: false,
-      });
+      if (epoch !== pinned)
+        throw Object.assign(Error('Changed'), {
+          code: 'COMPUTER_FOREGROUND_CHANGED',
+          inputPerformed: false,
+        });
     };
   };
   await control.begin('Scroll the active document');
   try {
     const stale = { code: 'COMPUTER_FOREGROUND_CHANGED', inputPerformed: false };
     const capture = control.capture;
-    control.capture = async (...args) => { epoch += 2; return capture(...args); };
+    control.capture = async (...args) => {
+      epoch += 2;
+      return capture(...args);
+    };
     await assert.rejects(control.execute({ action: 'observe', vision: true }), stale);
     const read = () => control.execute({ action: 'observe', vision: false });
-    const scroll = ({ observationId }) => control.execute({ action: 'scroll', observationId, amount: 1 });
+    const scroll = ({ observationId }) =>
+      control.execute({ action: 'scroll', observationId, amount: 1 });
     const view = await read();
     epoch += 2;
     await assert.rejects(scroll(view), stale);
-    assert.equal(state.calls.filter(c => c.action === 'computer_scroll').length, 0);
+    assert.equal(state.calls.filter((c) => c.action === 'computer_scroll').length, 0);
     await scroll(await read());
-    assert.equal(state.calls.filter(c => c.action === 'computer_scroll').length, 1);
-  } finally { await control.stop(); }
+    assert.equal(state.calls.filter((c) => c.action === 'computer_scroll').length, 1);
+  } finally {
+    await control.stop();
+  }
 });
 
 test('only verified live native samples avoid duplicate UI traversal, visual passes always recheck', async () => {
-  const {state,control}=fixture();
-  const original=state.bridge;
-  control.liveObservation=true;
-  let checked=true;
-  state.bridge=async cmd=>{
-    const out=await original(cmd);
-    if(cmd.action==='computer_state')out.liveChecked=checked;
+  const { state, control } = fixture();
+  const original = state.bridge;
+  control.liveObservation = true;
+  let checked = true;
+  state.bridge = async (cmd) => {
+    const out = await original(cmd);
+    if (cmd.action === 'computer_state') out.liveChecked = checked;
     return out;
   };
-  const observations=()=>state.calls.splice(0).filter(c=>c.action==='computer_state').map(c=>c.liveObservation);
+  const observations = () =>
+    state.calls
+      .splice(0)
+      .filter((c) => c.action === 'computer_state')
+      .map((c) => c.liveObservation);
   await control.begin('Read the active document');
   try {
-    await control.execute({action:'observe',vision:false});
-    assert.deepEqual(observations(),['controls']);
-    checked=false;
-    await control.execute({action:'observe',vision:false});
-    assert.deepEqual(observations(),['controls','controls']);
-    checked=true;
-    await control.execute({action:'observe',vision:true});
-    assert.deepEqual(observations(),['identity','controls']);
-    state.bridge=async cmd=>{
-      const out=await original(cmd);
-      if(cmd.liveObservation==='controls')out.windowId='999';
+    await control.execute({ action: 'observe', vision: false });
+    assert.deepEqual(observations(), ['controls']);
+    checked = false;
+    await control.execute({ action: 'observe', vision: false });
+    assert.deepEqual(observations(), ['controls', 'controls']);
+    checked = true;
+    await control.execute({ action: 'observe', vision: true });
+    assert.deepEqual(observations(), ['identity', 'controls']);
+    state.bridge = async (cmd) => {
+      const out = await original(cmd);
+      if (cmd.liveObservation === 'controls') out.windowId = '999';
       return out;
     };
-    await assert.rejects(control.execute({action:'observe',vision:true}),{code:'COMPUTER_OBSERVATION_CHANGED'});
-  } finally {await control.stop();}
+    await assert.rejects(control.execute({ action: 'observe', vision: true }), {
+      code: 'COMPUTER_OBSERVATION_CHANGED',
+    });
+  } finally {
+    await control.stop();
+  }
 });
 
-test('live observation never sends a protected, retargeted or ambiguous frame to vision',async()=>{
-  for (const change of ['before','after','window','duplicate']) {
-    const {state,control}=fixture();
-    const bridge=state.bridge;
-    let sent=0, captured=0;
-    const take=control.capture;
-    control.capture=async(...args)=>{captured++;return take(...args)};
-    control.describe=async()=>{sent++};
-    control.liveObservation=true;
-    state.bridge=async cmd=>{
-      const result=await bridge(cmd);
-      if(cmd.liveObservation==='identity' && change==='before') result.sensitive=true;
-      if(cmd.liveObservation==='controls'){
-        if(change==='after') result.sensitive=true;
-        if(change==='window') result.windowId='999';
-        if(change==='duplicate') result.untrustedControls.push({...result.untrustedControls[0]});
+test('live observation never sends a protected, retargeted or ambiguous frame to vision', async () => {
+  for (const change of ['before', 'after', 'window', 'duplicate']) {
+    const { state, control } = fixture();
+    const bridge = state.bridge;
+    let sent = 0,
+      captured = 0;
+    const take = control.capture;
+    control.capture = async (...args) => {
+      captured++;
+      return take(...args);
+    };
+    control.describe = async () => {
+      sent++;
+    };
+    control.liveObservation = true;
+    state.bridge = async (cmd) => {
+      const result = await bridge(cmd);
+      if (cmd.liveObservation === 'identity' && change === 'before') result.sensitive = true;
+      if (cmd.liveObservation === 'controls') {
+        if (change === 'after') result.sensitive = true;
+        if (change === 'window') result.windowId = '999';
+        if (change === 'duplicate')
+          result.untrustedControls.push({ ...result.untrustedControls[0] });
       }
       return result;
     };
     await control.begin('Read the active document');
     try {
-      await assert.rejects(control.execute({action:'observe',vision:true}),{code:
-        ['before','after'].includes(change)?'COMPUTER_PROTECTED_INPUT':'COMPUTER_OBSERVATION_CHANGED'});
-      assert.equal(sent,0);
-      assert.equal(captured,change==='before'?0:1);
-      assert.equal(control.session.target,null);
-    } finally {await control.stop();}
+      await assert.rejects(control.execute({ action: 'observe', vision: true }), {
+        code: ['before', 'after'].includes(change)
+          ? 'COMPUTER_PROTECTED_INPUT'
+          : 'COMPUTER_OBSERVATION_CHANGED',
+      });
+      assert.equal(sent, 0);
+      assert.equal(captured, change === 'before' ? 0 : 1);
+      assert.equal(control.session.target, null);
+    } finally {
+      await control.stop();
+    }
   }
 });
 
-test('native model grids map once to the real portrait or landscape frame, other models keep pixels',async()=>{
-  for(const [model,grid] of [['Qwen/Qwen3-VL-4B-Instruct',true],['qwen3.5:4b',true],['gemini-2.5-flash',true],['holo3.1',true],['qwen2.5vl',false],['custom',false]]){
-    const infer=computerVision({url:'http://127.0.0.1:1234', model,fetchImpl:async(_url,req)=>{
-      assert.equal(JSON.parse(req.body).messages[0].content.includes('0–1000'),grid);
-      return Response.json({done:true,message:{content:JSON.stringify({summary:'Screen',targets:[
-        {label:'A',x:500,y:250},{label:'B',x:1000,y:1000},{label:'bad',x:1100,y:50}
-      ]})}});
-    }});
-    for(const [width,height] of [[640,1152],[1280,720]]){
-      const result=await infer({png:Buffer.from('fixture'),width,height,goal:'Read the screen',signal: new AbortController().signal});
-      const [a,b]=result.targets;
-      assert.deepEqual([a.x,a.y],grid?[width/2,height/4]:[500,250]);
-      if(grid){
-        assert.deepEqual([b.x,b.y],[width-1,height-1]);
-        assert.equal(result.targets.length,2);
+test('native model grids map once to the real portrait or landscape frame, other models keep pixels', async () => {
+  for (const [model, grid] of [
+    ['Qwen/Qwen3-VL-4B-Instruct', true],
+    ['qwen3.5:4b', true],
+    ['gemini-2.5-flash', true],
+    ['holo3.1', true],
+    ['qwen2.5vl', false],
+    ['custom', false],
+  ]) {
+    const infer = computerVision({
+      url: 'http://127.0.0.1:1234',
+      model,
+      fetchImpl: async (_url, req) => {
+        assert.equal(JSON.parse(req.body).messages[0].content.includes('0–1000'), grid);
+        return Response.json({
+          done: true,
+          message: {
+            content: JSON.stringify({
+              summary: 'Screen',
+              targets: [
+                { label: 'A', x: 500, y: 250 },
+                { label: 'B', x: 1000, y: 1000 },
+                { label: 'bad', x: 1100, y: 50 },
+              ],
+            }),
+          },
+        });
+      },
+    });
+    for (const [width, height] of [
+      [640, 1152],
+      [1280, 720],
+    ]) {
+      const result = await infer({
+        png: Buffer.from('fixture'),
+        width,
+        height,
+        goal: 'Read the screen',
+        signal: new AbortController().signal,
+      });
+      const [a, b] = result.targets;
+      assert.deepEqual([a.x, a.y], grid ? [width / 2, height / 4] : [500, 250]);
+      if (grid) {
+        assert.deepEqual([b.x, b.y], [width - 1, height - 1]);
+        assert.equal(result.targets.length, 2);
       }
     }
   }

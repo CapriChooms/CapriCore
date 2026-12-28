@@ -365,11 +365,13 @@ export class TelegramPanel {
     };
   }
   markConnectionDraft() {
-    this.connectionDirty = JSON.stringify(this.connectionInput()) !== JSON.stringify(this.savedConnection);
+    this.connectionDirty =
+      JSON.stringify(this.connectionInput()) !== JSON.stringify(this.savedConnection);
     this.onDraftChange?.();
   }
   markCommandsDraft() {
-    this.commandsDirty = JSON.stringify(this.commandRows) !== JSON.stringify(this.savedCommands ?? []);
+    this.commandsDirty =
+      JSON.stringify(this.commandRows) !== JSON.stringify(this.savedCommands ?? []);
     this.onDraftChange?.();
   }
   draftState() {
@@ -532,8 +534,11 @@ export class TelegramPanel {
       };
       for (const role of ['owner', 'guest']) {
         const reason = value.dialogueReasons[role];
-        status.push(this.ui.text(role === 'owner' ? 'Owner dialogue' : 'Guest dialogue') + ': ' +
-          this.ui.text(reason === null ? 'Available' : (reasons[reason] ?? reasons.unavailable)));
+        status.push(
+          this.ui.text(role === 'owner' ? 'Owner dialogue' : 'Guest dialogue') +
+            ': ' +
+            this.ui.text(reason === null ? 'Available' : (reasons[reason] ?? reasons.unavailable)),
+        );
       }
     }
     this.get('status').textContent = status.join(' ');

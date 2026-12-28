@@ -159,7 +159,15 @@ export function avatarDockFrame(frames, dock) {
 // Only the Windows window scanner consumes physical pixels. Display docks and
 // free drops stay in Electron logical coordinates on every platform.
 export async function findNativeAvatarDock({
-  platform, screen, display, point, radius, johnny, dragPress, avatarWindow, windowDockContact,
+  platform,
+  screen,
+  display,
+  point,
+  radius,
+  johnny,
+  dragPress,
+  avatarWindow,
+  windowDockContact,
 }) {
   if (platform !== 'win32' || typeof screen.dipToScreenPoint !== 'function') return {};
   const native = screen.dipToScreenPoint(point);

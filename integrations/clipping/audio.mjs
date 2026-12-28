@@ -127,8 +127,10 @@ export async function connectAudio(devices, native, { signal, failed }) {
       const bufferedMs = (input.writableLength / packetBytes) * packetMs;
       if (elapsed - next + bufferedMs > 1800) {
         clearInterval(timer);
-        const code = input.writableNeedDrain || bufferedMs > packetMs
-          ? 'CAPRI_CLIP_AUDIO_PIPE' : 'CAPRI_CLIP_AUDIO_CLOCK';
+        const code =
+          input.writableNeedDrain || bufferedMs > packetMs
+            ? 'CAPRI_CLIP_AUDIO_PIPE'
+            : 'CAPRI_CLIP_AUDIO_CLOCK';
         return failed(Object.assign(Error('slow'), { code }));
       }
       // Queue data only when FFmpeg can accept it. A false write result

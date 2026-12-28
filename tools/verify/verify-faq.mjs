@@ -71,14 +71,23 @@ try {
   await overlay.locator('#guide-start').waitFor();
   await overlay.locator('#guide-patch-notes').click();
   await page.waitForSelector('#capri-guide[data-view="patch-notes"]');
-  await page.waitForFunction(() => {
-    const mask = document.querySelector('#capri-guide .guide-mask').getBoundingClientRect();
-    const header = document.querySelector('#handle').getBoundingClientRect();
-    const dock = document.querySelector('#input-dock').getBoundingClientRect();
-    return mask.width > 0 && mask.height > 0 &&
-      Math.abs(mask.top - header.top) < 1 && Math.abs(mask.bottom - dock.bottom) < 1 &&
-      Math.abs(mask.left - header.left) < 1 && Math.abs(mask.right - header.right) < 1;
-  }, null, { timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const mask = document.querySelector('#capri-guide .guide-mask').getBoundingClientRect();
+      const header = document.querySelector('#handle').getBoundingClientRect();
+      const dock = document.querySelector('#input-dock').getBoundingClientRect();
+      return (
+        mask.width > 0 &&
+        mask.height > 0 &&
+        Math.abs(mask.top - header.top) < 1 &&
+        Math.abs(mask.bottom - dock.bottom) < 1 &&
+        Math.abs(mask.left - header.left) < 1 &&
+        Math.abs(mask.right - header.right) < 1
+      );
+    },
+    null,
+    { timeout: 5000 },
+  );
   await overlay.locator('#guide-patch-notes-back').click();
   record('Patch notes dim only the visible companion panel');
   await faq.click();

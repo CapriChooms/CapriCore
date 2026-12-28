@@ -45,15 +45,18 @@ export class MusicBeatClock {
     this.rhythmAmount = 0;
     this.previous = null;
   }
-  sample(now, {
-    active = false,
-    autoBpm = true,
-    tempo,
-    tempoConfidence = 1,
-    beatAt = 0,
-    wallTime = Date.now(),
-    reduced = false,
-  } = {}) {
+  sample(
+    now,
+    {
+      active = false,
+      autoBpm = true,
+      tempo,
+      tempoConfidence = 1,
+      beatAt = 0,
+      wallTime = Date.now(),
+      reduced = false,
+    } = {},
+  ) {
     if (!Number.isFinite(now)) return { beats: null, phase: null, beatLocked: false, tempo: 0 };
     if (this.lastAt !== null && (now < this.lastAt || now - this.lastAt > 5000)) this.reset();
     if (this.reduced !== reduced) {
@@ -63,20 +66,33 @@ export class MusicBeatClock {
     const dt = this.lastAt === null ? 0 : now - this.lastAt;
     this.lastAt = now;
     const legacy = autoBpm === false || tempo === undefined;
-    const confidence = Number.isFinite(tempoConfidence) ? Math.max(0, Math.min(1, tempoConfidence)) : 0;
-    const measured = !legacy && Number.isFinite(tempo) && tempo >= 40 && tempo <= 240 && confidence > 0;
+    const confidence = Number.isFinite(tempoConfidence)
+      ? Math.max(0, Math.min(1, tempoConfidence))
+      : 0;
+    const measured =
+      !legacy && Number.isFinite(tempo) && tempo >= 40 && tempo <= 240 && confidence > 0;
     const rhythmic = !reduced && active && (legacy || measured);
     const bpm = legacy ? 110 : measured ? tempo : 0;
-    const freshAnchor = measured && Number.isFinite(wallTime) && Number.isFinite(beatAt) && beatAt > 0 &&
-      wallTime - beatAt >= -100 && wallTime - beatAt <= 5000;
+    const freshAnchor =
+      measured &&
+      Number.isFinite(wallTime) &&
+      Number.isFinite(beatAt) &&
+      beatAt > 0 &&
+      wallTime - beatAt >= -100 &&
+      wallTime - beatAt <= 5000;
     const anchorPhase = freshAnchor ? turn(((wallTime - beatAt) * bpm) / 60000) : 0;
     const rhythmTarget = rhythmic ? (legacy ? 1 : confidence) : 0;
     this.rhythmAmount += (rhythmTarget - this.rhythmAmount) * (1 - Math.exp(-dt / 260));
 
-    this.previous = this.started ? {
-      beats: this.position, bpm: this.bpm, target: this.targetBpm,
-      correction: this.correction, confidence: this.anchorConfidence,
-    } : null;
+    this.previous = this.started
+      ? {
+          beats: this.position,
+          bpm: this.bpm,
+          target: this.targetBpm,
+          correction: this.correction,
+          confidence: this.anchorConfidence,
+        }
+      : null;
     if (!reduced && this.started) {
       const step = advanceTempo(this.bpm, this.targetBpm, dt);
       const correction = correctPhase(this.correction, dt, this.anchorConfidence);
@@ -115,8 +131,11 @@ export class MusicBeatClock {
   positionAt(milliseconds) {
     const clock = this.previous;
     if (!clock) return this.position;
-    return clock.beats + advanceTempo(clock.bpm, clock.target, milliseconds).beats +
-      correctPhase(clock.correction, milliseconds, clock.confidence);
+    return (
+      clock.beats +
+      advanceTempo(clock.bpm, clock.target, milliseconds).beats +
+      correctPhase(clock.correction, milliseconds, clock.confidence)
+    );
   }
   beatDelay(beat, milliseconds) {
     let low = 0;

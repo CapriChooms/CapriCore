@@ -235,7 +235,10 @@ export class ChessPanel {
         this.showEngine(state.engine);
         const dirty = JSON.stringify(this.draft()) !== JSON.stringify(this.savedSettings);
         this.savedSettings = Object.fromEntries(
-          Object.keys(this.savedSettings).map((name) => [name, state[name] ?? this.savedSettings[name]]),
+          Object.keys(this.savedSettings).map((name) => [
+            name,
+            state[name] ?? this.savedSettings[name],
+          ]),
         );
         if (!dirty) {
           this.discardDraft();
@@ -293,7 +296,9 @@ export class ChessPanel {
 
   draft() {
     return {
-      ...Object.fromEntries(Object.entries(switches).map(([name, id]) => [name, this.$(id).checked])),
+      ...Object.fromEntries(
+        Object.entries(switches).map(([name, id]) => [name, this.$(id).checked]),
+      ),
       arrow: this.arrowEditor.style,
       frameStyle: this.frameEditor.style,
       reactions: {
@@ -311,7 +316,12 @@ export class ChessPanel {
 
   async applyDraft() {
     const draft = this.draft();
-    const commands = { ...switches, arrow: 'arrow-appearance', frameStyle: 'frame-appearance', reactions: 'reactions' };
+    const commands = {
+      ...switches,
+      arrow: 'arrow-appearance',
+      frameStyle: 'frame-appearance',
+      reactions: 'reactions',
+    };
     for (const [name, action] of Object.entries(commands)) {
       if (JSON.stringify(this.savedSettings[name]) !== JSON.stringify(draft[name]))
         this.savedSettings[name] = await this.api(action, draft[name]);

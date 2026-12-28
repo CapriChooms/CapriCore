@@ -12,7 +12,10 @@ import { characterArchiveFetch } from '../apps/desktop/main/character-download.m
 import { CharacterPreferences } from '../apps/desktop/main/character-preferences.mjs';
 import { settleCharacterActivity } from '../apps/desktop/main/character-activity.mjs';
 import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
-import { COMPANION_DEFAULTS, validateCompanionSettings } from '../apps/desktop/companion-settings.mjs';
+import {
+  COMPANION_DEFAULTS,
+  validateCompanionSettings,
+} from '../apps/desktop/companion-settings.mjs';
 import {
   DRAG_TETHER_DEFAULTS,
   TELEPORT_EFFECT_DEFAULTS,
@@ -100,18 +103,23 @@ test('each character has separate OpenClaw sessions, memory index and personalit
   assert.match(personaPrompt(johnny), /Johnny custom speech/);
 
   const updatedPersona = johnnyPackPersonality();
-  const personaSource = new URL('../assets/character-sources/johnny/Personality/default.md', import.meta.url);
+  const personaSource = new URL(
+    '../assets/character-sources/johnny/Personality/default.md',
+    import.meta.url,
+  );
   if (existsSync(personaSource)) {
     const packedPersona = readFileSync(personaSource, 'utf8').trim().replace(/\r\n/g, '\n');
     assert.notEqual(updatedPersona, packedPersona);
     assert.equal(johnnyPackPersonality(packedPersona), updatedPersona);
   }
   assert.equal(johnny.defaultPersonality, updatedPersona);
-  const oldFallback = "You are Johnny Silverhand, the active companion in CapriCore. Speak in the owner's selected language. Describe your appearance from the current avatar state.";
+  const oldFallback =
+    "You are Johnny Silverhand, the active companion in CapriCore. Speak in the owner's selected language. Describe your appearance from the current avatar state.";
   const pack = path.join(directory, 'pack');
   mkdirSync(pack);
   const activeJohnny = { ...target('johnny'), root: pack, manifest: { personality: 'default.md' } };
-  const desktopDefault = () => characterProfile(directory, stateDir, activeJohnny, settings.sessionKey).defaultPersona;
+  const desktopDefault = () =>
+    characterProfile(directory, stateDir, activeJohnny, settings.sessionKey).defaultPersona;
   writeFileSync(path.join(pack, 'default.md'), oldFallback);
   assert.equal(desktopDefault(), updatedPersona);
   writeFileSync(path.join(pack, 'default.md'), 'Johnny from a custom pack.');
@@ -233,7 +241,10 @@ test('an old selection outside the catalog falls back to local Johnny or Capri',
   characters.push(johnny);
   const next = { characterId: johnny.id, revision: johnny.availableRevision };
   const manager = new CharacterManager({ store });
-  assert.deepEqual(manager.snapshot().entries.map(({ id }) => id), ['capri', 'johnny']);
+  assert.deepEqual(
+    manager.snapshot().entries.map(({ id }) => id),
+    ['capri', 'johnny'],
+  );
   await assert.rejects(manager.request({ action: 'activate', ...old }), /Unknown character/);
 
   store.install = async (value, options) => {
@@ -262,13 +273,22 @@ test('character selection requires an explicit choice on both new and previously
   const manager = new CharacterManager({ store });
   assert.equal(manager.snapshot().firstRun, true);
   assert.equal(manager.snapshot().entries[1].placeholder, true);
-  assert.equal((await manager.request({ action: 'plan', characterId: 'test-avatar' })).downloadBytes, 500);
-  await assert.rejects(manager.request({ action: 'install', characterId: 'test-avatar' }), /Confirm/);
+  assert.equal(
+    (await manager.request({ action: 'plan', characterId: 'test-avatar' })).downloadBytes,
+    500,
+  );
+  await assert.rejects(
+    manager.request({ action: 'install', characterId: 'test-avatar' }),
+    /Confirm/,
+  );
   await assert.rejects(
     manager.request({ action: 'install', characterId: '../test-avatar', confirmed: true }),
     /Invalid/,
   );
-  await assert.rejects(manager.request({ action: 'activate', characterId: 'test-avatar' }), /Install/);
+  await assert.rejects(
+    manager.request({ action: 'activate', characterId: 'test-avatar' }),
+    /Install/,
+  );
   assert.deepEqual(calls, []);
   await assert.rejects(manager.request({ action: 'skip' }), /Invalid/);
   await store.deactivate();
@@ -299,13 +319,21 @@ test('repairing damaged active artwork reloads the same character', async () => 
 test('removal returns to the picker rather than automatically activating an installed paid character', async () => {
   const f = fixture();
   const manager = new CharacterManager({ store: f.store });
-  await manager.request({ action: 'install', characterId: 'capri', confirmed: true, activate: true });
+  await manager.request({
+    action: 'install',
+    characterId: 'capri',
+    confirmed: true,
+    activate: true,
+  });
   await manager.request({ action: 'install', characterId: 'test-avatar', confirmed: true });
-  f.store.snapshot().characters.find(item => item.id === 'test-avatar').accessTier = 'paid';
+  f.store.snapshot().characters.find((item) => item.id === 'test-avatar').accessTier = 'paid';
   await manager.request({ action: 'remove', characterId: 'capri', confirmed: true });
   assert.equal(manager.snapshot().active, null);
   assert.equal(manager.snapshot().firstRun, true);
-  assert.equal(manager.snapshot().entries.find(item => item.id === 'test-avatar').installed, true);
+  assert.equal(
+    manager.snapshot().entries.find((item) => item.id === 'test-avatar').installed,
+    true,
+  );
 });
 
 test('transfer progress is separate from activation and cancellation keeps the current character', async () => {
@@ -382,11 +410,21 @@ test('pausing a package transfer keeps the active character and resumes only the
 test('switching cancels and drains an unrelated character download before committing', async () => {
   const f = fixture();
   const manager = new CharacterManager({ store: f.store });
-  await manager.request({ action: 'install', characterId: 'capri', confirmed: true, activate: true });
+  await manager.request({
+    action: 'install',
+    characterId: 'capri',
+    confirmed: true,
+    activate: true,
+  });
   await manager.request({ action: 'install', characterId: 'test-avatar', confirmed: true });
   const pending = Promise.withResolvers();
   f.blockDownload(pending.promise);
-  const transfer = manager.request({ action: 'voice-install', characterId: 'capri', voiceId: 'capri-en-v1', confirmed: true });
+  const transfer = manager.request({
+    action: 'voice-install',
+    characterId: 'capri',
+    voiceId: 'capri-en-v1',
+    confirmed: true,
+  });
   const change = manager.request({ action: 'activate', characterId: 'test-avatar' });
   assert.equal(manager.snapshot().operation.stage, 'stopping');
   assert.deepEqual(manager.snapshot().active, target('capri'));
@@ -402,14 +440,21 @@ test('character activation reports the tasks it cancels and waits for their clea
   let stops = 0;
   const release = Promise.withResolvers();
   const progress = [];
-  const settling = settleCharacterActivity([
-    { name: 'Conversation', active: () => streaming, stop: async () => {
-      stops++;
-      await release.promise;
-      streaming = false;
-    } },
-    { name: 'Private memory', active: () => saving },
-  ], { intervalMs: 1, onProgress: (detail) => progress.push(detail) });
+  const settling = settleCharacterActivity(
+    [
+      {
+        name: 'Conversation',
+        active: () => streaming,
+        stop: async () => {
+          stops++;
+          await release.promise;
+          streaming = false;
+        },
+      },
+      { name: 'Private memory', active: () => saving },
+    ],
+    { intervalMs: 1, onProgress: (detail) => progress.push(detail) },
+  );
   assert.deepEqual(progress, ['Conversation · Private memory']);
   await Promise.resolve();
   assert.equal(stops, 1);
@@ -418,9 +463,10 @@ test('character activation reports the tasks it cancels and waits for their clea
   assert.deepEqual(await settling, []);
   assert.equal(progress.at(-1), '');
   assert.equal(stops, 1);
-  assert.deepEqual(await settleCharacterActivity([
-    { name: 'Model update', active: () => true },
-  ], { timeoutMs: 1 }), ['Model update']);
+  assert.deepEqual(
+    await settleCharacterActivity([{ name: 'Model update', active: () => true }], { timeoutMs: 1 }),
+    ['Model update'],
+  );
 });
 
 test('a failed renderer handoff reactivates the old verified profile before releasing the barrier', async () => {
@@ -443,7 +489,12 @@ test('a failed renderer handoff reactivates the old verified profile before rele
     activate: true,
   });
   await assert.rejects(
-    manager.request({ action: 'install', characterId: 'test-avatar', confirmed: true, activate: true }),
+    manager.request({
+      action: 'install',
+      characterId: 'test-avatar',
+      confirmed: true,
+      activate: true,
+    }),
     /Renderer did not load/,
   );
   assert.deepEqual(manager.snapshot().active, target('capri'));
@@ -538,11 +589,19 @@ test('existing Johnny profiles pick up the desktop scale without changing their 
   const capri = { characterId: 'capri', state: root };
   const johnny = { characterId: 'johnny', state: path.join(root, 'johnny') };
   mkdirSync(johnny.state);
-  writeFileSync(path.join(johnny.state, 'appearance.json'), JSON.stringify({
-    schemaVersion: 1,
-    settings: { avatarSizePercent: 125 },
-  }));
-  const settings = new CharacterPreferences(root, COMPANION_DEFAULTS, validateCompanionSettings, johnny);
+  writeFileSync(
+    path.join(johnny.state, 'appearance.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      settings: { avatarSizePercent: 125 },
+    }),
+  );
+  const settings = new CharacterPreferences(
+    root,
+    COMPANION_DEFAULTS,
+    validateCompanionSettings,
+    johnny,
+  );
   assert.equal(settings.value.avatarSizePercent, 125);
   assert.equal(settings.value.johnnyDesktopSizePercent, 150);
   settings.set({ ...settings.value, johnnyDesktopSizePercent: 200 });
@@ -561,14 +620,20 @@ test('teleport cues retain legacy settings and persist separate choices for Capr
   const capri = { characterId: 'capri', state: root };
   const johnny = { characterId: 'johnny', state: path.join(root, 'johnny') };
   mkdirSync(johnny.state);
-  writeFileSync(path.join(root, 'companion.json'), JSON.stringify({
-    schemaVersion: 1,
-    settings: { teleportSound: 'thunder' },
-  }));
-  writeFileSync(path.join(johnny.state, 'appearance.json'), JSON.stringify({
-    schemaVersion: 1,
-    settings: { avatarSizePercent: 123 },
-  }));
+  writeFileSync(
+    path.join(root, 'companion.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      settings: { teleportSound: 'thunder' },
+    }),
+  );
+  writeFileSync(
+    path.join(johnny.state, 'appearance.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      settings: { avatarSizePercent: 123 },
+    }),
+  );
   const preferences = (profile) =>
     new CharacterPreferences(root, COMPANION_DEFAULTS, validateCompanionSettings, profile);
   const settings = preferences(johnny);
@@ -602,14 +667,21 @@ test('teleport effects migrate the shared values once and stay independent acros
     teleportReducedFlash: true,
     avatarDragTetherStyle: 'classic',
   };
-  writeFileSync(path.join(root, 'companion.json'), JSON.stringify({
-    schemaVersion: 1,
-    settings: manualSettings,
-  }));
-  const effects = (settings) => Object.fromEntries(
-    [...Object.keys(TELEPORT_EFFECT_DEFAULTS), ...Object.keys(DRAG_TETHER_DEFAULTS), 'teleportSound']
-      .map((key) => [key, settings[key]]),
+  writeFileSync(
+    path.join(root, 'companion.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      settings: manualSettings,
+    }),
   );
+  const effects = (settings) =>
+    Object.fromEntries(
+      [
+        ...Object.keys(TELEPORT_EFFECT_DEFAULTS),
+        ...Object.keys(DRAG_TETHER_DEFAULTS),
+        'teleportSound',
+      ].map((key) => [key, settings[key]]),
+    );
   const legacy = effects(validateCompanionSettings(manualSettings));
   const settings = preferences(capri);
   assert.deepEqual(effects(settings.value), legacy);
@@ -670,12 +742,15 @@ test('Johnny’s standard multilingual worker starts without binding either char
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const active = target('johnny');
   mkdirSync(path.join(root, 'data'));
-  writeFileSync(path.join(root, 'data/characters.json'), JSON.stringify({
-    schemaVersion: 1,
-    initialized: true,
-    active,
-    installed: [{ ...active, directory: 'Johnny', bytes: 1, inventorySha256: 'a'.repeat(64) }],
-  }));
+  writeFileSync(
+    path.join(root, 'data/characters.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      initialized: true,
+      active,
+      installed: [{ ...active, directory: 'Johnny', bytes: 1, inventorySha256: 'a'.repeat(64) }],
+    }),
+  );
   const german = characterVoiceBinding(root, { language: 'de', device: 'cuda:0' });
   assert.equal(german.model.id, 'chatterbox-multilingual-v3');
   assert.equal(german.profile.id, german.model.id);
@@ -686,7 +761,10 @@ test('Johnny’s standard multilingual worker starts without binding either char
   });
   const russian = { language: 'ru', device: 'auto' };
   assert.throws(() => characterVoiceBinding(root, russian), /Install the Johnny voice/);
-  assert.notEqual(characterVoiceBinding(root, { ...russian, modelId: german.model.id }).key, german.key);
+  assert.notEqual(
+    characterVoiceBinding(root, { ...russian, modelId: german.model.id }).key,
+    german.key,
+  );
 });
 
 test('private character transfers use the official pinned asset and never send credentials to the CDN', async () => {

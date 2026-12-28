@@ -23,7 +23,8 @@ export function youtubeMusicReply(result, language) {
   else if (status === 'tab_not_found')
     key = 'YouTube Music tab not found. Open it in your browser and select the tab.';
   else if (status === 'collection_unavailable' || status === 'ambiguous_collection')
-    key = 'I couldn’t find a unique match in YouTube Music. Check the title and the signed-in account.';
+    key =
+      'I couldn’t find a unique match in YouTube Music. Check the title and the signed-in account.';
   else if (status === 'player_unavailable') key = 'YouTube Music is not playing anything.';
   else if (result?.ok === true) {
     if (status === 'volume_set' && Number.isFinite(result.volume))

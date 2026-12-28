@@ -317,9 +317,15 @@ async function legacyStream(upstream, res, model, signal, generate) {
       const { stripReasoningTagsFromText } = await import('openclaw/plugin-sdk/text-chunking');
       visible = stripReasoningTagsFromText(visible, { recoverUnclosed: false });
     }
-    if (visible) await writeLine(res, stamp(model, {
-      message: legacyMessage({ content: visible }), done: false,
-    }), signal);
+    if (visible)
+      await writeLine(
+        res,
+        stamp(model, {
+          message: legacyMessage({ content: visible }),
+          done: false,
+        }),
+        signal,
+      );
   }
   if (tools.length)
     await writeLine(
@@ -346,7 +352,7 @@ async function rejectionReason(response, embedding) {
   if (!reader) return 'request_rejected';
   let timer;
   try {
-    const deadline = new Promise(resolve => {
+    const deadline = new Promise((resolve) => {
       timer = setTimeout(() => resolve(null), 300);
     });
     const chunks = [];
@@ -357,9 +363,14 @@ async function rejectionReason(response, embedding) {
       if (part.done) {
         const error = JSON.parse(Buffer.concat(chunks).toString('utf8')).error;
         if (embedding && isEmbeddingBatchError(error)) return 'embedding_batch';
-        if (response.status === 400 && (error?.type === 'exceed_context_size_error' ||
-            (Number.isSafeInteger(error?.n_ctx) && error.n_ctx > 0 &&
-             Number.isSafeInteger(error.n_prompt_tokens) && error.n_prompt_tokens > error.n_ctx)))
+        if (
+          response.status === 400 &&
+          (error?.type === 'exceed_context_size_error' ||
+            (Number.isSafeInteger(error?.n_ctx) &&
+              error.n_ctx > 0 &&
+              Number.isSafeInteger(error.n_prompt_tokens) &&
+              error.n_prompt_tokens > error.n_ctx))
+        )
           return 'context_limit';
         break;
       }
@@ -391,13 +402,21 @@ async function nativeRequest(worker, endpoint, body, signal) {
   }
   if (!response.ok) {
     const embedding = endpoint === '/v1/embeddings';
-    const rejection = response.status === 400 || (embedding && response.status === 500)
-      ? await rejectionReason(response, embedding) : undefined;
+    const rejection =
+      response.status === 400 || (embedding && response.status === 500)
+        ? await rejectionReason(response, embedding)
+        : undefined;
     if (!rejection) await response.body?.cancel();
     throw Object.assign(
-      new Error(rejection === 'context_limit' ? 'Context window exceeded (HTTP 400).' :
-        `llama.cpp could not complete the request (HTTP ${response.status}).`),
-      { rejection, status: response.status >= 400 && response.status < 500 ? response.status : 503 },
+      new Error(
+        rejection === 'context_limit'
+          ? 'Context window exceeded (HTTP 400).'
+          : `llama.cpp could not complete the request (HTTP ${response.status}).`,
+      ),
+      {
+        rejection,
+        status: response.status >= 400 && response.status < 500 ? response.status : 503,
+      },
     );
   }
   return response;
@@ -492,21 +511,28 @@ export function createLlamaBridge({ store, workers, config, version, configurati
           )
         )
           throw invalid('Invalid local embedding request.');
-        return await workers.use(model, 'embedding', input, signal, async (worker, active) => {
-          const packet = await embedLocalText(model.name, source, async (endpoint, body) => {
-            active.throwIfAborted();
-            const upstream = await nativeRequest(worker, endpoint, body, active);
-            return upstream.json();
-          });
-          if (route === '/v1/embeddings') return json(res, packet);
-          const embeddings = packet.data.map((entry) => entry.embedding);
-          return json(
-            res,
-            route === '/api/embeddings'
-              ? { embedding: embeddings[0] }
-              : { model: model.name, embeddings, prompt_eval_count: packet.usage?.prompt_tokens },
-          );
-        }, () => !res.headersSent && !res.destroyed);
+        return await workers.use(
+          model,
+          'embedding',
+          input,
+          signal,
+          async (worker, active) => {
+            const packet = await embedLocalText(model.name, source, async (endpoint, body) => {
+              active.throwIfAborted();
+              const upstream = await nativeRequest(worker, endpoint, body, active);
+              return upstream.json();
+            });
+            if (route === '/v1/embeddings') return json(res, packet);
+            const embeddings = packet.data.map((entry) => entry.embedding);
+            return json(
+              res,
+              route === '/api/embeddings'
+                ? { embedding: embeddings[0] }
+                : { model: model.name, embeddings, prompt_eval_count: packet.usage?.prompt_tokens },
+            );
+          },
+          () => !res.headersSent && !res.destroyed,
+        );
       }
       if (
         !['/api/chat', '/api/generate', '/v1/chat/completions'].includes(route) ||
@@ -518,41 +544,50 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         input.messages = [{ role: 'user', content: input.prompt ?? '', images: input.images }];
       const body = llamaChatBody(input, { legacy, config, model });
       if (legacy && body.stream) body.stream_options = { include_usage: true };
-      await workers.use(model, 'chat', input, signal, async (worker, active) => {
-        const upstream = await nativeRequest(worker, '/v1/chat/completions', body, active);
-        if (body.stream) {
-          if (legacy)
-            await legacyStream(upstream, res, model.name, active, route === '/api/generate');
-          else {
-            res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
-            await pipeline(Readable.fromWeb(upstream.body), res, { signal: active });
+      await workers.use(
+        model,
+        'chat',
+        input,
+        signal,
+        async (worker, active) => {
+          const upstream = await nativeRequest(worker, '/v1/chat/completions', body, active);
+          if (body.stream) {
+            if (legacy)
+              await legacyStream(upstream, res, model.name, active, route === '/api/generate');
+            else {
+              res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+              await pipeline(Readable.fromWeb(upstream.body), res, { signal: active });
+            }
+            return;
           }
-          return;
-        }
-        const packet = await upstream.json();
-        if (!legacy) return json(res, packet);
-        const choice = assistantChoice(packet, { tools: Boolean(body.tools?.length) });
-        if (!choice) {
-          res.setHeader('x-capri-rejection', 'invalid_response');
-          return json(res, { error: 'The local model returned an invalid answer.' }, 502);
-        }
-        const message = legacyMessage(choice.message);
-        return json(
-          res,
-          stamp(model.name, {
-            ...(route === '/api/generate'
-              ? { response: message.content, thinking: message.thinking }
-              : { message }),
-            done: true,
-            done_reason: choice.finish_reason,
-            ...metrics(packet),
-          }),
-        );
-      }, () => !res.headersSent && !res.destroyed);
+          const packet = await upstream.json();
+          if (!legacy) return json(res, packet);
+          const choice = assistantChoice(packet, { tools: Boolean(body.tools?.length) });
+          if (!choice) {
+            res.setHeader('x-capri-rejection', 'invalid_response');
+            return json(res, { error: 'The local model returned an invalid answer.' }, 502);
+          }
+          const message = legacyMessage(choice.message);
+          return json(
+            res,
+            stamp(model.name, {
+              ...(route === '/api/generate'
+                ? { response: message.content, thinking: message.thinking }
+                : { message }),
+              done: true,
+              done_reason: choice.finish_reason,
+              ...metrics(packet),
+            }),
+          );
+        },
+        () => !res.headersSent && !res.destroyed,
+      );
     } catch (error) {
       if (signal.aborted || res.destroyed) return;
       if (
-        !res.headersSent && model && typeof store.verify === 'function' &&
+        !res.headersSent &&
+        model &&
+        typeof store.verify === 'function' &&
         (nativeReadFailures.has(error.code) ||
           (req.url === '/api/show' && /GGUF (?:header|metadata|array|value)/.test(error.message)))
       ) {
@@ -561,7 +596,8 @@ export function createLlamaBridge({ store, workers, config, version, configurati
         if (signal.aborted || res.destroyed) return;
         if (verified && model.files.some(({ sha256 }) => !verified.has(sha256)))
           error = Object.assign(new Error(modelPreparationErrors.CAPRI_LOCAL_MODEL_CORRUPT), {
-            code: 'CAPRI_LOCAL_MODEL_CORRUPT', status: 503,
+            code: 'CAPRI_LOCAL_MODEL_CORRUPT',
+            status: 503,
           });
       }
       const status = Number.isInteger(error.status) ? error.status : 503;
@@ -570,9 +606,15 @@ export function createLlamaBridge({ store, workers, config, version, configurati
       else {
         const code = Object.hasOwn(modelPreparationErrors, error.code) ? error.code : undefined;
         if (code) res.setHeader('x-capri-model-error', code);
-        if (status === 400) res.setHeader('x-capri-rejection',
-          error.rejection === 'context_limit' ? 'context_limit' :
-          error.rejection === 'request_rejected' ? 'request_rejected' : 'bridge_validation');
+        if (status === 400)
+          res.setHeader(
+            'x-capri-rejection',
+            error.rejection === 'context_limit'
+              ? 'context_limit'
+              : error.rejection === 'request_rejected'
+                ? 'request_rejected'
+                : 'bridge_validation',
+          );
         json(res, { error: message }, status);
       }
     }

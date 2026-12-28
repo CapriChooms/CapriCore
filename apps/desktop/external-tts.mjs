@@ -70,7 +70,8 @@ function speechRequest(config, key, text) {
   switch (config.provider) {
     case 'elevenlabs':
       return {
-        endpoint: '/text-to-speech/' + encodeURIComponent(config.voice) + '?output_format=pcm_24000',
+        endpoint:
+          '/text-to-speech/' + encodeURIComponent(config.voice) + '?output_format=pcm_24000',
         headers: key ? { 'xi-api-key': key } : {},
         body: { text, model_id: config.model },
       };

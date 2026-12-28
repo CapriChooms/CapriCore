@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { addressFocus, nativeAddress, chooseVisible, groundedChoice, positionRequest } from './control-choice.mjs';
+import {
+  addressFocus,
+  nativeAddress,
+  chooseVisible,
+  groundedChoice,
+  positionRequest,
+} from './control-choice.mjs';
 import { canClickTarget, hasVisualEvidence } from '../computer-click-target.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { channelWords, nativeNavigation } from './discord-navigation.mjs';
@@ -93,7 +99,11 @@ export async function activateVisible(
   session.nativeOnlyApplications = ['discord'];
   if (request.launcher) session.steamGame = { name: 'Cyberpunk 2077', play: true };
   const toolbar = addressFocus(request);
-  const observe = { action: 'observe', vision: !request.channel && !toolbar, visualWindow: request.binding };
+  const observe = {
+    action: 'observe',
+    vision: !request.channel && !toolbar,
+    visualWindow: request.binding,
+  };
   let view = await control.execute(observe, signal, {
     windowOnly: true,
     preferNative: !!request.description && !request.entry,
@@ -120,13 +130,15 @@ export async function activateVisible(
       if (view.uniqueVisualMatch) trace?.(target ? 'visualChoice' : 'visualFiltered');
       return target;
     }
-    const hit = (request.entry ? undefined : visibleButton(view, session.target, request)) ??
+    const hit =
+      (request.entry ? undefined : visibleButton(view, session.target, request)) ??
       groundedChoice(view, request);
     if (hit || view.visualPeerCount) return hit;
     // Never ask the selector to recount a partial visual group. A bare
     // number can also be part of a title missing from the native tree.
     if (
-      !request.entry && positionRequest(request.description) &&
+      !request.entry &&
+      positionRequest(request.description) &&
       (view.screenAvailable || /(?:^|\s)\d+(?:\s|$)/u.test(request.description))
     )
       return;
@@ -161,7 +173,11 @@ export async function activateVisible(
   }
   if (view.screenAvailable) trace?.(target ? 'visualMatched' : 'visualMiss');
   if (!target && view.visionStatus === 'failed') return receipt('visionFailed', language);
-  if (!target) return receipt(channel ? 'channelMissing' : request.entry ? 'missingField' : 'missingButton', language);
+  if (!target)
+    return receipt(
+      channel ? 'channelMissing' : request.entry ? 'missingField' : 'missingButton',
+      language,
+    );
   const selected = (current) => {
     const state = discordObservation(current);
     if (target.kind === 'server')
@@ -186,11 +202,18 @@ export async function activateVisible(
       async () => {
         signal.throwIfAborted();
         capability.phase?.('acting');
-        const observed = await control.execute(action, signal, request.entry
-          ? { spokenEntry: request.entry }
-          : { exactClickLabel: target.untrustedLabel?.trim() });
-        return { ok: observed?.ok === true &&
-          (!request.entry || (observed.typed === true && observed.submitted === false)) };
+        const observed = await control.execute(
+          action,
+          signal,
+          request.entry
+            ? { spokenEntry: request.entry }
+            : { exactClickLabel: target.untrustedLabel?.trim() },
+        );
+        return {
+          ok:
+            observed?.ok === true &&
+            (!request.entry || (observed.typed === true && observed.submitted === false)),
+        };
       },
       signal,
     );
@@ -208,7 +231,11 @@ export async function activateVisible(
       }
       return receipt('uncertain', language, 1);
     }
-    const outcome = request.entry ? 'written' : target.editable || target.actionRole === 'field' ? 'fieldClicked' : 'pressed';
+    const outcome = request.entry
+      ? 'written'
+      : target.editable || target.actionRole === 'field'
+        ? 'fieldClicked'
+        : 'pressed';
     return { ...receipt(outcome, language, 1, true), reason: 'completed' };
   } catch (error) {
     signal.throwIfAborted();

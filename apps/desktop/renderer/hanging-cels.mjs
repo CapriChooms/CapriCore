@@ -132,11 +132,11 @@ export function validRegisteredCel(clip, action, frameId) {
   const known = registeredCelClip(action);
   return Boolean(
     known &&
-      frameId === known.frameId &&
-      clip?.kind === known.kind &&
-      clip.action === action &&
-      clip.frameId === frameId &&
-      clip.durationMs === known.durationMs,
+    frameId === known.frameId &&
+    clip?.kind === known.kind &&
+    clip.action === action &&
+    clip.frameId === frameId &&
+    clip.durationMs === known.durationMs,
   );
 }
 
@@ -210,7 +210,9 @@ export function createCelPainter(canvas, getAtlas = loadAtlas) {
       if (!timeline) return false;
       const key = artKeyFromUrl(original.currentSrc || original.src);
       const keys = getAtlas(timeline.asset, key);
-      const breakdowns = timeline.hasBreakdowns ? getAtlas(timeline.asset + '-breakdowns', key) : null;
+      const breakdowns = timeline.hasBreakdowns
+        ? getAtlas(timeline.asset + '-breakdowns', key)
+        : null;
       const stop = timeline.stops.find((stop) => elapsedMs >= 0 && elapsedMs < stop.until);
       let cell = keys ? (stop?.cell ?? master) : master;
       let atlas = keys;

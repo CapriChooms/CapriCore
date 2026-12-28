@@ -42,8 +42,14 @@ test('named tabs accept a title before or after the tab role without consuming u
     ['Open the GitHub tab.', 'github'],
     ['Switch to the Project Atlas tab', 'project atlas'],
     ['Открой вкладку Проект Атлас', 'проект атлас'],
-  ]) assert.deepEqual(desktopCommand(text)?.steps, [{kind:'tab',name}]);
-  for (const text of ['Close this tab', 'Open a new tab', 'Type in the project tab', 'Do not open the project tab'])
+  ])
+    assert.deepEqual(desktopCommand(text)?.steps, [{ kind: 'tab', name }]);
+  for (const text of [
+    'Close this tab',
+    'Open a new tab',
+    'Type in the project tab',
+    'Do not open the project tab',
+  ])
     assert.equal(desktopCommand(text)?.steps?.[0]?.name, undefined);
 });
 
@@ -477,20 +483,36 @@ test('a stale fast tab read gets a final full check without dispatching the shor
   updated.controls[0].selected = false;
   updated.controls[1].selected = true;
   for (const [result, verified] of [
-    [updated, true], [view, false], [{ ...updated, windowId: 'other' }, false],
-    [{ ...updated, foreground: false }, false], [{ ...updated, sensitive: true }, false],
+    [updated, true],
+    [view, false],
+    [{ ...updated, windowId: 'other' }, false],
+    [{ ...updated, foreground: false }, false],
+    [{ ...updated, sensitive: true }, false],
   ]) {
-    let writes = 0, snapshots = 0;
+    let writes = 0,
+      snapshots = 0;
     const instant = new InstantControl({
-      control: { execute() { writes++; return { ok: true, undisturbed: true, windowId: view.windowId }; } },
+      control: {
+        execute() {
+          writes++;
+          return { ok: true, undisturbed: true, windowId: view.windowId };
+        },
+      },
       wait: async () => {},
     });
-    const response = await instant.run({ kind: 'nextTab' }, {
-      view, signal: new AbortController().signal,
-      capability: { valid: () => true, matches: v => v.windowId === view.windowId },
-      read: async () => view,
-      snapshot: async () => { snapshots++; return result; },
-    });
+    const response = await instant.run(
+      { kind: 'nextTab' },
+      {
+        view,
+        signal: new AbortController().signal,
+        capability: { valid: () => true, matches: (v) => v.windowId === view.windowId },
+        read: async () => view,
+        snapshot: async () => {
+          snapshots++;
+          return result;
+        },
+      },
+    );
     assert.equal(response.verified, verified);
     assert.equal(writes, 1);
     assert.equal(snapshots, 1);
@@ -508,7 +530,8 @@ test('a recovered tab strip is the origin and result of a trip, even on a no-op 
       requireSession: () => session,
       execute({ controlId }) {
         writes.push(controlId);
-        for (const row of current.controls.filter((c) => c.browserTab)) row.selected = row.id === controlId;
+        for (const row of current.controls.filter((c) => c.browserTab))
+          row.selected = row.id === controlId;
         return { ok: true, undisturbed: true, windowId: view.windowId };
       },
     },
@@ -528,7 +551,10 @@ test('a recovered tab strip is the origin and result of a trip, even on a no-op 
   assert.equal(stay.result.verified, true);
   assert.equal(selectedTab(stay.view)?.id, 'a');
   assert.deepEqual(writes, []);
-  const trip = await instant.sequence([{ kind: 'nextTab' }, { kind: 'tab', origin: true }], options);
+  const trip = await instant.sequence(
+    [{ kind: 'nextTab' }, { kind: 'tab', origin: true }],
+    options,
+  );
   assert.equal(trip.result.verified, true);
   assert.equal(selectedTab(trip.view)?.id, 'a');
   assert.deepEqual(writes, ['b', 'a']);
@@ -587,8 +613,9 @@ test('desktop tabs require a complete, unambiguous strip and use Select rather t
   );
   assert.equal(canNavigateWindow({ ...before, truncated: true }, command), false);
   const cut = {
-    ...before, tabStripIncomplete: true,
-    controls: before.controls.slice(0, 2).map((row) => ({...row, selected: row.id === 'b'})),
+    ...before,
+    tabStripIncomplete: true,
+    controls: before.controls.slice(0, 2).map((row) => ({ ...row, selected: row.id === 'b' })),
   };
   assert.equal(canNavigateWindow(cut, command), false);
   const other = { ...before.controls[0], id: 'd', tabGroup: 'secondary' };

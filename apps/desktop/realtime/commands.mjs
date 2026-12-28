@@ -343,11 +343,19 @@ export function instantCommand(value, { session = false, recent = false } = {}) 
   // “Show” is navigation only for an unquoted document boundary.
   // “Show me where” and named UI elements still use read-only guidance.
   key = key
-    .replace(/^show me (?:the )?(?:very )?(?=(?:top|bottom) of (?:this |the )?(?:document|page)$)/u, 'go to ')
-    .replace(/^покажи (?:мне )?(?=(?:сам(?:ый|ое) )?\S+ (?:этой |этого )?(?:страницы|документа)$)/u, 'перейди к ');
+    .replace(
+      /^show me (?:the )?(?:very )?(?=(?:top|bottom) of (?:this |the )?(?:document|page)$)/u,
+      'go to ',
+    )
+    .replace(
+      /^покажи (?:мне )?(?=(?:сам(?:ый|ое) )?\S+ (?:этой |этого )?(?:страницы|документа)$)/u,
+      'перейди к ',
+    );
   let amount = 3;
   const boundary =
-    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:этой |этого )?(?:страницы|документа))?)$/u.exec(key);
+    /^(?:(?:scroll|go|jump)(?: (up|down))? (?:all the way )?to (?:the )?(top|bottom)(?: of (?:the |this )?(?:page|document))?|(?:прокрути|пролистай|перейди)(?: (?:страницу|документ))? (?:в |к |до )?(?:сам(?:ый|ое|ому|ого) )?(начал[оуа]|кон(?:ец|цу|ца)|верх|низ|наверх)(?: (?:этой |этого )?(?:страницы|документа))?)$/u.exec(
+      key,
+    );
   if (boundary) {
     const up = /^(?:top|начал.|верх|наверх)$/u.test(boundary[2] ?? boundary[3]);
     if (boundary[1] && (boundary[1] === 'up') !== up) return null;

@@ -82,8 +82,9 @@ async function fixture(options, verify) {
       }
       if (endpoint === options.failedEndpoint) {
         const headers = { 'x-capri-model-error': options.warmupCode };
-        throw value.onHttpError?.(new Response(null, { status: 503, headers })) ??
-          new Error('HTTP 503');
+        throw (
+          value.onHttpError?.(new Response(null, { status: 503, headers })) ?? new Error('HTTP 503')
+        );
       }
       if (endpoint === '/api/embed') return { embeddings: [[0]] };
       if (endpoint === '/api/chat') {
@@ -131,7 +132,9 @@ async function fixture(options, verify) {
           shortCircuit: true,
         };
       assert.ok(
-        ['node:path', 'node:crypto', './runner-policy.mjs', './model-residency.mjs'].includes(specifier),
+        ['node:path', 'node:crypto', './runner-policy.mjs', './model-residency.mjs'].includes(
+          specifier,
+        ),
         'Unmocked provider import: ' + specifier,
       );
       return next(specifier, context);

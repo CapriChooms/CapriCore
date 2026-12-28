@@ -82,7 +82,11 @@ export class StartupIntro {
       await Promise.race([
         Promise.all([
           ...images.map((image) => image.decode()),
-          loadAvatarGestureFaces(key).then((draw) => { this.drawFace = draw; }).catch(() => {}),
+          loadAvatarGestureFaces(key)
+            .then((draw) => {
+              this.drawFace = draw;
+            })
+            .catch(() => {}),
         ]),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error('Intro artwork unavailable')), 2200);

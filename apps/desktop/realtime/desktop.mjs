@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_BROWSER } from '../browser-identity.mjs';
 import { youtubeMusicHomeDestination } from '../browser-search-state.mjs';
 import { exactApplications } from '../application-target.mjs';
-import { knownApplication, nativeAppNames, resolveApplicationNames } from '../known-applications.mjs';
+import {
+  knownApplication,
+  nativeAppNames,
+  resolveApplicationNames,
+} from '../known-applications.mjs';
 import { requestText } from '../renderer/computer-command.mjs';
 import { receipt } from './instant.mjs';
 import { commandBody } from './commands.mjs';
@@ -12,7 +16,10 @@ import { message } from './messages.mjs';
 export const spokenRequest = (text) =>
   requestText(String(text).replace(/^\s*(?:(?:uh+|um+|эм+|э+)[,\s]+)+/iu, ''))
     .replace(/^(?:never mind|nevermind|неважно|не важно)[,.;!]\s+(?:now |теперь )?(?=\S)/iu, '')
-    .replace(/^(open|launch|start|запусти|открой|close|закрой|сверни|разверни)[, ]+(?:(?:uh+|um+|эм+|э+|please|пожалуйста)[, ]+)*/iu, '$1 ')
+    .replace(
+      /^(open|launch|start|запусти|открой|close|закрой|сверни|разверни)[, ]+(?:(?:uh+|um+|эм+|э+|please|пожалуйста)[, ]+)*/iu,
+      '$1 ',
+    )
     .replace(/[.!?。！？]+$/u, '')
     .trim();
 
@@ -98,9 +105,9 @@ export function namedDestination(name) {
   const client = knownApplication(name);
   if (client) return { queries: client.queries };
   const service = serviceHomes.get(applicationNameKey(name));
-  if (service) return {url: 'https://' + service + '/'};
+  if (service) return { url: 'https://' + service + '/' };
   const music = youtubeMusicHomeDestination('open ' + name);
-  if (music) return {url: music};
+  if (music) return { url: music };
   return destinations.find(([pattern]) => pattern.test(name))?.[1] ?? spokenSite(name);
 }
 // Only strip trailing courtesy from app/window requests, never dictated
@@ -114,7 +121,16 @@ export function lifecycleBody(goal) {
 const verbs = {
   launch: ['open', 'launch', 'start', 'открой', 'запусти', 'abre', 'ouvre', 'öffne', 'abra'],
   close: ['close', 'закрой', 'закрыть', 'ferme', 'cierra', 'fechar', 'feche', 'schließe', 'chiudi'],
-  minimize: ['minimize', 'minimise', 'roll up', 'сверни', 'свернуть', 'minimiza', 'réduis', 'minimiere'],
+  minimize: [
+    'minimize',
+    'minimise',
+    'roll up',
+    'сверни',
+    'свернуть',
+    'minimiza',
+    'réduis',
+    'minimiere',
+  ],
   maximize: ['maximize', 'maximise', 'разверни', 'развернуть', 'maximiza', 'agrandis', 'maximiere'],
   restore: ['restore', 'восстанови', 'restaura', 'rétablis'],
 };
@@ -123,7 +139,8 @@ export const windowOperations = Object.entries(verbs)
   .filter(([operation]) => operation !== 'launch')
   .map(([operation, words]) => [operation, new RegExp('^(?:' + verbPattern(words) + ') +', 'iu')]);
 const destinationPattern = new RegExp(
-  '^(?:(?<launch>' + verbPattern(verbs.launch) +
+  '^(?:(?<launch>' +
+    verbPattern(verbs.launch) +
     ')|switch to|go to|bring up|(?:зайди|перейди|переключись) (?:в|на))[, ]+(?<target>.{1,80})$',
   'iu',
 );
@@ -145,9 +162,9 @@ export function missingAppAction(goal, applications, target) {
   if (namedDestination(request)) return true;
   const key = applicationNameKey(request);
   if (target && applicationNameKey(target) === key) return true;
-  return !!applications?.availableApps?.()?.some(
-    (app) => app.launch && app.name && applicationNameKey(app.name) === key,
-  );
+  return !!applications
+    ?.availableApps?.()
+    ?.some((app) => app.launch && app.name && applicationNameKey(app.name) === key);
 }
 
 // Preserve the distinction between launching an application and navigating
@@ -176,7 +193,9 @@ export function desktopDestination(goal, applications) {
   if (target.launch) {
     const app = label !== name && knownApplication(label);
     if (app) return { queries: app.queries };
-    const native = nativeAppNames.find(candidate => applicationNameKey(candidate) === applicationNameKey(label));
+    const native = nativeAppNames.find(
+      (candidate) => applicationNameKey(candidate) === applicationNameKey(label),
+    );
     if (native) return { queries: [native] };
   }
   if (!applications?.availableApps) return;
@@ -199,7 +218,10 @@ export function desktopDestination(goal, applications) {
     return { queries: [matches[0].name] };
 }
 
-export async function launchDestination(destination, { applications, signal, validate, language, waitForSpeech, onWindow, onAction }) {
+export async function launchDestination(
+  destination,
+  { applications, signal, validate, language, waitForSpeech, onWindow, onAction },
+) {
   const guard = () => {
     signal.throwIfAborted();
     validate();
@@ -246,7 +268,12 @@ export async function launchDestination(destination, { applications, signal, val
     signal,
   );
   // Some catalogs return a receipt directly, without a queued operation.
-  if (result?.ok === true && !result.needsWindow && !result.needsApproval && result.inputPerformed !== false)
+  if (
+    result?.ok === true &&
+    !result.needsWindow &&
+    !result.needsApproval &&
+    result.inputPerformed !== false
+  )
     delivered();
   guard();
   return launchReceipt(result, language, destination.mail, app && onWindow);

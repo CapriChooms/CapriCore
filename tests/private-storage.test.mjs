@@ -34,7 +34,10 @@ test('desktop startup preserves one failure without renderer text, stacks or pri
   assert.equal(record.exception, 'TypeError');
   assert.equal(record.code, 'ENOENT');
   assert.doesNotMatch(JSON.stringify(record), /secret|private/);
-  assert.equal(writeDesktopFailure(directory, 'companion-load', { code: 'CAPRI_RENDERER_CSP' }), true);
+  assert.equal(
+    writeDesktopFailure(directory, 'companion-load', { code: 'CAPRI_RENDERER_CSP' }),
+    true,
+  );
   const latest = JSON.parse(privateLog(readFileSync(file, 'utf8')));
   assert.equal(latest.stage, 'companion-load');
   assert.equal(latest.code, 'CAPRI_RENDERER_CSP');
@@ -146,7 +149,10 @@ test('model worker diagnostics retain the stop reason and exit code without priv
   };
   const line = JSON.stringify({ ...record, prompt: 'private fixture', path: 'private directory' });
   assert.deepEqual(JSON.parse(privateLog(line)), record);
-  assert.equal(privateLogRecord(JSON.stringify({ ...record, reason: 'private fixture' })).reason, undefined);
+  assert.equal(
+    privateLogRecord(JSON.stringify({ ...record, reason: 'private fixture' })).reason,
+    undefined,
+  );
 });
 
 test('private logging retains useful failure classes but drops prose, unknown JSON, tools, keys and paths', () => {
@@ -204,7 +210,12 @@ test('computer diagnostics retain bounded host actions and stop codes without ch
   const canary = 'PRIVATE_DISCORD_DESTINATION_AND_MESSAGE';
   const state = diagnosticState({
     desktopActions: [
-      { tool: 'desktop_control', action: 'launch', outcome: 'rejected', errorCode: 'unknown_app_id' },
+      {
+        tool: 'desktop_control',
+        action: 'launch',
+        outcome: 'rejected',
+        errorCode: 'unknown_app_id',
+      },
       {
         tool: 'desktop_control',
         action: 'run_task',
@@ -281,15 +292,31 @@ test('computer diagnostics retain bounded host actions and stop codes without ch
 
 test('triage diagnostics retain bounded speech and Windows sandbox failure fields on export', () => {
   const expected = [
-    { schemaVersion: 1, service: 'speech-install', stage: 'checking', event: 'failure', step: 'preflight', component: 'voice' },
-    { schemaVersion: 1, event: 'tool-network-blocked', networkOperation: 'FwpmSubLayerAdd0', win32Code: 5 },
+    {
+      schemaVersion: 1,
+      service: 'speech-install',
+      stage: 'checking',
+      event: 'failure',
+      step: 'preflight',
+      component: 'voice',
+    },
+    {
+      schemaVersion: 1,
+      event: 'tool-network-blocked',
+      networkOperation: 'FwpmSubLayerAdd0',
+      win32Code: 5,
+    },
   ];
   for (const record of expected) {
     const raw = JSON.stringify({ ...record, detail: 'SYNTHETIC_PRIVATE_INPUT' });
     assert.deepEqual(JSON.parse(privateLog(raw)), record);
   }
-  const invalid = privateLog(JSON.stringify({
-    ...expected[1], networkOperation: 'PRIVATE_FIXTURE', win32Code: -5,
-  }));
+  const invalid = privateLog(
+    JSON.stringify({
+      ...expected[1],
+      networkOperation: 'PRIVATE_FIXTURE',
+      win32Code: -5,
+    }),
+  );
   assert.deepEqual(JSON.parse(invalid), { schemaVersion: 1, event: 'tool-network-blocked' });
 });

@@ -69,13 +69,21 @@ export function textPage(view, goal) {
   if (view.sensitive || view.loading || view.modal || view.truncated || browserUI.test(goal))
     return false;
   const text = requestText(goal);
-  if (!read.test(text) ||
-      !/(?:^|\s)(?:page|document|paragraph|article|text|страниц\p{L}*|документ\p{L}*|статью|абзац\p{L}*|текст\p{L}*|página|texte|texto)(?!\p{L})/iu.test(text) ||
-      /(?:image|picture|photo|diagram|chart|color|colour|video|картин|изображ|фото|цвет|график|диаграм|видео)/iu.test(text))
+  if (
+    !read.test(text) ||
+    !/(?:^|\s)(?:page|document|paragraph|article|text|страниц\p{L}*|документ\p{L}*|статью|абзац\p{L}*|текст\p{L}*|página|texte|texto)(?!\p{L})/iu.test(
+      text,
+    ) ||
+    /(?:image|picture|photo|diagram|chart|color|colour|video|картин|изображ|фото|цвет|график|диаграм|видео)/iu.test(
+      text,
+    )
+  )
     return false;
   const rows = adviceControls(view, goal, false);
-  return rows.every(row => row.webContent && !row.truncated) &&
-    rows.some(row => row.role === 'Text' && row.label.trim().length >= 24);
+  return (
+    rows.every((row) => row.webContent && !row.truncated) &&
+    rows.some((row) => row.role === 'Text' && row.label.trim().length >= 24)
+  );
 }
 
 // Read an exact visible line directly from accessibility data. Do not equate

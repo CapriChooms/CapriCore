@@ -22,7 +22,10 @@ import {
 import { VoiceTrainingService } from '../apps/desktop/voice-training-service.mjs';
 import { characterProfile } from '../apps/desktop/main/character-profile.mjs';
 import { speechModelsInstalled } from '../apps/desktop/language-models.mjs';
-import { LINUX_SYSTEM_VOICE, linuxSystemVoiceExecutable } from '../apps/desktop/linux-system-voice.mjs';
+import {
+  LINUX_SYSTEM_VOICE,
+  linuxSystemVoiceExecutable,
+} from '../apps/desktop/linux-system-voice.mjs';
 import { runtimePython } from '../apps/desktop/python-venv.mjs';
 import {
   readVoiceSettings,
@@ -374,7 +377,9 @@ test('NVIDIA Qwen runtime can be installed before downloading the multilingual m
   const { root, write } = fixture(t);
   const model = catalog.models.find(({ id }) => id === 'qwen3-tts-0.6b-base');
   let finish;
-  const blocked = new Promise((resolve) => { finish = resolve; });
+  const blocked = new Promise((resolve) => {
+    finish = resolve;
+  });
   const library = windowsVoiceCatalog({
     root,
     free: () => 20 * 1024 ** 3,
@@ -389,7 +394,10 @@ test('NVIDIA Qwen runtime can be installed before downloading the multilingual m
   });
   const ready = () => library.snapshot().models.find(({ id }) => id === model.id).installed;
   assert.equal(ready(), false);
-  assert.equal(library.install({ modelId: model.id, language: 'ja', cuda: true }).phase, 'installing');
+  assert.equal(
+    library.install({ modelId: model.id, language: 'ja', cuda: true }).phase,
+    'installing',
+  );
   assert.equal(library.installingAcceleration(), true);
   finish();
   await library.task;
@@ -763,14 +771,25 @@ test('concurrent service instances cannot start a second training worker', async
 });
 test('Johnny offers the standard multilingual voice alongside his separate personal voices', async (t) => {
   const { root } = fixture(t);
-  const selectionRoot = characterProfile(root, path.join(root, 'data/desktop'), { characterId: 'johnny' }, 'agent:capri:test').state;
+  const selectionRoot = characterProfile(
+    root,
+    path.join(root, 'data/desktop'),
+    { characterId: 'johnny' },
+    'agent:capri:test',
+  ).state;
   const ready = new Set();
   const multilingual = 'chatterbox-multilingual-v3';
   const library = windowsVoiceCatalog({
-    root, selectionRoot, characterId: 'johnny', capriProfile: false,
+    root,
+    selectionRoot,
+    characterId: 'johnny',
+    capriProfile: false,
     characterVoiceReady: (id, _language, model) => id === 'johnny' && ready.has(model),
   });
-  assert.deepEqual(library.snapshot().models.map(({ id, installed }) => [id, installed]), [[multilingual, false]]);
+  assert.deepEqual(
+    library.snapshot().models.map(({ id, installed }) => [id, installed]),
+    [[multilingual, false]],
+  );
   assert.equal(selectedJohnnyVoiceModel(root, 'fr').id, multilingual);
   assert.equal(selectedJohnnyVoiceModel(root, 'en').id, 'chatterbox-turbo');
   assert.equal(selectedJohnnyVoiceModel(root, 'ru').id, RUSSIAN_QWEN_ID);
@@ -790,7 +809,10 @@ test('Johnny offers the standard multilingual voice alongside his separate perso
   await library.select({ language: 'ru', modelId: multilingual });
   assert.equal(selectedJohnnyVoiceModel(root, 'ru').voiceIdentity, 'standard');
   library.setCharacter(true, root, 'capri');
-  assert.equal(library.snapshot().models.find(({ id }) => id === multilingual).voiceIdentity, 'capri-reference');
+  assert.equal(
+    library.snapshot().models.find(({ id }) => id === multilingual).voiceIdentity,
+    'capri-reference',
+  );
   assert.equal(library.snapshot().selections.ru, undefined);
 });
 
@@ -813,7 +835,10 @@ test('Johnny’s installed Russian voice can add the shared CUDA runtime without
       write('.runtime/qwen-tts-cuda-venv/cuda-ready.json', { schemaVersion: 1, backend: 'cu128' });
     },
   });
-  assert.throws(() => library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru' }), /character voice packs/);
+  assert.throws(
+    () => library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru' }),
+    /character voice packs/,
+  );
   library.install({ modelId: RUSSIAN_QWEN_ID, language: 'ru', cuda: true });
   await library.task;
   assert.equal(installs, 1);

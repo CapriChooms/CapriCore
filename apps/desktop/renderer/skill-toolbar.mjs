@@ -20,9 +20,8 @@ export function skillToolbar({ ui, openSettings, onLayout, inputMic }) {
     let resized = false;
     for (const { target } of entries) {
       const isHandle = target === handle;
-      const unit = Number.parseFloat(
-        getComputedStyle(target).getPropertyValue('--toolbar-button-size'),
-      ) || 26;
+      const unit =
+        Number.parseFloat(getComputedStyle(target).getPropertyValue('--toolbar-button-size')) || 26;
       const height = Math.max(0, target.offsetHeight - unit - (isHandle ? 2 : 0));
       const property = isHandle ? '--handle-extra' : '--toolbar-extra';
       const value = height + 'px';

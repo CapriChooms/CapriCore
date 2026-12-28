@@ -115,12 +115,17 @@ if (includeJohnny) {
   // Local builds may still keep these separately from the public catalog.
   const optionalPack = (name) => {
     const staged = characterDirectory && path.resolve(characterDirectory, name);
-    return staged && existsSync(staged) ? staged : path.join(root, '.runtime/character-artifacts', name);
+    return staged && existsSync(staged)
+      ? staged
+      : path.join(root, '.runtime/character-artifacts', name);
   };
   const localArchive = optionalPack(file);
   checkCharacterPathLinks(localArchive);
-  if (!existsSync(localArchive) || statSync(localArchive).size !== bytes ||
-      (await fileHash(localArchive)) !== sha256)
+  if (
+    !existsSync(localArchive) ||
+    statSync(localArchive).size !== bytes ||
+    (await fileHash(localArchive)) !== sha256
+  )
     throw new Error('The local Johnny archive is missing or differs from the pinned artifact.');
   johnnyArchive = path.join(folder, file);
   copyFileSync(localArchive, johnnyArchive);
@@ -129,8 +134,10 @@ if (includeJohnny) {
     const voiceFile = optionalPack(voice.artifact.file);
     checkCharacterPathLinks(voiceFile);
     if (existsSync(voiceFile)) {
-      if (statSync(voiceFile).size !== voice.artifact.bytes ||
-          (await fileHash(voiceFile)) !== voice.artifact.sha256)
+      if (
+        statSync(voiceFile).size !== voice.artifact.bytes ||
+        (await fileHash(voiceFile)) !== voice.artifact.sha256
+      )
         throw new Error('The local Johnny voice differs from the pinned artifact.');
       copyFileSync(voiceFile, path.join(folder, voice.artifact.file));
       johnnyVoiceFiles.push(voice.artifact.file);
@@ -190,28 +197,39 @@ if (result.error || result.status !== 0)
 const executable = path.join(folder, 'CapriSetup-' + version + '.exe');
 const sourceManifest = path.join(source.destination, 'SOURCE_MANIFEST.json');
 const dependencyLocks = Object.fromEntries(
-  JSON.parse(readFileSync(sourceManifest, 'utf8')).files
-    .filter(({ path: file }) =>
-      file === 'package-lock.json' ||
-      file === 'native/desktop-teleport/Cargo.lock' ||
-      file === 'config/upstream-lock.json' ||
-      /^config\/[^/]*requirements[^/]*\.lock(?:\.txt)?$/.test(file),
+  JSON.parse(readFileSync(sourceManifest, 'utf8'))
+    .files.filter(
+      ({ path: file }) =>
+        file === 'package-lock.json' ||
+        file === 'native/desktop-teleport/Cargo.lock' ||
+        file === 'config/upstream-lock.json' ||
+        /^config\/[^/]*requirements[^/]*\.lock(?:\.txt)?$/.test(file),
     )
     .map(({ path: file, sha256 }) => [file, sha256]),
 );
 const require = createRequire(import.meta.url);
 const npmCli = path.join(path.dirname(require.resolve('npm/package.json')), 'bin/npm-cli.js');
-const inventory = spawnSync(process.execPath, [npmCli, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx', '--offline'], {
-  cwd: source.destination,
-  encoding: 'utf8',
-  windowsHide: true,
-  timeout: 30000,
-  maxBuffer: 8 * 1024 * 1024,
-});
+const inventory = spawnSync(
+  process.execPath,
+  [npmCli, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx', '--offline'],
+  {
+    cwd: source.destination,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 30000,
+    maxBuffer: 8 * 1024 * 1024,
+  },
+);
 if (inventory.error || inventory.status !== 0)
-  throw new Error('Could not generate the release npm SBOM.', { cause: inventory.error || inventory.stderr });
+  throw new Error('Could not generate the release npm SBOM.', {
+    cause: inventory.error || inventory.stderr,
+  });
 const npmSbom = JSON.parse(inventory.stdout);
-if (npmSbom.bomFormat !== 'CycloneDX' || npmSbom.metadata?.component?.version !== version || !npmSbom.components?.length)
+if (
+  npmSbom.bomFormat !== 'CycloneDX' ||
+  npmSbom.metadata?.component?.version !== version ||
+  !npmSbom.components?.length
+)
   throw new Error('The npm SBOM does not describe the exported release.');
 const npmSbomFile = 'npm-sbom.cdx.json';
 writeFileSync(path.join(folder, npmSbomFile), inventory.stdout);

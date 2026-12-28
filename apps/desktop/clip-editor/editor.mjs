@@ -232,7 +232,8 @@ export function mountClipEditor(host, api, t) {
           const points = times
             .sort((a, b) => a - b)
             .map((time) => {
-              const y = 38 - 36 * Math.min(1, sourcePeak * track.gain(Math.min(time, track.end - 1e-8)));
+              const y =
+                38 - 36 * Math.min(1, sourcePeak * track.gain(Math.min(time, track.end - 1e-8)));
               return [(400 * time) / duration, y].join(',');
             });
           q('.envelope').setAttribute('d', 'M' + points.join('L'));
@@ -548,9 +549,11 @@ export function mountClipEditor(host, api, t) {
         $('message').classList.toggle('error', !queued);
         $('message').textContent = queued
           ? t(job.replace ? 'Replaced the existing file.' : 'Copy saved')
-          : t(job.locked
-              ? 'Cannot replace this file. Close it in other apps or save a copy.'
-              : 'Could not save the trimmed clip. Check the folder and free space.');
+          : t(
+              job.locked
+                ? 'Cannot replace this file. Close it in other apps or save a copy.'
+                : 'Could not save the trimmed clip. Check the folder and free space.',
+            );
         exportId = undefined;
       } else {
         $('message').textContent =

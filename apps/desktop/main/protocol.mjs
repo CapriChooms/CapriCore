@@ -75,17 +75,18 @@ export function resourceResponse(request, resources, { attachments, avatarRecolo
   const image =
     trusted && /^\/attachments\/([a-f0-9-]{36})\/(thumb|preview)\.png$/.exec(url.pathname);
   if (image) {
-    const respond = (bytes) => bytes
-      ? new Response(bytes, {
-          headers: {
-            'content-type': 'image/png',
-            'content-security-policy': "default-src 'none'",
-            'x-content-type-options': 'nosniff',
-            'cross-origin-resource-policy': 'same-origin',
-            'cache-control': 'no-store',
-          },
-        })
-      : new Response('Not found', { status: 404 });
+    const respond = (bytes) =>
+      bytes
+        ? new Response(bytes, {
+            headers: {
+              'content-type': 'image/png',
+              'content-security-policy': "default-src 'none'",
+              'x-content-type-options': 'nosniff',
+              'cross-origin-resource-policy': 'same-origin',
+              'cache-control': 'no-store',
+            },
+          })
+        : new Response('Not found', { status: 404 });
     if (attachments?.readAsync) return attachments.readAsync(image[1], image[2]).then(respond);
     return respond(attachments?.read(image[1], image[2]));
   }
@@ -112,7 +113,8 @@ export function resourceResponse(request, resources, { attachments, avatarRecolo
     });
   const fail = (error) => {
     if (error.code === 'ENOENT') return new Response('Not found', { status: 404 });
-    if (error.code === 'CAPRI_RESOURCE_LIMIT') return new Response('Resource too large', { status: 413 });
+    if (error.code === 'CAPRI_RESOURCE_LIMIT')
+      return new Response('Resource too large', { status: 413 });
     throw error;
   };
   if (artKey)

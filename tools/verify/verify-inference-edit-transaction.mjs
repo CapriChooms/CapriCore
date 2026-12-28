@@ -260,7 +260,10 @@ for (const fail of ['validation', 'storage', 'encryption']) {
 const combined = { ...payload, modelSettings: { contextTokens: 65536 } };
 for (const hidden of [true, false]) {
   const test = scenario({ hidden });
-  await assert.rejects(test.save(combined, hidden ? 'settings' : 'companion'), /Open Language model/);
+  await assert.rejects(
+    test.save(combined, hidden ? 'settings' : 'companion'),
+    /Open Language model/,
+  );
   assert.deepEqual(test.events, ['idle']);
   assertUnchanged(test);
   checks++;

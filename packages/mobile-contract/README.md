@@ -4,20 +4,20 @@ A single paired phone can send text turns. The integrated desktop host uses the 
 
 ## Wire format
 
-* The QR payload has six pipe-separated fields. The literal `capri5` is followed by `capri-core.com`, a 32-byte random channel identifier encoded as lowercase hex, lowercase SHA-256 hex of the host's SubjectPublicKeyInfo, 16 random bytes as lowercase hex and the expiration time in Unix milliseconds. The invitation expires after two minutes. Client clocks allow up to 150 seconds in the future.
-* Use TLS 1.3, the pinned host public key and DNS subjectAltName for capri-core.com. The client presents its own certificate and proves possession through the handshake. The key stays in Android Keystore. The host's certificate is ephemeral. There is no global certificate store change. The app rejects redirects.
-* Compare the first 32 bits of SHA-256 of UTF-8 `nonce|hostPin|clientPin` as an unsigned big-endian integer modulo one million, formatted as six decimal digits. The host must approve the match. The nonce cannot authorize chat on its own. Server identity, client identity and nonce form a binding for this one invitation.
-* All operations are HTTPS POST, application/json, with a top-level `v` of 1. Request bodies are limited to 32 KiB. Extra fields are rejected. Raw IPC calls, user-supplied paths and shell commands are never accepted. Responses are JSON except for audio.
+- The QR payload has six pipe-separated fields. The literal `capri5` is followed by `capri-core.com`, a 32-byte random channel identifier encoded as lowercase hex, lowercase SHA-256 hex of the host's SubjectPublicKeyInfo, 16 random bytes as lowercase hex and the expiration time in Unix milliseconds. The invitation expires after two minutes. Client clocks allow up to 150 seconds in the future.
+- Use TLS 1.3, the pinned host public key and DNS subjectAltName for capri-core.com. The client presents its own certificate and proves possession through the handshake. The key stays in Android Keystore. The host's certificate is ephemeral. There is no global certificate store change. The app rejects redirects.
+- Compare the first 32 bits of SHA-256 of UTF-8 `nonce|hostPin|clientPin` as an unsigned big-endian integer modulo one million, formatted as six decimal digits. The host must approve the match. The nonce cannot authorize chat on its own. Server identity, client identity and nonce form a binding for this one invitation.
+- All operations are HTTPS POST, application/json, with a top-level `v` of 1. Request bodies are limited to 32 KiB. Extra fields are rejected. Raw IPC calls, user-supplied paths and shell commands are never accepted. Responses are JSON except for audio.
 
-| Path | Other request fields | Other response fields |
-| --- | --- | --- |
-| /v1/pair | nonce | status = paired after confirmation, capabilities if available |
-| /v1/hello | none | capabilities, busy boolean |
-| /v1/turn | id (36-character UUID), text (1–2000 UTF-16 units) | same id, text (1–32000 UTF-16 units) |
-| /v1/sync | cursor (empty or SHA-256 hex) | cursor only if unchanged, else character, capabilities, permitted sections and optional spoken turn ID |
-| /v1/patch | id, section, base, change | applied and revision, or conflict and revision |
-| /v1/audio | id of completed turn, optional cached boolean | negotiated Opus or PCM stream |
-| /v1/revoke | none | status = revoked, host closes |
+| Path       | Other request fields                               | Other response fields                                                                                  |
+| ---------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| /v1/pair   | nonce                                              | status = paired after confirmation, capabilities if available                                          |
+| /v1/hello  | none                                               | capabilities, busy boolean                                                                             |
+| /v1/turn   | id (36-character UUID), text (1–2000 UTF-16 units) | same id, text (1–32000 UTF-16 units)                                                                   |
+| /v1/sync   | cursor (empty or SHA-256 hex)                      | cursor only if unchanged, else character, capabilities, permitted sections and optional spoken turn ID |
+| /v1/patch  | id, section, base, change                          | applied and revision, or conflict and revision                                                         |
+| /v1/audio  | id of completed turn, optional cached boolean      | negotiated Opus or PCM stream                                                                          |
+| /v1/revoke | none                                               | status = revoked, host closes                                                                          |
 
 HTTP 400 means malformed input, 403 means authorization failed, 409 means stale revision, busy, duplicate or traffic quota (1,000 requests per rolling eight hours), 503 means execution could not be confirmed. One active turn per host. A turn ID is consumed before inference. No automatic replay. Disconnect signals cancellation and does not guarantee completion or rollback. The PC omits sessionRemainingMs for a session without a time limit. Closing the host or revoking access ends the session. A pause suspends traffic until resume. Reconnects within that session require the same device key. The launcher and the integrated host never share credentials.
 

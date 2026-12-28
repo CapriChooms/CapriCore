@@ -191,11 +191,12 @@ export function createClipEditor({ available, shell, navigate, chooseVideo, noti
         if (!thumbnailTools) {
           const controller = new AbortController();
           const lookup = { controller };
-          lookup.result = Promise.resolve(getTools(controller.signal, { allowPrepare: false }))
-            .catch((error) => {
-              lookup.failed = true;
-              throw error;
-            });
+          lookup.result = Promise.resolve(
+            getTools(controller.signal, { allowPrepare: false }),
+          ).catch((error) => {
+            lookup.failed = true;
+            throw error;
+          });
           thumbnailTools = lookup;
         }
         tools = await thumbnailTools.result;
@@ -301,7 +302,8 @@ export function createClipEditor({ available, shell, navigate, chooseVideo, noti
       if (action === 'thumbnail') return thumbnail(source, folder, getTools);
       if (action === 'trash') return trash(source, folder);
       await verifyLibrarySource(source, folder);
-      if (removing?.file === source.file || swapping?.file === source.file) return { error: 'busy' };
+      if (removing?.file === source.file || swapping?.file === source.file)
+        return { error: 'busy' };
       shell.showItemInFolder(source.file);
       return { ok: true };
     }

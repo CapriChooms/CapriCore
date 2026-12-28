@@ -5,10 +5,24 @@ import {
 } from '../../../integrations/desktop-actions/calculator.mjs';
 import { standaloneCalculationRequest } from '../task-route.mjs';
 import { sectionDestination } from '../computer-mode-request.mjs';
-import { desktopDestination, desktopTarget, missingAppAction, namedDestination, spokenRequest } from './desktop.mjs';
+import {
+  desktopDestination,
+  desktopTarget,
+  missingAppAction,
+  namedDestination,
+  spokenRequest,
+} from './desktop.mjs';
 import { actionSeparator, clauses, connectors, maskLiterals } from './sequence.mjs';
 import { action, requestText } from '../renderer/computer-command.mjs';
-import { commandBody, commandStructure, guidanceRequest, isRealtimeStop, isTaskCancel, isTextUndo, sessionCommand } from './commands.mjs';
+import {
+  commandBody,
+  commandStructure,
+  guidanceRequest,
+  isRealtimeStop,
+  isTaskCancel,
+  isTextUndo,
+  sessionCommand,
+} from './commands.mjs';
 import {
   maxNavigationSteps,
   mentionsTab,
@@ -36,7 +50,8 @@ const denial =
   /(?:^|[\s,])(?:i (?:do not|don['’]?t|never|did not|didn['’]?t)|(?:nobody|no one) (?:asked|told)|(?:i (?:asked|told) you |(?:please )?)not to|(?:я|мы|ты|вы|мне|нам|никто|просил[аи]?|сказал[аи]?) не)(?=\s|$)|^not\s/iu;
 // A final retraction cancels the preceding instruction, even when a
 // classifier recognizes the instruction and misses the change of mind.
-const retracted = /(?:^|[\s,])(?:i(?:'ve| have)? changed my mind|never ?mind|forget (?:it|that)|я передумал[аи]?|отбой|не надо)[.!?…\s]*$/iu;
+const retracted =
+  /(?:^|[\s,])(?:i(?:'ve| have)? changed my mind|never ?mind|forget (?:it|that)|я передумал[аи]?|отбой|не надо)[.!?…\s]*$/iu;
 const routingText = (goal) => commandStructure(maskLiterals(requestText(goal)));
 // An explicit "nothing else" sets an upper bound. Only a complete, purely
 // navigational prefix may run under it. A denial of the action itself, an
@@ -68,7 +83,10 @@ function localAction(goal, request) {
 // existing form/control parser before permitting the switch.
 function locatedOperation(goal) {
   const request = maskLiterals(goal);
-  const scope = /^(?:in|on|within|в|на|en|sur|dans|im|na|no) (?:[\p{L}\d.-]+ ){0,3}(?:tab|вкладке|pestaña|onglet|aba)[ ,]+/iu.exec(request);
+  const scope =
+    /^(?:in|on|within|в|на|en|sur|dans|im|na|no) (?:[\p{L}\d.-]+ ){0,3}(?:tab|вкладке|pestaña|onglet|aba)[ ,]+/iu.exec(
+      request,
+    );
   if (!scope) return;
   const index = tabPosition(scope[0].trim());
   const tail = goal.slice(scope[0].length);
@@ -180,7 +198,13 @@ export function needsWholeTask(goal) {
 // route, including the route chosen by an imperfect small local model.
 export function readOnlyRequest(goal) {
   const text = routingText(goal);
-  return negative.test(text) || denial.test(text) || retracted.test(text) || explanation.test(text) || limitFurtherAction.test(text);
+  return (
+    negative.test(text) ||
+    denial.test(text) ||
+    retracted.test(text) ||
+    explanation.test(text) ||
+    limitFurtherAction.test(text)
+  );
 }
 
 // Fast paths may take the whole request only when there is no condition
@@ -203,8 +227,8 @@ export function spokenSearch(goal) {
   // such as "Google Chrome" by itself is not a query.
   const request = /^(?:search(?: for)?|find|look up|найди|поищи|ищи)\s+(.+)$/iu.exec(text)?.[1];
   const prefix = request
-    ? /^(?:on|in|via|using|на|в)\s+(\p{L}+)[,:，]?\s+(?:for\s+)?(.+)$/iu.exec(request) ??
-      /^(\p{L}+)\s+for\s+(.+)$/iu.exec(request)
+    ? (/^(?:on|in|via|using|на|в)\s+(\p{L}+)[,:，]?\s+(?:for\s+)?(.+)$/iu.exec(request) ??
+      /^(\p{L}+)\s+for\s+(.+)$/iu.exec(request))
     : /^(google)\s+((?:the|a|an|how|what|when|where|why)\s+.+)$/iu.exec(text);
   const suffix = request && /^(.+?)\s+(?:on|in|via|using|на|в)\s+(\p{L}+)$/iu.exec(request);
   const target = prefix?.[1] ?? suffix?.[2];
@@ -234,7 +258,13 @@ export function liveSectionRequest(goal, withinWindow) {
     // An ambiguous prefix can describe a page. An exact application
     // match in the desktop catalog still takes precedence.
     local: !name || (withinWindow && suffix && !namedDestination(name)),
-    opening: name && { name, literalName: first.operand, section, sectionOnly: only, single: false },
+    opening: name && {
+      name,
+      literalName: first.operand,
+      section,
+      sectionOnly: only,
+      single: false,
+    },
   };
 }
 
@@ -273,7 +303,16 @@ function explicitTask(goal) {
 // The only bridge from a model classification to a desktop command. A model
 // can select a route, never invent the operand, shortcut, URL or next task.
 // No OS action has happened when this function returns.
-export async function modelRoute({ goal, previous, applications, interpret, valid, onEvent, onDecision, ...options }) {
+export async function modelRoute({
+  goal,
+  previous,
+  applications,
+  interpret,
+  valid,
+  onEvent,
+  onDecision,
+  ...options
+}) {
   const { signal } = options;
   signal.throwIfAborted();
   const display = displayScope(goal);
@@ -302,11 +341,13 @@ export async function modelRoute({ goal, previous, applications, interpret, vali
     return fragment();
   if (intent === 'recall') return { kind: 'recall' };
   if (['answer', 'clarify', 'ignore'].includes(intent)) return { kind: intent, reply };
-  const compound = actionSeparator.test(routingText(goal)) ||
+  const compound =
+    actionSeparator.test(routingText(goal)) ||
     needsWholeTask(instructionOutsideOperands(spokenRequest(goal), decision));
   if (display) {
     if (intent === 'screen') return { kind: 'screen' };
-    const search = intent === 'search' && !compound && !guardedRequest(goal) && modelAction(goal, decision);
+    const search =
+      intent === 'search' && !compound && !guardedRequest(goal) && modelAction(goal, decision);
     return search?.kind === 'destination' ? search : { kind: 'notice', key: 'noAction' };
   }
   if (tabRestricted(goal)) {
@@ -331,11 +372,15 @@ export async function modelRoute({ goal, previous, applications, interpret, vali
     if (windowRequest(spokenRequest(goal))) return { kind: 'task', withinWindow: true };
     return { kind: 'ignore' };
   }
-  if (intent !== 'screen' && windowRequest(spokenRequest(goal))) return { kind: 'task', withinWindow: true };
+  if (intent !== 'screen' && windowRequest(spokenRequest(goal)))
+    return { kind: 'task', withinWindow: true };
   if (intent === 'activate' && !actionSeparator.test(maskLiterals(goal))) {
     const caption = sessionCommand(spokenRequest(goal));
-    if (caption?.kind === 'invoke' && caption.role === 'Button' &&
-        caption.label.toLowerCase() === decision.target?.toLowerCase())
+    if (
+      caption?.kind === 'invoke' &&
+      caption.role === 'Button' &&
+      caption.label.toLowerCase() === decision.target?.toLowerCase()
+    )
       return { ...caption, semantic: true, review: true };
   }
   if (position && !['screen', 'readPosition'].includes(intent)) {

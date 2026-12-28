@@ -268,7 +268,8 @@ try {
       if (anchored) {
         assert.ok(
           current.host.x <= expected.x && current.host.y <= expected.y,
-          'Host exceeds requested origin ' + JSON.stringify({ initial, edge, step, current, expected }),
+          'Host exceeds requested origin ' +
+            JSON.stringify({ initial, edge, step, current, expected }),
         );
         assert.ok(current.host.x + current.host.width >= expected.x + expected.width);
         assert.ok(current.host.y + current.host.height >= expected.y + expected.height);

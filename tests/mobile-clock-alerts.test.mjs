@@ -18,26 +18,43 @@ function fixture(t) {
   const state = { now: Date.now(), enabled: true, connected: true };
   const time = new TimeService({
     file: path.join(dir.path, 'time.sqlite'),
-    now: () => state.now, monotonic: () => state.now,
-    changed: () => { for (const wake of listeners) wake(); },
-  });
-  t.after(() => { time.close(); dir.remove(); });
-  const session = (grants = ['clockAlerts']) => desktopSync({
-    grants: grantsFor(grants), allowed: () => state.connected, name: 'Capri',
-    clocks: {
-      enabled: () => state.enabled, snapshot: () => time.snapshot(),
-      watch: wake => { listeners.add(wake); return () => listeners.delete(wake); },
+    now: () => state.now,
+    monotonic: () => state.now,
+    changed: () => {
+      for (const wake of listeners) wake();
     },
   });
+  t.after(() => {
+    time.close();
+    dir.remove();
+  });
+  const session = (grants = ['clockAlerts']) =>
+    desktopSync({
+      grants: grantsFor(grants),
+      allowed: () => state.connected,
+      name: 'Capri',
+      clocks: {
+        enabled: () => state.enabled,
+        snapshot: () => time.snapshot(),
+        watch: (wake) => {
+          listeners.add(wake);
+          return () => listeners.delete(wake);
+        },
+      },
+    });
   const sync = session();
   const linked = state.now;
-  const read = (cursor = '', signal = new AbortController().signal) => sync.clockAlerts(cursor, linked, signal);
-  const execute = args => time.execute(randomUUID(), args);
-  const advance = async n => { state.now += n; await time.tick(); };
+  const read = (cursor = '', signal = new AbortController().signal) =>
+    sync.clockAlerts(cursor, linked, signal);
+  const execute = (args) => time.execute(randomUUID(), args);
+  const advance = async (n) => {
+    state.now += n;
+    await time.tick();
+  };
   return { session, sync, state, listeners, read, execute, advance };
 }
 
-test('Clock alerts require a separate grant and a live session, also after a waiting read', async t => {
+test('Clock alerts require a separate grant and a live session, also after a waiting read', async (t) => {
   const { session, sync, state, listeners, read, execute } = fixture(t);
   const unprivileged = session(['history', 'actions']);
   const controller = new AbortController();
@@ -60,7 +77,7 @@ test('Clock alerts require a separate grant and a live session, also after a wai
   await assert.rejects(read());
 });
 
-test('TimeService due, reconnect, pause, cancel, snooze, title safety and no historical or future text', async t => {
+test('TimeService due, reconnect, pause, cancel, snooze, title safety and no historical or future text', async (t) => {
   const { session, state, listeners, read, execute, advance } = fixture(t);
   const timer = await execute({ action: 'timer', seconds: 2 });
   const reminder = await execute({ action: 'remind', seconds: 3, title: 'Drink\nwater' });
@@ -87,49 +104,76 @@ test('TimeService due, reconnect, pause, cancel, snooze, title safety and no his
   await advance(5000);
   const both = (await read()).alerts;
   assert.equal(both.length, 2);
-  assert.notEqual(both.find(row => row.kind === 'reminder').id, event.id);
-  assert.ok(both.some(row => row.kind === 'timer'));
+  assert.notEqual(both.find((row) => row.kind === 'reminder').id, event.id);
+  assert.ok(both.some((row) => row.kind === 'timer'));
   await execute({ action: 'cancel', id: timer.id });
   assert.equal((await read()).alerts.length, 1);
 });
 
 test('A reconnect only gets bounded, sanitized alert records, with no pending text or private data', async () => {
   const rows = Array.from({ length: 70 }, (_, index) => ({
-    id: randomUUID(), kind: 'reminder', title: 'Row ' + index + '\u202e' + 'x'.repeat(1000),
-    state: 'due', dueAt: index, clockRevision: index, other: 'private metadata',
+    id: randomUUID(),
+    kind: 'reminder',
+    title: 'Row ' + index + '\u202e' + 'x'.repeat(1000),
+    state: 'due',
+    dueAt: index,
+    clockRevision: index,
+    other: 'private metadata',
   }));
   rows.push({ state: 'running', kind: 'timer', title: 'Future', clockRevision: 100 });
   const sync = desktopSync({
-    grants: grantsFor(['clockAlerts']), allowed: () => true, name: 'Capri',
+    grants: grantsFor(['clockAlerts']),
+    allowed: () => true,
+    name: 'Capri',
     clocks: { enabled: () => true, snapshot: () => rows },
   });
   const batch = await sync.clockAlerts('', 0, new AbortController().signal);
   assert.equal(batch.alerts.length, 64);
-  assert.ok(batch.alerts.every(row => row.title.length === 180));
+  assert.ok(batch.alerts.every((row) => row.title.length === 180));
   assert.match(batch.alerts[0].title, /^Row 69 /);
   assert.doesNotMatch(JSON.stringify(batch), /private metadata|Future|\u202e/);
 });
 
-test('A paired TLS phone receives a due reminder without fetching chat. Unpaired, malformed and revoked sessions fail.', async t => {
+test('A paired TLS phone receives a due reminder without fetching chat. Unpaired, malformed and revoked sessions fail.', async (t) => {
   const { sync, state, execute, advance } = fixture(t);
   const ip = '10.0.2.2';
-  const identity = portableIdentity(ip), phone = portableIdentity(ip);
-  const host = await listenMobile({ ip, bind: '127.0.0.1', identity, sync, now: () => state.now, confirm: () => true });
-  t.after(host.close);
-  const send = (route, args = {}, who = phone) => new Promise((resolve, reject) => {
-    const req = request({
-      host: '127.0.0.1', port: host.port, agent: false, method: 'POST', path: '/v1/' + route,
-      headers: { 'content-type': 'application/json' }, ca: identity.certificate.toString(), ...who.tls,
-      checkServerIdentity: (_, cert) => checkServerIdentity(ip, cert),
-      signal: AbortSignal.timeout(3500),
-    }, res => {
-      let raw = '';
-      res.on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ code: res.statusCode, ...JSON.parse(raw) }));
-    });
-    req.on('error', reject);
-    req.end(JSON.stringify({ v: 1, ...args }));
+  const identity = portableIdentity(ip),
+    phone = portableIdentity(ip);
+  const host = await listenMobile({
+    ip,
+    bind: '127.0.0.1',
+    identity,
+    sync,
+    now: () => state.now,
+    confirm: () => true,
   });
+  t.after(host.close);
+  const send = (route, args = {}, who = phone) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: host.port,
+          agent: false,
+          method: 'POST',
+          path: '/v1/' + route,
+          headers: { 'content-type': 'application/json' },
+          ca: identity.certificate.toString(),
+          ...who.tls,
+          checkServerIdentity: (_, cert) => checkServerIdentity(ip, cert),
+          signal: AbortSignal.timeout(3500),
+        },
+        (res) => {
+          let raw = '';
+          res.on('data', (chunk) => {
+            raw += chunk;
+          });
+          res.on('end', () => resolve({ code: res.statusCode, ...JSON.parse(raw) }));
+        },
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify({ v: 1, ...args }));
+    });
   const poll = (cursor = '') => send('clock-alerts', { cursor });
   assert.equal((await poll()).code, 403);
   const pair = await send('pair', { nonce: host.invitation.split('|')[4] });

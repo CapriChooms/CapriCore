@@ -94,18 +94,18 @@ test('quick commands use complete phrases and preserve spoken scroll amounts', (
     assert.notEqual(desktopCommand(text)?.kind, 'cancelTask');
 });
 
-test('distinct refused actions share a single limit and successful dispatch resets it',()=>{
-  const feedback=new LiveFeedback();
-  const run=(action,before,after=before)=>{
-    feedback.proposed({action},before);
+test('distinct refused actions share a single limit and successful dispatch resets it', () => {
+  const feedback = new LiveFeedback();
+  const run = (action, before, after = before) => {
+    feedback.proposed({ action }, before);
     return feedback.stalled(after);
   };
-  assert.equal(run('click',0),false);
-  assert.equal(run('press_keys',0),false);
-  assert.equal(run('click',0,1),false);
-  assert.equal(run('click',1),false);
-  assert.equal(run('wait',1),false);
-  assert.equal(run('enter_text',1),false);
-  assert.equal(run('observe',1),false);
-  assert.equal(run('press_keys',1),true);
+  assert.equal(run('click', 0), false);
+  assert.equal(run('press_keys', 0), false);
+  assert.equal(run('click', 0, 1), false);
+  assert.equal(run('click', 1), false);
+  assert.equal(run('wait', 1), false);
+  assert.equal(run('enter_text', 1), false);
+  assert.equal(run('observe', 1), false);
+  assert.equal(run('press_keys', 1), true);
 });

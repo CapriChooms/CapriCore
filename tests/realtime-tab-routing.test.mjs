@@ -73,4 +73,3 @@ test('a recipient belongs to the navigation verb, not the title or ordinal', () 
     assert.deepEqual(desktopCommand(goal)?.steps, [{ kind: 'tab', ...target }], goal);
   }
 });
-

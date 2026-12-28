@@ -352,7 +352,8 @@ async function shadePixels(preview) {
     document.body.append(clone);
     window.restoreDimmingPixelSample = () => {
       clone.remove();
-      for (const [style, value, priority] of surfaces) style.setProperty('opacity', value, priority);
+      for (const [style, value, priority] of surfaces)
+        style.setProperty('opacity', value, priority);
       delete window.restoreDimmingPixelSample;
     };
     return { points, width: innerWidth, height: innerHeight };

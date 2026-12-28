@@ -9,19 +9,30 @@ function localReminder(value, now) {
   const atMillis = date.getTime();
   const seconds = Math.ceil((atMillis - now) / 1000);
   // A nonexistent or repeated local time cannot identify one occurrence.
-  if (!Number.isSafeInteger(atMillis) || seconds < 1 || seconds > 86400 || pcLocalTime(date) !== value)
+  if (
+    !Number.isSafeInteger(atMillis) ||
+    seconds < 1 ||
+    seconds > 86400 ||
+    pcLocalTime(date) !== value
+  )
     throw new MobileReminderTimeError();
   const offset = date.getTimezoneOffset();
   for (const delta of [-86400000, 86400000]) {
     const shift = new Date(atMillis + delta).getTimezoneOffset() - offset;
-    if (shift && pcLocalTime(new Date(atMillis + shift * 60000)) === value) throw new MobileReminderTimeError();
+    if (shift && pcLocalTime(new Date(atMillis + shift * 60000)) === value)
+      throw new MobileReminderTimeError();
   }
   return { seconds, atMillis };
 }
 
 const keys = {
-  timer: 'name,seconds', remind: 'name,seconds,title', remind_at: 'at,name,title',
-  calculator: 'name', notepad: 'name', document: 'name', screen: 'name',
+  timer: 'name,seconds',
+  remind: 'name,seconds,title',
+  remind_at: 'at,name,title',
+  calculator: 'name',
+  notepad: 'name',
+  document: 'name',
+  screen: 'name',
 };
 
 function commandFor(call, names, now) {
@@ -42,13 +53,18 @@ function commandFor(call, names, now) {
 // This adapter exists for exactly one paired job. Mobile's ordinary text
 // channel, the isolated provider and every other transport stay separate.
 export function mobileSkillRoute({ menu, id, actions, current, ru, approving, now = Date.now }) {
-  const t = (r, e) => ru ? r : e;
-  const unclear = t('Не удалось однозначно определить действие. Уточните запрос.',
-    'I couldn’t identify a single action. Please clarify the request.');
+  const t = (r, e) => (ru ? r : e);
+  const unclear = t(
+    'Не удалось однозначно определить действие. Уточните запрос.',
+    'I couldn’t identify a single action. Please clarify the request.',
+  );
   const denied = t('Действие отменено на ПК.', 'Action canceled on the PC.');
-  const clockError = t('Проверьте время на ПК. Выберите однозначное время в ближайшие 24 часа.',
-    'Check the PC clock. Choose an unambiguous time within the next 24 hours.');
-  let delivered, invoked = false;
+  const clockError = t(
+    'Проверьте время на ПК. Выберите однозначное время в ближайшие 24 часа.',
+    'Check the PC clock. Choose an unambiguous time within the next 24 hours.',
+  );
+  let delivered,
+    invoked = false;
   return {
     finish(text) {
       return delivered ? { text, ...delivered } : text;
@@ -64,11 +80,15 @@ export function mobileSkillRoute({ menu, id, actions, current, ru, approving, no
       };
       check();
       const isolated = menu.target === 'phone';
-      const snapshot = isolated ? menu : {
-        target: 'pc', names: menu.names.filter(name => actions?.available().includes(name)),
-      };
+      const snapshot = isolated
+        ? menu
+        : {
+            target: 'pc',
+            names: menu.names.filter((name) => actions?.available().includes(name)),
+          };
       if (!snapshot.names.length) return complete(messages, signal);
-      const recent = !isolated && snapshot.names.includes('timer') ? actions.recentTimer?.() : undefined;
+      const recent =
+        !isolated && snapshot.names.includes('timer') ? actions.recentTimer?.() : undefined;
       const raw = await decide(selectionRequest(snapshot, messages, now(), recent), signal);
       check();
       let call;
@@ -101,10 +121,14 @@ export function mobileSkillRoute({ menu, id, actions, current, ru, approving, no
       if (action === 'screen' || action === 'document') {
         delivered = { panel: action };
         return action === 'screen'
-          ? t('Откройте «Навыки» → «Экран» и запросите снимок. Подтвердите его на ПК.',
-            'Request a snapshot in Skills → Screen, then approve it on the PC.')
-          : t('Откройте «Навыки» → «Файлы» и запросите документ. Выберите файл на ПК.',
-            'Request a document in Skills → Files, then select the file on the PC.');
+          ? t(
+              'Откройте «Навыки» → «Экран» и запросите снимок. Подтвердите его на ПК.',
+              'Request a snapshot in Skills → Screen, then approve it on the PC.',
+            )
+          : t(
+              'Откройте «Навыки» → «Файлы» и запросите документ. Выберите файл на ПК.',
+              'Request a document in Skills → Files, then select the file on the PC.',
+            );
       }
 
       check();
@@ -117,15 +141,27 @@ export function mobileSkillRoute({ menu, id, actions, current, ru, approving, no
         check();
         if (error instanceof MobileActionDeclined) return denied;
         if (error instanceof MobileReminderTimeError) return clockError;
-        return t('Нет подтверждения действия. Проверьте ПК перед повтором.',
-          'Action unconfirmed. Check the PC before trying again.');
+        return t(
+          'Нет подтверждения действия. Проверьте ПК перед повтором.',
+          'Action unconfirmed. Check the PC before trying again.',
+        );
       }
-      if (action === 'timer') return t('Таймер на ПК запущен', 'PC timer started') + ' · ' +
-        durationLabel(request.seconds);
-      if (action === 'remind') return t('Напоминание на ПК создано', 'PC reminder set') + ' · ' +
-        (request.atMillis ? pcLocalTime(new Date(request.atMillis)).replace('T', ' ')
-          : durationLabel(request.seconds)) + '\n' + request.title;
-      return action === 'calculator' ? t('На ПК открыт Калькулятор.', 'Calculator opened on the PC.')
+      if (action === 'timer')
+        return (
+          t('Таймер на ПК запущен', 'PC timer started') + ' · ' + durationLabel(request.seconds)
+        );
+      if (action === 'remind')
+        return (
+          t('Напоминание на ПК создано', 'PC reminder set') +
+          ' · ' +
+          (request.atMillis
+            ? pcLocalTime(new Date(request.atMillis)).replace('T', ' ')
+            : durationLabel(request.seconds)) +
+          '\n' +
+          request.title
+        );
+      return action === 'calculator'
+        ? t('На ПК открыт Калькулятор.', 'Calculator opened on the PC.')
         : t('На ПК открыт Блокнот.', 'Notepad opened on the PC.');
     },
   };

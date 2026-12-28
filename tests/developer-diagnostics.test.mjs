@@ -47,7 +47,10 @@ test('web selection and retrieval are timed separately without retaining search 
     row('completed', 460),
   ]);
   assert.equal(timeline.phases.find((phase) => phase.id === 'web_search_selection').durationMs, 40);
-  assert.equal(timeline.phases.find((phase) => phase.id === 'web_search_retrieval').durationMs, 300);
+  assert.equal(
+    timeline.phases.find((phase) => phase.id === 'web_search_retrieval').durationMs,
+    300,
+  );
   assert.doesNotMatch(JSON.stringify(timeline), /private|search engine response/u);
 
   const [ordinary] = responseTimelines([row('received', 0), row('completed', 50)]);

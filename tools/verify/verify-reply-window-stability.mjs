@@ -147,7 +147,10 @@ try {
           portrait: [screenY + top, screenY + bottom].map((x) => Math.round(x)),
           composer: Math.round(screenY + composer.getBoundingClientRect().bottom),
           slot: Math.round(slot.getBoundingClientRect().height),
-          toolbarGap: Math.round(stage.getBoundingClientRect().top - byId('quick-actions').getBoundingClientRect().bottom),
+          toolbarGap: Math.round(
+            stage.getBoundingClientRect().top -
+              byId('quick-actions').getBoundingClientRect().bottom,
+          ),
           opacity: slot.hidden ? 0 : Number(getComputedStyle(stage).opacity),
           hidden: slot.hidden,
           focus: document.activeElement.id,
@@ -256,9 +259,15 @@ try {
   await page.mouse.move(x, y + 34, { steps: 6 });
   await page.mouse.up();
   await page.waitForFunction(() => document.getElementById('reply-slot').offsetHeight === 182);
-  assert.equal((await page.evaluate(() => window.capri.bootstrap())).companion.replyBubbleHeight, 182);
+  assert.equal(
+    (await page.evaluate(() => window.capri.bootstrap())).companion.replyBubbleHeight,
+    182,
+  );
   const [resized] = await watch('resized with the mouse');
-  assert.deepEqual(report.samples['resized with the mouse'].bounds, report.samples['prior reply'].bounds);
+  assert.deepEqual(
+    report.samples['resized with the mouse'].bounds,
+    report.samples['prior reply'].bounds,
+  );
   assert.equal(resized.toolbarGap, full.toolbarGap);
 
   const compact = await start('compact', 'Show a long reply in the smallest bubble');

@@ -500,15 +500,12 @@ test('hard-linked installed launcher stops backup before modifying the installat
   const original = path.join(plan.root, 'apps/desktop/sample.mjs');
   put(plan.root, 'kept', 'unchanged');
   linkSync(path.join(plan.root, 'kept'), path.join(plan.root, 'Capri.exe'));
-  await assert.rejects(
-    applyUpdate(plan, { execute: async () => {} }),
-    (error) => {
-      assert.match(error.cause?.message, /filesystem links/);
-      assert.match(error.message, /Capri\.exe.*full installer/);
-      assert.equal(updateFailureDetails(error, 'recovering').code, 'UPDATE_LAUNCHER_HARDLINK');
-      return true;
-    },
-  );
+  await assert.rejects(applyUpdate(plan, { execute: async () => {} }), (error) => {
+    assert.match(error.cause?.message, /filesystem links/);
+    assert.match(error.message, /Capri\.exe.*full installer/);
+    assert.equal(updateFailureDetails(error, 'recovering').code, 'UPDATE_LAUNCHER_HARDLINK');
+    return true;
+  });
   assert.equal(readFileSync(original, 'utf8'), 'old source');
   assert.equal(readFileSync(path.join(plan.root, 'kept'), 'utf8'), 'unchanged');
   assert.equal(existsSync(path.join(plan.root, '.runtime/updates/active.json')), false);

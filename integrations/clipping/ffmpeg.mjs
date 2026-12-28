@@ -182,7 +182,11 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
     ...(channels.length ? ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000'] : []),
     // On Windows both live sources run until we stop at a complete fragment.
     // FFmpeg's -shortest sync queue can block PCM reads before that first fragment.
-    ...(livePCM ? ['-bsf:a', 'setts=ts=TS-' + pcmLeadSamples] : channels.length ? ['-shortest'] : []),
+    ...(livePCM
+      ? ['-bsf:a', 'setts=ts=TS-' + pcmLeadSamples]
+      : channels.length
+        ? ['-shortest']
+        : []),
     ...(recording ? audioTags(cfg) : []),
     '-video_track_timescale',
     '90000',
@@ -196,7 +200,13 @@ export function captureArgs(cfg, platform = process.platform, { recording = fals
   ];
 }
 
-export async function publishVideo(partial, cfg, { tools, folder, onSaved, capture }, signal, { duration, recording, window = false }) {
+export async function publishVideo(
+  partial,
+  cfg,
+  { tools, folder, onSaved, capture },
+  signal,
+  { duration, recording, window = false },
+) {
   const type = recording ? 'Recording' : 'Clip';
   const { stdout } = await run(
     tools.ffprobe,
@@ -234,7 +244,11 @@ export async function publishVideo(partial, cfg, { tools, folder, onSaved, captu
   const name = clipName(type, await capture);
   const target = await commitVideo(partial, path.join(folder, name), signal);
   await onSaved?.(target, tools);
-  return { seconds: Math.round(seconds * 10) / 10, bytes, ...(window && { name: path.basename(target) }) };
+  return {
+    seconds: Math.round(seconds * 10) / 10,
+    bytes,
+    ...(window && { name: path.basename(target) }),
+  };
 }
 
 export async function commitVideo(partial, preferred, signal) {
@@ -264,7 +278,14 @@ export async function commitVideo(partial, preferred, signal) {
   throw Error('save');
 }
 
-export async function exportClip(buffer, cfg, { tools, folder, onSaved, capture }, signal, cut, seconds) {
+export async function exportClip(
+  buffer,
+  cfg,
+  { tools, folder, onSaved, capture },
+  signal,
+  cut,
+  seconds,
+) {
   const pinned = buffer.snapshot(cut, seconds);
   let staging;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
@@ -376,7 +397,10 @@ export async function openRecording(cfg, { tools, folder, onSaved, capture }, si
       await file.sync();
       await file.close();
       file = undefined;
-      return publishVideo(partial, cfg, { tools, folder, onSaved, capture }, active, { duration, recording: true });
+      return publishVideo(partial, cfg, { tools, folder, onSaved, capture }, active, {
+        duration,
+        recording: true,
+      });
     },
     close,
   };
@@ -384,7 +408,19 @@ export async function openRecording(cfg, { tools, folder, onSaved, capture }, si
 
 export async function record(
   cfg,
-  { tools, folder, cache, windowsAudio, mode = 'replay', signal, failed, progress, track, onSaved, captureApp },
+  {
+    tools,
+    folder,
+    cache,
+    windowsAudio,
+    mode = 'replay',
+    signal,
+    failed,
+    progress,
+    track,
+    onSaved,
+    captureApp,
+  },
 ) {
   // Sample once per save/start, off the encoding path. Missing metadata must
   // never stop a recording or cause a new permission prompt.
@@ -460,8 +496,12 @@ export async function record(
       last = performance.now();
       watchdog = setInterval(() => {
         if (performance.now() - last > 8000) {
-          const code = first !== undefined ? 'CAPRI_CLIP_STALLED'
-            : epoch === undefined ? 'CAPRI_CLIP_FIRST_FRAME' : 'CAPRI_CLIP_FIRST_FRAGMENT';
+          const code =
+            first !== undefined
+              ? 'CAPRI_CLIP_STALLED'
+              : epoch === undefined
+                ? 'CAPRI_CLIP_FIRST_FRAME'
+                : 'CAPRI_CLIP_FIRST_FRAGMENT';
           fail(Object.assign(Error('slow'), { code }));
         }
       }, 1000);
@@ -498,7 +538,14 @@ export async function record(
             }
           }
           active.throwIfAborted();
-          return exportClip(buffer, cfg, { tools, folder, onSaved, capture }, active, cut, durationSeconds);
+          return exportClip(
+            buffer,
+            cfg,
+            { tools, folder, onSaved, capture },
+            active,
+            cut,
+            durationSeconds,
+          );
         })();
         return exporting;
       }

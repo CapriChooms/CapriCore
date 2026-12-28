@@ -537,7 +537,9 @@ test('mixed sleeping taps preserve a queued wake across a briefly busy host', as
 });
 
 test('only an awake Capri head pat leaves a short cue and refreshes it without stacking', () => {
-  let now = 0, character = 'capri', sleeping = false;
+  let now = 0,
+    character = 'capri',
+    sleeping = false;
   const reactions = new AvatarClickReactions({
     now: () => now,
     character: () => character,
@@ -632,7 +634,10 @@ test('reaction inference sends only a bounded, tool-free click cue and safe outp
   assert.equal(awakened.messages.length, 2);
   assert.match(awakened.messages[0].content, /sleep|asleep/iu);
   assert.match(awakened.messages[0].content, /annoy|irritat|grump/iu);
-  assert.doesNotMatch(awakened.messages[0].content, /Favor an affectionate or playful response|enjoy gentle head pats/iu);
+  assert.doesNotMatch(
+    awakened.messages[0].content,
+    /Favor an affectionate or playful response|enjoy gentle head pats/iu,
+  );
   assert.match(awakened.messages[1].content, /wok|wak|awaken/iu);
   assert.match(awakened.messages[1].content, /tap|click/iu);
 

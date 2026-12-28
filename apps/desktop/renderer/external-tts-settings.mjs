@@ -9,7 +9,14 @@ export const EXTERNAL_TTS_DEFAULTS = Object.freeze({
 export const FISH_AUDIO_TTS = Object.freeze({
   baseUrl: 'https://api.fish.audio/v1',
   model: 's3-pro-free',
-  models: Object.freeze(['s3-pro-free', 's3-pro', 's2.1-pro-free', 's2.1-pro', 's2-pro', 'drama-3']),
+  models: Object.freeze([
+    's3-pro-free',
+    's3-pro',
+    's2.1-pro-free',
+    's2.1-pro',
+    's2-pro',
+    'drama-3',
+  ]),
 });
 
 export function externalTtsSettings(value) {

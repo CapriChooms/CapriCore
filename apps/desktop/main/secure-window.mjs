@@ -60,7 +60,8 @@ export function createSecureWindow(
   window.setMenu(null);
   if (process.platform === 'win32' && window.getBounds && window.setBounds)
     stabilizeWindowBounds(window, bounds);
-  if (verification || companionClickThrough()) window.setIgnoreMouseEvents(true, ignoreMouseOptions());
+  if (verification || companionClickThrough())
+    window.setIgnoreMouseEvents(true, ignoreMouseOptions());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   for (const event of ['will-navigate', 'will-attach-webview'])
     window.webContents.on(event, (value) => value.preventDefault());

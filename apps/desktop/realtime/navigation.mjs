@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { browserKeys, commandBody, joinedShortcuts, sessionCommand, explicitNavigation } from './commands.mjs';
+import {
+  browserKeys,
+  commandBody,
+  joinedShortcuts,
+  sessionCommand,
+  explicitNavigation,
+} from './commands.mjs';
 import { polite, requestText } from '../renderer/computer-command.mjs';
 import { number, last, clauses, connectors, maskLiterals, actionSeparator } from './sequence.mjs';
 import { conditional, guardClause } from './conditions.mjs';
@@ -41,12 +47,17 @@ export function spokenTitle(title) {
   const words = title.toLowerCase().trim().split(/\s+/u);
   if (tabNoun.test(words[0])) words.shift();
   if (tabNoun.test(words.at(-1))) words.pop();
-  if (words.some(w => tabNoun.test(w)) || (words.length === 1 &&
-      (direction.has(words[0]) || tabOrdinal(words[0])))) return;
+  if (
+    words.some((w) => tabNoun.test(w)) ||
+    (words.length === 1 && (direction.has(words[0]) || tabOrdinal(words[0])))
+  )
+    return;
   return words.join(' ');
 }
 export function mentionsTab(goal) {
-  return normalize(maskLiterals(goal)).split(/[^\p{L}\p{M}]+/u).some((word) => tabNoun.test(word));
+  return normalize(maskLiterals(goal))
+    .split(/[^\p{L}\p{M}]+/u)
+    .some((word) => tabNoun.test(word));
 }
 const tabMention =
   /(?:^|[^\p{L}\p{M}\d])([\p{L}\p{M}\d]+)\.?\s+(?:tab|вкладк[уае]|pestaña|onglet|aba|scheda|sekmeye|sekme|टैब)(?![\p{L}\p{M}\d])|(?<![\d一二三四五六七八九十百千万零〇])第?([\d一二两兩三四五六七八九十]{1,3})(?:番目の|つ目の|個|个)?(?:タブ|标签页|標籤頁|选项卡)/giu;
@@ -58,8 +69,8 @@ function tabOrdinal(token) {
   if (name === 'leftmost') return 1;
   if (name === 'rightmost' || last.test(name)) return -1;
   const parts = token.split(' ');
-  if (parts.length === 2 && parts.some(w => edgeMarker.test(w))) {
-    const dir = direction.get(parts.find(w => direction.has(w)));
+  if (parts.length === 2 && parts.some((w) => edgeMarker.test(w))) {
+    const dir = direction.get(parts.find((w) => direction.has(w)));
     if (dir) return dir === 'previousTab' ? 1 : -1;
   }
   return number(name);
@@ -74,9 +85,16 @@ export function tabPosition(goal) {
   const [, word, eastern] = matches[0];
   if (eastern) return number(eastern) || null;
   if (/^(?:one|одну|одна|один)$/u.test(word)) return null;
-  const rest = commandBody(text.slice(matches[0].index + matches[0][0].length).replace(/[?？]+$/u, ''));
+  const rest = commandBody(
+    text.slice(matches[0].index + matches[0][0].length).replace(/[?？]+$/u, ''),
+  );
   if (edgeMarker.test(word)) return tabOrdinal(word + ' ' + rest) || null;
-  if (/^(?:from (?:the )?(?:right|end)|справа|с конца|desde la derecha|von rechts|en partant de la droite)(?!\p{L})/u.test(rest)) return null;
+  if (
+    /^(?:from (?:the )?(?:right|end)|справа|с конца|desde la derecha|von rechts|en partant de la droite)(?!\p{L})/u.test(
+      rest,
+    )
+  )
+    return null;
   const prior = text.slice(0, matches[0].index).trim().split(' ').at(-1);
   return tabOrdinal(prior + ' ' + word) || tabOrdinal(word) || null;
 }
@@ -134,9 +152,14 @@ function tabCommand(text) {
     return [{ kind: 'tab', name: token }];
   // The title can precede the role. Only explicit navigation may use
   // this form. tabTarget still requires a unique native title match.
-  if (position && tabVerb.test(text) &&
-      !/^(?:new|another|current|this|that|active|other|last closed|closed|новую|текущую|эту|другую|закрытую)(?: |$)/u.test(token) &&
-      !actionSeparator.test(token))
+  if (
+    position &&
+    tabVerb.test(text) &&
+    !/^(?:new|another|current|this|that|active|other|last closed|closed|новую|текущую|эту|другую|закрытую)(?: |$)/u.test(
+      token,
+    ) &&
+    !actionSeparator.test(token)
+  )
     return [{ kind: 'tab', name: token }];
   return null;
 }
@@ -311,8 +334,12 @@ export function readingFollowUp(goal, previous, now) {
 }
 
 const scrollDirection = new Map([
-  ...'up top вверх выше повыше верх наверх arriba cima haut oben'.split(' ').map((key) => [key, 'up']),
-  ...'down bottom вниз ниже пониже низ abajo baixo bas unten'.split(' ').map((key) => [key, 'down']),
+  ...'up top вверх выше повыше верх наверх arriba cima haut oben'
+    .split(' ')
+    .map((key) => [key, 'up']),
+  ...'down bottom вниз ниже пониже низ abajo baixo bas unten'
+    .split(' ')
+    .map((key) => [key, 'down']),
 ]);
 
 // A classifier only chooses a tool. Resolve a single explicit direction
@@ -327,8 +354,13 @@ export function navigationIntent(text, intent) {
   if (reference) {
     if (!currentTab.test(reference[2]) || intent === 'newTab') return null;
     const prefix = goal.slice(0, reference.index);
-    if (mentionsTab(prefix) || prefix.split(' ').some((w) => number(w) || direction.has(w)) ||
-        actionSeparator.test(prefix) || explicitNavigation(prefix).size) return null;
+    if (
+      mentionsTab(prefix) ||
+      prefix.split(' ').some((w) => number(w) || direction.has(w)) ||
+      actionSeparator.test(prefix) ||
+      explicitNavigation(prefix).size
+    )
+      return null;
     return neighbour(reference);
   }
   const words = goal.split(/[^\p{L}\p{M}]+/u).filter(Boolean);
@@ -342,13 +374,11 @@ export function navigationIntent(text, intent) {
   if (!tabs && mentionsTab(goal) && !whole && !hint) return null;
   // A relative count with an unrecognized direction must not default
   // to Next. A final lost word can reverse an otherwise valid request.
-  if (tabs && !whole && !hint && mentionsTab(goal) && words.some(w => number(w))) return null;
+  if (tabs && !whole && !hint && mentionsTab(goal) && words.some((w) => number(w))) return null;
   const requested = tabs ? intent : scrollIntents[intent].direction;
   if (whole && (tabs !== whole.endsWith('Tab') || (hint && whole !== hint))) return null;
   if (!whole && hint && (tabs || hint !== requested)) {
-    const target = tabs
-      ? tabNoun
-      : /^(?:scroll\p{L}*|прокрут\p{L}*|листай|пролист\p{L}*)$/u;
+    const target = tabs ? tabNoun : /^(?:scroll\p{L}*|прокрут\p{L}*|листай|пролист\p{L}*)$/u;
     if (!words.some((w) => target.test(w))) return null;
   }
   if (!tabs && words.length === 1 && /^(?:scroll|прокрути|пролистай|листай)$/u.test(words[0]))

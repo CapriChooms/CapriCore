@@ -11,14 +11,21 @@ test('one cold worker request can outlast automatic GPU startup and CPU fallback
     await import('../packages/runtime/src/providers/llama-workers.mjs');
   let requests = 0;
   await ensureLanguageModelReady(
-    {url:'http://127.0.0.1:11435', model:'capri-qwen3.5:9b', acceleration:'auto', contextTokens:32768},
-    {requestImpl:async (url, options) => {
-      if (url.endsWith('/api/ps')) return {models:[]};
-      requests++;
-      assert.ok(options.timeout > AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS);
-      assert.ok(options.timeout < 300000);
-      return {done:true};
-    }},
+    {
+      url: 'http://127.0.0.1:11435',
+      model: 'capri-qwen3.5:9b',
+      acceleration: 'auto',
+      contextTokens: 32768,
+    },
+    {
+      requestImpl: async (url, options) => {
+        if (url.endsWith('/api/ps')) return { models: [] };
+        requests++;
+        assert.ok(options.timeout > AUTO_GPU_TIMEOUT_MS + DEFAULT_STARTUP_TIMEOUT_MS);
+        assert.ok(options.timeout < 300000);
+        return { done: true };
+      },
+    },
   );
   assert.equal(requests, 1);
 });

@@ -51,13 +51,15 @@ test('a spoken field keeps its interior point instead of moving onto the adjacen
       url: 'http://127.0.0.1:8805',
       local,
       model: 'test',
-      fetchImpl: async () => Response.json({ done: true, message: { content: JSON.stringify(response) } }),
+      fetchImpl: async () =>
+        Response.json({ done: true, message: { content: JSON.stringify(response) } }),
     });
-    const lookup = (options) => infer({
-      ...frame,
-      locateControl: { label: 'Subject', ...options },
-      readText: async () => [[{ text: 'Subject', x: 4, y: 4, width: 8, height: 8 }]],
-    });
+    const lookup = (options) =>
+      infer({
+        ...frame,
+        locateControl: { label: 'Subject', ...options },
+        readText: async () => [[{ text: 'Subject', x: 4, y: 4, width: 8, height: 8 }]],
+      });
     assert.deepEqual((await lookup({ field: true })).targets, [field]);
     assert.deepEqual((await lookup({ buttonOnly: true })).targets, []);
     response = { summary: '', targets: [{ ...field, role: 'button' }] };
@@ -70,11 +72,15 @@ test('a direct named button can use an exact screenshot match without OCR, never
     url: 'http://127.0.0.1:8805',
     local: true,
     model: 'test',
-    fetchImpl: async () => Response.json({ done: true, message: { content: JSON.stringify(scene) } }),
+    fetchImpl: async () =>
+      Response.json({ done: true, message: { content: JSON.stringify(scene) } }),
   });
-  const lookup = (label, lines) => infer({
-    ...frame, locateControl: { label, buttonOnly: true }, readText: async () => lines,
-  });
+  const lookup = (label, lines) =>
+    infer({
+      ...frame,
+      locateControl: { label, buttonOnly: true },
+      readText: async () => lines,
+    });
   assert.deepEqual((await lookup('Save', [])).targets, [target]);
   assert.deepEqual((await lookup('Preview', [])).targets, []);
   const other = [{ text: 'Start', x: 4, y: 2, width: 24, height: 12 }];
@@ -90,22 +96,33 @@ test('a visual icon without a caption can be verified by function, but never by 
     url: 'http://127.0.0.1:8805',
     local: true,
     model: 'test',
-    fetchImpl: async () => Response.json({
-      done: true, message: { content: JSON.stringify({ targets: [icon] }) },
-    }),
+    fetchImpl: async () =>
+      Response.json({
+        done: true,
+        message: { content: JSON.stringify({ targets: [icon] }) },
+      }),
   });
   const request = {
-    ...frame, width: 850, height: 520, locateControl: { label: 'Search download history' },
+    ...frame,
+    width: 850,
+    height: 520,
+    locateControl: { label: 'Search download history' },
     readText: async () => [[{ text: 'Download history', x: 20, y: 20, width: 160, height: 20 }]],
   };
   assert.deepEqual((await infer(request)).targets, []);
   assert.deepEqual((await infer({ ...request, selectCaption: async () => 0 })).targets, []);
-  const match = await infer({ ...request, selectCaption: async ({ subject, items, translation }) => {
-    assert.equal(subject, request.locateControl.label);
-    assert.equal(translation, false);
-    assert.deepEqual(items.map(i => i.labels), [['Search']]);
-    return 1;
-  } });
+  const match = await infer({
+    ...request,
+    selectCaption: async ({ subject, items, translation }) => {
+      assert.equal(subject, request.locateControl.label);
+      assert.equal(translation, false);
+      assert.deepEqual(
+        items.map((i) => i.labels),
+        [['Search']],
+      );
+      return 1;
+    },
+  });
   assert.deepEqual(match.targets, [icon]);
   assert.equal(match.uniqueMatch, true);
 });
@@ -116,29 +133,37 @@ test('a translated local label needs agreement at the predicted position, never 
     url: 'http://127.0.0.1:8805',
     local: true,
     model: 'test',
-    fetchImpl: async () => Response.json({
-      done: true, message: { content: JSON.stringify({ targets: [echoed] }) },
-    }),
+    fetchImpl: async () =>
+      Response.json({
+        done: true,
+        message: { content: JSON.stringify({ targets: [echoed] }) },
+      }),
   });
   const general = [{ text: 'General', x: 20, y: 152, width: 44, height: 12 }];
   const other = [{ ...general[0], text: 'Characters', y: 184 }];
   let choice = 1;
   const controller = new AbortController();
-  const lookup = (lines) => infer({
-    ...frame, width: 680, height: 660, signal: controller.signal,
-    locateControl: { label: echoed.label }, readText: async () => lines,
-    selectCaption: async ({ translation, subject, items }) => {
-      assert.equal(translation, true);
-      assert.equal(subject, echoed.label);
-      assert.equal(items[0].labels[0], 'General');
-      if (choice === 'cancel') controller.abort();
-      return choice;
-    },
-  });
+  const lookup = (lines) =>
+    infer({
+      ...frame,
+      width: 680,
+      height: 660,
+      signal: controller.signal,
+      locateControl: { label: echoed.label },
+      readText: async () => lines,
+      selectCaption: async ({ translation, subject, items }) => {
+        assert.equal(translation, true);
+        assert.equal(subject, echoed.label);
+        assert.equal(items[0].labels[0], 'General');
+        if (choice === 'cancel') controller.abort();
+        return choice;
+      },
+    });
   for (const y of [165, 132]) {
     echoed.y = y;
-    assert.deepEqual((await lookup([general, other])).targets,
-      [{ ...echoed, label: 'General', x: 42, y: 158 }]);
+    assert.deepEqual((await lookup([general, other])).targets, [
+      { ...echoed, label: 'General', x: 42, y: 158 },
+    ]);
   }
   assert.deepEqual((await lookup([general, [{ ...general[0], y: 250 }]])).targets, []);
   for (choice of [0, 3, { x: 12, y: 4 }])
@@ -152,7 +177,8 @@ test('only an unambiguous single-target lookup can bypass text-only selection', 
   const lookup = { ...frame, locateControl: { label: 'search box' } };
   let answer = { targets: [field] };
   const infer = computerVision({
-    url: 'http://127.0.0.1:8805', model: 'test',
+    url: 'http://127.0.0.1:8805',
+    model: 'test',
     fetchImpl: async (_, { body }) => {
       const request = JSON.parse(body);
       if (!request.format.required.includes('summary')) {
@@ -173,20 +199,35 @@ test('only an unambiguous single-target lookup can bypass text-only selection', 
 });
 
 test('transient visual transport failures get one bounded read-only retry; denials do not', async () => {
-  for (const [status, count] of [[502, 2], [503, 2], [504, 2], [403, 1], [429, 1]]) {
+  for (const [status, count] of [
+    [502, 2],
+    [503, 2],
+    [504, 2],
+    [403, 1],
+    [429, 1],
+  ]) {
     let attempts = 0;
     const trace = [];
     const infer = computerVision({
-      url: 'http://127.0.0.1:8805', model: 'test',
+      url: 'http://127.0.0.1:8805',
+      model: 'test',
       fetchImpl: async () => {
         attempts++;
-        return new Response('private response', { status, headers: { 'x-capri-api-stage': 'upstream' } });
+        return new Response('private response', {
+          status,
+          headers: { 'x-capri-api-stage': 'upstream' },
+        });
       },
     });
-    await assert.rejects(infer({ ...frame, locateControl: { label: 'Photo' },
-      trace: stage => trace.push(stage) }), { httpStatus: status });
+    await assert.rejects(
+      infer({ ...frame, locateControl: { label: 'Photo' }, trace: (stage) => trace.push(stage) }),
+      { httpStatus: status },
+    );
     assert.equal(attempts, count);
-    assert.deepEqual(trace, count === 2 ? ['api_upstream', 'visionRetry', 'api_upstream'] : ['api_upstream']);
+    assert.deepEqual(
+      trace,
+      count === 2 ? ['api_upstream', 'visionRetry', 'api_upstream'] : ['api_upstream'],
+    );
   }
 });
 
@@ -212,7 +253,11 @@ test('a visual ordinal uses only a complete, validated peer set on local and rem
     const lookup = () =>
       infer({
         ...frame,
-        locateControl: { label: 'Option', description: 'second option', position: { index: 2, subject: 'option' } },
+        locateControl: {
+          label: 'Option',
+          description: 'second option',
+          position: { index: 2, subject: 'option' },
+        },
       });
     assert.equal((await lookup()).visualPeerCount, 2);
     response.completeGroup = false;

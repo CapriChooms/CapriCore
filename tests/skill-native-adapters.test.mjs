@@ -41,14 +41,29 @@ test('computer skill keeps access approval and task execution behind distinct ho
   const call = callSkill(core, computerSkill);
   assert.deepEqual(call('realtime', { op: 'status' }, 'settings'), { active: false });
   for (const source of ['host', 'chat', 'tool', 'companion', 'mobile', 'telegram'])
-    assert.throws(() => call('realtime', { op: 'windows' }, source), { code: 'skill_access_denied' });
+    assert.throws(() => call('realtime', { op: 'windows' }, source), {
+      code: 'skill_access_denied',
+    });
   for (const input of [
     { op: 'start', windowId: '1111', mode: 'live', voice: true, useModel: false },
-    { op: 'start', windowId: '11111111-2222-3333-4444-555555555555', mode: 'live', voice: true, useModel: false, processId: '35' },
-    { op: 'command', text: 'scroll down', sessionId: '11111111-2222-3333-4444-555555555555', voice: true },
+    {
+      op: 'start',
+      windowId: '11111111-2222-3333-4444-555555555555',
+      mode: 'live',
+      voice: true,
+      useModel: false,
+      processId: '35',
+    },
+    {
+      op: 'command',
+      text: 'scroll down',
+      sessionId: '11111111-2222-3333-4444-555555555555',
+      voice: true,
+    },
     { op: 'confirm', id: '1' },
     { op: 'apply', action: 'select' },
-  ]) assert.throws(() => call('realtime', input, 'settings'), { code: 'invalid_skill_input' });
+  ])
+    assert.throws(() => call('realtime', input, 'settings'), { code: 'invalid_skill_input' });
   assert.deepEqual(call('accessStatus', undefined, 'settings'), { ...state, paused: true });
   assert.equal(call('status', undefined, 'companion'), agentState);
   assert.throws(() => call('diagnostics', undefined, 'tool'), { code: 'skill_access_denied' });

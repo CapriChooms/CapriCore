@@ -103,7 +103,9 @@ test('unknown source, versions and duplicate targets fail before any reviewed ve
 test('installed minimatch CJS and ESM copies bound amplification and match OpenClaw patterns', async () => {
   for (const directory of ['node_modules/minimatch']) {
     const cjs = require(path.join(root, directory));
-    const esm = await import(pathToFileURL(path.join(root, directory, 'dist/esm/index.min.js')).href);
+    const esm = await import(
+      pathToFileURL(path.join(root, directory, 'dist/esm/index.min.js')).href
+    );
     for (const api of [cjs, esm]) {
       for (const literal of ['!notes.txt', '#1.txt', '!!two']) {
         for (const windowsPathsNoEscape of [true, false]) {
@@ -113,10 +115,14 @@ test('installed minimatch CJS and ESM copies bound amplification and match OpenC
           assert.equal(api.minimatch('unrelated.txt', escaped, options), false);
         }
       }
-      assert.throws(() => new api.Minimatch(Array(12).fill('**/../a/b').join('/'), {
-        optimizationLevel: 2,
-        braceExpandMax: 64,
-      }), /too many patterns/);
+      assert.throws(
+        () =>
+          new api.Minimatch(Array(12).fill('**/../a/b').join('/'), {
+            optimizationLevel: 2,
+            braceExpandMax: 64,
+          }),
+        /too many patterns/,
+      );
       const ordinary = new api.Minimatch('**/../a/b/**/../c/d', { optimizationLevel: 2 });
       assert.equal(ordinary.set.length, 4);
       assert.equal(ordinary.match('x/a/b/y/c/d'), true);
@@ -134,27 +140,41 @@ test('OpenClaw uses the reviewed CLI adapter with no nested npm distribution', (
   assert.equal(openclaw('minimatch/package.json').version, '11.0.28');
   const lock = require('../package-lock.json');
   assert.equal(lock.packages['node_modules/npm'].resolved, 'packages/runtime/node-cli');
-  assert.deepEqual(Object.keys(lock.packages).filter(p => /\/npm\/node_modules\/|\/node_modules\/npm$/.test(p)), []);
-  assert.equal(fs.existsSync(path.join(cliRoot,'node_modules/npm')),false);
-  assert.equal(applyDependencySecurityPatches(root,{verifyOnly:true}).changed,0);
+  assert.deepEqual(
+    Object.keys(lock.packages).filter((p) => /\/npm\/node_modules\/|\/node_modules\/npm$/.test(p)),
+    [],
+  );
+  assert.equal(fs.existsSync(path.join(cliRoot, 'node_modules/npm')), false);
+  assert.equal(applyDependencySecurityPatches(root, { verifyOnly: true }).changed, 0);
 });
 
 test('the Node CLI adapter generates the actual release inventory offline', () => {
-  const cli = path.join(root,'packages/runtime/node-cli/bin/npm-cli.js');
-  const result = spawnSync(process.execPath,[cli,'sbom','--offline','--package-lock-only','--sbom-format=cyclonedx'],{encoding:'utf8',maxBuffer: 8*1024*1024});
-  assert.equal(result.status,0,result.stderr);
+  const cli = path.join(root, 'packages/runtime/node-cli/bin/npm-cli.js');
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'sbom', '--offline', '--package-lock-only', '--sbom-format=cyclonedx'],
+    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
+  );
+  assert.equal(result.status, 0, result.stderr);
   const sbom = JSON.parse(result.stdout);
-  assert.equal(sbom.metadata.component.version,require('../package.json').version);
-  assert.ok(sbom.components.some(p=>p.name==='openclaw'));
-  assert.ok(sbom.components.some(p=>p.name==='minimatch'&&p.version==='11.0.28'));
+  assert.equal(sbom.metadata.component.version, require('../package.json').version);
+  assert.ok(sbom.components.some((p) => p.name === 'openclaw'));
+  assert.ok(sbom.components.some((p) => p.name === 'minimatch' && p.version === '11.0.28'));
 });
 
 test('systemd wildcard segments match service names with minimatch 11', () => {
-  const [parts] = new (require('minimatch').Minimatch)('/etc/*.service',{nobrace:true,noext:true,noglobstar:true,platform:'linux',optimizationLevel:0}).set;
-  assert.equal(parts[2].test('capri.service'),true);
-  assert.equal(parts[2].test('capri.socket'),false);
-  const patch = require('../integrations/openclaw-compat/patches.json').patches.find(item=>item.file.startsWith('dist/systemd-service-files-'));
-  const installed = fs.readFileSync(path.join(root,'node_modules/openclaw',patch.file),'utf8');
+  const [parts] = new (require('minimatch').Minimatch)('/etc/*.service', {
+    nobrace: true,
+    noext: true,
+    noglobstar: true,
+    platform: 'linux',
+    optimizationLevel: 0,
+  }).set;
+  assert.equal(parts[2].test('capri.service'), true);
+  assert.equal(parts[2].test('capri.socket'), false);
+  const patch = require('../integrations/openclaw-compat/patches.json').patches.find((item) =>
+    item.file.startsWith('dist/systemd-service-files-'),
+  );
+  const installed = fs.readFileSync(path.join(root, 'node_modules/openclaw', patch.file), 'utf8');
   assert.ok(installed.includes(patch.edits[0].after));
 });
-

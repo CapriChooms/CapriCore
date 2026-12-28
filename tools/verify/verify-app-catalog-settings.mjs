@@ -114,7 +114,9 @@ try {
         }
       }
       assert.equal((await permissions()).notepad, true);
-      report.checks.push('Notepad follows the application skill and pause state: process ' + attempt);
+      report.checks.push(
+        'Notepad follows the application skill and pause state: process ' + attempt,
+      );
     }
     if (attempt === 1) {
       await toggles.nth(2).check();

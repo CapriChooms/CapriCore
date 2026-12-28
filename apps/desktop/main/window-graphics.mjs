@@ -4,8 +4,13 @@ import { writeJsonAtomic } from '../../../packages/runtime/src/atomic-json.mjs';
 
 const graphicsModes = new Set(['hardware', 'compatible', 'software']);
 const gpuExitReasons = new Set([
-  'abnormal-exit', 'crashed', 'oom', 'killed', 'launch-failed',
-  'integrity-failure', 'memory-eviction',
+  'abnormal-exit',
+  'crashed',
+  'oom',
+  'killed',
+  'launch-failed',
+  'integrity-failure',
+  'memory-eviction',
 ]);
 
 export function readWindowGraphics(file) {
@@ -15,7 +20,9 @@ export function readWindowGraphics(file) {
   } catch {}
   const graphicsMode = graphicsModes.has(value?.graphicsMode)
     ? value.graphicsMode
-    : value?.softwareRendering === true ? 'software' : 'hardware';
+    : value?.softwareRendering === true
+      ? 'software'
+      : 'hardware';
   const fallback = value?.lastFallback;
   if (!['hardware', 'compatible'].includes(fallback?.graphicsMode)) return { graphicsMode };
   const { lastGpuExit, gpuProcessFailures } = fallback;
@@ -23,9 +30,10 @@ export function readWindowGraphics(file) {
     graphicsMode,
     lastFallback: {
       graphicsMode: fallback.graphicsMode,
-      ...(Number.isSafeInteger(gpuProcessFailures) && gpuProcessFailures >= 0 && {
-        gpuProcessFailures: Math.min(gpuProcessFailures, 1000),
-      }),
+      ...(Number.isSafeInteger(gpuProcessFailures) &&
+        gpuProcessFailures >= 0 && {
+          gpuProcessFailures: Math.min(gpuProcessFailures, 1000),
+        }),
       ...(gpuExitReasons.has(lastGpuExit?.processReason) && {
         lastGpuExit: {
           processReason: lastGpuExit.processReason,
@@ -39,7 +47,11 @@ export function readWindowGraphics(file) {
 
 export function saveWindowGraphics(file, { graphicsMode, lastFallback }) {
   if (!graphicsModes.has(graphicsMode)) throw new Error('Invalid graphics mode.');
-  writeJsonAtomic(file, { graphicsMode, softwareRendering: graphicsMode === 'software', lastFallback });
+  writeJsonAtomic(file, {
+    graphicsMode,
+    softwareRendering: graphicsMode === 'software',
+    lastFallback,
+  });
 }
 
 export function softwareRenderingRequested(file) {
@@ -51,7 +63,10 @@ export function saveSoftwareRendering(file, softwareRendering) {
 }
 
 export function compatibleGraphicsTrial(previous) {
-  if (previous.graphicsMode !== 'software' || previous.lastFallback?.graphicsMode === 'compatible') {
+  if (
+    previous.graphicsMode !== 'software' ||
+    previous.lastFallback?.graphicsMode === 'compatible'
+  ) {
     return false;
   }
   return { ...previous, graphicsMode: 'compatible' };

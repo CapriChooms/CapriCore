@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { lightingPresets, normalizeLighting, normalizeLightingOptions } from './character-mesh-lighting.mjs';
+import {
+  lightingPresets,
+  normalizeLighting,
+  normalizeLightingOptions,
+} from './character-mesh-lighting.mjs';
 import { characterLightMap } from './character-light-map.mjs';
 import { createNamedPreset } from './named-presets.mjs';
 import { namedPresetControls } from './named-preset-controls.mjs';
@@ -97,24 +101,34 @@ function lightingEditor(ui, preview) {
   const defaults = [...Object.entries(presetNames), ['custom', 'Custom']];
   const reservedNames = () => defaults.flatMap(([, title]) => [title, t(title)]);
   const preset = select('preset', [], activePreset, applyPreset);
-  const presetControls = namedPresetControls(t, {
-    save(name) {
-      const next = createNamedPreset(savedPresets, name, normalizeLighting(lighting), reservedNames());
-      if (next === savedPresets) return false;
-      savedPresets = next;
-      activePreset = next.at(-1).id;
-      saveState();
-      rebuildOptions();
-      return true;
+  const presetControls = namedPresetControls(
+    t,
+    {
+      save(name) {
+        const next = createNamedPreset(
+          savedPresets,
+          name,
+          normalizeLighting(lighting),
+          reservedNames(),
+        );
+        if (next === savedPresets) return false;
+        savedPresets = next;
+        activePreset = next.at(-1).id;
+        saveState();
+        rebuildOptions();
+        return true;
+      },
+      remove() {
+        if (!savedPresets.some((item) => item.id === activePreset)) return;
+        savedPresets = savedPresets.filter((item) => item.id !== activePreset);
+        applyPreset('custom');
+        rebuildOptions();
+        preset.focus({ preventScroll: true });
+      },
     },
-    remove() {
-      if (!savedPresets.some((item) => item.id === activePreset)) return;
-      savedPresets = savedPresets.filter((item) => item.id !== activePreset);
-      applyPreset('custom');
-      rebuildOptions();
-      preset.focus({ preventScroll: true });
-    },
-  }, 'lighting', reservedNames);
+    'lighting',
+    reservedNames,
+  );
   const count = select(
     'lightCount',
     [0, 1, 2, 3, 4].map((n) => [n, String(n)]),
@@ -167,23 +181,33 @@ function lightingEditor(ui, preview) {
   ambientControls.append(ambientSwitch, field(t('Light color'), ambientColor), ambient);
   const presetField = field(t('Preset'), preset);
   presetField.classList.add('character-light-preset');
-  setup.append(presetField, presetControls.element, ambientControls, field(t('Light sources'), count));
+  setup.append(
+    presetField,
+    presetControls.element,
+    ambientControls,
+    field(t('Light sources'), count),
+  );
   let pendingMapCommit;
-  const map = characterLightMap(t, selectLight, (index, x, z) => {
-    const lamp = lighting.lights[index];
-    if (!lamp || (lamp.x === x && lamp.z === z)) return;
-    Object.assign(lamp, { x, z });
-    for (const id of ['x', 'z']) {
-      const input = coordinates.querySelector('[data-mesh-option="' + id + '"]');
-      if (!input) continue;
-      input.value = String(lamp[id]);
-      input.labels[0].querySelector('output').textContent = input.value;
-    }
-    map.render(lighting.lights, selected);
-    pendingMapCommit ??= requestAnimationFrame(commit);
-  }, () => {
-    if (pendingMapCommit !== undefined) commit();
-  });
+  const map = characterLightMap(
+    t,
+    selectLight,
+    (index, x, z) => {
+      const lamp = lighting.lights[index];
+      if (!lamp || (lamp.x === x && lamp.z === z)) return;
+      Object.assign(lamp, { x, z });
+      for (const id of ['x', 'z']) {
+        const input = coordinates.querySelector('[data-mesh-option="' + id + '"]');
+        if (!input) continue;
+        input.value = String(lamp[id]);
+        input.labels[0].querySelector('output').textContent = input.value;
+      }
+      map.render(lighting.lights, selected);
+      pendingMapCommit ??= requestAnimationFrame(commit);
+    },
+    () => {
+      if (pendingMapCommit !== undefined) commit();
+    },
+  );
   if (preview) {
     const stage = document.createElement('div');
     stage.className = 'character-light-stage';
@@ -330,12 +354,20 @@ export function meshControls(ui, preview) {
     toggle.onchange = () => save({ [id]: toggle.checked });
     form.append(field(ui.text(title), toggle));
   }
-  form.append(field(ui.text('Guitar playing style'), select(
-    'guitarStyle',
-    [['guitar', ui.text('Wrist-led')], ['guitarWide', ui.text('Broad strokes')]],
-    prefs.guitarStyle,
-    (value) => save({ guitarStyle: value }),
-  )));
+  form.append(
+    field(
+      ui.text('Guitar playing style'),
+      select(
+        'guitarStyle',
+        [
+          ['guitar', ui.text('Wrist-led')],
+          ['guitarWide', ui.text('Broad strokes')],
+        ],
+        prefs.guitarStyle,
+        (value) => save({ guitarStyle: value }),
+      ),
+    ),
+  );
   form.append(lightingEditor(ui, preview));
   return form;
 }

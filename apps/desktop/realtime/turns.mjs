@@ -35,12 +35,12 @@ export function liveInputPolicy(control, session, { waitForSpeech, beforeInput }
     realtime: true,
     async beforeInput(signal, preflight) {
       signal.throwIfAborted();
-      let revision = waitForSpeech && await waitForSpeech(signal);
+      let revision = waitForSpeech && (await waitForSpeech(signal));
       for (;;) {
         signal.throwIfAborted();
         if (preflight) await preflight();
         signal.throwIfAborted();
-        const commit = beforeInput && await beforeInput(signal);
+        const commit = beforeInput && (await beforeInput(signal));
         if (waitForSpeech && (preflight || beforeInput)) {
           const current = await waitForSpeech(signal);
           if (current !== revision) {

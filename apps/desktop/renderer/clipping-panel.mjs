@@ -141,7 +141,10 @@ export function createClippingPanel({ host, ui, request, onDraftChange, confirm 
     system: el('system').value,
     systemVolume: clipVolumePercent(el('system-volume').valueAsNumber, savedCapture?.systemVolume),
     microphone: el('microphone').value,
-    microphoneVolume: clipVolumePercent(el('microphone-volume').valueAsNumber, savedCapture?.microphoneVolume),
+    microphoneVolume: clipVolumePercent(
+      el('microphone-volume').valueAsNumber,
+      savedCapture?.microphoneVolume,
+    ),
     split: el('split').value === 'yes',
   });
   const shortcutFields = [
@@ -332,7 +335,9 @@ export function createClippingPanel({ host, ui, request, onDraftChange, confirm 
     el('auto').checked = !saved.mbps;
     el('disk').checked = saved.disk;
     el('system-volume').value = clipVolumeDb(saved.systemVolume ?? clipDefaults.systemVolume);
-    el('microphone-volume').value = clipVolumeDb(saved.microphoneVolume ?? clipDefaults.microphoneVolume);
+    el('microphone-volume').value = clipVolumeDb(
+      saved.microphoneVolume ?? clipDefaults.microphoneVolume,
+    );
     estimate();
     if (saved.mbps) el('mbps').value = saved.mbps;
   }
@@ -567,15 +572,19 @@ export function createClippingPanel({ host, ui, request, onDraftChange, confirm 
         devices = result.error ? undefined : result;
         issue = result.error;
         if (devices) {
-          const current = savedCaptureStamp !== undefined && savedCaptureStamp !== JSON.stringify(input())
-            ? input()
-            : null;
+          const current =
+            savedCaptureStamp !== undefined && savedCaptureStamp !== JSON.stringify(input())
+              ? input()
+              : null;
           savedCapture = result.settings ?? clipDefaults;
           populate(savedCapture);
           savedCaptureStamp = JSON.stringify(input());
           if (current) populate(current);
           else {
-            if (savedCapture.system !== el('system').value || savedCapture.microphone !== el('microphone').value)
+            if (
+              savedCapture.system !== el('system').value ||
+              savedCapture.microphone !== el('microphone').value
+            )
               issue = 'audio';
             if (savedCapture.display && !display()) issue = 'display';
           }
@@ -686,7 +695,8 @@ export function createClippingPanel({ host, ui, request, onDraftChange, confirm 
       state = value;
       unavailableShortcuts = value.unavailableShortcuts ?? unavailableShortcuts;
       const seconds = value.clipLength;
-      const changedLength = savedCapture && seconds !== undefined && savedCapture.seconds !== seconds;
+      const changedLength =
+        savedCapture && seconds !== undefined && savedCapture.seconds !== seconds;
       if (changedLength) {
         const slider = el('seconds');
         if (slider.valueAsNumber === savedCapture.seconds) slider.value = seconds;
@@ -704,7 +714,12 @@ export function createClippingPanel({ host, ui, request, onDraftChange, confirm 
         pending = false;
         installation = devices = issue = undefined;
         savedCapture = savedCaptureStamp = undefined;
-        savedShortcuts = outputFolder = savedOutputFolder = defaultOutputFolder = shortcutIssue = undefined;
+        savedShortcuts =
+          outputFolder =
+          savedOutputFolder =
+          defaultOutputFolder =
+          shortcutIssue =
+            undefined;
         shortcutSaved = captureSaved = false;
         unavailableShortcuts = [];
         shortcutRetentionSeconds = 0;

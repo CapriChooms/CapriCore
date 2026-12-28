@@ -25,18 +25,9 @@
     "pt-BR": "Em qual parte da seção?"
   },
   "legacy": {
-    "recognition": [
-      "media",
-      "microphone"
-    ],
-    "startup": [
-      "system",
-      "startup"
-    ],
-    "installer": [
-      "system",
-      "installation"
-    ],
+    "recognition": ["media", "microphone"],
+    "startup": ["system", "startup"],
+    "installer": ["system", "installation"],
     "voice": null,
     "interface": null,
     "model": null,
@@ -50,12 +41,52 @@
       "items": [
         { "id": "api-connections", "en": "API connections", "ru": "Подключения API" },
         { "id": "providers", "en": "API provider", "ru": "Провайдер API" },
-        { "id": "model-settings", "en": "Model selection and settings", "ru": "Выбор и настройки модели", "de": "Modellauswahl und Einstellungen", "es": "Selección y ajustes del modelo", "fr": "Choix et réglages du modèle", "pt-BR": "Seleção e configurações do modelo" },
-        { "id": "generation", "en": "Generation and streaming", "ru": "Генерация и потоковый ответ", "de": "Antwortgenerierung und Streaming", "es": "Generación y transmisión de respuestas", "fr": "Génération et diffusion des réponses", "pt-BR": "Geração e transmissão de respostas" },
-        { "id": "local-models", "en": "Local models and downloads", "ru": "Локальные модели и загрузка", "de": "Lokale Modelle und Downloads", "es": "Modelos locales y descargas", "fr": "Modèles locaux et téléchargements", "pt-BR": "Modelos locais e downloads" },
+        {
+          "id": "model-settings",
+          "en": "Model selection and settings",
+          "ru": "Выбор и настройки модели",
+          "de": "Modellauswahl und Einstellungen",
+          "es": "Selección y ajustes del modelo",
+          "fr": "Choix et réglages du modèle",
+          "pt-BR": "Seleção e configurações do modelo"
+        },
+        {
+          "id": "generation",
+          "en": "Generation and streaming",
+          "ru": "Генерация и потоковый ответ",
+          "de": "Antwortgenerierung und Streaming",
+          "es": "Generación y transmisión de respuestas",
+          "fr": "Génération et diffusion des réponses",
+          "pt-BR": "Geração e transmissão de respostas"
+        },
+        {
+          "id": "local-models",
+          "en": "Local models and downloads",
+          "ru": "Локальные модели и загрузка",
+          "de": "Lokale Modelle und Downloads",
+          "es": "Modelos locales y descargas",
+          "fr": "Modèles locaux et téléchargements",
+          "pt-BR": "Modelos locais e downloads"
+        },
         { "id": "reasoning", "en": "Deep thinking", "ru": "Глубокое мышление" },
-        { "id": "chatgpt", "en": "ChatGPT account", "ru": "Аккаунт ChatGPT", "de": "ChatGPT Konto", "es": "ChatGPT cuenta", "fr": "ChatGPT compte", "pt-BR": "ChatGPT conta" },
-        { "id": "other", "en": "Other in this section", "ru": "Другое в этом разделе", "de": "Anderes in diesem Bereich", "es": "Otro problema en esta sección", "fr": "Autre problème dans cette section", "pt-BR": "Outro problema nesta seção" }
+        {
+          "id": "chatgpt",
+          "en": "ChatGPT account",
+          "ru": "Аккаунт ChatGPT",
+          "de": "ChatGPT Konto",
+          "es": "ChatGPT cuenta",
+          "fr": "ChatGPT compte",
+          "pt-BR": "ChatGPT conta"
+        },
+        {
+          "id": "other",
+          "en": "Other in this section",
+          "ru": "Другое в этом разделе",
+          "de": "Anderes in diesem Bereich",
+          "es": "Otro problema en esta sección",
+          "fr": "Autre problème dans cette section",
+          "pt-BR": "Outro problema nesta seção"
+        }
       ],
       "de": "Sprachmodelle",
       "es": "Modelos de lenguaje",
@@ -68,9 +99,33 @@
       "ru": "Навыки и инструменты",
       "items": [
         { "id": "computer", "en": "Computer control", "ru": "Управление компьютером" },
-        { "id": "voice-control", "en": "Realtime computer control", "ru": "Голосовое управление компьютером", "de": "Computersteuerung in Echtzeit", "es": "Control del equipo en tiempo real", "fr": "Contrôle de l’ordinateur en temps réel", "pt-BR": "Controle do computador em tempo real" },
-        { "id": "skill-settings", "en": "Managing skills", "ru": "Управление навыками", "de": "Skills verwalten", "es": "Gestión de habilidades", "fr": "Gestion des compétences", "pt-BR": "Gerenciar habilidades" },
-        { "id": "tool-calls", "en": "Running skills and calling tools", "ru": "Выполнение навыков и вызовы инструментов", "de": "Skills ausführen und Werkzeuge aufrufen", "es": "Ejecución de habilidades y uso de herramientas", "fr": "Exécution des compétences et appels aux outils", "pt-BR": "Execução de habilidades e chamadas de ferramentas" },
+        {
+          "id": "voice-control",
+          "en": "Realtime computer control",
+          "ru": "Голосовое управление компьютером",
+          "de": "Computersteuerung in Echtzeit",
+          "es": "Control del equipo en tiempo real",
+          "fr": "Contrôle de l’ordinateur en temps réel",
+          "pt-BR": "Controle do computador em tempo real"
+        },
+        {
+          "id": "skill-settings",
+          "en": "Managing skills",
+          "ru": "Управление навыками",
+          "de": "Skills verwalten",
+          "es": "Gestión de habilidades",
+          "fr": "Gestion des compétences",
+          "pt-BR": "Gerenciar habilidades"
+        },
+        {
+          "id": "tool-calls",
+          "en": "Running skills and calling tools",
+          "ru": "Выполнение навыков и вызовы инструментов",
+          "de": "Skills ausführen und Werkzeuge aufrufen",
+          "es": "Ejecución de habilidades y uso de herramientas",
+          "fr": "Exécution des compétences et appels aux outils",
+          "pt-BR": "Execução de habilidades e chamadas de ferramentas"
+        },
         { "id": "user-tools", "en": "User tools", "ru": "Пользовательские инструменты" },
         { "id": "workflows", "en": "Task training", "ru": "Обучение действиям" },
         { "id": "timers", "en": "Timers and reminders", "ru": "Таймеры и напоминания" },
@@ -79,7 +134,15 @@
         { "id": "applications", "en": "Application access", "ru": "Доступ к приложениям" },
         { "id": "files", "en": "File access", "ru": "Доступ к файлам" },
         { "id": "coding", "en": "Coding mode", "ru": "Режим программирования" },
-        { "id": "projects", "en": "Project folder", "ru": "Папка проекта", "de": "Projektordner", "es": "Carpeta de proyecto", "fr": "Dossier du projet", "pt-BR": "Pasta do projeto" },
+        {
+          "id": "projects",
+          "en": "Project folder",
+          "ru": "Папка проекта",
+          "de": "Projektordner",
+          "es": "Carpeta de proyecto",
+          "fr": "Dossier du projet",
+          "pt-BR": "Pasta do projeto"
+        },
         { "id": "telegram", "en": "Telegram", "ru": "Telegram" },
         { "id": "discord-presence", "en": "Discord presence", "ru": "Активность в Discord" },
         { "id": "spotify", "en": "Spotify", "ru": "Spotify" },
@@ -88,7 +151,15 @@
         { "id": "chess", "en": "Chess", "ru": "Шахматы" },
         { "id": "calculator", "en": "Calculator", "ru": "Калькулятор" },
         { "id": "initiative", "en": "Initiative", "ru": "Инициатива" },
-        { "id": "other", "en": "Other in this section", "ru": "Другое в этом разделе", "de": "Anderes in diesem Bereich", "es": "Otro problema en esta sección", "fr": "Autre problème dans cette section", "pt-BR": "Outro problema nesta seção" }
+        {
+          "id": "other",
+          "en": "Other in this section",
+          "ru": "Другое в этом разделе",
+          "de": "Anderes in diesem Bereich",
+          "es": "Otro problema en esta sección",
+          "fr": "Autre problème dans cette section",
+          "pt-BR": "Outro problema nesta seção"
+        }
       ],
       "de": "Skills und Werkzeuge",
       "es": "Habilidades y herramientas",
@@ -100,16 +171,56 @@
       "en": "Chats, memory and context",
       "ru": "Чаты, память и контекст",
       "items": [
-        { "id": "messages", "en": "Sending and receiving messages", "ru": "Отправка и получение сообщений", "de": "Nachrichten senden und empfangen", "es": "Envío y recepción de mensajes", "fr": "Envoi et réception de messages", "pt-BR": "Envio e recebimento de mensagens" },
-        { "id": "history", "en": "Conversation history", "ru": "История диалогов", "de": "Gesprächsverlauf", "es": "Historial de conversación", "fr": "Historique de la conversation", "pt-BR": "Histórico da conversa" },
+        {
+          "id": "messages",
+          "en": "Sending and receiving messages",
+          "ru": "Отправка и получение сообщений",
+          "de": "Nachrichten senden und empfangen",
+          "es": "Envío y recepción de mensajes",
+          "fr": "Envoi et réception de messages",
+          "pt-BR": "Envio e recebimento de mensagens"
+        },
+        {
+          "id": "history",
+          "en": "Conversation history",
+          "ru": "История диалогов",
+          "de": "Gesprächsverlauf",
+          "es": "Historial de conversación",
+          "fr": "Historique de la conversation",
+          "pt-BR": "Histórico da conversa"
+        },
         { "id": "memory", "en": "Conversation memory", "ru": "Память диалогов" },
         { "id": "private-memory", "en": "Private memory", "ru": "Личная память" },
         { "id": "brain", "en": "Local Brain", "ru": "Локальная база знаний" },
-        { "id": "context", "en": "Conversation context", "ru": "Контекст диалога", "de": "Gesprächskontext", "es": "Contexto de la conversación", "fr": "Contexte de la conversation", "pt-BR": "Contexto da conversa" },
+        {
+          "id": "context",
+          "en": "Conversation context",
+          "ru": "Контекст диалога",
+          "de": "Gesprächskontext",
+          "es": "Contexto de la conversación",
+          "fr": "Contexte de la conversation",
+          "pt-BR": "Contexto da conversa"
+        },
         { "id": "attachments", "en": "Attachments", "ru": "Вложения" },
         { "id": "personality", "en": "Conversation and personality", "ru": "Диалог и личность" },
-        { "id": "free-chat", "en": "Free chat", "ru": "Свободный чат", "de": "Freier Chat", "es": "Chat libre", "fr": "Discussion libre", "pt-BR": "Conversa livre" },
-        { "id": "other", "en": "Other in this section", "ru": "Другое в этом разделе", "de": "Anderes in diesem Bereich", "es": "Otro problema en esta sección", "fr": "Autre problème dans cette section", "pt-BR": "Outro problema nesta seção" }
+        {
+          "id": "free-chat",
+          "en": "Free chat",
+          "ru": "Свободный чат",
+          "de": "Freier Chat",
+          "es": "Chat libre",
+          "fr": "Discussion libre",
+          "pt-BR": "Conversa livre"
+        },
+        {
+          "id": "other",
+          "en": "Other in this section",
+          "ru": "Другое в этом разделе",
+          "de": "Anderes in diesem Bereich",
+          "es": "Otro problema en esta sección",
+          "fr": "Autre problème dans cette section",
+          "pt-BR": "Outro problema nesta seção"
+        }
       ],
       "de": "Chats, Gedächtnis und Kontext",
       "es": "Chats, memoria y contexto",
@@ -123,19 +234,71 @@
       "items": [
         { "id": "microphone", "en": "Voice input", "ru": "Голосовой ввод" },
         { "id": "voice-output", "en": "Spoken replies", "ru": "Озвучка ответов" },
-        { "id": "voice-api", "en": "Voice API", "ru": "Голосовой API", "de": "Sprach-API", "es": "API de voz", "fr": "API vocale", "pt-BR": "API de voz" },
-        { "id": "voice-training", "en": "Voice training", "ru": "Обучение голоса", "de": "Stimmtraining", "es": "Entrenamiento de voz", "fr": "Entraînement de la voix", "pt-BR": "Treinamento de voz" },
-        { "id": "audio", "en": "Audio devices and routing", "ru": "Аудиоустройства и вывод звука", "de": "Audiogeräte und Audioausgabe", "es": "Dispositivos y salida de audio", "fr": "Périphériques et sortie audio", "pt-BR": "Dispositivos e saída de áudio" },
+        {
+          "id": "voice-api",
+          "en": "Voice API",
+          "ru": "Голосовой API",
+          "de": "Sprach-API",
+          "es": "API de voz",
+          "fr": "API vocale",
+          "pt-BR": "API de voz"
+        },
+        {
+          "id": "voice-training",
+          "en": "Voice training",
+          "ru": "Обучение голоса",
+          "de": "Stimmtraining",
+          "es": "Entrenamiento de voz",
+          "fr": "Entraînement de la voix",
+          "pt-BR": "Treinamento de voz"
+        },
+        {
+          "id": "audio",
+          "en": "Audio devices and routing",
+          "ru": "Аудиоустройства и вывод звука",
+          "de": "Audiogeräte und Audioausgabe",
+          "es": "Dispositivos y salida de audio",
+          "fr": "Périphériques et sortie audio",
+          "pt-BR": "Dispositivos e saída de áudio"
+        },
         { "id": "voice-calls", "en": "Voice calls", "ru": "Голосовые звонки" },
-        { "id": "images", "en": "Images", "ru": "Изображения", "de": "Bilder", "es": "Imágenes", "fr": "Images", "pt-BR": "Imagens" },
+        {
+          "id": "images",
+          "en": "Images",
+          "ru": "Изображения",
+          "de": "Bilder",
+          "es": "Imágenes",
+          "fr": "Images",
+          "pt-BR": "Imagens"
+        },
         { "id": "clipping", "en": "Clipping", "ru": "Видеоклипы" },
         { "id": "characters", "en": "Characters", "ru": "Персонажи" },
         { "id": "avatar", "en": "Avatar gallery", "ru": "Галерея аватара" },
         { "id": "animations", "en": "Appearance and animations", "ru": "Внешний вид и анимации" },
-        { "id": "avatar-interaction", "en": "Avatar interaction", "ru": "Взаимодействие с аватаром" },
+        {
+          "id": "avatar-interaction",
+          "en": "Avatar interaction",
+          "ru": "Взаимодействие с аватаром"
+        },
         { "id": "teleport", "en": "Teleport", "ru": "Телепорт" },
-        { "id": "studio", "en": "Character Studio 3D", "ru": "Студия 3D-персонажей", "de": "Character Studio 3D", "es": "Character Studio 3D", "fr": "Character Studio 3D", "pt-BR": "Character Studio 3D" },
-        { "id": "other", "en": "Other in this section", "ru": "Другое в этом разделе", "de": "Anderes in diesem Bereich", "es": "Otro problema en esta sección", "fr": "Autre problème dans cette section", "pt-BR": "Outro problema nesta seção" }
+        {
+          "id": "studio",
+          "en": "Character Studio 3D",
+          "ru": "Студия 3D-персонажей",
+          "de": "Character Studio 3D",
+          "es": "Character Studio 3D",
+          "fr": "Character Studio 3D",
+          "pt-BR": "Character Studio 3D"
+        },
+        {
+          "id": "other",
+          "en": "Other in this section",
+          "ru": "Другое в этом разделе",
+          "de": "Anderes in diesem Bereich",
+          "es": "Otro problema en esta sección",
+          "fr": "Autre problème dans cette section",
+          "pt-BR": "Outro problema nesta seção"
+        }
       ],
       "de": "Stimme, Medien und Charaktere",
       "es": "Voz, multimedia y personajes",
@@ -147,27 +310,123 @@
       "en": "App and system",
       "ru": "Приложение и система",
       "items": [
-        { "id": "interface", "en": "Interface and navigation", "ru": "Интерфейс и навигация", "de": "Benutzeroberfläche und Navigation", "es": "Interfaz y navegación", "fr": "Interface et navigation", "pt-BR": "Interface e navegação" },
+        {
+          "id": "interface",
+          "en": "Interface and navigation",
+          "ru": "Интерфейс и навигация",
+          "de": "Benutzeroberfläche und Navigation",
+          "es": "Interfaz y navegación",
+          "fr": "Interface et navigation",
+          "pt-BR": "Interface e navegação"
+        },
         { "id": "window", "en": "Window", "ru": "Окно" },
         { "id": "settings", "en": "Settings", "ru": "Настройки" },
         { "id": "languages", "en": "Languages", "ru": "Языки" },
-        { "id": "login", "en": "Sign-in and permissions", "ru": "Вход и разрешения", "de": "Anmeldung und Berechtigungen", "es": "Inicio de sesión y permisos", "fr": "Connexion et autorisations", "pt-BR": "Login e permissões" },
+        {
+          "id": "login",
+          "en": "Sign-in and permissions",
+          "ru": "Вход и разрешения",
+          "de": "Anmeldung und Berechtigungen",
+          "es": "Inicio de sesión y permisos",
+          "fr": "Connexion et autorisations",
+          "pt-BR": "Login e permissões"
+        },
         { "id": "mobile", "en": "Mobile connection", "ru": "Подключение телефона" },
-        { "id": "sync", "en": "Data synchronization", "ru": "Синхронизация данных", "de": "Datensynchronisierung", "es": "Sincronización de datos", "fr": "Synchronisation des données", "pt-BR": "Sincronização de dados" },
-        { "id": "storage", "en": "Data storage", "ru": "Хранение данных", "de": "Datenspeicherung", "es": "Almacenamiento de datos", "fr": "Stockage des données", "pt-BR": "Armazenamento de dados" },
-        { "id": "transfer", "en": "Import and export", "ru": "Импорт и экспорт", "de": "Import und Export", "es": "Importación y exportación", "fr": "Import et export", "pt-BR": "Importação e exportação" },
+        {
+          "id": "sync",
+          "en": "Data synchronization",
+          "ru": "Синхронизация данных",
+          "de": "Datensynchronisierung",
+          "es": "Sincronización de datos",
+          "fr": "Synchronisation des données",
+          "pt-BR": "Sincronização de dados"
+        },
+        {
+          "id": "storage",
+          "en": "Data storage",
+          "ru": "Хранение данных",
+          "de": "Datenspeicherung",
+          "es": "Almacenamiento de datos",
+          "fr": "Stockage des données",
+          "pt-BR": "Armazenamento de dados"
+        },
+        {
+          "id": "transfer",
+          "en": "Import and export",
+          "ru": "Импорт и экспорт",
+          "de": "Import und Export",
+          "es": "Importación y exportación",
+          "fr": "Import et export",
+          "pt-BR": "Importação e exportação"
+        },
         { "id": "monitoring", "en": "Resource monitoring", "ru": "Мониторинг ресурсов" },
         { "id": "installation", "en": "Installation", "ru": "Установка" },
         { "id": "startup", "en": "Startup", "ru": "Запуск" },
         { "id": "updates", "en": "Updates", "ru": "Обновления" },
-        { "id": "uninstall", "en": "Uninstall", "ru": "Удаление приложения", "de": "Deinstallation", "es": "Desinstalación", "fr": "Désinstallation", "pt-BR": "Desinstalação" },
-        { "id": "shortcuts", "en": "Keyboard shortcut", "ru": "Сочетания клавиш", "de": "Tastenkombinationen", "es": "Atajos de teclado", "fr": "Raccourcis clavier", "pt-BR": "Atalhos de teclado" },
-        { "id": "speech-installation", "en": "Installing voice and speech recognition", "ru": "Установка озвучки и распознавания речи", "de": "Sprachausgabe und Spracherkennung installieren", "es": "Instalación de voz y reconocimiento de voz", "fr": "Installation des voix et de la reconnaissance vocale", "pt-BR": "Instalação de voz e reconhecimento de fala" },
-        { "id": "support", "en": "Support the author", "ru": "Поддержать автора", "de": "Entwickler unterstützen", "es": "Apoyar al autor", "fr": "Soutenir l’auteur", "pt-BR": "Apoiar o autor" },
-        { "id": "credits", "en": "Credits", "ru": "Благодарности", "de": "Danksagungen", "es": "Agradecimientos", "fr": "Remerciements", "pt-BR": "Créditos" },
-        { "id": "developer", "en": "For developers", "ru": "Для разработчиков", "de": "Für Entwickler", "es": "Para desarrolladores", "fr": "Pour les développeurs", "pt-BR": "Para desenvolvedores" },
+        {
+          "id": "uninstall",
+          "en": "Uninstall",
+          "ru": "Удаление приложения",
+          "de": "Deinstallation",
+          "es": "Desinstalación",
+          "fr": "Désinstallation",
+          "pt-BR": "Desinstalação"
+        },
+        {
+          "id": "shortcuts",
+          "en": "Keyboard shortcut",
+          "ru": "Сочетания клавиш",
+          "de": "Tastenkombinationen",
+          "es": "Atajos de teclado",
+          "fr": "Raccourcis clavier",
+          "pt-BR": "Atalhos de teclado"
+        },
+        {
+          "id": "speech-installation",
+          "en": "Installing voice and speech recognition",
+          "ru": "Установка озвучки и распознавания речи",
+          "de": "Sprachausgabe und Spracherkennung installieren",
+          "es": "Instalación de voz y reconocimiento de voz",
+          "fr": "Installation des voix et de la reconnaissance vocale",
+          "pt-BR": "Instalação de voz e reconhecimento de fala"
+        },
+        {
+          "id": "support",
+          "en": "Support the author",
+          "ru": "Поддержать автора",
+          "de": "Entwickler unterstützen",
+          "es": "Apoyar al autor",
+          "fr": "Soutenir l’auteur",
+          "pt-BR": "Apoiar o autor"
+        },
+        {
+          "id": "credits",
+          "en": "Credits",
+          "ru": "Благодарности",
+          "de": "Danksagungen",
+          "es": "Agradecimientos",
+          "fr": "Remerciements",
+          "pt-BR": "Créditos"
+        },
+        {
+          "id": "developer",
+          "en": "For developers",
+          "ru": "Для разработчиков",
+          "de": "Für Entwickler",
+          "es": "Para desarrolladores",
+          "fr": "Pour les développeurs",
+          "pt-BR": "Para desenvolvedores"
+        },
         { "id": "reports", "en": "Report a bug", "ru": "Сообщить об ошибке" },
-        { "id": "other", "en": "Other in this section", "ru": "Другое в этом разделе", "de": "Anderes in diesem Bereich", "es": "Otro problema en esta sección", "fr": "Autre problème dans cette section", "pt-BR": "Outro problema nesta seção" }
+        {
+          "id": "other",
+          "en": "Other in this section",
+          "ru": "Другое в этом разделе",
+          "de": "Anderes in diesem Bereich",
+          "es": "Otro problema en esta sección",
+          "fr": "Autre problème dans cette section",
+          "pt-BR": "Outro problema nesta seção"
+        }
       ],
       "de": "App und System",
       "es": "Aplicación y sistema",

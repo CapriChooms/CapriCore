@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  existsSync,
-  copyFileSync,
-} from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -44,44 +38,59 @@ import { temporaryFolders } from './temporary-folders.mjs';
 
 const scratch = temporaryFolders('capri-speech-install-unit-', path.join(root, '.runtime'));
 
-test('repairing Cohere adds the alignment package without downloading PyTorch again',
-  { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async () => {
+test(
+  'repairing Cohere adds the alignment package without downloading PyTorch again',
+  { skip: process.platform !== 'win32' || process.arch !== 'x64' },
+  async () => {
     const root = scratch();
     const python = runtimePython(root, 'cohere-asr-venv');
     const receipt = path.join(root, '.runtime/cohere-asr-venv/.capri-ready.json');
-    for (const file of [python, runtimePython(root, 'asr-venv'), path.join(root, '.runtime/uv/uv.exe')]) {
+    for (const file of [
+      python,
+      runtimePython(root, 'asr-venv'),
+      path.join(root, '.runtime/uv/uv.exe'),
+    ]) {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, '');
     }
-    writeFileSync(receipt, JSON.stringify({
-      schemaVersion: 1, transformers: '5.27.0', torch: '2.7.1', backend: 'windows-cuda',
-    }));
+    writeFileSync(
+      receipt,
+      JSON.stringify({
+        schemaVersion: 1,
+        transformers: '5.27.0',
+        torch: '2.7.1',
+        backend: 'windows-cuda',
+      }),
+    );
     const id = 'cohere-transcribe-2.0-nano';
     const before = cohereAsrStorage(root, id);
     const stop = new Error('Weights would download next');
     let verified = false;
-    await assert.rejects(installCohereAsr(id, {
-      root,
-      hardware: () => assert.fail('Repair must use the installed PyTorch backend'),
-      execute: async (_program, argv, options) => {
-        if (argv[0] === '-I') {
-          if (argv.at(-1).includes('sys.version_info')) return options.output('3.11');
-          assert.match(argv.at(-1), /from torchaudio\.functional import forced_align/);
-          verified = true;
-        } else {
-          assert.equal(argv[0], 'pip');
-          assert.match(argv.at(-1), /^torchaudio @ .*cu128.*#sha256=/);
-        }
-      },
-      download: async (artifact, cache) => {
-        if (artifact.url.startsWith('https://huggingface.co/')) throw stop;
-        assert.match(artifact.url, /\/cu128\/torchaudio-2\.7\.1/);
-        mkdirSync(cache, { recursive: true });
-        const file = path.join(cache, 'verified');
-        writeFileSync(file, 'fixture');
-        return file;
-      },
-    }), stop);
+    await assert.rejects(
+      installCohereAsr(id, {
+        root,
+        hardware: () => assert.fail('Repair must use the installed PyTorch backend'),
+        execute: async (_program, argv, options) => {
+          if (argv[0] === '-I') {
+            if (argv.at(-1).includes('sys.version_info')) return options.output('3.11');
+            assert.match(argv.at(-1), /from torchaudio\.functional import forced_align/);
+            verified = true;
+          } else {
+            assert.equal(argv[0], 'pip');
+            assert.match(argv.at(-1), /^torchaudio @ .*cu128.*#sha256=/);
+          }
+        },
+        download: async (artifact, cache) => {
+          if (artifact.url.startsWith('https://huggingface.co/')) throw stop;
+          assert.match(artifact.url, /\/cu128\/torchaudio-2\.7\.1/);
+          mkdirSync(cache, { recursive: true });
+          const file = path.join(cache, 'verified');
+          writeFileSync(file, 'fixture');
+          return file;
+        },
+      }),
+      stop,
+    );
     assert.ok(verified);
     assert.equal(JSON.parse(readFileSync(receipt, 'utf8')).torchaudio, '2.7.1');
     assert.equal(before.downloadBytes - cohereAsrStorage(root, id).downloadBytes, 4660477);
@@ -160,13 +169,16 @@ test('a bundled personal voice installs without a Capri voice download when the 
         execute: () => assert.fail('No setup command is needed for a local voice pack.'),
       }),
   });
-  service.start({ speech: 'en', recognition: 'off' }, {
-    voiceCharacter: 'johnny',
-    prepareCharacterVoice: async (signal) => {
-      signal.throwIfAborted();
-      installed = true;
+  service.start(
+    { speech: 'en', recognition: 'off' },
+    {
+      voiceCharacter: 'johnny',
+      prepareCharacterVoice: async (signal) => {
+        signal.throwIfAborted();
+        installed = true;
+      },
     },
-  });
+  );
   await service.task;
   assert.equal(service.snapshot().phase, 'ready');
   assert.equal(installed, true);
@@ -180,13 +192,15 @@ test('Apply languages in Spoken replies starts installation for a missing Johnny
     platform: 'win32',
     installScope: 'voice',
     draft: () => selection,
-    characterVoice: (id) => id === 'en' ? { id: 'johnny-en-v1' } : undefined,
+    characterVoice: (id) => (id === 'en' ? { id: 'johnny-en-v1' } : undefined),
     canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
     api: {
       speechAvailability: async () => ({ en: false }),
       setLanguages: () => assert.fail('Save the language only after the voice install finishes.'),
     },
-    async installSelected(draft) { assert.equal(draft.speech, 'follow'); },
+    async installSelected(draft) {
+      assert.equal(draft.speech, 'follow');
+    },
   };
   assert.equal(await LanguagePanel.prototype.apply.call(panel), false);
 });
@@ -200,14 +214,17 @@ test('changing Johnny conversation language saves the choice without starting a 
     platform: 'win32',
     installScope: null,
     draft: () => selection,
-    characterVoice: (id) => id === 'ru' ? { id: 'johnny-ru-v1' } : undefined,
+    characterVoice: (id) => (id === 'ru' ? { id: 'johnny-ru-v1' } : undefined),
     canInstallCharacterVoice: LanguagePanel.prototype.canInstallCharacterVoice,
     api: {
       speechAvailability: async () => ({ ru: false }),
       setLanguages: async (draft) => draft,
     },
-    show: (draft) => { saved = draft; },
-    installSelected: () => assert.fail('Language settings may offer the voice models without downloading files'),
+    show: (draft) => {
+      saved = draft;
+    },
+    installSelected: () =>
+      assert.fail('Language settings may offer the voice models without downloading files'),
   };
   assert.equal(await LanguagePanel.prototype.apply.call(panel), true);
   assert.equal(saved.conversation, 'ru');
@@ -218,34 +235,39 @@ test('Russian Johnny repair prepares the character pack and provisions shared Qw
   const folder = fixture();
   let packReady = false;
   let runtimeReady = false;
-  await installSpeechComponents({ speech: 'ru', recognition: 'off' }, {
-    root: folder,
-    node: process.execPath,
-    platform: 'win32',
-    voiceCharacter: 'johnny',
-    prepareCharacterVoice: async () => { packReady = true; },
-    voiceReady: (location, language, character) => {
-      assert.deepEqual([location, language, character], [folder, 'ru', 'johnny']);
-      return packReady && runtimeReady;
+  await installSpeechComponents(
+    { speech: 'ru', recognition: 'off' },
+    {
+      root: folder,
+      node: process.execPath,
+      platform: 'win32',
+      voiceCharacter: 'johnny',
+      prepareCharacterVoice: async () => {
+        packReady = true;
+      },
+      voiceReady: (location, language, character) => {
+        assert.deepEqual([location, language, character], [folder, 'ru', 'johnny']);
+        return packReady && runtimeReady;
+      },
+      hardware: () => assert.fail('CPU Qwen does not require a supported GPU'),
+      releases: () => assert.fail('Johnny must keep his own voice pack'),
+      free: () => 64 * 2 ** 30,
+      ownerStamp: () => '1',
+      download: async () => 'verified-fixture.zip',
+      execute: async (_program, data) => {
+        const command = unpackCommand(data);
+        if (command[0].endsWith('archive.ps1')) {
+          mkdirSync(path.join(folder, '.runtime/uv'), { recursive: true });
+          writeFileSync(path.join(folder, '.runtime/uv/uv.exe'), 'fixture');
+          return;
+        }
+        assert.ok(command[0].endsWith('setup-qwen-tts.ps1'));
+        assert.deepEqual(command.slice(1), ['-Russian', '-SharedModelOnly']);
+        assert.equal(packReady, true);
+        runtimeReady = true;
+      },
     },
-    hardware: () => assert.fail('CPU Qwen does not require a supported GPU'),
-    releases: () => assert.fail('Johnny must keep his own voice pack'),
-    free: () => 64 * 2 ** 30,
-    ownerStamp: () => '1',
-    download: async () => 'verified-fixture.zip',
-    execute: async (_program, data) => {
-      const command = unpackCommand(data);
-      if (command[0].endsWith('archive.ps1')) {
-        mkdirSync(path.join(folder, '.runtime/uv'), { recursive: true });
-        writeFileSync(path.join(folder, '.runtime/uv/uv.exe'), 'fixture');
-        return;
-      }
-      assert.ok(command[0].endsWith('setup-qwen-tts.ps1'));
-      assert.deepEqual(command.slice(1), ['-Russian', '-SharedModelOnly']);
-      assert.equal(packReady, true);
-      runtimeReady = true;
-    },
-  });
+  );
   assert.equal(runtimeReady, true);
 });
 
@@ -254,33 +276,42 @@ test('Johnny’s standard multilingual voice installs without replacing either c
   const modelId = 'chatterbox-multilingual-v3';
   const steps = [];
   let ready = false;
-  await installSpeechComponents({ speech: 'en', recognition: 'off', modelId }, {
-    root: folder,
-    node: process.execPath,
-    platform: 'win32',
-    voiceCharacter: 'johnny',
-    voiceReady: (_root, language, character, platform, model) => {
-      assert.deepEqual([language, character, platform, model], ['en', 'johnny', 'win32', modelId]);
-      return ready;
+  await installSpeechComponents(
+    { speech: 'en', recognition: 'off', modelId },
+    {
+      root: folder,
+      node: process.execPath,
+      platform: 'win32',
+      voiceCharacter: 'johnny',
+      voiceReady: (_root, language, character, platform, model) => {
+        assert.deepEqual(
+          [language, character, platform, model],
+          ['en', 'johnny', 'win32', modelId],
+        );
+        return ready;
+      },
+      hardware: () => ({ gpus: [{ name: 'NVIDIA GeForce RTX 4070' }] }),
+      releases: () => assert.fail('The standard voice does not need a character voice pack.'),
+      free: () => 64 * 2 ** 30,
+      ownerStamp: () => '1',
+      download: async () => 'verified-fixture.zip',
+      execute: async (_program, data) => {
+        const command = unpackCommand(data);
+        if (command[0] === 'archive.ps1') {
+          const destination = command[command.indexOf('-Destination') + 1];
+          const executable = path.join(
+            destination,
+            path.basename(destination) === 'uv' ? 'uv.exe' : 'cmd/git.exe',
+          );
+          mkdirSync(path.dirname(executable), { recursive: true });
+          writeFileSync(executable, 'fixture');
+          return;
+        }
+        steps.push(command);
+        if (command[0] === 'setup-multilingual-voice.ps1') ready = true;
+      },
     },
-    hardware: () => ({ gpus: [{ name: 'NVIDIA GeForce RTX 4070' }] }),
-    releases: () => assert.fail('The standard voice does not need a character voice pack.'),
-    free: () => 64 * 2 ** 30,
-    ownerStamp: () => '1',
-    download: async () => 'verified-fixture.zip',
-    execute: async (_program, data) => {
-      const command = unpackCommand(data);
-      if (command[0] === 'archive.ps1') {
-        const destination = command[command.indexOf('-Destination') + 1];
-        const executable = path.join(destination, path.basename(destination) === 'uv' ? 'uv.exe' : 'cmd/git.exe');
-        mkdirSync(path.dirname(executable), { recursive: true });
-        writeFileSync(executable, 'fixture');
-        return;
-      }
-      steps.push(command);
-      if (command[0] === 'setup-multilingual-voice.ps1') ready = true;
-    },
-  });
+  );
   assert.deepEqual(steps, [
     ['setup-voice-training.ps1', '-DependenciesOnly'],
     ['setup-multilingual-voice.ps1', '-Language', 'all', '-StockVoice'],
@@ -536,21 +567,28 @@ test('optional recognition repair uses the existing base and installs only the s
   const id = 'cohere-transcribe-2.0-nano';
   let ready = false;
   const events = [];
-  await installSpeechComponents({ speech: 'off', recognition: 'en', recognitionModel: id }, {
-    root,
-    platform: 'linux',
-    recognitionReady: (_root, language) => language === 'en',
-    cohereReady: (_root, model) => ready && model === id,
-    installCohere: async (model, options) => {
-      assert.equal(model, id);
-      assert.equal(options.root, root);
-      options.emit({ progress: { received: 10, total: 10 } });
-      ready = true;
+  await installSpeechComponents(
+    { speech: 'off', recognition: 'en', recognitionModel: id },
+    {
+      root,
+      platform: 'linux',
+      recognitionReady: (_root, language) => language === 'en',
+      cohereReady: (_root, model) => ready && model === id,
+      installCohere: async (model, options) => {
+        assert.equal(model, id);
+        assert.equal(options.root, root);
+        options.emit({ progress: { received: 10, total: 10 } });
+        ready = true;
+      },
+      execute: () =>
+        assert.fail('Must not replace the base recognizer or install voice dependencies'),
+      emit: (event) => events.push(event),
     },
-    execute: () => assert.fail('Must not replace the base recognizer or install voice dependencies'),
-    emit: (event) => events.push(event),
+  );
+  assert.deepEqual(events.at(-1), {
+    stage: 'recognition-model',
+    progress: { received: 10, total: 10 },
   });
-  assert.deepEqual(events.at(-1), { stage: 'recognition-model', progress: { received: 10, total: 10 } });
 });
 
 test('recognition-only installation downloads the necessary recognizer without voice dependencies', async (t) => {
@@ -881,18 +919,34 @@ test('Cohere updates from PyTorch byte progress to weight progress without carry
     install: async (_selection, { emit }) => {
       const report = (event) => emit({ stage: 'recognition-model', ...event });
       report({ recognitionStage: 'dependencies', message: '50% of unrelated uv output' });
-      report({ recognitionStage: 'runtime-download', currentFile: 'PyTorch', progress: {
-        received: 125 * 1024 ** 2, total: 500 * 1024 ** 2, unit: 'bytes',
-      } });
+      report({
+        recognitionStage: 'runtime-download',
+        currentFile: 'PyTorch',
+        progress: {
+          received: 125 * 1024 ** 2,
+          total: 500 * 1024 ** 2,
+          unit: 'bytes',
+        },
+      });
       report({ message: 'Below the same download' });
       report({ recognitionStage: 'runtime-install' });
-      report({ recognitionStage: 'weights-download', currentFile: 'model.safetensors', progress: {
-        received: 7, total: 9, unit: 'bytes',
-      } });
+      report({
+        recognitionStage: 'weights-download',
+        currentFile: 'model.safetensors',
+        progress: {
+          received: 7,
+          total: 9,
+          unit: 'bytes',
+        },
+      });
       report({ recognitionStage: 'verify', currentFile: 'Z:/some/private/cache' });
     },
   });
-  service.start({ speech: 'off', recognition: 'en', recognitionModel: 'cohere-transcribe-2.0-nano' });
+  service.start({
+    speech: 'off',
+    recognition: 'en',
+    recognitionModel: 'cohere-transcribe-2.0-nano',
+  });
   await service.task;
   const at = (stage) => events.find(({ recognitionStage }) => recognitionStage === stage);
   assert.equal(at('dependencies').progress, null);
@@ -912,7 +966,8 @@ test('Cohere allows the official Xet weight redirect while rejecting unrelated d
     'https://us.aws.cdn.hf.co/unrelated/weights',
     'https://us.aws.cdn.hf.co.example.invalid/xet-bridge-us/model/weights',
     'https://user@us.aws.cdn.hf.co/xet-bridge-us/model/weights',
-  ]) assert.throws(() => cohereAsrArtifactUrl(url), /Unapproved/);
+  ])
+    assert.throws(() => cohereAsrArtifactUrl(url), /Unapproved/);
 });
 
 test('an unsupported GPU is shown as a specific voice installation error', async () => {
@@ -978,7 +1033,13 @@ test('French voice on an unsupported Radeon stops before disk or network work wi
   );
   assert.equal(metadata.component, 'voice');
   assert.equal(metadata.step, 'install');
-  assert.deepEqual(Object.keys(metadata).sort(), ['component', 'schemaVersion', 'service', 'step', 'time']);
+  assert.deepEqual(Object.keys(metadata).sort(), [
+    'component',
+    'schemaVersion',
+    'service',
+    'step',
+    'time',
+  ]);
 });
 
 test('ROCm distinguishes a Windows version requirement from an unsupported card and defers to CUDA', () => {

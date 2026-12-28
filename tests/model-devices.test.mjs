@@ -330,19 +330,32 @@ test('Johnny offers only the GPU backend of his actual voice and a legacy choice
     },
     hardware: async () => ({ gpus: [{ name: cuda.name }] }),
   });
-  const [capri, johnny] = await Promise.all([service.refresh('ru'), service.refresh('ru', 'johnny')]);
+  const [capri, johnny] = await Promise.all([
+    service.refresh('ru'),
+    service.refresh('ru', 'johnny'),
+  ]);
   assert.equal(capri.voiceBackend, 'chatterbox-multilingual-v3');
-  assert.equal(capri.options.voice.some(({ id, available }) => id === cuda.id && available), true);
+  assert.equal(
+    capri.options.voice.some(({ id, available }) => id === cuda.id && available),
+    true,
+  );
   assert.equal(johnny.voiceBackend, 'qwen3-tts');
   assert.equal(johnny.voiceFallback, true);
-  assert.equal(johnny.options.voice.some(({ backend, available }) => backend === 'cuda' && available), false);
+  assert.equal(
+    johnny.options.voice.some(({ backend, available }) => backend === 'cuda' && available),
+    false,
+  );
   assert.deepEqual(probes, [false]);
   await assert.rejects(service.validate({ voice: cuda.id }, 'ru', 'johnny'), /unavailable/);
   const model = johnnyVoiceModel('ru');
   const effective = compatibleVoiceDevice(root, model, cuda.id);
   assert.equal(effective, 'auto');
   assert.equal(voiceRuntime(root, model, effective).backend, 'cpu');
-  assert.equal((await voiceDeviceLaunch(root, 'fixture', {}, { deviceKey: effective })).env.CAPRI_VOICE_COMPUTE_DEVICE, 'auto');
+  assert.equal(
+    (await voiceDeviceLaunch(root, 'fixture', {}, { deviceKey: effective })).env
+      .CAPRI_VOICE_COMPUTE_DEVICE,
+    'auto',
+  );
   assert.equal(readModelDevices(root).voice, cuda.id);
   assert.deepEqual(await service.validate({ voice: 'cpu' }, 'ru', 'johnny'), {
     language: amd.id,
@@ -352,11 +365,17 @@ test('Johnny offers only the GPU backend of his actual voice and a legacy choice
   const folder = path.join(root, '.runtime/qwen-tts-cuda-venv');
   mkdirSync(path.join(folder, 'Scripts'), { recursive: true });
   writeFileSync(path.join(folder, 'Scripts/python.exe'), 'fixture');
-  writeFileSync(path.join(folder, 'cuda-ready.json'), JSON.stringify({ schemaVersion: 1, backend: 'cu128' }));
+  writeFileSync(
+    path.join(folder, 'cuda-ready.json'),
+    JSON.stringify({ schemaVersion: 1, backend: 'cu128' }),
+  );
   const accelerated = await service.refresh('ru', 'johnny');
   assert.equal(probes.at(-1), true);
   assert.equal(accelerated.voiceFallback, false);
-  assert.equal(accelerated.options.voice.some(({ id, available }) => id === cuda.id && available), true);
+  assert.equal(
+    accelerated.options.voice.some(({ id, available }) => id === cuda.id && available),
+    true,
+  );
   assert.equal(compatibleVoiceDevice(root, model, cuda.id), cuda.id);
 });
 
@@ -403,7 +422,10 @@ test('a Qwen NVIDIA device can be set up, then resolves to the CUDA runtime devi
   const folder = path.join(root, '.runtime/qwen-tts-cuda-venv');
   mkdirSync(path.join(folder, 'Scripts'), { recursive: true });
   writeFileSync(path.join(folder, 'Scripts/python.exe'), 'fixture');
-  writeFileSync(path.join(folder, 'cuda-ready.json'), JSON.stringify({ schemaVersion: 1, backend: 'cu128' }));
+  writeFileSync(
+    path.join(folder, 'cuda-ready.json'),
+    JSON.stringify({ schemaVersion: 1, backend: 'cu128' }),
+  );
   const resolved = await service.resolveVoiceSetup(state.voiceSetup, 'johnny');
   assert.equal(resolved, cuda.id);
   service.save(await service.validate({ voice: resolved }, 'ru', 'johnny'));
@@ -413,7 +435,10 @@ test('a Qwen NVIDIA device can be set up, then resolves to the CUDA runtime devi
   await assert.rejects(service.resolveVoiceSetup(state.voiceSetup, 'johnny'), /unavailable/);
   devices = [{ ...cuda, available: false }];
   await assert.rejects(service.resolveVoiceSetup(state.voiceSetup, 'johnny'), /unavailable/);
-  assert.equal((await service.refresh('ru', 'johnny')).options.voice.some(x => x.voiceSetup), false);
+  assert.equal(
+    (await service.refresh('ru', 'johnny')).options.voice.some((x) => x.voiceSetup),
+    false,
+  );
 });
 
 test('CPU to GPU switching removes old CPU-only gateway options and preserves unrelated settings', () => {

@@ -290,12 +290,17 @@ try {
   assert.ok(overlay);
   assert.deepEqual(
     await overlay.evaluate(() => ({
-      camera: Object.entries(window.capriAvatarCamera).map(([name, fn]) => [name, typeof fn]).sort(),
+      camera: Object.entries(window.capriAvatarCamera)
+        .map(([name, fn]) => [name, typeof fn])
+        .sort(),
       desktop: typeof window.capri,
       node: typeof window.require,
     })),
     {
-      camera: ['backgroundImage', 'onState', 'publishFrame', 'publishPreview'].map((name) => [name, 'function']),
+      camera: ['backgroundImage', 'onState', 'publishFrame', 'publishPreview'].map((name) => [
+        name,
+        'function',
+      ]),
       desktop: 'undefined',
       node: 'undefined',
     },
@@ -313,7 +318,12 @@ try {
   await overlay.waitForFunction(
     (previous) => {
       const avatar = document.querySelector('#parked-avatar img');
-      return avatar.complete && avatar.naturalWidth > 0 && avatar.src !== previous && avatar.src.includes('pose-crouch');
+      return (
+        avatar.complete &&
+        avatar.naturalWidth > 0 &&
+        avatar.src !== previous &&
+        avatar.src.includes('pose-crouch')
+      );
     },
     parkedFrame,
     { timeout: 12_000 },
@@ -398,7 +408,7 @@ try {
       const faceY = sprite.top + (y / 1254) * sprite.height - base.y;
       const arrowX = tip.x - base.x;
       const arrowY = tip.y - base.y;
-      const placed = (
+      const placed =
         !bubble.hidden &&
         panel.left >= 0 &&
         panel.top >= 0 &&
@@ -415,13 +425,24 @@ try {
         Math.abs(faceX * arrowY - faceY * arrowX) < Math.hypot(arrowX, arrowY) &&
         faceX * arrowX + faceY * arrowY > 0 &&
         getComputedStyle(badge).pointerEvents === 'none' &&
-        getComputedStyle(bubble).pointerEvents === 'none'
-      );
-      if (!placed) throw new Error(JSON.stringify({
-        panel, label, faceX, faceY, arrowX, arrowY, sprite,
-        pointer: [getComputedStyle(badge).pointerEvents, getComputedStyle(bubble).pointerEvents],
-        dock: document.querySelector('#parked-avatar').dataset,
-      }));
+        getComputedStyle(bubble).pointerEvents === 'none';
+      if (!placed)
+        throw new Error(
+          JSON.stringify({
+            panel,
+            label,
+            faceX,
+            faceY,
+            arrowX,
+            arrowY,
+            sprite,
+            pointer: [
+              getComputedStyle(badge).pointerEvents,
+              getComputedStyle(bubble).pointerEvents,
+            ],
+            dock: document.querySelector('#parked-avatar').dataset,
+          }),
+        );
       return placed;
     }),
     'The detached badge and reply should fit without overlapping and let clicks through',
@@ -862,34 +883,43 @@ void app.whenReady().then(async () => {
       const bounds = (await overlayInfo()).bounds;
       const frame = catalog.desktopPoseFrames.find(({ id }) => id === 'pose-sit-edge');
       const waitForSeat = (point) =>
-        perched.waitForFunction(
-          ({ point, bounds, anchor, canvas }) => {
-            const avatar = document.querySelector('#parked-avatar img');
-            if (
-              !avatar.complete ||
-              !avatar.naturalWidth ||
-              !avatar.src.endsWith('/pose-sit-edge.png')
-            )
-              return false;
-            const sprite = avatar.getBoundingClientRect();
-            return (
-              Math.abs(bounds.x + sprite.x + (sprite.width * anchor.x) / canvas.width - point.x) <=
-                1 &&
-              Math.abs(
-                bounds.y + sprite.y + (sprite.height * anchor.y) / canvas.height - point.y,
-              ) <= 1
+        perched
+          .waitForFunction(
+            ({ point, bounds, anchor, canvas }) => {
+              const avatar = document.querySelector('#parked-avatar img');
+              if (
+                !avatar.complete ||
+                !avatar.naturalWidth ||
+                !avatar.src.endsWith('/pose-sit-edge.png')
+              )
+                return false;
+              const sprite = avatar.getBoundingClientRect();
+              return (
+                Math.abs(
+                  bounds.x + sprite.x + (sprite.width * anchor.x) / canvas.width - point.x,
+                ) <= 1 &&
+                Math.abs(
+                  bounds.y + sprite.y + (sprite.height * anchor.y) / canvas.height - point.y,
+                ) <= 1
+              );
+            },
+            { point, bounds, anchor: frame.anchor, canvas: catalog.canvas },
+            { timeout: 10_000 },
+          )
+          .catch(async (error) => {
+            const state = await perched.evaluate(() => {
+              const avatar = document.querySelector('#parked-avatar img');
+              return {
+                url: avatar.src,
+                rect: avatar.getBoundingClientRect().toJSON(),
+                reply: document.getElementById('avatar-reply-text').textContent,
+              };
+            });
+            throw new Error(
+              'Expected perch ' + JSON.stringify({ point, bounds, anchor: frame.anchor, state }),
+              { cause: error },
             );
-          },
-          { point, bounds, anchor: frame.anchor, canvas: catalog.canvas },
-          { timeout: 10_000 },
-        ).catch(async (error) => {
-          const state = await perched.evaluate(() => {
-            const avatar = document.querySelector('#parked-avatar img');
-            return { url: avatar.src, rect: avatar.getBoundingClientRect().toJSON(),
-              reply: document.getElementById('avatar-reply-text').textContent };
           });
-          throw new Error('Expected perch ' + JSON.stringify({ point, bounds, anchor: frame.anchor, state }), { cause: error });
-        });
       await waitForSeat(firstSeat);
       await perched.waitForFunction(() =>
         /perched on the window|на краю окна/u.test(

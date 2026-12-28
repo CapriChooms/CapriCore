@@ -162,19 +162,23 @@ try {
   assert.equal(await settings.locator('#companion-glitch-strength').inputValue(), '83');
   record('Native minimize/restore cannot resurrect settings; explicit reopening retains the draft');
   await settings.emulateMedia({ reducedMotion: 'no-preference' });
-  const draftLayout = () => settings.locator('#settings-draft-actions').evaluate((actions) =>
-    [...actions.querySelectorAll('button')].map((button) => [
-      button.id,
-      button.offsetWidth,
-      button.offsetHeight,
-    ]),
-  );
+  const draftLayout = () =>
+    settings
+      .locator('#settings-draft-actions')
+      .evaluate((actions) =>
+        [...actions.querySelectorAll('button')].map((button) => [
+          button.id,
+          button.offsetWidth,
+          button.offsetHeight,
+        ]),
+      );
   const layoutBeforeClose = await draftLayout();
   await settings.locator('#settings-window-close').click();
   await settings.waitForFunction(() =>
-    document.getElementById('settings-draft-actions').getAnimations().some(
-      (animation) => animation.id === 'capri-settings-draft-shake',
-    ),
+    document
+      .getElementById('settings-draft-actions')
+      .getAnimations()
+      .some((animation) => animation.id === 'capri-settings-draft-shake'),
   );
   assert.deepEqual(await draftLayout(), layoutBeforeClose);
   assert.equal(await settings.locator('#settings-stay').count(), 0);

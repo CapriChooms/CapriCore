@@ -73,7 +73,10 @@ test('Johnny uses local strip canvases and remains invisible between departure a
   const pose = { x: 2320, y: 450, scale: 190 };
   assert.deepEqual(johnnyTeleportViewport(pose, anchor, view), { x: 0, y: 0, width: 1, height: 1 });
   const clip = { x: 40, y: 55, width: 160, height: 140 };
-  assert.deepEqual(johnnyTeleportViewport({ x: 120, y: 190, scale: 190, clip }, anchor, view), clip);
+  assert.deepEqual(
+    johnnyTeleportViewport({ x: 120, y: 190, scale: 190, clip }, anchor, view),
+    clip,
+  );
 });
 
 test('a prop assembly uses only the arrival stage and leaves the live mesh opacity alone', (t) => {
@@ -94,8 +97,13 @@ test('a prop assembly uses only the arrival stage and leaves the live mesh opaci
   };
   const globals = {
     document: { createElement: () => layer },
-    requestAnimationFrame: (frame) => { nextFrame = frame; return 1; },
-    cancelAnimationFrame: () => { nextFrame = undefined; },
+    requestAnimationFrame: (frame) => {
+      nextFrame = frame;
+      return 1;
+    },
+    cancelAnimationFrame: () => {
+      nextFrame = undefined;
+    },
   };
   for (const [name, value] of Object.entries(globals)) {
     const saved = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -108,12 +116,18 @@ test('a prop assembly uses only the arrival stage and leaves the live mesh opaci
   const mesh = { style: { opacity: '0.8' }, after: (overlay) => assert.equal(overlay, layer) };
   const motion = {
     travelMs: 650,
-    bands: [{ x: 120, top: 120, width: 3, height: 10, delay: 0.1, shift: 0.2, drift: 0, streak: 0.1 }],
+    bands: [
+      { x: 120, top: 120, width: 3, height: 10, delay: 0.1, shift: 0.2, drift: 0, streak: 0.1 },
+    ],
     texture: {},
   };
   let completions = 0;
   const effect = new JohnnyPoseTeleport(mesh, 'character-guitar-arrival');
-  effect.startArrival(motion, () => true, () => completions++);
+  effect.startArrival(
+    motion,
+    () => true,
+    () => completions++,
+  );
   const finish = effect.run.started + motion.travelMs * (1 - johnnyAssemblyStart);
   assert.equal(layer.dataset.stage, 'arrive');
   assert.equal(layer.hidden, false);
@@ -145,7 +159,9 @@ function fixture({
   verification = true,
   targetDisplay,
   overlayBounds = (bounds) => bounds,
-  show = (overlay) => { overlay.visible = true; },
+  show = (overlay) => {
+    overlay.visible = true;
+  },
   homeArea = area,
   parked = () => true,
   timeoutMs = 500,
@@ -166,10 +182,13 @@ function fixture({
         assert.deepEqual(handler(), { action: 'deny' });
       this.webContents.executeJavaScript = (source) => {
         if (/^globalThis\.capriAvatarDetach\.play\(\d*\)$/.test(source)) return play(source);
-        const settling = /^globalThis\.capriAvatarDetach\.settleFlight\((true|false)\)$/.exec(source);
+        const settling = /^globalThis\.capriAvatarDetach\.settleFlight\((true|false)\)$/.exec(
+          source,
+        );
         if (settling) return settle(settling[1] === 'true');
         const tetherCall = /^globalThis\.capriAvatarTether\((.*)\)$/.exec(source);
-        if (tetherCall) return Promise.resolve(parked('setTether', JSON.parse(tetherCall[1]), this));
+        if (tetherCall)
+          return Promise.resolve(parked('setTether', JSON.parse(tetherCall[1]), this));
         if (source.startsWith('globalThis.capriAvatarDetach.headpat(')) {
           this.headpat = JSON.parse(
             source.slice('globalThis.capriAvatarDetach.headpat('.length, -1),
@@ -397,9 +416,15 @@ test('fractional display rounding is corrected against measured content before p
 test('leaving waits for the window manager to show and place the layer before playback', async () => {
   let placed = false;
   const { controller, phases, overlays } = fixture({
-    show: (overlay) => setImmediate(() => { overlay.visible = true; }),
+    show: (overlay) =>
+      setImmediate(() => {
+        overlay.visible = true;
+      }),
     overlayBounds: (bounds, overlay) => {
-      if (overlay.repositioned && !placed) setImmediate(() => { placed = true; });
+      if (overlay.repositioned && !placed)
+        setImmediate(() => {
+          placed = true;
+        });
       return placed ? bounds : { ...bounds, y: bounds.y + 35 };
     },
     play: () => {
@@ -439,7 +464,7 @@ test('the previous display keeps its visible avatar if a new layer never covers 
   const target = { id: 8, workArea: { x: 0, y: -700, width: 900, height: 880 } };
   const { controller, overlays } = fixture({
     targetDisplay: target,
-    overlayBounds: (bounds) => bounds.x < 0 ? bounds : { ...bounds, x: bounds.x + 80 },
+    overlayBounds: (bounds) => (bounds.x < 0 ? bounds : { ...bounds, x: bounds.x + 80 }),
   });
   try {
     await controller.leave(geometry, sprite, canvas);
@@ -449,7 +474,10 @@ test('the previous display keeps its visible avatar if a new layer never covers 
       visibleBounds: { x: 240, y: 195, width: 850, height: 955 },
       url: 'capri://desktop/sprites/desktop-perch-neutral.png',
     };
-    assert.equal(await controller.followFrame(seated, canvas, null, { x: 550, y: -300 }, target), false);
+    assert.equal(
+      await controller.followFrame(seated, canvas, null, { x: 550, y: -300 }, target),
+      false,
+    );
     assert.deepEqual(controller.desktopPoint, before);
     assert.equal(controller.available, true);
     assert.equal(overlays[0].isDestroyed(), false);
@@ -463,7 +491,9 @@ test('the previous display keeps its visible avatar if a new layer never covers 
 test('a late show event cannot revive a cancelled handoff or start playback', async () => {
   const visible = Promise.withResolvers();
   const { controller, overlays, phases } = fixture({
-    show: (overlay) => { visible.resolve(overlay); },
+    show: (overlay) => {
+      visible.resolve(overlay);
+    },
   });
   const leaving = controller.leave(geometry, sprite, canvas);
   const old = await visible.promise;
@@ -567,7 +597,10 @@ test('a sulking avatar keeps the reaction when leaving the frame and can recover
     assert.equal(await controller.leave(geometry, sprite, canvas), true);
     assert.deepEqual(updates, [[overlays[0], 3]]);
     controller.sendTapReaction(0);
-    assert.deepEqual(updates, [[overlays[0], 3], [overlays[0], 0]]);
+    assert.deepEqual(updates, [
+      [overlays[0], 3],
+      [overlays[0], 0],
+    ]);
   } finally {
     controller.reset();
   }
@@ -962,7 +995,11 @@ test('a subsequent teleport uses the currently saved effect controls', async () 
     teleportSparkTravel: 80,
   };
   const { controller, commands } = fixture({
-    getEffects: () => ({ ...effects, avatarDragTetherBloom: 165, avatarDragTetherReducedFlash: true }),
+    getEffects: () => ({
+      ...effects,
+      avatarDragTetherBloom: 165,
+      avatarDragTetherReducedFlash: true,
+    }),
   });
   assert.equal(await controller.leave(geometry, sprite, canvas), true);
   assert.deepEqual(commands[0].effects, { ...TELEPORT_EFFECT_DEFAULTS, ...effects });
@@ -1295,7 +1332,10 @@ test('detached 3D reactions use the drawn part, including covered head and trans
   const pending = [];
   const { controller } = fixture({
     onClick: (part) => reactions.push(part),
-    onHeadpat: () => { reactions.push('head'); return false; },
+    onHeadpat: () => {
+      reactions.push('head');
+      return false;
+    },
     parked(method) {
       if (method !== 'pickPart') return true;
       const request = Promise.withResolvers();
@@ -1308,9 +1348,15 @@ test('detached 3D reactions use the drawn part, including covered head and trans
     imageSize: { width: 1, height: 1 },
     visibleBounds: { x: 0, y: 0, width: 1, height: 1 },
   };
-  await controller.leave(geometry, {
-    ...sprite, url: 'capri://desktop/characters/johnny/1.0.6/sprite-neutral.png',
-  }, canvas, mask);
+  await controller.leave(
+    geometry,
+    {
+      ...sprite,
+      url: 'capri://desktop/characters/johnny/1.0.6/sprite-neutral.png',
+    },
+    canvas,
+    mask,
+  );
   const { x, y, width, height } = controller.spriteRect();
   const point = { x: x + width * 0.5, y: y + height * 0.55 };
   const tap = async (part) => {
@@ -1442,7 +1488,8 @@ test('a portrait drag hides and reuses its desktop preview layers until release'
 });
 
 test('Johnny’s automatic drag uses realistic lightning in both views and keeps an explicit classic choice', () => {
-  let style = 'auto', characterId = 'johnny';
+  let style = 'auto',
+    characterId = 'johnny';
   const { controller, content } = fixture({
     getCharacterId: () => characterId,
     getEffects: () => ({
@@ -1453,11 +1500,13 @@ test('Johnny’s automatic drag uses realistic lightning in both views and keeps
   });
   const paint = [];
   controller.drawDesktopTether = (command) => paint.push(command.style);
-  const attachedDrag = () => controller.trackAttachedTether(
-    { point: { x: 300, y: 200 } }, { x: 120, y: 160 }, content, 45,
-  );
+  const attachedDrag = () =>
+    controller.trackAttachedTether({ point: { x: 300, y: 200 } }, { x: 120, y: 160 }, content, 45);
   const desktopDrag = () => {
-    controller.session = { area, spriteUrl: 'capri://desktop/characters/johnny/sprites/portrait.png' };
+    controller.session = {
+      area,
+      spriteUrl: 'capri://desktop/characters/johnny/sprites/portrait.png',
+    };
     controller.press = { x: 30, y: 30, at: 1 };
     controller.trackPress({ x: 85, y: 160 });
   };
@@ -1902,10 +1951,7 @@ test('a seated-only avatar ignores sides and undersides when selecting a window 
   assert.equal(nearestWindowAvatarDock(drop, [above, seat], 36, { kinds })?.target, seat);
   assert.equal(nearestWindowAvatarDock({ x: -720, y: 515 }, [seat], 36, { kinds }), null);
   assert.equal(nearestWindowAvatarDock({ x: -500, y: 614 }, [seat], 36, { kinds }), null);
-  assert.equal(
-    nearestWindowAvatarDock(drop, [seat], 36, { kinds, usable: () => false }),
-    null,
-  );
+  assert.equal(nearestWindowAvatarDock(drop, [seat], 36, { kinds, usable: () => false }), null);
 });
 
 test('seated artwork needs room above and below an exact window contact', () => {
@@ -2721,7 +2767,9 @@ test('free avatar drops skip native window lookup on macOS and Linux', async () 
     ...request,
     platform: 'win32',
     screen: { dipToScreenPoint: ({ x, y }) => ({ x: x * 2, y: y * 2 }) },
-    avatarWindow: async (value) => { query = value; },
+    avatarWindow: async (value) => {
+      query = value;
+    },
   });
   assert.deepEqual(query, { nearX: '600', nearY: '620', nearRadius: '60' });
 });

@@ -58,7 +58,9 @@ const reminders = [
   request(`remind me (?:to |about )(?<title>.+?) at ${absolute}`),
   request(`напомни(?: мне)? через ${duration}[, ]+(?<title>.+)`),
   request(`напомни(?: мне)?[, ]+(?<title>.+?) через ${duration}`),
-  request(`(?:поставь|создай|установи)(?: мне)? (?:${russianReminder}) через ${duration}[,: ]+(?<title>.+)`),
+  request(
+    `(?:поставь|создай|установи)(?: мне)? (?:${russianReminder}) через ${duration}[,: ]+(?<title>.+)`,
+  ),
 ];
 const timers = [
   request(`(?:set|start|run) (?:me )?(?:(?:a|the) )?(?:countdown|timer)(?: for)? ${duration}`),
@@ -94,9 +96,12 @@ export function normalizeTimeRequest(text) {
     .trim();
 }
 
-const remaining = /^(?:(?:(?:how much time|how long) (?:is )?(?:left|remaining) (?:on|for) (?:the|my) timer)|сколько (?:ещ[её] )?(?:времени )?осталось(?: времени)? (?:по|на) таймер[уе])$/u;
-const list = /^(?:(?:show(?: me)? (?:the )?list of |show(?: me)? |list )(?:my |the )?(?:active )?timers|(?:покажи(?: мне)?|перечисли) (?:список )?(?:активных |активные )?таймер(?:ы|ов))$/u;
-const elapsed = /^(?:how (?:much time has passed|long has it been)|(?:what is |what's )?the (?:elapsed|stopwatch|timer) time|сколько (?:времени )?прошло|сколько на секундомере|какое время на секундомере)$/u;
+const remaining =
+  /^(?:(?:(?:how much time|how long) (?:is )?(?:left|remaining) (?:on|for) (?:the|my) timer)|сколько (?:ещ[её] )?(?:времени )?осталось(?: времени)? (?:по|на) таймер[уе])$/u;
+const list =
+  /^(?:(?:show(?: me)? (?:the )?list of |show(?: me)? |list )(?:my |the )?(?:active )?timers|(?:покажи(?: мне)?|перечисли) (?:список )?(?:активных |активные )?таймер(?:ы|ов))$/u;
+const elapsed =
+  /^(?:how (?:much time has passed|long has it been)|(?:what is |what's )?the (?:elapsed|stopwatch|timer) time|сколько (?:времени )?прошло|сколько на секундомере|какое время на секундомере)$/u;
 const follow = /^(?:and now|what about now|now|а сейчас|и сейчас|а теперь|сейчас|теперь)$/u;
 
 function readMode(phrase) {

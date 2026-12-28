@@ -369,7 +369,10 @@ try {
 
   if (expectJohnny) {
     const johnny = characters[1];
-    for (const [voiceMode, language] of [['bundled', 'en'], ['qwen-ru', 'ru']]) {
+    for (const [voiceMode, language] of [
+      ['bundled', 'en'],
+      ['qwen-ru', 'ru'],
+    ]) {
       const label = 'fresh-johnny-voice-' + language;
       const target = path.join(folder, label);
       const selected = { ...request(target, johnny), voiceMode, conversationLanguage: language };
@@ -383,11 +386,11 @@ try {
       const binding = characterVoiceBinding(target, { language, device: 'auto' });
       assert.equal(binding.environment.CAPRI_TTS_CHARACTER, 'johnny');
       assert.equal(path.resolve(target, binding.profileDir), installed.root);
+      assert.equal(binding.model.backend, language === 'en' ? 'chatterbox-turbo' : 'qwen3-tts');
       assert.equal(
-        binding.model.backend,
-        language === 'en' ? 'chatterbox-turbo' : 'qwen3-tts',
+        json(path.join(target, 'data/desktop/languages.json')).settings.speech,
+        'follow',
       );
-      assert.equal(json(path.join(target, 'data/desktop/languages.json')).settings.speech, 'follow');
       assert.equal(
         json(path.join(target, 'config/companion-voice.json')).profileDir,
         json(path.join(source, 'config/companion-voice.json')).profileDir,

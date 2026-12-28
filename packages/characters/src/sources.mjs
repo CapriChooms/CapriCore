@@ -127,7 +127,9 @@ export function makeArtSource(target, sourceRoot = project) {
   const manifest = {
     schemaVersion: PACK_SCHEMA,
     id: name,
-    ...(!capri && { name: name === 'johnny' ? 'Johnny Silverhand' : target.name ?? target.directory }),
+    ...(!capri && {
+      name: name === 'johnny' ? 'Johnny Silverhand' : (target.name ?? target.directory),
+    }),
     kind: 'art',
     directory: target.directory,
     revision: target.revision,

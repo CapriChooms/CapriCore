@@ -395,17 +395,26 @@ test('X11 refuses to resize after focus is lost or an XID is reused', async () =
   for (const reused of [false, true]) {
     const writes = [];
     const host = {
-      platform: 'linux', sessionType: 'x11', wait: async () => {},
+      platform: 'linux',
+      sessionType: 'x11',
+      wait: async () => {},
       run: async (_, args) => {
-        if (args[0] === '-lpx') return { stdout: writes.length && reused ? x11Row.replace('38', '39') : x11Row };
+        if (args[0] === '-lpx')
+          return { stdout: writes.length && reused ? x11Row.replace('38', '39') : x11Row };
         if (args[0] === '-root') return { stdout: reused ? '0x110002' : '0x110003' };
         writes.push(args[0]);
         return { stdout: '' };
       },
     };
-    const result = await portableWindows(portableRequest('Maximize Firefox'), {
-      signal: new AbortController().signal, valid: () => true, onAction() {},
-    }, host);
+    const result = await portableWindows(
+      portableRequest('Maximize Firefox'),
+      {
+        signal: new AbortController().signal,
+        valid: () => true,
+        onAction() {},
+      },
+      host,
+    );
     assert.deepEqual(writes, ['-ia']);
     assert.equal(result.outcome, 'uncertain');
   }
@@ -414,13 +423,20 @@ test('X11 refuses to resize after focus is lost or an XID is reused', async () =
 test('macOS retries discovery only and stops on an uncertain input', async () => {
   const returns = ['pending', '', '42'];
   const host = {
-    platform: 'darwin', wait: async () => {},
-    readdir: async (folder) => folder === '/Applications/' ? ['Firefox.app'] : [],
-    run: async file => ({stdout:file === '/usr/bin/open' ? '' : returns.shift()}),
+    platform: 'darwin',
+    wait: async () => {},
+    readdir: async (folder) => (folder === '/Applications/' ? ['Firefox.app'] : []),
+    run: async (file) => ({ stdout: file === '/usr/bin/open' ? '' : returns.shift() }),
   };
-  const result = await portableWindows(portableRequest('Open Firefox'), {
-    signal: new AbortController().signal, valid: () => true, onAction() {},
-  }, host);
+  const result = await portableWindows(
+    portableRequest('Open Firefox'),
+    {
+      signal: new AbortController().signal,
+      valid: () => true,
+      onAction() {},
+    },
+    host,
+  );
   assert.equal(result.outcome, 'uncertain');
   assert.deepEqual(returns, ['42']);
 });
@@ -475,10 +491,12 @@ test('X11 launches a snap app whose desktop entry lives outside /usr/share', asy
         : '[Desktop Entry]\nType=Application\nName=Dolphin\n',
     run: async (file, args) => {
       if (args[0] === '-lpx') return { stdout: row };
-      if (args[0] === '-root') return { stdout: '_NET_ACTIVE_WINDOW(WINDOW): window id # 0x110002' };
+      if (args[0] === '-root')
+        return { stdout: '_NET_ACTIVE_WINDOW(WINDOW): window id # 0x110002' };
       if (args[0] === '-id')
         return {
-          stdout: '_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ',
+          stdout:
+            '_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ',
         };
       if (file === '/usr/bin/gtk-launch') row = x11Row;
       writes.push([file, ...args]);

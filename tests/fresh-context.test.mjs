@@ -110,10 +110,10 @@ test('the chat service follows the setting live, without a restart', () => {
 
 test('fresh requests leave prior messages out of both model routes', async () => {
   const text = 'What was the earlier question I told you?';
-  const answer = () => new Response(
-    'data: {"choices":[{"delta":{"content":"Fixture reply."}}]}\n\ndata: [DONE]\n\n',
-    { headers: { 'content-type': 'text/event-stream' } },
-  );
+  const answer = () =>
+    new Response('data: {"choices":[{"delta":{"content":"Fixture reply."}}]}\n\ndata: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
   for (const direct of [false, true]) {
     let enabled = false;
     let resets = 0;
@@ -123,8 +123,12 @@ test('fresh requests leave prior messages out of both model routes', async () =>
       return answer();
     };
     const chat = service(() => enabled, {
-      ...(direct ? { npuDialogue: capture } : { fetchImpl: (_url, request) => capture(JSON.parse(request.body)) }),
-      resetContext: () => { resets++; },
+      ...(direct
+        ? { npuDialogue: capture }
+        : { fetchImpl: (_url, request) => capture(JSON.parse(request.body)) }),
+      resetContext: () => {
+        resets++;
+      },
     });
     await chat.send({ id: '00000000-0000-4000-8000-000000000001', text }, () => {});
     enabled = true;
@@ -138,7 +142,10 @@ test('fresh requests leave prior messages out of both model routes', async () =>
 
 test('the model request and the settings panel are wired to the mode', () => {
   const chat = source('chat-service.mjs');
-  assert.match(chat, /await this\.resetContext\?\.\(requestSignal\)[\s\S]+?const response = directDialogue/);
+  assert.match(
+    chat,
+    /await this\.resetContext\?\.\(requestSignal\)[\s\S]+?const response = directDialogue/,
+  );
   const main = source('main.mjs');
   assert.match(main, /resetContext: resetFreshContext/);
   assert.match(main, /async function submitVisualTurn[\s\S]+?await resetFreshContext\(signal\)/);

@@ -205,16 +205,18 @@ export class AvatarMouthLayer {
       canvas.hidden = true;
       if (this.loadingKey !== key) {
         this.loadingKey = key;
-        loadAvatarFaceRig(key).then((rig) => {
-          if (this.loadingKey !== key || artKeyFromUrl(sprite.currentSrc || sprite.src) !== key) {
-            if (this.loadingKey === key) this.loadingKey = undefined;
-            return;
-          }
-          this.rig = rig;
-          this.rigKey = key;
-          this.source = null;
-          this.onReady?.();
-        }).catch(() => {});
+        loadAvatarFaceRig(key)
+          .then((rig) => {
+            if (this.loadingKey !== key || artKeyFromUrl(sprite.currentSrc || sprite.src) !== key) {
+              if (this.loadingKey === key) this.loadingKey = undefined;
+              return;
+            }
+            this.rig = rig;
+            this.rigKey = key;
+            this.source = null;
+            this.onReady?.();
+          })
+          .catch(() => {});
       }
       return;
     }
@@ -291,7 +293,12 @@ export class AvatarMouthLayer {
       const span = 2 * Math.ceil(110 * (layout[4] ?? 1));
       const x = Math.round(layout[0]) - span / 2;
       const y = Math.round(layout[1]) - span / 2;
-      if (!this.patch?.mannequin || this.patch.bounds[0] !== x || this.patch.bounds[1] !== y || this.patch.bounds[2] !== span) {
+      if (
+        !this.patch?.mannequin ||
+        this.patch.bounds[0] !== x ||
+        this.patch.bounds[1] !== y ||
+        this.patch.bounds[2] !== span
+      ) {
         this.patch = { bounds: [x, y, span, span], mannequin: true };
         canvas.width = canvas.height = span;
         canvas.dataset.patch = '';
@@ -308,7 +315,10 @@ export class AvatarMouthLayer {
       const context = canvas.getContext('2d');
       context.clearRect(0, 0, span, span);
       paintMannequinFace(
-        context, mannequinFaceFeatures(frameId, expression, source[5], age, shape), x, y,
+        context,
+        mannequinFaceFeatures(frameId, expression, source[5], age, shape),
+        x,
+        y,
       );
     }
     canvas.hidden = false;
@@ -334,7 +344,10 @@ export class AvatarMouthLayer {
       this.textureBase = base;
       texture.avatarTextureRegion =
         this.patch.bounds.every(Number.isInteger) &&
-        x >= 0 && y >= 0 && x + width <= faceSize && y + height <= faceSize
+        x >= 0 &&
+        y >= 0 &&
+        x + width <= faceSize &&
+        y + height <= faceSize
           ? { x, y, width, height }
           : null;
     }

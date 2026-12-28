@@ -33,11 +33,14 @@ function fixture(bridge = async () => ({ ok: true }), options = {}) {
 test('exact lookup rediscovers moved apps only under full access without migrating grants', async (t) => {
   let full = false;
   let scans = 0;
-  const { root, catalog } = fixture(async (_, request) => {
-    assert.equal(request.action, 'catalog_discover');
-    scans++;
-    return { matches: [{ name: 'Chat', executable: current }] };
-  }, { fullAccess: () => full });
+  const { root, catalog } = fixture(
+    async (_, request) => {
+      assert.equal(request.action, 'catalog_discover');
+      scans++;
+      return { matches: [{ name: 'Chat', executable: current }] };
+    },
+    { fullAccess: () => full },
+  );
   t.after(() => catalog.db.close());
   const old = path.join(root, 'Chat.exe');
   const current = path.join(root, 'new', 'Chat.exe');
@@ -175,21 +178,45 @@ test('an active owner turn can launch from File access without Full access, with
   const f = fixture(async (_root, command, { stillAllowed }) => {
     assert.ok(stillAllowed());
     calls.push(command);
-    return { ok: true, launched: true, windowVerified: true, windowId: '512', processId: 123, startedAtTicks: '456' };
+    return {
+      ok: true,
+      launched: true,
+      windowVerified: true,
+      windowId: '512',
+      processId: 123,
+      startedAtTicks: '456',
+    };
   });
   const signal = new AbortController().signal;
   const executable = path.join(f.root, 'Scoped.exe');
   writeFileSync(executable, 'Fixture');
   try {
-    assert.equal(await f.catalog.launchFromFileAccess('absent', executable, signal, () => true), null);
+    assert.equal(
+      await f.catalog.launchFromFileAccess('absent', executable, signal, () => true),
+      null,
+    );
     f.filePermissions.grant(f.root);
-    assert.deepEqual(await f.catalog.launchFromFileAccess('not-owner', executable, signal, () => false), { status: 'denied' });
-    assert.deepEqual(await f.catalog.launchFromFileAccess('owner', executable, signal, () => true), { status: 'opened' });
+    assert.deepEqual(
+      await f.catalog.launchFromFileAccess('not-owner', executable, signal, () => false),
+      { status: 'denied' },
+    );
+    assert.deepEqual(
+      await f.catalog.launchFromFileAccess('owner', executable, signal, () => true),
+      { status: 'opened' },
+    );
     assert.deepEqual(calls, [{ action: 'file_launch', executable, scopeRoot: f.root }]);
-    await assert.rejects(f.catalog.execute('model', { action: 'launch_executable', executable }, f.approvals), /Full computer access/);
+    await assert.rejects(
+      f.catalog.execute('model', { action: 'launch_executable', executable }, f.approvals),
+      /Full computer access/,
+    );
 
     const queued = Promise.withResolvers();
-    const blocker = f.catalog.operation('blocker', { action: 'test' }, () => queued.promise, signal);
+    const blocker = f.catalog.operation(
+      'blocker',
+      { action: 'test' },
+      () => queued.promise,
+      signal,
+    );
     const pending = f.catalog.launchFromFileAccess('pending', executable, signal, () => true);
     f.filePermissions.revoke(f.filePermissions.load()[0].id);
     queued.resolve(null);

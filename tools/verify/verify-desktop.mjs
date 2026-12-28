@@ -372,7 +372,11 @@ try {
     await page.mouse.down();
     await page.mouse.move(gap.x - 25, gap.y - 50, { steps: 8 });
     await page.mouse.up();
-    assert.deepEqual(await placement(), originalPlacement, 'Clicks outside the grab area do not start a drag.');
+    assert.deepEqual(
+      await placement(),
+      originalPlacement,
+      'Clicks outside the grab area do not start a drag.',
+    );
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x - 25, start.y - 50, { steps: 8 });
@@ -392,7 +396,9 @@ try {
     );
     await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2);
     await page.mouse.wheel(0, -100);
-    await page.waitForFunction(async () => (await window.capri.bootstrap()).avatarLayout.zoom > 1.15);
+    await page.waitForFunction(
+      async () => (await window.capri.bootstrap()).avatarLayout.zoom > 1.15,
+    );
     await page.evaluate(() => window.capri.windowAction('reset-avatar'));
     await page.waitForFunction(
       () => Number(document.querySelector('#sprite-region').dataset.zoom) === 1.15,
@@ -517,9 +523,11 @@ try {
     assert.match(seen[0].body.messages[0].content, /AVATAR CONTROL/);
     await page.waitForFunction(() => document.querySelector('#sprite').dataset.avatar === 'happy');
     assert.ok(!(await page.locator('#messages').textContent()).includes('[avatar:'));
-    const times = await page.locator('#messages .message-heading time').evaluateAll((nodes) =>
-      nodes.map((node) => [node.dateTime, node.textContent, node.clientWidth]),
-    );
+    const times = await page
+      .locator('#messages .message-heading time')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => [node.dateTime, node.textContent, node.clientWidth]),
+      );
     assert.ok(times.length >= 2);
     const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
     for (const [iso, label, width] of times) {

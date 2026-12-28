@@ -13,8 +13,10 @@ export const screenPermissionStates = new Set([
 ]);
 
 export function isWaylandSession(platform = process.platform) {
-  return platform === 'linux' &&
-    (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY));
+  return (
+    platform === 'linux' &&
+    (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY))
+  );
 }
 
 export async function chooseWaylandSourceType(show, translate) {
@@ -62,13 +64,17 @@ export function boundedScreenSources(
         : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
     onFailure({ code, screenPermission: status });
     return Object.assign(
-      new Error(denied ? SCREEN_PERMISSION_MESSAGE : 'Screen sources could not be listed.', { cause }),
+      new Error(denied ? SCREEN_PERMISSION_MESSAGE : 'Screen sources could not be listed.', {
+        cause,
+      }),
       { code },
     );
   };
   const sourceTimeout = () =>
     Object.assign(
-      new Error(platform === 'linux' ? SCREEN_PORTAL_MESSAGE : 'Screen sources could not be listed.'),
+      new Error(
+        platform === 'linux' ? SCREEN_PORTAL_MESSAGE : 'Screen sources could not be listed.',
+      ),
       { code: 'CAPRI_SCREEN_SOURCES_TIMEOUT' },
     );
   return async (options) => {
@@ -121,10 +127,11 @@ export function boundedScreenSources(
     } catch (error) {
       if (platform === 'darwin') throw macFailure(permissionStatus(), error);
       if (wayland) {
-        const code = error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
+        const code =
+          error?.code === 'CAPRI_SCREEN_SOURCES_TIMEOUT' ||
           error?.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY'
-          ? error.code
-          : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+            ? error.code
+            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
         // Electron 45 reports both dismissal and a portal error as this string.
         // Do not infer consent, retry automatically or log native error text.
         const rejection = code === 'CAPRI_SCREEN_SOURCE_LIST_FAILED' && {

@@ -247,7 +247,9 @@ export function reasoningEffort(value) {
 }
 
 export function showToolbarSkill(skill, entry) {
-  return entry?.enabled === true && entry.supported !== false && (entry.showButton ?? skill.showButton);
+  return (
+    entry?.enabled === true && entry.supported !== false && (entry.showButton ?? skill.showButton)
+  );
 }
 
 export function showComposerSkill(settings, id) {
@@ -258,7 +260,10 @@ export function showComposerSkill(settings, id) {
 }
 
 const russianSkills = {
-  'capri.clipping': ['Видеоклипы', 'Запоминает последние минуты с выбранного экрана и по команде сохраняет видео на компьютере.'],
+  'capri.clipping': [
+    'Видеоклипы',
+    'Запоминает последние минуты с выбранного экрана и по команде сохраняет видео на компьютере.',
+  ],
   'capri.microphone': ['Голосовой ввод', 'Распознаёт фразу активации и переводит речь в текст.'],
   'capri.voice-output': [
     'Озвучка ответов',
@@ -663,11 +668,14 @@ export function skillPreferences(value) {
         ...(id === 'capri.web-search' ? { search } : {}),
         ...(id === 'capri.calculator' ? { showWindow: value?.[id]?.showWindow === true } : {}),
         ...(id === 'capri.youtube-music' ? { preferred: value?.[id]?.preferred === true } : {}),
-        ...(id === 'capri.owner-memory' ? {
-          automatic: value?.[id]?.automatic === true,
-          ...(typeof value?.[id]?.searchPastChats === 'boolean'
-            ? { searchPastChats: value[id].searchPastChats } : {}),
-        } : {}),
+        ...(id === 'capri.owner-memory'
+          ? {
+              automatic: value?.[id]?.automatic === true,
+              ...(typeof value?.[id]?.searchPastChats === 'boolean'
+                ? { searchPastChats: value[id].searchPastChats }
+                : {}),
+            }
+          : {}),
       },
     ]),
   );

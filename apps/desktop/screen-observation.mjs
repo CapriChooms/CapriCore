@@ -71,7 +71,12 @@ export async function prepareScreenObservationContext(
     if (observer.context?.()?.imagesUnsupported) {
       signal.throwIfAborted();
       return finish('images_unsupported', {
-        screenObservation: { active: true, current: false, observation: null, imagesUnsupported: true },
+        screenObservation: {
+          active: true,
+          current: false,
+          observation: null,
+          imagesUnsupported: true,
+        },
       });
     }
     stage = 'capture_frame';

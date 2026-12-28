@@ -41,7 +41,7 @@ function bandsFrom(pixels, seed) {
     return state / 2 ** 32;
   };
   const bands = [];
-  for (let x = 0; x < textureSize; ) {
+  for (let x = 0; x < textureSize;) {
     const width = Math.min(textureSize - x, 2 + Math.floor(random() * 4));
     let top = textureSize,
       bottom = -1;
@@ -219,7 +219,7 @@ export class JohnnyPoseTeleport {
       if (elapsed >= timeline.travelMs) run.onComplete?.();
       return;
     }
-    const exposure = Math.floor((elapsed + 1) * 60 / 1000);
+    const exposure = Math.floor(((elapsed + 1) * 60) / 1000);
     if (run.exposure !== exposure) {
       run.exposure = exposure;
       const stage = johnnyTeleportStage(timeline, elapsed);

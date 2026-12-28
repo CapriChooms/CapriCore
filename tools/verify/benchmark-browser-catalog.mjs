@@ -163,11 +163,14 @@ function ownedWindow(view, processId, executable, selected) {
     String(view.processId) === String(processId) &&
     pathEqual(view.executable, executable) &&
     !view.modal &&
-    (!selected || (selected.startedAtTicks === view.startedAtTicks &&
-      (selected.windowId === view.windowId ||
-        (selected.windowId && selected.windowId === view.browserFindOwner &&
-          view.untrustedControls?.length === 1 && view.untrustedControls[0].focused &&
-          findField(view.untrustedControls[0])))))
+    (!selected ||
+      (selected.startedAtTicks === view.startedAtTicks &&
+        (selected.windowId === view.windowId ||
+          (selected.windowId &&
+            selected.windowId === view.browserFindOwner &&
+            view.untrustedControls?.length === 1 &&
+            view.untrustedControls[0].focused &&
+            findField(view.untrustedControls[0])))))
   );
 }
 
@@ -195,8 +198,12 @@ function canInput(action, view, fixture, goal) {
     return false;
   const field = view.untrustedControls.find(({ id }) => id === action.controlId);
   const focused = view.untrustedControls.find(({ focused }) => focused);
-  if (view.browserFindOwner && action.action !== 'computer_type' &&
-      action.action !== 'computer_window_exists') return false;
+  if (
+    view.browserFindOwner &&
+    action.action !== 'computer_type' &&
+    action.action !== 'computer_window_exists'
+  )
+    return false;
   const pageControl = field?.pageContent === true && safeControl.test(field.type);
   switch (action.action) {
     case 'computer_window_exists':
@@ -229,7 +236,11 @@ function canInput(action, view, fixture, goal) {
         Number.isInteger(action.amount) &&
         Math.abs(action.amount) <= 10 &&
         (action.controlId || action.x !== undefined || action.y !== undefined
-          ? pageControl && field.x === action.x && field.y === action.y && Number.isInteger(action.x) && Number.isInteger(action.y)
+          ? pageControl &&
+            field.x === action.x &&
+            field.y === action.y &&
+            Number.isInteger(action.x) &&
+            Number.isInteger(action.y)
           : view.untrustedControls.some((item) => item.hovered && item.pageContent))
       );
     case 'computer_keys': {
@@ -271,7 +282,8 @@ async function prove(scenario, fixture, context, view) {
   const active = [];
   for (const page of pages) {
     const current = await page.evaluate(
-      (checkFocus) => document.visibilityState === 'visible' && (!checkFocus || document.hasFocus()),
+      (checkFocus) =>
+        document.visibilityState === 'visible' && (!checkFocus || document.hasFocus()),
       multiple,
     );
     if (current) active.push(page);
@@ -873,12 +885,19 @@ async function check() {
           },
         ],
       };
-      const anchor = { id:'item', type:'ControlType.Text', pageContent:true, x:20, y:35 };
-      const anchored = { ...view, untrustedControls:[anchor] };
-      const scroll = { ...scope, action:'computer_scroll', controlId:anchor.id, amount:-5, x:20, y:35 };
+      const anchor = { id: 'item', type: 'ControlType.Text', pageContent: true, x: 20, y: 35 };
+      const anchored = { ...view, untrustedControls: [anchor] };
+      const scroll = {
+        ...scope,
+        action: 'computer_scroll',
+        controlId: anchor.id,
+        amount: -5,
+        x: 20,
+        y: 35,
+      };
       assert.equal(canInput(scroll, anchored, fixture, ''), true);
-      assert.equal(canInput({...scroll,x:30}, anchored, fixture, ''), false);
-      assert.equal(canInput({...scroll,controlId:'address'}, view, fixture, ''), false);
+      assert.equal(canInput({ ...scroll, x: 30 }, anchored, fixture, ''), false);
+      assert.equal(canInput({ ...scroll, controlId: 'address' }, view, fixture, ''), false);
       const type = { ...scope, action: 'computer_type', mode: 'replace', controlId: 'address' };
       assert.equal(canInput({ ...type, text: fixture.initial }, view, fixture, ''), true);
       assert.equal(

@@ -75,15 +75,23 @@ export async function openPairing(
         return host.paired;
       },
       close,
-      pause() { host.pause(); },
-      resume() { if (live()) host.resume(); },
+      pause() {
+        host.pause();
+      },
+      resume() {
+        if (live()) host.resume();
+      },
       view() {
         if (!live()) return {};
         const deadline = host.paired ? host.sessionExpiresAt : host.invitationExpiresAt;
         const timing = Number.isSafeInteger(deadline) ? { deadline } : {};
         if (!pending && host.route !== 'online') return { ...timing, reconnecting: true };
         if (!available()) return timing;
-        return { ...timing, qr: image, ...(pending && { challenge: pending.challenge, code: pending.code }) };
+        return {
+          ...timing,
+          qr: image,
+          ...(pending && { challenge: pending.challenge, code: pending.code }),
+        };
       },
       answer(challenge, approved) {
         if (!pending || challenge !== pending.challenge) return;

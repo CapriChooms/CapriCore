@@ -10,7 +10,8 @@ export function hasJohnnyPlates(attributes) {
     const bit = 1 << material;
     if (found & bit) continue;
     const pixelSum = (attributes[j] + attributes[j + 2]) * 2048;
-    if (!Number.isFinite(pixelSum) || Math.abs(pixelSum - mirroredSum[material]) > 0.5) return false;
+    if (!Number.isFinite(pixelSum) || Math.abs(pixelSum - mirroredSum[material]) > 0.5)
+      return false;
     found |= bit;
     if (found === 15) return true;
   }
@@ -126,7 +127,7 @@ export function resolvePlateVisibility(attributes, indices, neutral) {
       // Reuse the fractional part of the head's hit-zone attribute for cavity
       // occlusion. The integer zone stays intact, including in the pick pass.
       attributes[j + 7] +=
-        .5 * mouthCavity(neutral[i * 3], neutral[i * 3 + 1], neutral[i * 3 + 2], near);
+        0.5 * mouthCavity(neutral[i * 3], neutral[i * 3 + 1], neutral[i * 3 + 2], near);
     }
     const thickness = near - far;
     // Neutral coordinates are in 0.1 mm units. Keep the artist's normal blend

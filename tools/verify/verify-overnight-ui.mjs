@@ -59,8 +59,10 @@ try {
   assert.equal(
     await settings
       .locator('#coding-panel button[data-code]:visible')
-      .evaluateAll((buttons) =>
-        buttons.length === 0 || buttons.some((button) => button.getBoundingClientRect().width < 20),
+      .evaluateAll(
+        (buttons) =>
+          buttons.length === 0 ||
+          buttons.some((button) => button.getBoundingClientRect().width < 20),
       ),
     false,
   );

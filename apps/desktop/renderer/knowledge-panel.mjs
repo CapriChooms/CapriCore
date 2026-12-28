@@ -179,11 +179,12 @@ export class KnowledgePanel {
       edit.textContent = this.ui.text('Edit');
       remove.textContent = this.ui.text('Remove');
       edit.onclick = () => this.editReference(entry);
-      remove.onclick = () => this.run(async () => {
-        const state = await this.api.brainAction({ action: 'remove-reference', id: entry.id });
-        if (entry.id === this.editingReference) this.editReference();
-        this.show(state);
-      });
+      remove.onclick = () =>
+        this.run(async () => {
+          const state = await this.api.brainAction({ action: 'remove-reference', id: entry.id });
+          if (entry.id === this.editingReference) this.editReference();
+          this.show(state);
+        });
       actions.append(edit, remove);
       card.append(title, description, actions);
       list.append(card);

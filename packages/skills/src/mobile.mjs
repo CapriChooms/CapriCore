@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, noInput, SKILL_API_VERSION } from '../../skill-sdk/src/index.mjs';
 
-export const permissions = Object.freeze(['history', 'memory', 'settings', 'voice', 'actions', 'inference', 'clockAlerts']);
+export const permissions = Object.freeze([
+  'history',
+  'memory',
+  'settings',
+  'voice',
+  'actions',
+  'inference',
+  'clockAlerts',
+]);
 const problems = ['mobile-route', 'mobile-start'];
 
 const validGrants = (value) =>

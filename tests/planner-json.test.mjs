@@ -677,38 +677,57 @@ test('native error-body inspection is bounded and cancels an oversized stream', 
   assert.equal(cancelled, true);
 });
 
-test('a slow 502 does not start another live planning request',async()=>{
-  let now=0,calls=0;
-  const plan=computerPlanner({
-    url:'http://127.0.0.1:1234', model:'fixture', now:()=>now,
-    retryGateway:()=>true,
-    fetchImpl:async()=>{calls++;now+=10214;return new Response(null,{status:502});}
+test('a slow 502 does not start another live planning request', async () => {
+  let now = 0,
+    calls = 0;
+  const plan = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    now: () => now,
+    retryGateway: () => true,
+    fetchImpl: async () => {
+      calls++;
+      now += 10214;
+      return new Response(null, { status: 502 });
+    },
   });
-  await assert.rejects(plan(state()), {httpStatus:502});
-  assert.equal(calls,1);
+  await assert.rejects(plan(state()), { httpStatus: 502 });
+  assert.equal(calls, 1);
 });
 
-test('cancelling live planning releases a stalled adapter and never consults it twice',async()=>{
-  let calls=0;
-  const ac=new AbortController(), late=Promise.withResolvers();
-  const plan=computerPlanner({
-    url:'http://127.0.0.1:1234', model:'fixture',
-    retryGateway:()=>true,
-    fetchImpl:()=>{calls++;return late.promise;}
+test('cancelling live planning releases a stalled adapter and never consults it twice', async () => {
+  let calls = 0;
+  const ac = new AbortController(),
+    late = Promise.withResolvers();
+  const plan = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    retryGateway: () => true,
+    fetchImpl: () => {
+      calls++;
+      return late.promise;
+    },
   });
-  const work=plan(state(),{signal:ac.signal});
+  const work = plan(state(), { signal: ac.signal });
   ac.abort();
-  await assert.rejects(work,{name:'AbortError'});
-  late.resolve(new Response(null,{status:502}));
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(calls,1);
+  await assert.rejects(work, { name: 'AbortError' });
+  late.resolve(new Response(null, { status: 502 }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 1);
 });
 
 test('live wire schema bounds large target lists without weakening local validation', async () => {
   const { liveWireSchema, matchesPlannerSchema } = await import('../apps/desktop/planner-json.mjs');
   const ids = Array.from({ length: 60 }, (_, i) => 'local-' + i);
-  const full = { anyOf: [{ type: 'object', required: ['targetId'],
-    properties: { targetId: { type: 'string', enum: ids } } }] };
+  const full = {
+    anyOf: [
+      {
+        type: 'object',
+        required: ['targetId'],
+        properties: { targetId: { type: 'string', enum: ids } },
+      },
+    ],
+  };
   const compact = liveWireSchema(full);
   assert.equal(compact.anyOf[0].properties.targetId.enum, undefined);
   assert.equal(matchesPlannerSchema({ targetId: 'made-up' }, full), false);
@@ -716,17 +735,21 @@ test('live wire schema bounds large target lists without weakening local validat
 });
 
 test('two malformed live replies stop with a classified error and no response text in the trace', async () => {
-  const stages = [], requests = [];
+  const stages = [],
+    requests = [];
   const plan = computerPlanner({
-    url: 'http://127.0.0.1:1234', model: 'fixture', compactLive: true,
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    compactLive: true,
     fetchImpl: async (_, { body }) => {
       requests.push(JSON.parse(body));
       const content = requests.length === 1 ? 'private output' : '{"action":';
       return Response.json({ done: true, message: { content } });
     },
   });
-  await assert.rejects(plan(state(), { live: true, trace: name => stages.push(name) }),
-    { code: 'COMPUTER_PLAN_JSON' });
+  await assert.rejects(plan(state(), { live: true, trace: (name) => stages.push(name) }), {
+    code: 'COMPUTER_PLAN_JSON',
+  });
   assert.equal(requests.length, 2);
   assert.ok(requests[0].format.anyOf);
   assert.equal(requests[1].format, 'json');
@@ -735,27 +758,34 @@ test('two malformed live replies stop with a classified error and no response te
   assert.doesNotMatch(JSON.stringify(stages), /private output/);
 });
 
-test('compact remote planning validates replies and traces upstream status',async()=>{
-  const stages=[],formats=[];
-  const plan=computerPlanner({
-    url:'http://127.0.0.1:1234', model:'fixture', compactLive:true,
-    fetchImpl:async(_url,{body})=>{
+test('compact remote planning validates replies and traces upstream status', async () => {
+  const stages = [],
+    formats = [];
+  const plan = computerPlanner({
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
+    compactLive: true,
+    fetchImpl: async (_url, { body }) => {
       formats.push(JSON.parse(body).format);
-      if(formats.length===1)return packet({action:'click',targetId:'invented'});
-      if(formats.length<4)return packet(step());
-      return new Response('',{status:502,headers:{
-        'x-capri-api-stage':'upstream','x-capri-provider-status':'503',
-      }});
+      if (formats.length === 1) return packet({ action: 'click', targetId: 'invented' });
+      if (formats.length < 4) return packet(step());
+      return new Response('', {
+        status: 502,
+        headers: {
+          'x-capri-api-stage': 'upstream',
+          'x-capri-provider-status': '503',
+        },
+      });
     },
   });
-  const options={live:true,trace:(...args)=>stages.push(args)};
-  assert.equal((await plan(state(),options)).action,'launch');
+  const options = { live: true, trace: (...args) => stages.push(args) };
+  assert.equal((await plan(state(), options)).action, 'launch');
   assert.ok(formats[0].anyOf);
   assert.equal(formats[1], 'json');
-  assert.equal((await plan(state())).action,'launch');
+  assert.equal((await plan(state())).action, 'launch');
   assert.ok(formats[2].anyOf);
-  await assert.rejects(plan(state(),options), /HTTP 502/);
-  assert.deepEqual(stages.at(-1),['api_upstream',503]);
+  await assert.rejects(plan(state(), options), /HTTP 502/);
+  assert.deepEqual(stages.at(-1), ['api_upstream', 503]);
 });
 
 test('classic remote planning sends large control lists once and rejects invented targets locally', async (t) => {
@@ -826,52 +856,67 @@ test('route recovery offers only current entry targets, rejects a failed route a
 });
 
 test('a fresh visual retry can drag only with observed IDs after an invalid live envelope', async () => {
-  const formats=[];
-  const plan=computerPlanner({
-    url:'http://127.0.0.1:8805',model:'test',compactLive:true,
-    fetchImpl:async (_, {body})=>{
-      const request=JSON.parse(body);
+  const formats = [];
+  const plan = computerPlanner({
+    url: 'http://127.0.0.1:8805',
+    model: 'test',
+    compactLive: true,
+    fetchImpl: async (_, { body }) => {
+      const request = JSON.parse(body);
       formats.push(request.format);
-      if(formats.length===1) return new Response('',{status:502,headers:{
-        'x-capri-api-stage':'response','x-capri-api-error':'CAPRI_API_INVALID_ENVELOPE',
-      }});
-      if(formats.length===2) return Response.json({done:true,message:{content:'{"action":"drag"'}});
-      const {targets}=JSON.parse(request.messages[1].content).currentObservation;
-      assert.equal(targets.length,2);
-      for (const t of targets) assert.deepEqual(t.allowed,['drag']);
-      return packet({action:'drag',targetId:'T1',toTargetId:'T2',summary:'Draw'});
+      if (formats.length === 1)
+        return new Response('', {
+          status: 502,
+          headers: {
+            'x-capri-api-stage': 'response',
+            'x-capri-api-error': 'CAPRI_API_INVALID_ENVELOPE',
+          },
+        });
+      if (formats.length === 2)
+        return Response.json({ done: true, message: { content: '{"action":"drag"' } });
+      const { targets } = JSON.parse(request.messages[1].content).currentObservation;
+      assert.equal(targets.length, 2);
+      for (const t of targets) assert.deepEqual(t.allowed, ['drag']);
+      return packet({ action: 'drag', targetId: 'T1', toTargetId: 'T2', summary: 'Draw' });
     },
   });
-  const task=state();
-  task.originalOwnerGoal='Draw on the canvas';
-  task.taskPlan.revision=1;
-  await assert.rejects(plan.inWindow(task,{live:true}),{code:'COMPUTER_PLAN_JSON'});
-  task.currentObservation.targets=['Start','End'].map(label=>({
-    targetId:'fresh-'+label,untrustedLabel:label,actionRole:'dragPoint',source:'vision',
+  const task = state();
+  task.originalOwnerGoal = 'Draw on the canvas';
+  task.taskPlan.revision = 1;
+  await assert.rejects(plan.inWindow(task, { live: true }), { code: 'COMPUTER_PLAN_JSON' });
+  task.currentObservation.targets = ['Start', 'End'].map((label) => ({
+    targetId: 'fresh-' + label,
+    untrustedLabel: label,
+    actionRole: 'dragPoint',
+    source: 'vision',
   }));
-  const action=await plan.inWindow(task,{live:true,formatRecovery:true});
-  assert.equal(action.targetId,'fresh-Start');
-  assert.equal(action.toTargetId,'fresh-End');
+  const action = await plan.inWindow(task, { live: true, formatRecovery: true });
+  assert.equal(action.targetId, 'fresh-Start');
+  assert.equal(action.toTargetId, 'fresh-End');
   assert.ok(formats[0].anyOf);
-  assert.deepEqual(formats.slice(1),['json',undefined]);
+  assert.deepEqual(formats.slice(1), ['json', undefined]);
 });
 
 test('classic planner retries invalid output with a format hint and reports only the issue category', async () => {
   const requests = [];
   const plan = computerPlanner({
-    url: 'http://127.0.0.1:1234', model: 'fixture',
+    url: 'http://127.0.0.1:1234',
+    model: 'fixture',
     fetchImpl: async (_, { body }) => {
       requests.push(JSON.parse(body));
       return Response.json({ done: true, message: { content: 'private response text' } });
     },
   });
   await assert.rejects(plan({ ...state(), launchComplete: true }), {
-    code: 'COMPUTER_PLAN_JSON', planIssue: 'plan_non_object',
+    code: 'COMPUTER_PLAN_JSON',
+    planIssue: 'plan_non_object',
   });
   assert.equal(requests.length, 2);
   assert.match(requests[1].messages[0].content, /previous reply/);
   assert.doesNotMatch(JSON.stringify(requests), /private response text/);
-  assert.ok(!requests[0].format.anyOf.some(branch => branch.properties.action.const === 'launch'));
+  assert.ok(
+    !requests[0].format.anyOf.some((branch) => branch.properties.action.const === 'launch'),
+  );
 });
 
 test('a malformed continuation can retry with a bare current ID, without restating the plan', async () => {
@@ -882,7 +927,10 @@ test('a malformed continuation can retry with a bare current ID, without restati
   const plan = planner(async (_, { body }) => {
     requests.push(JSON.parse(body));
     if (requests.length === 1)
-      return Response.json({ done: true, message: { content: '{"action":"click","targetId":"Start "A" [51:start]"}' } });
+      return Response.json({
+        done: true,
+        message: { content: '{"action":"click","targetId":"Start "A" [51:start]"}' },
+      });
     return packet({ action: 'click', targetId: '[51:start]' });
   });
   assert.deepEqual(await plan(view), { action: 'click', targetId: '51:start', summary: '' });
@@ -916,18 +964,18 @@ test('an exact current ID without a display caption needs no second request or p
   });
   assert.deepEqual(await plan(view), { action: 'click', targetId: 'live-1', summary: '' });
   assert.equal(requests, 1);
-  await assert.rejects(plan(view, {formatRecovery: true}), {schemaIssue: 'target'});
+  await assert.rejects(plan(view, { formatRecovery: true }), { schemaIssue: 'target' });
 });
 
 test('schema repair names invalid fields without reflecting untrusted model text or accepting false proof', async () => {
   const requests = [];
   const view = state();
   view.taskPlan.revision = 2;
-  const plan = planner(async (_, {body}) => {
+  const plan = planner(async (_, { body }) => {
     requests.push(JSON.parse(body));
-    return packet({action: 'finish', evidence: 'private fabricated proof', summary: 'Done'});
+    return packet({ action: 'finish', evidence: 'private fabricated proof', summary: 'Done' });
   });
-  await assert.rejects(plan(view), {code: 'COMPUTER_PLAN_SCHEMA', schemaIssue: 'proof'});
+  await assert.rejects(plan(view), { code: 'COMPUTER_PLAN_SCHEMA', schemaIssue: 'proof' });
   assert.equal(requests.length, 2);
   assert.match(requests[1].messages[0].content, /Invalid fields: evidence/);
   assert.doesNotMatch(JSON.stringify(requests), /private fabricated proof/);

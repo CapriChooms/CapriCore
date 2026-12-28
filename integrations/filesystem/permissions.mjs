@@ -99,7 +99,11 @@ export class FilePermissions {
       }
       // Revocation survives every later load and restart.
       if (!migrated && !own)
-        saved.scopes.unshift({ id: INSTALLATION_SCOPE_ID, root: this.applicationRoot, write: false });
+        saved.scopes.unshift({
+          id: INSTALLATION_SCOPE_ID,
+          root: this.applicationRoot,
+          write: false,
+        });
       if (!migrated || wasWritable) this.save(saved.scopes);
     }
     return saved.scopes;
@@ -107,8 +111,8 @@ export class FilePermissions {
   isInstallation(scope) {
     return Boolean(
       this.applicationRoot &&
-        scope.id === INSTALLATION_SCOPE_ID &&
-        path.resolve(scope.root).toLowerCase() === this.applicationRoot.toLowerCase(),
+      scope.id === INSTALLATION_SCOPE_ID &&
+      path.resolve(scope.root).toLowerCase() === this.applicationRoot.toLowerCase(),
     );
   }
   isComputer(scope) {
@@ -170,7 +174,11 @@ export class FilePermissions {
     if (scopes.filter((s) => s.id !== INSTALLATION_SCOPE_ID).length >= 20)
       throw new Error('Remove a folder before adding another one.');
     scopes.push({
-      id: randomUUID(), root, write: false, launchOnly: true, rootIdentity,
+      id: randomUUID(),
+      root,
+      write: false,
+      launchOnly: true,
+      rootIdentity,
     });
     this.save(scopes);
   }
@@ -199,18 +207,23 @@ export class FilePermissions {
       return null;
     const absolute = path.resolve(file);
     const scope = this.load()
-      .filter((entry) =>
-        entry.id !== INSTALLATION_SCOPE_ID &&
-        entry.kind !== 'computer' &&
-        path.isAbsolute(entry.root) &&
-        (!grantId || entry.id === grantId) &&
-        Boolean(path.relative(entry.root, absolute)) &&
-        within(entry.root, absolute),
+      .filter(
+        (entry) =>
+          entry.id !== INSTALLATION_SCOPE_ID &&
+          entry.kind !== 'computer' &&
+          path.isAbsolute(entry.root) &&
+          (!grantId || entry.id === grantId) &&
+          Boolean(path.relative(entry.root, absolute)) &&
+          within(entry.root, absolute),
       )
       .sort((left, right) => right.root.length - left.root.length)[0];
     if (!scope) return null;
     this.assertLaunchLocation(absolute);
-    if (/^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)\.exe$/iu.test(path.basename(absolute)))
+    if (
+      /^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)\.exe$/iu.test(
+        path.basename(absolute),
+      )
+    )
       throw new Error('Shell and script launchers are outside this launch grant.');
     if (scope.launchOnly) {
       if (scope.rootIdentity !== directoryIdentity(lstatSync(scope.root, { bigint: true })))
@@ -270,14 +283,23 @@ export class FilePermissions {
   scope(id, write = false) {
     const scope = this.all().find((s) => s.id === id);
     if (!scope)
-      throw accessError('CAPRI_FILE_SCOPE_MISSING', 'Choose an allowed folder in Menu → File access first.');
+      throw accessError(
+        'CAPRI_FILE_SCOPE_MISSING',
+        'Choose an allowed folder in Menu → File access first.',
+      );
     if (write && this.isInstallation(scope))
       throw accessError('CAPRI_FILE_READ_ONLY', 'The Capri installation is read-only.');
     if (write && !scope.write)
-      throw accessError('CAPRI_FILE_READ_ONLY', 'This folder is read-only. The owner can allow file changes in File access.');
+      throw accessError(
+        'CAPRI_FILE_READ_ONLY',
+        'This folder is read-only. The owner can allow file changes in File access.',
+      );
     const root = this.allowedRoot(scope.root, scope.id);
     if (root.toLowerCase() !== scope.root.toLowerCase())
-      throw accessError('CAPRI_FILE_SCOPE_CHANGED', 'The approved folder target changed. Select it again.');
+      throw accessError(
+        'CAPRI_FILE_SCOPE_CHANGED',
+        'The approved folder target changed. Select it again.',
+      );
     return { ...scope, root };
   }
   target(id, relative = '', write = false) {
@@ -289,7 +311,10 @@ export class FilePermissions {
       path.win32.isAbsolute(relative) ||
       /[\x00-\x1f<>:"|?*]/.test(relative)
     )
-      throw accessError('CAPRI_FILE_RELATIVE_PATH_REQUIRED', 'Use a path relative to the approved folder.');
+      throw accessError(
+        'CAPRI_FILE_RELATIVE_PATH_REQUIRED',
+        'Use a path relative to the approved folder.',
+      );
     const parts = relative ? relative.split(/[\\/]/) : [];
     if (
       parts.some(
@@ -306,7 +331,8 @@ export class FilePermissions {
     for (const part of parts) {
       target = path.join(target, part);
       if (this.privatePaths.some((privatePath) => within(privatePath, target)))
-        throw accessError('CAPRI_FILE_PROTECTED_PATH',
+        throw accessError(
+          'CAPRI_FILE_PROTECTED_PATH',
           'Private application data is available only through its dedicated controls.',
         );
       if (
@@ -314,7 +340,10 @@ export class FilePermissions {
         !this.isInstallation(scope) &&
         this.protectedRoots.some((p) => within(p, target))
       )
-        throw accessError('CAPRI_FILE_PROTECTED_PATH', 'Application and system data cannot be accessed by this tool.');
+        throw accessError(
+          'CAPRI_FILE_PROTECTED_PATH',
+          'Application and system data cannot be accessed by this tool.',
+        );
       if (existsSync(target)) {
         const stat = lstatSync(target);
         if (
@@ -322,11 +351,17 @@ export class FilePermissions {
           (stat.isFile() && stat.nlink > 1) ||
           !within(scope.root, realpathSync(target))
         )
-          throw accessError('CAPRI_FILE_LINKED_PATH', 'Linked paths are not supported. Select the real folder.');
+          throw accessError(
+            'CAPRI_FILE_LINKED_PATH',
+            'Linked paths are not supported. Select the real folder.',
+          );
       }
     }
     if (this.privatePaths.some((privatePath) => within(privatePath, target)))
-      throw accessError('CAPRI_FILE_PROTECTED_PATH', 'Private application data is available only through its dedicated controls.');
+      throw accessError(
+        'CAPRI_FILE_PROTECTED_PATH',
+        'Private application data is available only through its dedicated controls.',
+      );
     if (write && this.applicationRoot && within(this.applicationRoot, target))
       throw accessError('CAPRI_FILE_READ_ONLY', 'The Capri installation is read-only.');
     return { scope, path: target, relative: parts.join(path.sep) };

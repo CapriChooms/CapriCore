@@ -161,8 +161,9 @@ try {
     timeout: 60000,
   });
   await application.evaluate(({ BrowserWindow }) => {
-    const { webContents } = BrowserWindow.getAllWindows()
-      .find((win) => win.webContents.getURL() === 'capri://desktop/index.html');
+    const { webContents } = BrowserWindow.getAllWindows().find(
+      (win) => win.webContents.getURL() === 'capri://desktop/index.html',
+    );
     webContents.setBackgroundThrottling(false);
     webContents.setAudioMuted(true);
   });

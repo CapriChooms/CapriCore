@@ -2,7 +2,9 @@
 const MEASURED = new Set(['gateway-usage', 'gateway-estimate']);
 export const MIN_MEASURED_PROMPT_TOKENS = 2048;
 function measuredPrompt(source, tokens) {
-  return MEASURED.has(source) && Number.isSafeInteger(tokens) && tokens >= MIN_MEASURED_PROMPT_TOKENS;
+  return (
+    MEASURED.has(source) && Number.isSafeInteger(tokens) && tokens >= MIN_MEASURED_PROMPT_TOKENS
+  );
 }
 // When a deadline is missed before the prompt size is known, plan for the size
 // of a typical tool turn (13 tools and the system prompt).
@@ -18,7 +20,8 @@ export class PrefillRate {
   }
   /** Records the time from dispatch to the first reply text. */
   observe({ promptTokens, source, elapsedMs } = {}) {
-    if (!measuredPrompt(source, promptTokens) || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
+    if (!measuredPrompt(source, promptTokens) || !Number.isFinite(elapsedMs) || elapsedMs <= 0)
+      return;
     const rate = promptTokens / (elapsedMs / 1000);
     this.tokensPerSecond = this.tokensPerSecond ? (this.tokensPerSecond + rate) / 2 : rate;
   }

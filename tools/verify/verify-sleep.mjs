@@ -83,10 +83,16 @@ try {
   await page.waitForFunction(() => document.body.dataset.phase === 'ready');
   await page.locator('#history-toggle').click();
   await page.waitForFunction(
-    () => document.querySelectorAll('.message[data-role="assistant"][data-status="complete"]').length === 2,
-    undefined, {timeout: 6500},
+    () =>
+      document.querySelectorAll('.message[data-role="assistant"][data-status="complete"]')
+        .length === 2,
+    undefined,
+    { timeout: 6500 },
   );
-  assert.match(await page.locator('.message[data-role="assistant"]').last().innerText(), /Awake and here/);
+  assert.match(
+    await page.locator('.message[data-role="assistant"]').last().innerText(),
+    /Awake and here/,
+  );
   await page.locator('#history-toggle').click();
   assert.equal(requests, 1);
   assert.equal(await page.locator('#sleep-indicator').isVisible(), false);

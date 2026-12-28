@@ -36,8 +36,15 @@ const watchFailureSteps = new Map([
   ['CAPRI_SCREEN_WATCH_FIRST_FRAME_FAILED', 'first-frame'],
   ['CAPRI_SCREEN_WATCH_UPDATE_FAILED', 'sample'],
   ['CAPRI_SCREEN_WATCH_STREAM_ENDED', 'stream'],
-  ...['NOT_ALLOWED', 'NOT_READABLE', 'ABORTED', 'INVALID_STATE', 'NOT_FOUND', 'INVALID_CONSTRAINTS', 'FAILED']
-    .map((kind) => [`CAPRI_SCREEN_WATCH_CAPTURE_${kind}`, 'capture']),
+  ...[
+    'NOT_ALLOWED',
+    'NOT_READABLE',
+    'ABORTED',
+    'INVALID_STATE',
+    'NOT_FOUND',
+    'INVALID_CONSTRAINTS',
+    'FAILED',
+  ].map((kind) => [`CAPRI_SCREEN_WATCH_CAPTURE_${kind}`, 'capture']),
 ]);
 
 function monitorPng(thumbnail) {
@@ -101,8 +108,11 @@ export class ScreenCapturePolicy {
     const { source, ...state } = this.snapshot();
     const trace = this.lastDiscovery;
     if (trace) {
-      if (lastSourceFailure?.at < trace.at || (!trace.code && trace.acceptedCount > 0 &&
-          lastSourceFailure?.at === trace.at)) lastSourceFailure = null;
+      if (
+        lastSourceFailure?.at < trace.at ||
+        (!trace.code && trace.acceptedCount > 0 && lastSourceFailure?.at === trace.at)
+      )
+        lastSourceFailure = null;
       if (trace.code) {
         lastSourceFailure = {
           ...(lastSourceFailure?.code === trace.code && lastSourceFailure),
@@ -246,13 +256,16 @@ export class ScreenCapturePolicy {
       else {
         this.catalog.clear();
         if (trace.discoveryStep === 'electron') {
-          trace.code = discoveryErrors.has(error?.code) ? error.code : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
+          trace.code = discoveryErrors.has(error?.code)
+            ? error.code
+            : 'CAPRI_SCREEN_SOURCE_LIST_FAILED';
           if (trace.code === 'CAPRI_SCREEN_SOURCE_LIST_EMPTY') trace.returnedCount = 0;
           if (this.wayland && trace.code !== 'CAPRI_SCREEN_SOURCES_BUSY') this.portalRetry = true;
         } else {
-          trace.code ??= trace.discoveryStep === 'picker'
-            ? 'CAPRI_SCREEN_PICKER_FAILED'
-            : 'CAPRI_SCREEN_CATALOG_FAILED';
+          trace.code ??=
+            trace.discoveryStep === 'picker'
+              ? 'CAPRI_SCREEN_PICKER_FAILED'
+              : 'CAPRI_SCREEN_CATALOG_FAILED';
         }
       }
       throw error;
@@ -260,8 +273,14 @@ export class ScreenCapturePolicy {
   }
   recordSourcesShown(revision, count) {
     const trace = this.lastDiscovery;
-    if (!trace || revision !== this.epoch || trace.acceptedCount === null ||
-        trace.shownCount !== null || trace.discoveryStep === 'settings') return false;
+    if (
+      !trace ||
+      revision !== this.epoch ||
+      trace.acceptedCount === null ||
+      trace.shownCount !== null ||
+      trace.discoveryStep === 'settings'
+    )
+      return false;
     if (count !== null && (!Number.isSafeInteger(count) || count < 0 || count > 200)) return false;
     trace.shownCount = count;
     if (!trace.code) {
@@ -307,12 +326,14 @@ export class ScreenCapturePolicy {
     if (sources.length === 1) {
       const id = sources[0]?.id;
       trace.portal = typeof id === 'string' && portalId.test(id);
-      trace.validId = typeof id === 'string' && (windowId.test(id) || monitorId.test(id) ||
-        (this.wayland && trace.portal));
+      trace.validId =
+        typeof id === 'string' &&
+        (windowId.test(id) || monitorId.test(id) || (this.wayland && trace.portal));
       trace.captureType = trace.validId ? captureType({ nativeId: id }) : 'unknown';
     }
-    trace.unexpectedThumbnail = sources.some((s) =>
-      s?.thumbnail && (typeof s.thumbnail.isEmpty !== 'function' || !s.thumbnail.isEmpty()));
+    trace.unexpectedThumbnail = sources.some(
+      (s) => s?.thumbnail && (typeof s.thumbnail.isEmpty !== 'function' || !s.thumbnail.isEmpty()),
+    );
     if (trace.unexpectedThumbnail) {
       trace.code = 'CAPRI_SCREEN_UNEXPECTED_THUMBNAIL';
       throw new Error('Screen source enumeration must not include image thumbnails');
@@ -320,14 +341,16 @@ export class ScreenCapturePolicy {
     this.catalog.clear();
     for (const source of sources) {
       const portal = this.wayland && sources.length === 1 && trace.portal;
-      if (typeof source?.id !== 'string' ||
-          (!portal && !windowId.test(source.id) && !monitorId.test(source.id))) {
+      if (
+        typeof source?.id !== 'string' ||
+        (!portal && !windowId.test(source.id) && !monitorId.test(source.id))
+      ) {
         trace.invalidIdCount = (trace.invalidIdCount ?? 0) + 1;
         continue;
       }
       if (types.length === 1 && !source.id.startsWith(types[0] + ':')) continue;
       const displayId = String(source.display_id ?? '');
-      const label = String(portal && !source.name ? 'PipeWire' : source.name ?? 'Selected source')
+      const label = String(portal && !source.name ? 'PipeWire' : (source.name ?? 'Selected source'))
         .replace(/[\x00-\x1f]/g, '')
         .slice(0, 160);
       const token =
@@ -347,11 +370,14 @@ export class ScreenCapturePolicy {
     }
     trace.acceptedCount = this.catalog.size;
     if (!trace.acceptedCount)
-      trace.code = sources.length ? 'CAPRI_SCREEN_SOURCE_LIST_FILTERED' : 'CAPRI_SCREEN_SOURCE_LIST_EMPTY';
+      trace.code = sources.length
+        ? 'CAPRI_SCREEN_SOURCE_LIST_FILTERED'
+        : 'CAPRI_SCREEN_SOURCE_LIST_EMPTY';
     if (this.wayland) this.portalRetry = this.catalog.size === 0;
-    const layout = displayEpoch === this.displayEpoch && types.includes('screen')
-      ? this.monitorLayout(sources, true)
-      : null;
+    const layout =
+      displayEpoch === this.displayEpoch && types.includes('screen')
+        ? this.monitorLayout(sources, true)
+        : null;
     if (layout) {
       const layoutKey = JSON.stringify(layout);
       const token =
@@ -424,11 +450,18 @@ export class ScreenCapturePolicy {
     const source = this.catalog.get(token);
     if (
       !['NotReadableError', 'AbortError'].includes(reason) ||
-      !capture || capture.id !== id || capture.mode !== 'watch' ||
-      capture.phase !== 'capturing' || capture.watchDeadline !== undefined ||
-      !source || source.nativeId !== capture.nativeId || source.displayId !== capture.displayId ||
-      source.layoutKey !== capture.layoutKey || capture.frame !== this.ownerFrame() ||
-      this.now() - capture.checkedAt >= 5000 || this.now() >= capture.expiresAt
+      !capture ||
+      capture.id !== id ||
+      capture.mode !== 'watch' ||
+      capture.phase !== 'capturing' ||
+      capture.watchDeadline !== undefined ||
+      !source ||
+      source.nativeId !== capture.nativeId ||
+      source.displayId !== capture.displayId ||
+      source.layoutKey !== capture.layoutKey ||
+      capture.frame !== this.ownerFrame() ||
+      this.now() - capture.checkedAt >= 5000 ||
+      this.now() >= capture.expiresAt
     )
       throw new Error('Screen capture retry expired');
     this.recordWatchFailure(
@@ -446,9 +479,12 @@ export class ScreenCapturePolicy {
   }
   scheduleExpiry(capture) {
     clearTimeout(this.expiryTimer);
-    this.expiryTimer = setTimeout(() => {
-      if (this.capture === capture) this.stop('expired');
-    }, Math.max(1, capture.expiresAt - this.now()));
+    this.expiryTimer = setTimeout(
+      () => {
+        if (this.capture === capture) this.stop('expired');
+      },
+      Math.max(1, capture.expiresAt - this.now()),
+    );
     this.expiryTimer.unref?.();
   }
   matchingSource(sources, capture) {
@@ -508,7 +544,7 @@ export class ScreenCapturePolicy {
       capture.frame = request.frame;
       capture.checkedAt = this.now();
       if (capture.mode === 'watch')
-        capture.expiresAt = capture.watchDeadline ?? (this.now() + capture.durationMs);
+        capture.expiresAt = capture.watchDeadline ?? this.now() + capture.durationMs;
       this.scheduleExpiry(capture);
       this.publish();
       if (capture.allMonitors) this.requireFrameLease(capture, request.frame);

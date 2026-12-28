@@ -115,26 +115,35 @@ export function steamListViewport(lines, viewport) {
   const rows = [];
   for (const line of lines) {
     if (!Array.isArray(line)) continue;
-    const words = line.filter(word => {
+    const words = line.filter((word) => {
       const x = (word.x - viewport.x) / viewport.width;
       const y = (word.y - viewport.y) / viewport.height;
-      return x >= 0 && x < 0.21 && y > 0.2 && y < 0.92 &&
-        word.width > 0 && word.height > 0 && wordKey(word.text);
+      return (
+        x >= 0 &&
+        x < 0.21 &&
+        y > 0.2 &&
+        y < 0.92 &&
+        word.width > 0 &&
+        word.height > 0 &&
+        wordKey(word.text)
+      );
     });
     const first = words[0];
     if (!first || first.x - viewport.x > viewport.width * 0.12) continue;
     const y = first.y + first.height / 2;
-    if (rows.some(row => Math.abs(row.y - y) < first.height * 0.7)) continue;
+    if (rows.some((row) => Math.abs(row.y - y) < first.height * 0.7)) continue;
     rows.push({
       x: first.x + Math.min(first.width / 2, viewport.width * 0.04),
       y,
-      text: words.map(word => wordKey(word.text)).join(' '),
+      text: words.map((word) => wordKey(word.text)).join(' '),
     });
   }
   if (rows.length < 2) return null;
   rows.sort((a, b) => a.y - b.y);
   const { x, y } = rows[Math.floor(rows.length / 2)];
-  const key = createHash('sha256').update(JSON.stringify(rows.map(row => row.text))).digest('hex');
+  const key = createHash('sha256')
+    .update(JSON.stringify(rows.map((row) => row.text)))
+    .digest('hex');
   return { x, y, key };
 }
 
@@ -160,7 +169,9 @@ export function steamTextPoint(lines, target, viewport, { exact = false } = {}) 
         continue;
       if (
         !segment.every((word, j) =>
-          row && !exact ? nearGameWord(wordKey(word.text), wanted[j]) : wordKey(word.text) === wanted[j],
+          row && !exact
+            ? nearGameWord(wordKey(word.text), wanted[j])
+            : wordKey(word.text) === wanted[j],
         )
       )
         continue;

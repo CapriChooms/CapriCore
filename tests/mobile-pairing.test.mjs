@@ -23,10 +23,25 @@ const png = Uint8Array.of(137, 80, 78, 71);
 
 test('synthetic invitations with false ZXing corners use a different mask at integral screen scales', async () => {
   // These specific masks failed on the Android reader even on clean PNGs.
-  for (const [seed, rejected] of [[18, 2], [42, 2], [90, 2], [168, 6], [90321, 0]]) {
-    const make = (label) => createHash('sha256').update('simulation/' + seed + '/' + label).digest('hex');
-    const invitation = ['capri5', 'capri-core.com', make('route'), make('pin'),
-      make('nonce').slice(0, 32), 1797295700000 + seed * 179].join('|');
+  for (const [seed, rejected] of [
+    [18, 2],
+    [42, 2],
+    [90, 2],
+    [168, 6],
+    [90321, 0],
+  ]) {
+    const make = (label) =>
+      createHash('sha256')
+        .update('simulation/' + seed + '/' + label)
+        .digest('hex');
+    const invitation = [
+      'capri5',
+      'capri-core.com',
+      make('route'),
+      make('pin'),
+      make('nonce').slice(0, 32),
+      1797295700000 + seed * 179,
+    ].join('|');
     const options = pairingQrOptions(qr, invitation);
     assert.notEqual(options.maskPattern, rejected, String(seed));
     const encoded = await qr.toBuffer(invitation, options);
@@ -70,7 +85,7 @@ async function fixture(t) {
   return { panel, host, callbacks, changes, lifetime };
 }
 
-test('Only the invitation has a deadline and a QR', async t => {
+test('Only the invitation has a deadline and a QR', async (t) => {
   const { host, panel, callbacks } = await fixture(t);
   host.invitationExpiresAt = 120000;
   assert.equal(panel.view().deadline, 120000);

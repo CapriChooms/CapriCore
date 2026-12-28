@@ -18,12 +18,27 @@ test('YouTube Music routes only scoped player requests and respects the selected
   };
   for (const [text, command] of [
     ['Open YouTube Music', { action: 'open' }],
-    ['Play my playlist Workout', { action: 'play', query: 'Workout', collection: 'library_playlist' }],
-    ['Включи мой плейлист «Утро и кофе» в ютуб музыке', { action: 'play', query: 'Утро и кофе', collection: 'library_playlist' }],
-    ['Play the album "Blue" on YouTube Music', { action: 'play', query: 'Blue', collection: 'album' }],
+    [
+      'Play my playlist Workout',
+      { action: 'play', query: 'Workout', collection: 'library_playlist' },
+    ],
+    [
+      'Включи мой плейлист «Утро и кофе» в ютуб музыке',
+      { action: 'play', query: 'Утро и кофе', collection: 'library_playlist' },
+    ],
+    [
+      'Play the album "Blue" on YouTube Music',
+      { action: 'play', query: 'Blue', collection: 'album' },
+    ],
     ['Поставь мне мой альбом «Дом»', { action: 'play', query: 'Дом', collection: 'library_album' }],
-    ['Find my Night Drive playlist', { action: 'search', query: 'Night Drive', collection: 'library_playlist' }],
-    ['Запусти плейлист под названием «Бег»', { action: 'play', query: 'Бег', collection: 'playlist' }],
+    [
+      'Find my Night Drive playlist',
+      { action: 'search', query: 'Night Drive', collection: 'library_playlist' },
+    ],
+    [
+      'Запусти плейлист под названием «Бег»',
+      { action: 'play', query: 'Бег', collection: 'playlist' },
+    ],
     ['Search YouTube Music for C418', { action: 'search', query: 'C418' }],
     ['Play "Fire and Rain" on YouTube Music.', { action: 'play', query: 'Fire and Rain' }],
     ['Open YouTube Music and play Believer', { action: 'play', query: 'Believer' }],
@@ -234,24 +249,40 @@ test('GUI and mixed-app goals retain their general path and explicit computer mo
     assert.equal(dedicatedMusicRequest(text), false, text);
 });
 
-test('scope multilingual player instructions for semantic parsing without guessing a playback receipt',()=>{
+test('scope multilingual player instructions for semantic parsing without guessing a playback receipt', () => {
   for (const text of [
-    'Reproduce alguna canción de Spotify', 'Pon Aurora en Spotify',
-    'Fais jouer Soleil sur Spotify', 'Spotifyで青い空を再生して', 'Spotify에서 음악을 틀어 줘',
-  ]) assert.equal(spotifyPlaybackCandidate(text),true,text);
+    'Reproduce alguna canción de Spotify',
+    'Pon Aurora en Spotify',
+    'Fais jouer Soleil sur Spotify',
+    'Spotifyで青い空を再生して',
+    'Spotify에서 음악을 틀어 줘',
+  ])
+    assert.equal(spotifyPlaybackCandidate(text), true, text);
   for (const text of [
-    'Dile a Pedro «reproduce algo de Spotify»','No pongas música en Spotify.',
-    'Ne joue pas de musique sur Spotify.','Open Spotify please','Abre Spotify, por favor.',
-    'Spotify', 'Play YouTube Music', 'Play a song on Apple Music', 'Spotify or YouTube?',
-    'Play music in Spotify and set a timer','Click the Spotify search bar',
-    'Use my PC to play Spotify','Reproduce una canción en Spotify; compra algo.',
-  ]) assert.equal(spotifyPlaybackCandidate(text),false,text);
+    'Dile a Pedro «reproduce algo de Spotify»',
+    'No pongas música en Spotify.',
+    'Ne joue pas de musique sur Spotify.',
+    'Open Spotify please',
+    'Abre Spotify, por favor.',
+    'Spotify',
+    'Play YouTube Music',
+    'Play a song on Apple Music',
+    'Spotify or YouTube?',
+    'Play music in Spotify and set a timer',
+    'Click the Spotify search bar',
+    'Use my PC to play Spotify',
+    'Reproduce una canción en Spotify; compra algo.',
+  ])
+    assert.equal(spotifyPlaybackCandidate(text), false, text);
   assert.equal(ownerAppLaunch('Abre Spotify, por favor.')?.name, 'Spotify');
   assert.equal(ownerAppLaunch('Abre Mis Notas por favor')?.name, 'Mis Notas');
-  assert.equal(ownerAppLaunch('Ouvre Mon Studio, s’il vous plaît.')?.name,'Mon Studio');
-  assert.equal(ownerAppLaunch('Open "Studio Please"')?.name,'Studio Please');
-  assert.equal(namedSpotifyPlay('Play a song in Spotify'),null);
-  assert.deepEqual(explicitSpotifyControl('Play a song in Spotify'), {action:'resume'});
-  assert.deepEqual(namedSpotifyPlay('Поставь «Часы» в спотифае'), {action:'play',query:'Часы'});
-  assert.equal(namedSpotifyPlay('Play music on YouTube Music'),null);
+  assert.equal(ownerAppLaunch('Ouvre Mon Studio, s’il vous plaît.')?.name, 'Mon Studio');
+  assert.equal(ownerAppLaunch('Open "Studio Please"')?.name, 'Studio Please');
+  assert.equal(namedSpotifyPlay('Play a song in Spotify'), null);
+  assert.deepEqual(explicitSpotifyControl('Play a song in Spotify'), { action: 'resume' });
+  assert.deepEqual(namedSpotifyPlay('Поставь «Часы» в спотифае'), {
+    action: 'play',
+    query: 'Часы',
+  });
+  assert.equal(namedSpotifyPlay('Play music on YouTube Music'), null);
 });

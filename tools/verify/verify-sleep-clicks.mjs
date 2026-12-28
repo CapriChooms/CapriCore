@@ -43,10 +43,7 @@ writeFileSync(
 );
 const requests = [];
 // The companion deliberately drops recently delivered duplicates.
-const replies = [
-  'Hey! I was asleep. Quit poking me awake.',
-  'Again? Let me finish my nap!',
-];
+const replies = ['Hey! I was asleep. Quit poking me awake.', 'Again? Let me finish my nap!'];
 let modelChecks = 0;
 const gateway = createServer(async (request, response) => {
   if (request.url === '/v1/models') {
@@ -271,7 +268,8 @@ try {
   overlay.on('pageerror', (error) => errors.push(error.message));
   await sleep();
   await overlay.waitForFunction(
-    () => document.querySelector('#parked-avatar img').naturalWidth > 0 &&
+    () =>
+      document.querySelector('#parked-avatar img').naturalWidth > 0 &&
       document.querySelector('#parked-avatar').dataset.poseFrame === 'pose-sleep',
   );
   await trackHearts(overlay);

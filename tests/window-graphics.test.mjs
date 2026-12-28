@@ -44,7 +44,11 @@ function startup(file, platform) {
 test('Windows uses the alternate presentation path even with missing or corrupt preferences', () => {
   const file = path.join(temp(), 'window-graphics.json');
   const expected = {
-    options: { graphicsMode: 'hardware', directCompositionDisabled: true, softwareRendering: false },
+    options: {
+      graphicsMode: 'hardware',
+      directCompositionDisabled: true,
+      softwareRendering: false,
+    },
     calls: ['disable-direct-composition'],
   };
   assert.deepEqual(startup(file, 'win32'), expected);
@@ -60,7 +64,11 @@ test('software rendering is reversible and scoped to Windows UI startup', () => 
     calls: ['disable-direct-composition', 'software'],
   });
   assert.deepEqual(startup(file, 'linux'), {
-    options: { graphicsMode: 'hardware', directCompositionDisabled: false, softwareRendering: false },
+    options: {
+      graphicsMode: 'hardware',
+      directCompositionDisabled: false,
+      softwareRendering: false,
+    },
     calls: [],
   });
   saveSoftwareRendering(file, false);
@@ -72,8 +80,17 @@ test('a legacy software installation can try compatible 3D without reusing the f
   writeFileSync(file, '{"softwareRendering":true}');
   saveWindowGraphics(file, compatibleGraphicsTrial(readWindowGraphics(file)));
   assert.deepEqual(startup(file, 'win32'), {
-    options: { graphicsMode: 'compatible', directCompositionDisabled: true, softwareRendering: false },
-    calls: ['disable-direct-composition', 'disable-gpu-compositing', 'use-gl=angle', 'use-angle=d3d11-warp'],
+    options: {
+      graphicsMode: 'compatible',
+      directCompositionDisabled: true,
+      softwareRendering: false,
+    },
+    calls: [
+      'disable-direct-composition',
+      'disable-gpu-compositing',
+      'use-gl=angle',
+      'use-angle=d3d11-warp',
+    ],
   });
   assert.deepEqual(startup(file, 'linux').calls, []);
 });

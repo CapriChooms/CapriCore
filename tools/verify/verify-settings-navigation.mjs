@@ -134,9 +134,9 @@ try {
   assert.deepEqual(teleport.panels, ['companion-settings']);
   assert.equal(teleport.busy, 'false');
   const visibleGroups = () =>
-    page.locator('#companion-settings [data-companion-group]:visible').evaluateAll((groups) =>
-      groups.map((group) => group.dataset.companionGroup),
-    );
+    page
+      .locator('#companion-settings [data-companion-group]:visible')
+      .evaluateAll((groups) => groups.map((group) => group.dataset.companionGroup));
   assert.deepEqual(await visibleGroups(), [
     'Teleport effects',
     'Drag lightning',
@@ -146,9 +146,14 @@ try {
   assert.deepEqual(await visibleGroups(), ['Avatar click reactions']);
   const search = page.locator('#settings-search');
   await search.fill('Teleport travel time');
-  const result = page.locator('[data-result-section="teleport"][data-setting-result="teleport-travel-time"]');
+  const result = page.locator(
+    '[data-result-section="teleport"][data-setting-result="teleport-travel-time"]',
+  );
   await result.click();
-  assert.equal(await page.locator('[data-section="teleport"]').getAttribute('aria-current'), 'page');
+  assert.equal(
+    await page.locator('[data-section="teleport"]').getAttribute('aria-current'),
+    'page',
+  );
   assert.equal(await page.locator('#teleport-travel-time').isVisible(), true);
 
   assert.deepEqual(report.errors, []);

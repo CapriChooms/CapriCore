@@ -18,7 +18,10 @@ export const johnnyGestures = Object.freeze({
   guitarWide: 'Play guitar with broad strokes',
 });
 
-export const floorGuitarClips = Object.freeze({ guitar: 'guitarFloor', guitarWide: 'guitarFloorWide' });
+export const floorGuitarClips = Object.freeze({
+  guitar: 'guitarFloor',
+  guitarWide: 'guitarFloorWide',
+});
 export const isFloorGuitar = (name) =>
   name === floorGuitarClips.guitar || name === floorGuitarClips.guitarWide;
 export const isGuitar = (name) => name === 'guitar' || name === 'guitarWide' || isFloorGuitar(name);
@@ -27,7 +30,12 @@ const groundedPose = (name) => seatedMeshClips.includes(name) || isFloorGuitar(n
 
 // Base clips shipped before the eight-stroke overlays use this cadence.
 // A replacement clip specifies its own number of strokes.
-export const guitarStrokes = Object.freeze({ guitar: 8, guitarWide: 2, guitarFloor: 2, guitarFloorWide: 2 });
+export const guitarStrokes = Object.freeze({
+  guitar: 8,
+  guitarWide: 2,
+  guitarFloor: 2,
+  guitarFloorWide: 2,
+});
 
 function motionElapsed(track, now, beats, clips) {
   const clip = clips?.[track.name];
@@ -45,7 +53,8 @@ export function requestedMeshMotion(scene, options, clips, reduced) {
   const { preview, seated, mode, music } = scene;
   const playing = options.guitar || (!reduced && music);
   const musicMood = !reduced && music?.musicMood;
-  const style = musicMood === 'active' ? 'guitarWide' : musicMood === 'calm' ? 'guitar' : options.guitarStyle;
+  const style =
+    musicMood === 'active' ? 'guitarWide' : musicMood === 'calm' ? 'guitar' : options.guitarStyle;
   let name = preview?.mode ?? seated ?? mode;
   if (!preview && playing) {
     if (seated === 'sit-floor') {
@@ -68,13 +77,22 @@ export function meshClips(raw) {
     const gesture = Object.hasOwn(johnnyGestures, name);
     if (gesture && !Object.hasOwn(raw, name)) continue;
     const clip = raw[name];
-    if (!Number.isInteger(clip?.frames) || clip.frames < 2 || clip.frames > 512 ||
-        !Number.isFinite(clip.rate) || clip.rate <= 0 || clip.rate > 30)
+    if (
+      !Number.isInteger(clip?.frames) ||
+      clip.frames < 2 ||
+      clip.frames > 512 ||
+      !Number.isFinite(clip.rate) ||
+      clip.rate <= 0 ||
+      clip.rate > 30
+    )
       throw Error('Invalid 3D clip');
     clips[name] = {
-      frames: clip.frames, rate: clip.rate, offset: frames, oneShot: gesture && !isGuitar(name),
+      frames: clip.frames,
+      rate: clip.rate,
+      offset: frames,
+      oneShot: gesture && !isGuitar(name),
       repeat: isGuitar(name) && clip.playback === 'repeat',
-      duration: 1000 * (clip.frames - 1) / clip.rate,
+      duration: (1000 * (clip.frames - 1)) / clip.rate,
     };
     frames += clip.frames;
   }
@@ -86,7 +104,7 @@ export function meshClips(raw) {
 export function meshFrameSample(clip, elapsed) {
   const end = clip.frames - 1;
   if (!end) return 0;
-  const frame = Math.max(0, elapsed) * clip.rate / 1000;
+  const frame = (Math.max(0, elapsed) * clip.rate) / 1000;
   if (clip.oneShot) return Math.min(frame, end);
   if (clip.repeat) return frame % end;
   const phase = frame % (2 * end);
@@ -156,12 +174,23 @@ export class MeshMotionPlayback {
     }
   }
 
-  sample(name, now, { restart = false, snap = false, sampleAt, beats, music, wallTime, clips } = {}) {
+  sample(
+    name,
+    now,
+    { restart = false, snap = false, sampleAt, beats, music, wallTime, clips } = {},
+  ) {
     if (music && typeof music === 'object' && sampleAt === undefined) {
       const { tempo, tempoConfidence, beatAt } = music;
       const autoBpm = (music.settings?.autoBpm ?? music.autoBpm) !== false;
       this.beatClock ??= new MusicBeatClock();
-      ({ beats } = this.beatClock.sample(now, { active: true, tempo, tempoConfidence, beatAt, autoBpm, wallTime }));
+      ({ beats } = this.beatClock.sample(now, {
+        active: true,
+        tempo,
+        tempoConfidence,
+        beatAt,
+        autoBpm,
+        wallTime,
+      }));
     } else this.beatClock = null;
     let entered = false;
     // The first free-standing frame may already be visible during teleport.
@@ -188,8 +217,11 @@ export class MeshMotionPlayback {
       elapsed,
       oldElapsed: this.from ? motionElapsed(this.from, now, beats, clips) : elapsed,
       blend: this.from ? blendProgress(Math.max(0, (now - this.current.start) / this.duration)) : 1,
-      beatSynced: sampleAt === undefined && Number.isFinite(beats) &&
-        isGuitar(this.current.name) && Boolean(clips?.[this.current.name]?.repeat),
+      beatSynced:
+        sampleAt === undefined &&
+        Number.isFinite(beats) &&
+        isGuitar(this.current.name) &&
+        Boolean(clips?.[this.current.name]?.repeat),
     };
   }
 }
@@ -197,17 +229,32 @@ export class MeshMotionPlayback {
 // Match explicit commands only so discussion about a gesture remains a normal conversation.
 const commands = [
   ['shrug', /^(?:shrug(?: your shoulders)?|(?:пожми|пожать) плечами)$/u],
-  ['point', /^(?:point (?:at|to) me|(?:укажи|покажи|указать|показать) (?:на меня(?: пальцем)?|пальцем на меня))$/u],
+  [
+    'point',
+    /^(?:point (?:at|to) me|(?:укажи|покажи|указать|показать) (?:на меня(?: пальцем)?|пальцем на меня))$/u,
+  ],
   ['fingerSnap', /^(?:snap your fingers|щ[её]лк(?:ни|нуть) пальцами)$/u],
   ['bow', /^(?:take a bow|bow(?: for me)?|поклонись|поклониться|отвесь поклон)$/u],
-  ['middleFinger', /^(?:flip (?:the bird|me off)|(?:give|show) me the (?:middle )?finger|show (?:your|the) middle finger|(?:покажи|показать) (?:мне )?средний палец)$/u],
-  ['guitarWide', /^(?:play (?:the )?guitar (?:with broad strokes|with wide strokes|with big strums|with a wider strum|more energetically)|strum (?:the )?guitar (?:widely|harder)|(?:сыграй|играй|сыграть|играть) (?:на гитаре (?:размашисто|энергичнее)|(?:размашисто|энергичнее) на гитаре))$/u],
+  [
+    'middleFinger',
+    /^(?:flip (?:the bird|me off)|(?:give|show) me the (?:middle )?finger|show (?:your|the) middle finger|(?:покажи|показать) (?:мне )?средний палец)$/u,
+  ],
+  [
+    'guitarWide',
+    /^(?:play (?:the )?guitar (?:with broad strokes|with wide strokes|with big strums|with a wider strum|more energetically)|strum (?:the )?guitar (?:widely|harder)|(?:сыграй|играй|сыграть|играть) (?:на гитаре (?:размашисто|энергичнее)|(?:размашисто|энергичнее) на гитаре))$/u,
+  ],
 ];
 export function requestedJohnnyGesture(text) {
   if (typeof text !== 'string' || text.length > 180) return null;
-  const phrase = text.toLowerCase().trim().replace(/[.!?,…]+$/u, '').trim()
+  const phrase = text
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?,…]+$/u, '')
+    .trim()
     .replace(/^(?:hey[, ]+)?(?:johnny|джонни)[, ]+/u, '')
     .replace(/^(?:can you|could you|would you|можешь)\s+/u, '')
-    .replace(/^please[, ]+/u, '').replace(/[, ]+(?:please|пожалуйста)$/u, '').trim();
+    .replace(/^please[, ]+/u, '')
+    .replace(/[, ]+(?:please|пожалуйста)$/u, '')
+    .trim();
   return commands.find(([, pattern]) => pattern.test(phrase))?.[0] ?? null;
 }

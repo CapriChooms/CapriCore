@@ -114,12 +114,16 @@ try {
     await main.waitForFunction(async (text) => {
       const { messages } = await window.capri.bootstrap();
       const last = messages.at(-1);
-      return messages.at(-2)?.text === text && last?.role === 'assistant' && last.status === 'complete';
+      return (
+        messages.at(-2)?.text === text && last?.role === 'assistant' && last.status === 'complete'
+      );
     }, text);
     const reply = await main.evaluate(async () => (await window.capri.bootstrap()).messages.at(-1));
     assert.match(reply.text, expected, text);
   }
-  report.checks.push('Offline timer list and remaining-time questions use the real composer in both languages');
+  report.checks.push(
+    'Offline timer list and remaining-time questions use the real composer in both languages',
+  );
   await expectReply('Cancel the timer', /Cancelled/u);
   report.checks.push(
     'Offline chat composer sends local timer commands and keeps model-dependent chat disabled',

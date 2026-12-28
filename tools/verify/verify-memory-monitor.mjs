@@ -129,7 +129,9 @@ try {
       const telemetry = document.querySelector('.dock-telemetry').getBoundingClientRect();
       const composer = document.querySelector('.composer').getBoundingClientRect();
       const context = document.getElementById('context-hud').getBoundingClientRect();
-      const readouts = document.querySelector('#quick-actions .toolbar-readouts').getBoundingClientRect();
+      const readouts = document
+        .querySelector('#quick-actions .toolbar-readouts')
+        .getBoundingClientRect();
       return {
         contextFits: context.right <= readouts.right + 1,
         displayBesideCharts: display.x >= charts.right - 1,
@@ -189,11 +191,10 @@ try {
   const sections = await settings
     .locator('#settings-navigation [data-section]')
     .evaluateAll((entries) => entries.map((entry) => entry.dataset.section));
-  assert.deepEqual(sections.slice(sections.indexOf('appearance'), sections.indexOf('appearance') + 3), [
-    'appearance',
-    'resources',
-    'models',
-  ]);
+  assert.deepEqual(
+    sections.slice(sections.indexOf('appearance'), sections.indexOf('appearance') + 3),
+    ['appearance', 'resources', 'models'],
+  );
   assert.equal(await page.locator('#process-graphs-hud').isVisible(), true);
   await settings.locator('#settings-window-close').click();
   report.checks.push(

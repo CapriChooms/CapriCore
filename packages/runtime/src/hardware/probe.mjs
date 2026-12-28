@@ -312,6 +312,7 @@ export async function probeHardware({
   // The merged inventory represents display/monitoring devices. Runtime setup
   // needs the independent NVIDIA driver inventory when Windows reports aliases.
   report.cudaDeviceNames = nvidiaGpus.map(({ name }) => name);
-  if (!desktopPlatformSupported(report.platform, report.arch)) report.warnings.push(DESKTOP_PLATFORMS);
+  if (!desktopPlatformSupported(report.platform, report.arch))
+    report.warnings.push(DESKTOP_PLATFORMS);
   return report;
 }

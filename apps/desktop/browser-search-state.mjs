@@ -190,11 +190,11 @@ export function browserNavigationState(view, navigation) {
 const youtubeOrigin = (url) =>
   Boolean(
     url &&
-      url.protocol === 'https:' &&
-      !url.port &&
-      !url.username &&
-      !url.password &&
-      /^(?:(?:www|m)\.)?youtube\.com$/i.test(url.hostname),
+    url.protocol === 'https:' &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    /^(?:(?:www|m)\.)?youtube\.com$/i.test(url.hostname),
   );
 const browserQueryKey = (value) =>
   String(value ?? '')
@@ -405,7 +405,9 @@ export function youtubeCreatorCandidates(view, request) {
 
 /** Recognize an explicit final results page while leaving compound searches to the planner. */
 export function finalBrowserSearch(command) {
-  const text = String(command ?? '').normalize('NFKC').trim();
+  const text = String(command ?? '')
+    .normalize('NFKC')
+    .trim();
   const search =
     /^(?:open|launch)\s+(?<browser>Google Chrome|Chrome|Microsoft Edge|Edge|Firefox|Brave|Vivaldi|Opera)\s*,?\s*(?:and(?: then)?|then)\s+search\s+(?<engine>Google|YouTube)\s+for\s+(?<query>[^\r\n;]{1,204})$/iu;
   const finalView =
@@ -418,7 +420,12 @@ export function finalBrowserSearch(command) {
   const query = match.query.trim();
   const quoted = /^(?:"([^"\r\n]+)"|“([^”\r\n]+)”|«([^»\r\n]+)»)$/u.exec(query);
   const literal = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3];
-  if (!literal && /[.!?"“”«»]|\b(?:and then|then |also |and (?:open|click|play|save|copy|download|find|go|visit|tell|show|take)\b)/iu.test(query))
+  if (
+    !literal &&
+    /[.!?"“”«»]|\b(?:and then|then |also |and (?:open|click|play|save|copy|download|find|go|visit|tell|show|take)\b)/iu.test(
+      query,
+    )
+  )
     return null;
   const value = (literal ?? query).trim();
   return value && value.length <= 200 ? { browser: match.browser, site, query: value } : null;
@@ -519,10 +526,15 @@ export function ownerYouTubeRequest(goal) {
   if (typeof goal !== 'string' || goal.length > 2000) return null;
   let command = goal
     .trim()
-    .replace(/^(?:(?:please|пожалуйста|capri|капри|johnny|джонни)[,\s]+|(?:can|could|would)\s+you\s+|(?:можешь|можете)\s+|(?:use\s+(?:my|this|the)\s+(?:pc|computer)|используй\s+(?:мой\s+)?(?:пк|компьютер))\s*(?:to|and|чтобы|[,;:])\s*)+/iu, '');
+    .replace(
+      /^(?:(?:please|пожалуйста|capri|капри|johnny|джонни)[,\s]+|(?:can|could|would)\s+you\s+|(?:можешь|можете)\s+|(?:use\s+(?:my|this|the)\s+(?:pc|computer)|используй\s+(?:мой\s+)?(?:пк|компьютер))\s*(?:to|and|чтобы|[,;:])\s*)+/iu,
+      '',
+    );
   const mask = maskQuoteSpans(command);
   if (
-    /\b(?:do not|don['’]t|never|without)\s+(?:press(?:ing)?\s+enter|submit(?:ting)?|navigat\w*|(?:use|open|visit)\s+(?:a\s+|the\s+)?browser)\b|не\s+(?:нажимай\p{L}*\s+(?:enter|ввод)|отправляй\p{L}*|открывай\s+браузер)/iu.test(mask)
+    /\b(?:do not|don['’]t|never|without)\s+(?:press(?:ing)?\s+enter|submit(?:ting)?|navigat\w*|(?:use|open|visit)\s+(?:a\s+|the\s+)?browser)\b|не\s+(?:нажимай\p{L}*\s+(?:enter|ввод)|отправляй\p{L}*|открывай\s+браузер)/iu.test(
+      mask,
+    )
   )
     return null;
 
@@ -557,7 +569,8 @@ export function ownerYouTubeRequest(goal) {
     trailingSite ? trailingSite.index + trailingSite[0].length : 0,
     field ? field.index + field[0].length : 0,
   );
-  let query = clause.slice(0, Math.min(trailingSite?.index ?? clause.length, field?.index ?? clause.length))
+  let query = clause
+    .slice(0, Math.min(trailingSite?.index ?? clause.length, field?.index ?? clause.length))
     .replace(/[\s,.;!?]+$/u, '')
     .trim();
   const browser = initialBrowser?.[1];
@@ -581,9 +594,19 @@ export function ownerYouTubeRequest(goal) {
   else if (creator) query = creator.groups.topic ?? '';
   else {
     query = query
-      .replace(/^(?:me\s+)?(?:(?:some|a\s+few|a\s+couple\s+of)\s+)?(?:(?:good|interesting|cool|new|recent)\s+)?(?:videos?|clips?)\s+(?:by|from|about)\s+/iu, '')
-      .replace(/^(?:мне\s+)?(?:несколько\s+)?(?:(?:хороших|интересных|новых)\s+)?(?:видео|ролик\p{L}*)\s+(?:от|про|о)\s+/iu, '');
-    if (/^(?:it|that|this|something|anything|(?:some\s+)?(?:good\s+|interesting\s+)?(?:videos?|clips?)|это|что[- ]нибудь|видео|ролик)$/iu.test(query))
+      .replace(
+        /^(?:me\s+)?(?:(?:some|a\s+few|a\s+couple\s+of)\s+)?(?:(?:good|interesting|cool|new|recent)\s+)?(?:videos?|clips?)\s+(?:by|from|about)\s+/iu,
+        '',
+      )
+      .replace(
+        /^(?:мне\s+)?(?:несколько\s+)?(?:(?:хороших|интересных|новых)\s+)?(?:видео|ролик\p{L}*)\s+(?:от|про|о)\s+/iu,
+        '',
+      );
+    if (
+      /^(?:it|that|this|something|anything|(?:some\s+)?(?:good\s+|interesting\s+)?(?:videos?|clips?)|это|что[- ]нибудь|видео|ролик)$/iu.test(
+        query,
+      )
+    )
       return null;
   }
   if (!query || query.length > 200 || /[\x00-\x1f\x7f"“”«»]/u.test(query)) return null;
@@ -623,18 +646,18 @@ export function youtubeSearchControlState(view, request) {
       : null;
   };
   const url = activeWindow
-    ? observedBrowserPageUrl(view) ??
-      (observedBrowserAddress(view)?.focused ? activeYoutubeDocument() : null)
+    ? (observedBrowserPageUrl(view) ??
+      (observedBrowserAddress(view)?.focused ? activeYoutubeDocument() : null))
     : null;
   const page = youtubeOrigin(url);
   const results = Boolean(
     page &&
-      request?.query &&
-      browserSearchState(view, {
-        windowId: view.window.windowId,
-        site: 'youtube',
-        text: request.query,
-      }) === 'ready',
+    request?.query &&
+    browserSearchState(view, {
+      windowId: view.window.windowId,
+      site: 'youtube',
+      text: request.query,
+    }) === 'ready',
   );
   const unique = (values) => (values.length === 1 ? values[0] : null);
   const nativeControls = page
@@ -661,7 +684,11 @@ export function youtubeSearchControlState(view, request) {
     cookieButtons.some((target) => acceptCookiesLabel.test(target.untrustedLabel?.trim() ?? '')) &&
     browserNavigationObstacle(view) === 'cookie_consent';
   const rejectCookies = optionalCookiesBlocked
-    ? unique(cookieButtons.filter((target) => rejectCookiesLabel.test(target.untrustedLabel?.trim() ?? '')))
+    ? unique(
+        cookieButtons.filter((target) =>
+          rejectCookiesLabel.test(target.untrustedLabel?.trim() ?? ''),
+        ),
+      )
     : null;
   const searchButton = unique(
     targets.filter(
@@ -817,9 +844,9 @@ export function youtubeWatchVerified(view, requirement) {
   );
   return Boolean(
     title &&
-      (!requirement.teaser || words.has('teaser') || words.has('тизер')) &&
-      (!requirement.trailer || words.has('trailer') || words.has('трейлер')) &&
-      requirement.topic.every((word) => words.has(word)) &&
-      (!requirement.netflix || netflixChannel),
+    (!requirement.teaser || words.has('teaser') || words.has('тизер')) &&
+    (!requirement.trailer || words.has('trailer') || words.has('трейлер')) &&
+    requirement.topic.every((word) => words.has(word)) &&
+    (!requirement.netflix || netflixChannel),
   );
 }

@@ -130,12 +130,18 @@ async function fixture(root, channel = 'experimental') {
 }
 
 test('the public catalog ships the Capri art pack and both voices for stable 1.4 releases', () => {
-  assert.deepEqual(characterCatalog.characters.map(({ id }) => id), ['capri']);
+  assert.deepEqual(
+    characterCatalog.characters.map(({ id }) => id),
+    ['capri'],
+  );
   const selection = { characterId: 'capri' };
   assert.ok(characterTarget(characterCatalog, selection, { version }).artifact.bytes > 0);
   for (const core of ['1.4.0', '1.4.1', '1.4.2']) {
     const revision = characterTarget(characterCatalog, selection, { version: core });
-    assert.match(revision.artifact.url, /^https:\/\/github\.com\/CapriChooms\/CapriCore\/releases\//u);
+    assert.match(
+      revision.artifact.url,
+      /^https:\/\/github\.com\/CapriChooms\/CapriCore\/releases\//u,
+    );
     assert.equal(characterCatalog.characters[0].voices.length, 2);
     assert.ok(characterCatalog.characters[0].voices.every((entry) => entry.channel === 'stable'));
   }
@@ -200,10 +206,9 @@ test('a broken automatically discovered archive falls back to the pinned downloa
       return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
     },
   });
-  await assert.rejects(
-    store.install(art, { acceptDownload: true, archive: staleArchive }),
-    { code: 'CHARACTER_INVALID_ARCHIVE' },
-  );
+  await assert.rejects(store.install(art, { acceptDownload: true, archive: staleArchive }), {
+    code: 'CHARACTER_INVALID_ARCHIVE',
+  });
   assert.equal(downloads, 0);
 
   const stages = new Set();
@@ -215,7 +220,10 @@ test('a broken automatically discovered archive falls back to the pinned downloa
   });
   assert.equal(manager.snapshot().entries[0].localArchiveFile, undefined);
   const result = await manager.request({
-    action: 'install', ...art, confirmed: true, activate: true,
+    action: 'install',
+    ...art,
+    confirmed: true,
+    activate: true,
   });
   assert.equal(result.active.characterId, art.characterId);
   assert.equal(downloads, 1);
@@ -360,7 +368,7 @@ test('Setup repairs an incomplete unregistered pack only when every remaining fi
   assert.equal(store.resolve(art).manifest.id, 'lucy');
   unlinkSync(receipt);
   writeFileSync(file, 'owner content');
-  await assert.rejects(store.install(art, options), {code:'CHARACTER_UNKNOWN_FILES'});
+  await assert.rejects(store.install(art, options), { code: 'CHARACTER_UNKNOWN_FILES' });
   assert.equal(readFileSync(file, 'utf8'), 'owner content');
 });
 
@@ -409,7 +417,10 @@ test('Setup rollback keeps verified art and voice receipts without changing the 
   await store.activate(art);
   const registry = path.join(root, 'data/characters.json');
   const before = JSON.parse(readFileSync(registry));
-  writeFileSync(registry, json({ ...before, installed: before.installed.filter((i) => !i.voiceId) }));
+  writeFileSync(
+    registry,
+    json({ ...before, installed: before.installed.filter((i) => !i.voiceId) }),
+  );
   await beginSetup(root);
   unlinkSync(voiceArchive.disk);
   await install(voice, voiceArchive);
@@ -487,7 +498,10 @@ test('verified network input still checks access, release host and archive bytes
   });
   assert.equal((await manager.request({ action: 'plan', ...art })).downloadBytes, bytes.length);
   await manager.request({ action: 'install', ...art, confirmed: true, activate: true });
-  assert.deepEqual(store.snapshot().active, { characterId: art.characterId, revision: art.revision });
+  assert.deepEqual(store.snapshot().active, {
+    characterId: art.characterId,
+    revision: art.revision,
+  });
   assert.equal(fetched, 1);
   const cache = path.join(
     target,

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { faceAnimations, faceFrames, speechMouths, tapAnimations, tapExpressions } from './avatar-face-expressions.mjs';
+import {
+  faceAnimations,
+  faceFrames,
+  speechMouths,
+  tapAnimations,
+  tapExpressions,
+} from './avatar-face-expressions.mjs';
 import { artKeyColors, artKeyForImage, withArtKey } from './avatar-colors.mjs';
 import {
   faceEyeCenters,
@@ -185,7 +191,8 @@ export function avatarFacePose(id) {
 }
 
 export function avatarFaceState(frameId, expression, clip, age, shape = 'closed') {
-  const current = faceFrames[expression] ?? tapExpressions[expression] ?? faceFrames[frameId] ?? neutral;
+  const current =
+    faceFrames[expression] ?? tapExpressions[expression] ?? faceFrames[frameId] ?? neutral;
   let state = current;
   if (clip === 'blink') {
     const { closure, smile } = faceAnimations.blink.sample(age);
@@ -215,10 +222,12 @@ export function clearAvatarFaceRigs() {
 function paletteArtwork(cache, key, load) {
   const previous = cache.get(key);
   cache.delete(key);
-  const pending = previous ?? load().catch((error) => {
-    if (cache.get(key) === pending) cache.delete(key);
-    throw error;
-  });
+  const pending =
+    previous ??
+    load().catch((error) => {
+      if (cache.get(key) === pending) cache.delete(key);
+      throw error;
+    });
   cache.set(key, pending);
   if (cache.size > 2) cache.delete(cache.keys().next().value);
   return pending;

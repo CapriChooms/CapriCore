@@ -37,19 +37,42 @@ function order(items) {
 // A spoken request to focus browser chrome is distinct from a page search.
 // Never infer a toolbar hit from a screenshot or type into it via this route.
 export function addressFocus(request) {
-  return !!(request.spoken && !request.buttonOnly && !request.entry && !request.channel &&
-    !request.launcher && request.description && addressLabel(request.description) &&
-    addressLabel(request.label));
+  return !!(
+    request.spoken &&
+    !request.buttonOnly &&
+    !request.entry &&
+    !request.channel &&
+    !request.launcher &&
+    request.description &&
+    addressLabel(request.description) &&
+    addressLabel(request.label)
+  );
 }
 
 export function nativeAddress(view) {
-  if (!view.window?.browserExecutable || view.window.modal || view.window.sensitive ||
-      view.window.loading || view.window.controlsTruncated) return;
-  const fields = view.targets.filter(t =>
-    t.browserAddress && !t.browserDocumentAddress && !t.pageContent && !t.surface &&
-    !t.notificationArea && !t.truncated && !t.source && t.editable &&
-    (addressLabel(t.untrustedLabel) || /address|omnibox|urlbar/iu.test(t.automationId ?? '')) &&
-    /^ControlType\.(Edit|ComboBox)$/u.test(t.role) && t.position && canClickTarget(t));
+  if (
+    !view.window?.browserExecutable ||
+    view.window.modal ||
+    view.window.sensitive ||
+    view.window.loading ||
+    view.window.controlsTruncated
+  )
+    return;
+  const fields = view.targets.filter(
+    (t) =>
+      t.browserAddress &&
+      !t.browserDocumentAddress &&
+      !t.pageContent &&
+      !t.surface &&
+      !t.notificationArea &&
+      !t.truncated &&
+      !t.source &&
+      t.editable &&
+      (addressLabel(t.untrustedLabel) || /address|omnibox|urlbar/iu.test(t.automationId ?? '')) &&
+      /^ControlType\.(Edit|ComboBox)$/u.test(t.role) &&
+      t.position &&
+      canClickTarget(t),
+  );
   if (fields.length === 1) return fields[0];
 }
 
@@ -61,15 +84,23 @@ export function visibleChoices(view, request = {}) {
     const pictured = view.screenAvailable && hasVisualEvidence(target);
     // UIA can identify the purpose of an otherwise unnamed search edit.
     // Its current value is neither a caption nor part of the selector prompt.
-    const label = (target.visualLabel || target.untrustedLabel)?.trim() ||
+    const label =
+      (target.visualLabel || target.untrustedLabel)?.trim() ||
       (field && target.browserSearch && target.pageContent && !request.entry ? 'Search' : '');
     if (request.buttonOnly && !/^button$/iu.test(role)) continue;
     if (request.fieldOnly && !field) continue;
     if (request.entry && (!field || !pictured || target.untrustedValue)) continue;
     // A spoken click can focus an edit. A write additionally needs a fresh
     // visual observation and native validation of the real, empty field.
-    if (field && !(request.spoken && request.description &&
-        (target.editable || (pictured && target.source === 'vision')))) continue;
+    if (
+      field &&
+      !(
+        request.spoken &&
+        request.description &&
+        (target.editable || (pictured && target.source === 'vision'))
+      )
+    )
+      continue;
     if (
       !label ||
       (!field && target.editable) ||
@@ -77,11 +108,17 @@ export function visibleChoices(view, request = {}) {
       target.browserDocumentAddress ||
       !windowTarget(target, view.window.browserExecutable) ||
       !canClickTarget(target) ||
-      (!field && !(pictured && view.uniqueVisualMatch && /^image$/iu.test(role)) &&
-       !/^(?:button|hyperlink|link|item|listitem|treeitem|menuitem|tabitem|tab|radio|radiobutton|checkbox)$/iu.test(
-        role,
-      )) ||
-      !(target.clickKind === 'control' || target.clickKind === 'caption' || pictured || (field && target.editable))
+      (!field &&
+        !(pictured && view.uniqueVisualMatch && /^image$/iu.test(role)) &&
+        !/^(?:button|hyperlink|link|item|listitem|treeitem|menuitem|tabitem|tab|radio|radiobutton|checkbox)$/iu.test(
+          role,
+        )) ||
+      !(
+        target.clickKind === 'control' ||
+        target.clickKind === 'caption' ||
+        pictured ||
+        (field && target.editable)
+      )
     )
       continue;
     const { x, y } = target.position ?? {};
@@ -121,8 +158,12 @@ function permittedChoice(view, choice) {
   if (link && !choice.target.pageContent) return;
   if (requiresInputReview({ operation: 'invoke' }, choice, false, false, view.window)) return;
   const nativeLabel = choice.target.untrustedLabel;
-  if (nativeLabel && nativeLabel !== choice.label &&
-      requiresInputReview({ operation: 'invoke' }, { label: nativeLabel }, false, false, view.window)) return;
+  if (
+    nativeLabel &&
+    nativeLabel !== choice.label &&
+    requiresInputReview({ operation: 'invoke' }, { label: nativeLabel }, false, false, view.window)
+  )
+    return;
   return choice.target;
 }
 
@@ -143,7 +184,9 @@ export function groundedChoice(view, request) {
     return;
   const visual = view.screenAvailable === true;
   if (!visual && view.window.controlsTruncated) return;
-  const choices = visibleChoices(view, request).filter(({ target }) => !visual || hasVisualEvidence(target));
+  const choices = visibleChoices(view, request).filter(
+    ({ target }) => !visual || hasVisualEvidence(target),
+  );
   const ordinal = !request.entry && positionRequest(request.description);
   // Only a scoped lookup can attest a unique match. A single surviving
   // target from a general scene or a partial group is not sufficient.
@@ -189,7 +232,7 @@ export async function chooseVisible(view, request, select, signal, trace) {
   )
     return;
   const choices = visibleChoices(view, request).filter(
-    ({target}) => !view.screenAvailable || hasVisualEvidence(target),
+    ({ target }) => !view.screenAvailable || hasVisualEvidence(target),
   );
   if (!choices.length || choices.length > 80) {
     trace?.(choices.length ? 'choiceOverflow' : 'noEligibleControls');
@@ -256,8 +299,8 @@ export function selectionRequest({ subject, title, group, items, translation }) 
           (translation
             ? 'Choose only an exact translation of the requested caption. Ignore location and role. Return 0 for a different meaning, a partial match or any ambiguity.'
             : group
-            ? 'Select the group whose labels describe the requested type of item. Infer what each group is for by comparing its labels. Content typically has individual titles rather than generic UI labels. Respect descriptive modifiers. The host resolves the ordinal.'
-            : 'Position is x,y in percent from top left. Select a single unique matching control. A reference to the current input requires focused=true. For named inputs match the description, never just focus. Speech recognition can misspell a proper name. Allow a close phonetic match only when the visible caption clearly identifies it. Preserve numbers and qualifiers. Never guess between duplicates.'),
+              ? 'Select the group whose labels describe the requested type of item. Infer what each group is for by comparing its labels. Content typically has individual titles rather than generic UI labels. Respect descriptive modifiers. The host resolves the ordinal.'
+              : 'Position is x,y in percent from top left. Select a single unique matching control. A reference to the current input requires focused=true. For named inputs match the description, never just focus. Speech recognition can misspell a proper name. Allow a close phonetic match only when the visible caption clearly identifies it. Preserve numbers and qualifiers. Never guess between duplicates.'),
       },
       { role: 'user', content: JSON.stringify({ title, items, request: subject }) },
     ],

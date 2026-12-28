@@ -1434,7 +1434,12 @@ export class ChessSession {
           waitedForBoard = false;
         } else pendingBoard = observation;
       }
-      if (!frame.fallback && current && current === board.fingerprint && this.shouldAutoMove(watch, view))
+      if (
+        !frame.fallback &&
+        current &&
+        current === board.fingerprint &&
+        this.shouldAutoMove(watch, view)
+      )
         await this.autoPlay(watch, view, id, revision);
       await delay(shown && !liveReactions ? 800 : 350, undefined, { signal });
     }

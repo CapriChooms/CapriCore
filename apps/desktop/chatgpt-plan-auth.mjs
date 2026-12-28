@@ -318,20 +318,21 @@ export class ChatGPTPlanAuth {
     await this.signInDone;
     const status = await this.status();
     if (!trace || trace.code === 'CAPRI_CHATGPT_SIGNED_IN') return status;
-    const warning = trace.code === 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
-      ? 'Sign-in cancelled.'
-      : trace.code === 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
-        ? 'ChatGPT sign-in cancelled or timed out.'
-        : trace.code === 'CAPRI_CHATGPT_CONSENT'
-          ? 'ChatGPT sign-in was declined or could not finish.'
-          : 'ChatGPT sign-in could not finish. Try again.';
+    const warning =
+      trace.code === 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
+        ? 'Sign-in cancelled.'
+        : trace.code === 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
+          ? 'ChatGPT sign-in cancelled or timed out.'
+          : trace.code === 'CAPRI_CHATGPT_CONSENT'
+            ? 'ChatGPT sign-in was declined or could not finish.'
+            : 'ChatGPT sign-in could not finish. Try again.';
     return { ...status, warning };
   }
   async signIn(profileId = null) {
     if (this.signingIn) throw problem('A ChatGPT sign-in is already running.');
     const done = Promise.withResolvers();
     this.signInDone = done.promise;
-    const trace = this.signInTrace = { code: 'CAPRI_CHATGPT_STARTING', started: this.now() };
+    const trace = (this.signInTrace = { code: 'CAPRI_CHATGPT_STARTING', started: this.now() });
     this.signingIn = new AbortController();
     const controller = this.signingIn;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]);
@@ -443,7 +444,14 @@ export class ChatGPTPlanAuth {
         trace.code = 'CAPRI_CHATGPT_WAITING_CALLBACK';
         void Promise.resolve()
           .then(() => this.openBrowser(url.href))
-          .catch(() => rejectCallback(problem('ChatGPT sign-in could not finish. Try again.', 'CAPRI_CHATGPT_BROWSER_FAILED')));
+          .catch(() =>
+            rejectCallback(
+              problem(
+                'ChatGPT sign-in could not finish. Try again.',
+                'CAPRI_CHATGPT_BROWSER_FAILED',
+              ),
+            ),
+          );
         const result = await callback;
         signal.throwIfAborted();
         trace.code = 'CAPRI_CHATGPT_EXCHANGING_CODE';
@@ -486,11 +494,19 @@ export class ChatGPTPlanAuth {
       }
     } catch (error) {
       // Only fixed stage and error codes. Never retain callback URLs or account details.
-      trace.code = controller.signal.aborted ? 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
-        : signal.aborted ? 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
-        : error instanceof ChatGPTPlanError && ['CAPRI_CHATGPT_BROWSER_FAILED', 'CAPRI_CHATGPT_CONSENT',
-            'CAPRI_CHATGPT_IDENTITY', 'CAPRI_CHATGPT_LIMIT'].includes(error.code)
-          ? error.code : trace.code + '_FAILED';
+      trace.code = controller.signal.aborted
+        ? 'CAPRI_CHATGPT_SIGN_IN_CANCELLED'
+        : signal.aborted
+          ? 'CAPRI_CHATGPT_SIGN_IN_TIMEOUT'
+          : error instanceof ChatGPTPlanError &&
+              [
+                'CAPRI_CHATGPT_BROWSER_FAILED',
+                'CAPRI_CHATGPT_CONSENT',
+                'CAPRI_CHATGPT_IDENTITY',
+                'CAPRI_CHATGPT_LIMIT',
+              ].includes(error.code)
+            ? error.code
+            : trace.code + '_FAILED';
       throw error instanceof ChatGPTPlanError
         ? error
         : problem('ChatGPT sign-in could not finish. Try again.');
@@ -512,9 +528,13 @@ export class ChatGPTPlanAuth {
   }
   planAccessGranted(id) {
     const credentials = this.store?.profiles.find((p) => p.id === id)?.credentials;
-    return Boolean(!this.loadError && !this.revoking.has(id) && credentials?.accessToken &&
+    return Boolean(
+      !this.loadError &&
+      !this.revoking.has(id) &&
+      credentials?.accessToken &&
       credentials.scopes?.includes('chatgpt.tokens.use.direct') &&
-      credentials.scopes?.includes('resource.invoke'));
+      credentials.scopes?.includes('resource.invoke'),
+    );
   }
   async accessToken(id) {
     const profile = await this.profile(id),
@@ -550,7 +570,10 @@ export class ChatGPTPlanAuth {
           !credentials.scopes.includes('chatgpt.tokens.use.direct') ||
           !credentials.scopes.includes('resource.invoke')
         )
-          throw problem('Allow ChatGPT plan usage before sending a request.', 'CAPRI_CHATGPT_CONSENT');
+          throw problem(
+            'Allow ChatGPT plan usage before sending a request.',
+            'CAPRI_CHATGPT_CONSENT',
+          );
         return credentials.accessToken;
       })().finally(() => this.refreshing.delete(id));
       this.refreshing.set(id, work);

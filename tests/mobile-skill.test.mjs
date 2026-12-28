@@ -11,7 +11,10 @@ import { mobileSkill } from '../packages/skills/src/mobile.mjs';
 import { SkillSettings } from '../apps/desktop/main/skill-settings.mjs';
 import { settingsSection, SKILL_BY_SECTION } from '../apps/desktop/renderer/settings-registry.mjs';
 import { listenMobile } from '../apps/desktop/main/mobile/host.mjs';
-import { MobileActionDeclined, MobileReminderTimeError } from '../apps/desktop/main/mobile/actions.mjs';
+import {
+  MobileActionDeclined,
+  MobileReminderTimeError,
+} from '../apps/desktop/main/mobile/actions.mjs';
 import { portableIdentity } from '../apps/desktop/main/mobile/identity.mjs';
 
 const skillId = 'capri.mobile';
@@ -228,7 +231,7 @@ test(
         onClose: session.onClose,
         confirm: () => true,
         actions: {
-          available: () => ['timer','remind'],
+          available: () => ['timer', 'remind'],
           run: async ({ seconds, atMillis }) => {
             if (atMillis === 1800000000000) throw new MobileReminderTimeError();
             if (seconds === 10) throw new MobileActionDeclined('Denied');
@@ -273,12 +276,21 @@ test(
     await call('start', options);
     assert.equal((await send('pair', { nonce: host.invitation.split('|')[4] })).status, 'paired');
     assert.equal(call('snapshot').paired, true);
-    for (const [seconds, reason] of [[10, 'action_declined'], [11, undefined]]) {
+    for (const [seconds, reason] of [
+      [10, 'action_declined'],
+      [11, undefined],
+    ]) {
       const result = await send('action', { action: 'timer', id: randomUUID(), seconds });
       assert.equal(result.reason, reason);
       assert.equal(result.ok, undefined);
     }
-    const dated = { action:'remind', id: randomUUID(), seconds: 60, title: 'Call', atMillis: 1800000000000 };
+    const dated = {
+      action: 'remind',
+      id: randomUUID(),
+      seconds: 60,
+      title: 'Call',
+      atMillis: 1800000000000,
+    };
     assert.equal((await send('action', dated)).reason, 'reminder_time');
     assert.equal((await send('action', dated)).reason, undefined);
     const waiting = send('turn', { id: randomUUID(), text: 'test' }).catch(() => null);

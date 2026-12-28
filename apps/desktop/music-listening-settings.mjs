@@ -33,8 +33,10 @@ export function musicAnimationReady(value) {
 export function guitarMusicActive(value) {
   const preferences = value?.settings ?? value;
   return Boolean(
-    value?.enabled === true && value.hearingMusic === true &&
-    preferences.enabled !== false && preferences.motion !== false &&
+    value?.enabled === true &&
+    value.hearingMusic === true &&
+    preferences.enabled !== false &&
+    preferences.motion !== false &&
     (value.musicMood === 'calm' || value.musicMood === 'active' || musicTempoReady(value)),
   );
 }

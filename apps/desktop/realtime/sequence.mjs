@@ -4,11 +4,11 @@ import { normalizeCardinals } from '../../../integrations/desktop-actions/spoken
 // A descriptive match may translate words, but must not silently change a
 // numeric identifier (model, episode, year) into a different result.
 export function matchesSpokenNumbers(request, candidate) {
-  const numbersIn = text => normalizeCardinals(text.normalize('NFKC')).match(/\d+/gu) ?? [];
-  const required = numbersIn(request).filter(n => n.length >= 2);
+  const numbersIn = (text) => normalizeCardinals(text.normalize('NFKC')).match(/\d+/gu) ?? [];
+  const required = numbersIn(request).filter((n) => n.length >= 2);
   if (!required.length) return true;
   const found = new Set(numbersIn(candidate ?? ''));
-  return required.every(n => found.has(n));
+  return required.every((n) => found.has(n));
 }
 import { followingCommand } from '../renderer/computer-command.mjs';
 import { fieldLead, maskLiterals } from './field-commands.mjs';
@@ -41,7 +41,8 @@ export function number(word) {
   const count = normalizeCardinals(word);
   return /^\d{1,3}$/u.test(count) ? Number(count) : undefined;
 }
-export const last = /^(?:last|последнюю|последняя|последний|последнее|última|dernier|letzte|letzten)$/u;
+export const last =
+  /^(?:last|последнюю|последняя|последний|последнее|última|dernier|letzte|letzten)$/u;
 export const connectors =
   /(?:\s*[,.;!。！、，]+\s*|\s+)(?:(?:and then|and|then|и затем|а затем|а потом|и потом|и|а|потом|затем|далее|после этого|y luego|después|luego|y|et puis|puis|ensuite|et|und dann|dann|und|e depois|depois|e|poi|a potem|następnie|потім)\s+)|\s*[,.;!。！、，]+\s*/iu;
 

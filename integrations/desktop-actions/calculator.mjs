@@ -92,12 +92,17 @@ function arithmeticClause(goal) {
 // Normalize only the owner's math question. The scientific-expression
 // validator still has to accept the entire result before evaluation.
 export function spokenArithmetic(goal) {
-  if(typeof goal!=='string'||goal.length>280)return '';
+  if (typeof goal !== 'string' || goal.length > 280) return '';
   return arithmeticClause(normalizeCardinals(goal.trim().toLowerCase()))
-    .replace(/^(?:what(?:'s| is) (?:the )?|how much is |сколько (?:будет|получится) |чему (?:равно|равняется) |¿?cuánto es |combien (?:font|fait) |wie viel ist |quanto é )/iu,'')
-    .replace(/^(?:difference between|разность чисел) (\d+) (?:and|и) (\d+)(?:[.!?])?$/iu,'$1-$2')
-    .replace(/(?<=\d)\s+(times|plus|minus|divided by|multiplied by|плюс|минус|умножить на|разделить на|делить на|por|fois|mal|divisé par|dividido por|geteilt durch|x|х)\s+(?=[-−]?\d)/giu,
-      (_match,word)=> calculatorOperatorAliases[word] ?? '*');
+    .replace(
+      /^(?:what(?:'s| is) (?:the )?|how much is |сколько (?:будет|получится) |чему (?:равно|равняется) |¿?cuánto es |combien (?:font|fait) |wie viel ist |quanto é )/iu,
+      '',
+    )
+    .replace(/^(?:difference between|разность чисел) (\d+) (?:and|и) (\d+)(?:[.!?])?$/iu, '$1-$2')
+    .replace(
+      /(?<=\d)\s+(times|plus|minus|divided by|multiplied by|плюс|минус|умножить на|разделить на|делить на|por|fois|mal|divisé par|dividido por|geteilt durch|x|х)\s+(?=[-−]?\d)/giu,
+      (_match, word) => calculatorOperatorAliases[word] ?? '*',
+    );
 }
 
 /** Match an explicit, standalone owner request for elementary arithmetic in Calculator. */

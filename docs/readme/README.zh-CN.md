@@ -17,17 +17,17 @@
 
 <div align="center">
 
-**[Desktop 1.5.1](https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.1)** · [Android 1.0.1](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk)
+**[Desktop 1.5.2](https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.2)** · [Android 1.0.2](https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk)
 
 </div>
 
 <p align="center"><a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriSetup.exe"><img src="./windows.svg" alt="下载 · Windows x64"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-linux-x86_64.tar.gz"><img src="./linux.svg" alt="下载 · Linux x86-64"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-macOS-arm64.zip"><img src="./macos.svg" alt="下载 · macOS · Apple Silicon"></a>
-  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-macOS-x64.zip"><img src="./macos-intel.svg" alt="下载 · macOS Intel · x64"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.2/Capri-1.5.2-linux-x86_64.tar.gz"><img src="./linux.svg" alt="下载 · Linux x86-64"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.2/Capri-1.5.2-macOS-arm64.zip"><img src="./macos.svg" alt="下载 · macOS · Apple Silicon"></a>
+  <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.2/Capri-1.5.2-macOS-x64.zip"><img src="./macos-intel.svg" alt="下载 · macOS Intel · x64"></a>
   <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/CapriCore-Mobile-Android.apk"><img src="./android.svg" alt="Android 10+"></a></p>
 
-<p align="center"><sub>Linux 和 macOS 版本仍处于实验阶段。 &nbsp; <a href="https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.1">公开版本 1.5.1</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.1/Capri-1.5.1-source.zip">ZIP</a></sub></p>
+<p align="center"><sub>Linux 和 macOS 版本仍处于实验阶段。 &nbsp; <a href="https://github.com/CapriChooms/CapriCore/releases/tag/v1.5.2">公开版本 1.5.2</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/latest/download/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/CapriChooms/CapriCore/releases/download/v1.5.2/Capri-1.5.2-source.zip">ZIP</a></sub></p>
 
 <p align="center"><a href="#快速上手">安装</a> · <a href="#界面演示">演示</a> · <a href="#试试这些技能">技能</a> · <a href="#隐私与权限">隐私</a> · <a href="#开发指南">开发指南</a></p>
 
@@ -66,7 +66,7 @@
 
 请使用电脑上显示的配对码连接手机。下方二维码可打开安卓使用指南。
 
-<p align="center"><a href="https://github.com/CapriChooms/CapriCore/blob/v1.5.1/docs/readme/skills.md#mobile-connection"><img src="./android-qr.svg" width="132" alt="Android · QR"></a></p>
+<p align="center"><a href="https://github.com/CapriChooms/CapriCore/blob/v1.5.2/docs/readme/skills.md#mobile-connection"><img src="./android-qr.svg" width="132" alt="Android · QR"></a></p>
 
 在电脑端打开 **设置 → 技能 → 手机连接**，检查权限并生成配对码。在手机上打开 **设备 → 扫描二维码**。确认前请核对六位数字。允许共享会话后即可继续聊天。两台设备都需要联网。 [配对指南](./skills.md#mobile-connection)
 

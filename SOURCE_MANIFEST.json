@@ -130,7 +130,7 @@
     {
       "path": "README.md",
       "bytes": 29241,
-      "sha256": "cc87430c17c8f3538896868239b8006c7d607f24a9ca26b874fcb42fe4b1059d"
+      "sha256": "362a8f8a6e93ce02f9c491f83ca7c6208937845dc3e16a1ec145058ea957b740"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
@@ -4960,52 +4960,52 @@
     {
       "path": "docs/readme/README.ar.md",
       "bytes": 31339,
-      "sha256": "d1964e78b90dd46f266515445698bf31c150095be183ea04f86e2a49d6cb3e54"
+      "sha256": "7dd61a46b30dc94d4d46a68e3d437cc8d88ef5eab35f79e67f2dfb0efecb3c70"
     },
     {
       "path": "docs/readme/README.de.md",
       "bytes": 29914,
-      "sha256": "bd99ca2a6a81f66ac8991adb926f613201172ae25793a59ad5a792ab268ff978"
+      "sha256": "9af8fde0aa259af220193f2f26b55cfdee7d910caff56c1c356bb49cd37ba2e0"
     },
     {
       "path": "docs/readme/README.es.md",
       "bytes": 29679,
-      "sha256": "c1cbf12dd8a59acce9db89560f574951028f27ef3e5de42ab340227e4e665618"
+      "sha256": "8b1c86ecc3719b473de575ca7cf77a189feed6f1398d61cee19113183da1e133"
     },
     {
       "path": "docs/readme/README.fr.md",
       "bytes": 30175,
-      "sha256": "311a17196b4106df3683f60565050e0cb6cffa35518937e93ef5512d1594682b"
+      "sha256": "7a24d9285a7b60e2f2ea97e2e03345421d475a62d64ef689b0735ece1e311bf4"
     },
     {
       "path": "docs/readme/README.hi.md",
       "bytes": 37646,
-      "sha256": "209d20abe57103d1d46343c735ef67e511b31d49feffa11a34cab95a246fcf41"
+      "sha256": "7953a5ebb438c596a30142b798e00b0e1fece12daee8c263dd771966d3481de1"
     },
     {
       "path": "docs/readme/README.ja.md",
       "bytes": 30339,
-      "sha256": "de027727dd9ba3495969776720ba61a0bf4a9ec095e27732b2511b3cd24e2cf8"
+      "sha256": "d3c24e1a1dfcf1c57cffc24171a19cd15b421efa60e13ea064232d78c26707d6"
     },
     {
       "path": "docs/readme/README.pt-BR.md",
       "bytes": 28445,
-      "sha256": "0508781eda7fcfac1e911a8dc746d87abf460ccba357b73c0e055f5121a6924c"
+      "sha256": "5e1e22932b915008ac1f2e00ced22b4ad6f76275e58db5fa05de56050c6c91f1"
     },
     {
       "path": "docs/readme/README.ru.md",
       "bytes": 34115,
-      "sha256": "d5bf398aed4355d47c1689c781a81b30d229363e392649862ad2f05022f8c523"
+      "sha256": "0d4915ae5988a33828d3d9b8420b333722df08762cb2849ae6ee9973e002de0f"
     },
     {
       "path": "docs/readme/README.zh-CN.md",
       "bytes": 25868,
-      "sha256": "c96c536a0439d9db0edc324083bb34f7ebf01c0f8f9c65160e6e18f41c78b37d"
+      "sha256": "95413ebf7df878d5d7c728a500203f0e9f21c4bb1cf41a864bd4163ae68c0ebf"
     },
     {
       "path": "docs/readme/android-qr.svg",
-      "bytes": 2920,
-      "sha256": "5e5194d8cc7096827b595bf639115c0addf6d535ed5f10aa3335b22cc4097cfa"
+      "bytes": 2921,
+      "sha256": "9e443a4ac3afdb5c3b0d5cf64f3a636c62c2fb714f2b4512cb18fc58e5141a70"
     },
     {
       "path": "docs/readme/android.svg",

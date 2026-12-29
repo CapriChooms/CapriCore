@@ -28,6 +28,19 @@ function installedMetadata(file, maximum = 8192) {
 
 const normalizedName = (name) => name.toLowerCase().replace(/[-_.]+/gu, '_');
 
+// This installer targets Windows x64 CPython. Only accept the marker forms
+// used by our locks. An unrecognised clause rules out reuse of the whole venv.
+function windowsPinRequired(marker, series) {
+  if (marker === undefined || /^sys_platform\s*!=\s*'emscripten'$/u.test(marker)) return true;
+  const minimum = /^python_version\s*>=\s*'3\.(\d+)'$/u.exec(marker);
+  if (minimum) return Number(series.split('.')[1]) >= Number(minimum[1]);
+  const machines = marker
+    .split(/\s+or\s+/u)
+    .map((clause) => /^platform_machine\s*==\s*'(\w+)'$/u.exec(clause)?.[1]);
+  if (machines.every(Boolean) && machines.includes('AMD64')) return true;
+  return null;
+}
+
 function packagesMatch(target, sourceRoot, environment, requirements, version) {
   if (!target || !sourceRoot || !setupPythonInstalled(target, version)) return false;
   const env = path.join(target, '.runtime', environment);
@@ -48,11 +61,12 @@ function packagesMatch(target, sourceRoot, environment, requirements, version) {
     let pins = 0;
     for (const line of lock.split(/\r?\n/u)) {
       if (!/^[\da-z]/iu.test(line)) continue;
-      const pinned =
-        /^([\w.-]+)==([^\s;]+)(?:\s*;\s*python_version\s*>=\s*'(\d+\.\d+)')?\s*\\?\s*$/u.exec(line);
+      const pinned = /^([\w.-]+)==([^\s;\\]+)(?:\s*;\s*([^;\\]+?))?\s*\\?\s*$/u.exec(line);
       const direct = /^([\w.-]+)\s+@\s+(\S+)$/u.exec(line);
       if (!pinned && !direct) return false;
-      if (pinned?.[3] && Number(series.split('.')[1]) < Number(pinned[3].split('.')[1])) continue;
+      const required = windowsPinRequired(pinned?.[3], series);
+      if (required === null) return false;
+      if (!required) continue;
       const installed = entries.get(normalizedName((pinned ?? direct)[1]));
       if (!installed || !installedFileBytes(path.join(installed.folder, 'METADATA'))) return false;
       if (pinned && installed.version !== pinned[2]) return false;

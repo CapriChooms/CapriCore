@@ -2793,6 +2793,7 @@ export class ChatService {
         );
       let complete = false;
       let firstGatewayToken = false;
+      let repeating = false;
       const modelRepeating = !this.externalInference && replyLoopGuard();
       for await (const data of sseData(response.body)) {
         if (modelComputerTask) break;
@@ -2873,9 +2874,11 @@ export class ChatService {
         if (desktopToolRequired) continue;
         const visible = visibleAnswer.push(delta);
         if (modelRepeating && modelRepeating(visible)) {
-          const error = gatewayFailure('CAPRI_REPLY_REPETITION', 'Local reply pattern repeated');
-          firstTextDeadline.abort(error);
-          throw error;
+          // Leaving the iterator cancels the stream. Keep the turn deadline
+          // and user cancellation active for a possible text-only recovery.
+          repeating = true;
+          complete = false;
+          break;
         }
         consume(parser.push(visible));
         if (publicReply.done) {
@@ -2909,7 +2912,12 @@ export class ChatService {
         );
         return;
       }
-      if (!publicReply.done) {
+      const hadToolActivity = Boolean(
+        sawToolCall || seenTools.size || this.active.receipts?.length || this.active.verifiedDomain,
+      );
+      if (repeating && hadToolActivity)
+        throw gatewayFailure('CAPRI_REPLY_REPETITION', 'Local reply pattern repeated');
+      if (!repeating && !publicReply.done) {
         consume(parser.push(visibleAnswer.push('', true)));
         consume(parser.finish({ recoverWrappedReply: complete && dialogueOnly }));
         append(cleanText.push(coreFailure.push('', true)));
@@ -2936,7 +2944,8 @@ export class ChatService {
           true,
         );
         assistant.followUp = false;
-      } else deliverModelReply(lexicon.output.push(replyFilter.push('', true), true), true);
+      } else if (!repeating)
+        deliverModelReply(lexicon.output.push(replyFilter.push('', true), true), true);
       requestSignal.throwIfAborted();
       if (complete && correction && publicReply.suppressed && !assistant.text.trim())
         deliver('OK.');
@@ -2951,20 +2960,16 @@ export class ChatService {
         ownerDomain !== 'desktop' &&
         (!domain || domain === 'conversation');
       if (
-        complete &&
-        !assistant.text.trim() &&
+        (repeating || (complete && !assistant.text.trim())) &&
         !scopedDesktop &&
         this.directLocalDialogue &&
         !this.externalInference &&
         !this.npuDialogue &&
-        !sawToolCall &&
-        !seenTools.size &&
-        !this.active.receipts?.length &&
-        !this.active.verifiedDomain &&
+        !hadToolActivity &&
         (shortDialogueRetry || dialogueWithoutActions)
       ) {
-        // A completion can contain only internal text or delivery tags. Ask the
-        // native runner once for a visible reply without repeating the gateway turn.
+        // One text-only retry for empty or looping replies. Never replay a
+        // gateway turn or a tool, even if the native runner fails.
         const recoveryPayload = shortDialogueRetry
           ? {
               ...directPayload,
@@ -3029,23 +3034,33 @@ export class ChatService {
               const unwrapped = new CoreFailureStream().push(spoken, true);
               const retryReply = new PublicReplyStream();
               retryReply.sentenceLimit = publicReply.sentenceLimit;
-              deliver(
-                retryReply.push(lexicon.output.push(plainDialogueText(unwrapped), true), true),
+              const answer = retryReply.push(
+                lexicon.output.push(plainDialogueText(unwrapped), true),
+                true,
               );
-              if (assistant.text.trim()) assistant.localDialogue = true;
+              if (answer.trim() && answer.length <= MAX_OUTPUT && !replyLoopGuard()(unwrapped)) {
+                // turn.completed replaces streamed text. Appending a delta here
+                // would join the old repeating prefix to the corrected reply.
+                if (repeating && assistant.text) assistant.text = answer.trimStart();
+                else deliver(answer);
+                assistant.localDialogue = true;
+                complete = true;
+              }
             }
           } else await retry.body?.cancel();
         } catch {
-          // A failed recovery keeps the original empty-response diagnosis.
+          // A failed recovery keeps the original diagnosis.
           requestSignal.throwIfAborted();
         } finally {
-          markResponseTiming('empty_reply_retry', {
+          markResponseTiming(repeating ? 'repeated_reply_retry' : 'empty_reply_retry', {
             durationMs: performance.now() - recoveryStarted,
-            outputCharacters: assistant.text.length,
+            outputCharacters: complete ? assistant.text.length : 0,
           });
         }
         requestSignal.throwIfAborted();
       }
+      if (repeating && !complete)
+        throw gatewayFailure('CAPRI_REPLY_REPETITION', 'Local reply pattern repeated');
       if (!complete || !assistant.text.trim()) {
         if (this.npuDialogue) throw npuFailure();
         throw gatewayFailure(
@@ -3177,7 +3192,7 @@ export class ChatService {
               replyDeadlineMs: replyDeadlineMs ?? turnDeadlineMs,
             }),
           errorName: reason?.name ?? 'Error',
-          ...(reason?.code === 'CAPRI_GATEWAY_REPORTED_ERROR' && {
+          ...(['CAPRI_GATEWAY_REPORTED_ERROR', 'CAPRI_REPLY_REPETITION'].includes(reason?.code) && {
             sawToolCall,
             pendingToolCount: pendingTools.size,
             toolCount: seenTools.size,

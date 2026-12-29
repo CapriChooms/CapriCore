@@ -25,7 +25,7 @@ $form.RightToLeft=if($language -in @('ar','fa','he','ur')){'Yes'}else{'No'}
 $form.RightToLeftLayout=$form.RightToLeft -eq 'Yes'
 $iconFile=Join-Path $sourceRoot 'assets/default/app.ico'
 $icon=if(Test-Path -LiteralPath $iconFile -PathType Leaf){[Drawing.Icon]::new($iconFile)}else{$null}
-if($icon){$form.Icon=$icon}
+if($icon){[Capri.Setup.Cyberpunk.TaskbarIcon]::Attach($form,$icon)}
 
 $sidebar=New-Object Capri.Setup.Cyberpunk.Panel
 $sidebar.Dock='Left';$sidebar.Width=152;$sidebar.PreviewRole='sidebar'
@@ -102,6 +102,7 @@ function Show-CapriUpdateFailure($Record) {
   if($Record -and [string]$Record.code -cmatch '^UPDATE_[A-Z_]{1,48}$'){
     $failedPhase=[string]$Record.failedPhase
     $step=if($labels.ContainsKey($failedPhase)){(Text-Capri $labels[$failedPhase])+' ' }else{''}
+    if($Record.code -ceq 'UPDATE_LAUNCHER_HARDLINK'){$step='Capri.exe / '}
     $hint.Text=(Text-Capri 'updateDetails')+"`r`n"+$step+$Record.code
   }
   $bar.AnimateProgress=$false

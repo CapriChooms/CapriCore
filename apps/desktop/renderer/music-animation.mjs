@@ -416,10 +416,10 @@ export class MusicNotesLayer {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(ratio, 0, 0, ratio, -x * ratio, -y * ratio);
     drawMusicNotes(ctx, state.notes, this.images, rect);
-    canvas.hidden = false;
+    if (canvas.hidden) canvas.hidden = false;
   }
   clear() {
-    this.canvas.hidden = true;
+    if (!this.canvas.hidden) this.canvas.hidden = true;
   }
   destroy() {
     this.canvas.remove();

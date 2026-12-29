@@ -10,8 +10,8 @@ import { UpdateService } from '../apps/desktop/update-service.mjs';
 import { runtimeUpgradeRequired, verifyPayload } from '../packages/updater/src/transaction.mjs';
 import { installerRequired } from '../packages/updater/src/payload-policy.mjs';
 
-const parent = path.join(root, '.runtime/update-installer-fallback');
-mkdirSync(parent, { recursive: true });
+import { temporaryFolders } from './temporary-folders.mjs';
+const parent = temporaryFolders('capri-update-installer-fallback-')();
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (file, value) => {
   mkdirSync(path.dirname(file), { recursive: true });

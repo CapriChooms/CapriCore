@@ -67,6 +67,21 @@ test('timing records retain only bounded numeric metadata and validated technica
   assert.deepEqual(privateLogRecord(JSON.stringify(value)), value);
 });
 
+test('repeated reply recovery logs timing and length without the reply', () => {
+  const value = responseTimingRecord(
+    record({
+      stage: 'repeated_reply_retry',
+      durationMs: 120,
+      outputCharacters: 11,
+      text: 'private',
+    }),
+  );
+  assert.equal(value.durationMs, 120);
+  assert.equal(value.outputCharacters, 11);
+  assert.ok(!JSON.stringify(value).includes('private'));
+  assert.deepEqual(privateLogRecord(JSON.stringify(value)), value);
+});
+
 test('voice diagnostics retain only known counters and session readiness', () => {
   const event = record({
     stage: 'voice_control_session',

@@ -593,7 +593,7 @@ export class MemoryHUD {
     this.warningList.hidden = !warnings.length;
     if (layoutChanged) this.onLayout();
   }
-  draw(sample, latest = systemMetrics(sample)) {
+  drawMeters(latest) {
     for (const [id, el] of this.meters) {
       const reading = latest[id];
       const { label, available, text, title } = this.resourceReading(id, reading);
@@ -622,6 +622,12 @@ export class MemoryHUD {
       el.querySelector('strong').textContent = text;
       el.style.setProperty('--memory-used', String(percent ?? 0));
     }
+    this.element.setAttribute('aria-label', this.ui.text('System resource usage'));
+  }
+  draw(sample, latest = systemMetrics(sample)) {
+    // The graphs and compact meters are mutually exclusive. configure()
+    // redraws the newly selected mode immediately from the last sample.
+    if (this.display.meters.length) this.drawMeters(latest);
     const { used, total, percent } = contextDisplay(sample?.context);
     const tokens = (value) => (value === null ? '—' : value.toLocaleString(this.ui.language));
     const detail = this.ui.text('Last request: {used} / {total} tokens. Click to change context.', {
@@ -633,7 +639,6 @@ export class MemoryHUD {
     this.contextButton.dataset.pressure =
       percent === null ? 'unknown' : percent >= 90 ? 'high' : percent >= 75 ? 'medium' : 'normal';
     this.contextButton.querySelector('strong').textContent = percent === null ? '—' : percent + '%';
-    this.element.setAttribute('aria-label', this.ui.text('System resource usage'));
   }
   destroy() {
     this.destroyed = true;

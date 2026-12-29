@@ -323,22 +323,27 @@ static class YouTubeMusic
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    static Tab FindExisting(string binding, bool allowSelection, out string status)
+    enum TabAccess { VisibleOnly, Verify, Activate }
+
+    static Tab FindExisting(string binding, TabAccess access, out string status)
     {
         bool visibleIncomplete;
         var visible = Tabs(null, binding, out visibleIncomplete);
         if (binding != null) visible.RemoveAll(tab => tab.Binding != binding);
         var verified = PreferVisible(visible);
         status = "tab_not_found";
-        if (verified != null) return verified;
-        // Chromium can report two background documents as visible while
-        // a different tab is active. Only an explicit navigation may select
-        // a tab, and only in that same browser window. Never guess a binding.
+        if (verified != null) {
+            if (access != TabAccess.Verify || CurrentUrl(verified) != null) return verified;
+            status = "control_unavailable";
+            return null;
+        }
+        // Chromium may report two overlapping documents during a tab switch.
+        // Passive status reads must never change the user's tab or window.
         if (visible.Count > 0) {
             status = "ambiguous_tab";
-            if (!allowSelection || binding != null || !OverlappingCopies(visible)) return null;
+            if (access == TabAccess.VisibleOnly || binding != null || !OverlappingCopies(visible)) return null;
         }
-        if (!allowSelection) return null;
+        if (access == TabAccess.VisibleOnly) return null;
 
         bool incomplete;
         var background = BackgroundTabs(binding, out incomplete);
@@ -362,7 +367,7 @@ static class YouTubeMusic
             int remaining = 3600 - (int)timer.ElapsedMilliseconds;
             if (remaining <= 0) { stale = false; break; }
             string probe;
-            verified = ActivateTab(candidate, binding, Math.Min(900, remaining), out probe);
+            verified = ActivateTab(candidate, binding, Math.Min(900, remaining), access, out probe);
             if (verified != null) return verified;
             if (probe != "tab_not_found") stale = false;
             if (probe == "ambiguous_tab") status = probe;
@@ -402,7 +407,7 @@ static class YouTubeMusic
         return first ? tabs[0] : tabs[1];
     }
 
-    static Tab ActivateTab(BackgroundTab candidate, string binding, int milliseconds, out string status)
+    static Tab ActivateTab(BackgroundTab candidate, string binding, int milliseconds, TabAccess access, out string status)
     {
         bool minimized = IsIconic(candidate.Window);
         bool selected = false;
@@ -451,14 +456,19 @@ static class YouTubeMusic
             status = "control_unavailable";
         }
         finally {
-            if (!confirmed) {
+            // Verify needs only the validated binding. Undo our temporary selection,
+            // but don't override a subsequent user switch or a replaced window.
+            if (!confirmed || access == TabAccess.Verify) {
                 try {
-                    if (selected && candidate.Selection.Current.IsSelected) candidate.Previous.Select();
+                    if (candidate.WindowKey == BrowserWindowKey(candidate.Window) &&
+                        (candidate.Selection == null || candidate.Selection.Current.IsSelected)) {
+                        if (selected) candidate.Previous.Select();
+                        if (restored && IsWindowVisible(candidate.Window) && !IsIconic(candidate.Window))
+                            ShowWindow(candidate.Window, MinimizeWithoutActivation);
+                    }
                 } catch (Exception error) {
                     if (!AutomationFailure(error)) throw;
                 }
-                if (restored && IsWindowVisible(candidate.Window) && !IsIconic(candidate.Window))
-                    ShowWindow(candidate.Window, MinimizeWithoutActivation);
             }
         }
         return null;
@@ -952,12 +962,12 @@ static class YouTubeMusic
         bool handledPrompt = false, checkedSearchPrompt = false;
         if (!waitForSearch && !library) {
             string status;
-            tab = FindExisting(binding, true, out status);
+            tab = FindExisting(binding, TabAccess.Activate, out status);
             // Browser accessibility trees can be replaced while a page is loading.
             // Recheck the same document before falling back. Never repeat a submitted command.
             if (binding == null && tab == null && status == "control_unavailable") {
                 Thread.Sleep(150);
-                tab = FindExisting(binding, true, out status);
+                tab = FindExisting(binding, TabAccess.Activate, out status);
             }
             if (tab == null) return Reply(false, status == "control_unavailable" ? "tab_control_unavailable" : status);
             // A toast does not block the search. Leave the search field focused
@@ -1162,8 +1172,11 @@ static class YouTubeMusic
                 Equals(waitForSearch, true), collection as string);
         }
         string status;
-        var tab = FindExisting(binding as string, action != "status", out status);
+        var access = action == "status" ? TabAccess.VisibleOnly :
+            action == "verify" ? TabAccess.Verify : TabAccess.Activate;
+        var tab = FindExisting(binding as string, access, out status);
         if (tab == null) return Reply(false, status);
+        if (access == TabAccess.Verify) return Reply(true, "ready", tab: tab);
         if (action == "open") {
             if (CurrentUrl(tab) == null) return Reply(false, "control_unavailable");
             if (GetForegroundWindow() != tab.Window) SetForegroundWindow(tab.Window);

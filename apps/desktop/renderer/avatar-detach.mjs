@@ -453,11 +453,13 @@ function animateMusic(now) {
     musicDragging
   )
     state.notes = [];
-  if (state.notes.length) musicNotes ??= new MusicNotesLayer(document.body, MUSIC_NOTE_ASSETS);
-  musicNotes?.update(state, {
-    rect: parked.getBoundingClientRect(),
-    clip: { x: 0, y: 0, width: innerWidth, height: innerHeight },
-  });
+  if (state.notes.length) {
+    musicNotes ??= new MusicNotesLayer(document.body, MUSIC_NOTE_ASSETS);
+    musicNotes.update(state, {
+      rect: parked.getBoundingClientRect(),
+      clip: { x: 0, y: 0, width: innerWidth, height: innerHeight },
+    });
+  } else musicNotes?.clear();
   if (
     !reduced &&
     !document.hidden &&

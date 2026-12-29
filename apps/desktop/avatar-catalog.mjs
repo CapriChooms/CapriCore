@@ -8,6 +8,18 @@ import {
   validateMannequinGeometry,
 } from './avatar-mannequin-geometry.mjs';
 
+// Chromium returns an empty image for Windows paths at MAX_PATH. Node's
+// filesystem API handles extended paths. Keep native loading (including
+// scale variants) on normal paths and preserve the empty-image error contract.
+export function loadDesktopImage(nativeImage, file) {
+  if (process.platform !== 'win32' || file.length < 260) return nativeImage.createFromPath(file);
+  try {
+    return nativeImage.createFromBuffer(readFileSync(file));
+  } catch {
+    return nativeImage.createEmpty();
+  }
+}
+
 export const ACTIVE_AVATAR_CATALOG = 'assets/capri/sprites/v1/runtime-sprite-set.json';
 export const ACTIVE_AVATAR_POSES = 'assets/capri/sprites/poses-v2/runtime-poses.json';
 export const FALLBACK_AVATAR_CATALOG = 'assets/default/sprite-set.json';

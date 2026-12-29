@@ -85,7 +85,7 @@ export class SantaTexture {
     if (!image || !source || !id || !hatSocket(id)) return source;
     const size = source.naturalWidth ?? source.width;
     if (!size) return source;
-    const key = [source, source.currentSrc, source.avatarTextureRevision, id, size];
+    const key = [source, source.currentSrc, source.avatarTextureRevision, id, size, image];
     if (this.key?.every((item, index) => item === key[index])) return this.canvas;
     const canvas = (this.canvas ??= document.createElement('canvas'));
     if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
@@ -93,6 +93,13 @@ export class SantaTexture {
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(source, 0, 0, size, size);
     drawSantaHat(ctx, id, size, project, grip);
+    // A stationary accessory preserves the face region. A warped pose may
+    // move the hat outside it, so it always needs the complete texture.
+    const region = !project && !grip && source.avatarTextureRegion;
+    if (this.region !== region || this.key?.[3] !== id || this.key?.[5] !== image) {
+      this.region = region;
+      canvas.avatarTextureRegion = region ? { ...region } : null;
+    }
     canvas.avatarArtKey = source.avatarArtKey;
     canvas.avatarTextureRevision = (canvas.avatarTextureRevision ?? 0) + 1;
     this.key = key;

@@ -2421,14 +2421,20 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
     }
     spriteRegion.toggleAttribute('data-beat-body', body !== source);
   } else spriteRegion.removeAttribute('data-beat-body');
-  if (avatarDetachPhase === 'attached' && musicState.settings.notes !== false)
+  // Sample through the fade-out, but don't measure three DOM rectangles for an empty layer.
+  if (
+    avatarDetachPhase === 'attached' &&
+    musicState.settings.notes !== false &&
+    currentMusicMotion.notes.length
+  )
     musicNotes?.update(currentMusicMotion, {
       rect: elements.sprite.getBoundingClientRect(),
       clip: document.getElementById('avatar-viewport').getBoundingClientRect(),
     });
   else musicNotes?.clear();
   const effect = document.getElementById('avatar-effect');
-  effect.hidden = detached || !state.effect || !snapshot.expanded;
+  const hideEffect = detached || !state.effect || !snapshot.expanded;
+  if (effect.hidden !== hideEffect) effect.hidden = hideEffect;
   if (!effect.hidden) {
     const asset = frameCatalog.get(state.effect.id),
       box = elements['sprite-region'].getBoundingClientRect(),
@@ -2442,7 +2448,8 @@ function animateCharacter(now, snapshot, reduced, retryPalette = true) {
     effect.style.opacity = String(Math.sin(progress * Math.PI));
     effect.style.transform = `scale(${0.65 + progress * 0.4})`;
   }
-  document.body.dataset.activity = state.activity;
+  if (document.body.dataset.activity !== state.activity)
+    document.body.dataset.activity = state.activity;
   if (state.frameId === wantedFrame && state.revision === wantedRevision) return;
   wantedFrame = state.frameId;
   wantedRevision = state.revision;
@@ -3132,7 +3139,7 @@ function onEvent(event) {
   }
   if (event.type === 'companion.visibility') {
     if (!event.visible) clearResizeHover();
-    holidayDecor.setNativeVisible(event.visible === true);
+    setCompanionVisible(event.visible === true);
     return;
   }
   if (event.type === 'character.activation') {
@@ -4710,6 +4717,11 @@ signalFx = new SignalFX({
   text: signalLabel,
 });
 signalFx.onGlitch = (value) => api.glitchFrame(value).catch(() => {});
+function setCompanionVisible(visible) {
+  holidayDecor.setNativeVisible(visible);
+  signalFx.setNativeVisible(visible);
+  timeHUD.setNativeVisible(visible);
+}
 window.addEventListener(
   'beforeunload',
   () => {
@@ -5006,7 +5018,7 @@ try {
   if (Number.isFinite(snapshot.interfaceVolumePreview))
     interfaceSounds.setVolume(snapshot.interfaceVolumePreview);
   captureSounds.setPreview(snapshot.captureLevels ?? null);
-  holidayDecor.setNativeVisible(snapshot.companionVisible !== false);
+  setCompanionVisible(snapshot.companionVisible !== false);
   setCharacterIdentity(snapshot);
   if (snapshot.portraitFallback) signalFx.crt.disableForSession();
   cameraPublisher.setState(snapshot.callCamera);

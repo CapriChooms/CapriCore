@@ -460,7 +460,13 @@ export async function applyUpdate(
     ];
     for (const name of owned) {
       const target = path.join(root, name);
-      noLinks(target);
+      try {
+        noLinks(target);
+      } catch (error) {
+        if (error.code === 'INSTALL_HARD_LINK' && name === 'Capri.exe')
+          error.code = 'UPDATE_LAUNCHER_HARDLINK';
+        throw error;
+      }
       const existed = existsSync(target),
         saved = path.join(backup, 'files', name);
       if (existed) {
@@ -531,7 +537,9 @@ export async function applyUpdate(
         throw failure;
       }
       failure = new Error(
-        'The update failed. Previous source files were restored. Try again or use the full installer.',
+        error.code === 'UPDATE_LAUNCHER_HARDLINK'
+          ? 'Capri.exe has another hard link. Close CapriCore and use the full installer to repair this installation.'
+          : 'The update failed. Previous source files were restored. Try again or use the full installer.',
         { cause: error },
       );
       failure.rollback = 'restored';

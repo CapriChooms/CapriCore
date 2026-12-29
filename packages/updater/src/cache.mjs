@@ -11,7 +11,7 @@ const cacheLimit = 1024 ** 3;
 const pendingFile = '.runtime/updates/prepared-artifacts.json';
 const staged = /^staged\/release-[a-zA-Z0-9]{6}$/u;
 const download =
-  /^downloads\/(?:(?:gitlab|github-release)\/)?[a-f0-9]{64}(?:\.exe|\.zip(?:\.part|\.source-[a-f0-9]{24}\.part)?)$/u;
+  /^downloads\/(?:(?:gitlab|github-release)\/)?[a-f0-9]{64}(?:\.exe|-[a-f0-9]{24}\.exe(?:\.part)?|\.zip(?:\.part|\.source-[a-f0-9]{24}\.part)?)$/u;
 const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 
 /** Callers hold the installation lease through prepare, retention and cleanup. */
@@ -147,6 +147,8 @@ export function pruneUpdateCache(root, now = Date.now()) {
       const directory = staged.test(name) && entry.isDirectory();
       if (!directory && !(download.test(name) && entry.isFile())) continue;
       const info = lstatSync(path.join(folder, entry.name));
+      // A linked cache entry is not exclusively ours to prune.
+      if (!directory && info.nlink !== 1) continue;
       candidates.push({
         folder,
         entry: entry.name,

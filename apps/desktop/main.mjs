@@ -401,7 +401,7 @@ import {
   validWindowFootprint,
   visibleWindowBounds,
 } from './geometry.mjs';
-import { loadCharacterAvatar, loadInstalledAvatar } from './avatar-catalog.mjs';
+import { loadCharacterAvatar, loadDesktopImage, loadInstalledAvatar } from './avatar-catalog.mjs';
 import { hasCharacterArtSource } from '../../packages/characters/src/sources.mjs';
 import { matchCharacterPortrait } from './character-portraits.mjs';
 import { AvatarState } from './avatar-state.mjs';
@@ -574,7 +574,11 @@ const callAudioDiagnostics = new CallAudioDiagnostics();
 // The microphone is offered once per launch, not on every window reload.
 const microphoneLaunch = new OncePerLaunch();
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const applicationIcon = path.join(resourceRoot, 'assets/default/icon-source.png');
+const iconPath = path.join(resourceRoot, 'assets/default/icon-source.png');
+const applicationIcon =
+  process.platform === 'win32' && iconPath.length >= 260
+    ? loadDesktopImage(nativeImage, iconPath)
+    : iconPath;
 const verification = process.argv.includes('--verification');
 if (verification) {
   // Legacy visual verifiers enumerate application windows with an attached page.
@@ -841,7 +845,7 @@ async function initializeDesktop() {
         throw new Error('The character art needs repair.');
       }
       const first = art.catalog.sprites.find((item) => item.id === art.catalog.defaultId);
-      if (!first || nativeImage.createFromPath(first.file).isEmpty()) {
+      if (!first || loadDesktopImage(nativeImage, first.file).isEmpty()) {
         if (candidate) characterManager.markDamaged(candidate);
         throw new Error('The first character frame could not be prepared.');
       }
@@ -1245,7 +1249,7 @@ async function initializeDesktop() {
       return value;
     }
     if (!artwork) throw new Error('Unknown animation frame');
-    const image = nativeImage.createFromPath(artwork.file);
+    const image = loadDesktopImage(nativeImage, artwork.file);
     if (image.isEmpty()) throw new Error('Could not decode animation frame');
     const imageSize = image.getSize(),
       bitmap = image.toBitmap(),
@@ -10551,8 +10555,7 @@ async function initializeDesktop() {
         skillId: 'capri.youtube-music',
         command: 'execute',
       });
-      const action = value.op === 'verify' ? 'status' : 'open';
-      const result = await youtubeMusicService.execute(randomUUID(), { action }, signal);
+      const result = await youtubeMusicService.execute(randomUUID(), { action: value.op }, signal);
       const message = result.ok
         ? value.op === 'verify'
           ? 'Connected to YouTube Music.'
@@ -12180,6 +12183,7 @@ async function initializeDesktop() {
           enabled: discordPresence.snapshot().enabled,
         },
         spotify: spotify.snapshot(),
+        youtubeMusic: youtubeMusicService.lastVerification,
         confirmationPending: Boolean(confirmations.pending),
         desktopActions: companionActions.broker.diagnostics(),
         applicationAccess: {
@@ -14220,7 +14224,9 @@ async function initializeDesktop() {
         ? nativeImage.createFromPath(applicationIcon).resize({ width: 18, height: 18 })
         : process.platform === 'linux'
           ? applicationIcon
-          : path.join(resourceRoot, 'assets/default/app.ico'),
+          : typeof applicationIcon === 'string'
+            ? path.join(resourceRoot, 'assets/default/app.ico')
+            : applicationIcon,
     );
     tray.setToolTip('CapriCore');
     tray.on('click', () => restoreCompanion());

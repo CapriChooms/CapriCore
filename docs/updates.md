@@ -58,6 +58,16 @@ artwork catalogue to discover files in a newer release. Unknown future source la
 use the separately SHA-256-verified full installer after the source integrity checks;
 unsafe paths, changed checksums, duplicate names and malformed manifests remain errors.
 
+### Windows reports a hard link
+
+Some security software, including Avira in a reported case, can give an executable a
+second file name after it runs. If you closed a downloaded installer, try downloading
+the update again. If the error names `Capri.exe` (`UPDATE_LAUNCHER_HARDLINK`) or
+`node_modules\electron\dist\Capri.exe`, quit CapriCore from the system tray and run
+the full Windows installer from the public release. Select the existing installation
+folder. If the problem persists, send a setup report with the affected file name.
+Keep antivirus protection enabled and leave the linked files in place.
+
 ### Upgrading older versions with a manifest error
 
 The published v0.4.6 updater rejects v0.5.1 with **Invalid source update manifest entry**:

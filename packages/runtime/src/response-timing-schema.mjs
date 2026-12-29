@@ -37,6 +37,7 @@ const stages = new Set([
   'gateway_headers',
   'gateway_first_token',
   'empty_reply_retry',
+  'repeated_reply_retry',
   'first_delta',
   'first_paint',
   'voice_text',

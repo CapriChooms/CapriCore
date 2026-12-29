@@ -41,8 +41,11 @@ export function noLinks(file) {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
-    if (info && (info.isSymbolicLink() || (info.isFile() && info.nlink !== 1)))
-      throw new Error('Installation paths cannot contain filesystem links');
+    if (info && (info.isSymbolicLink() || (info.isFile() && info.nlink !== 1))) {
+      const error = new Error('Installation paths cannot contain filesystem links');
+      if (info.isFile() && info.nlink > 1) error.code = 'INSTALL_HARD_LINK';
+      throw error;
+    }
     const parent = path.dirname(cursor);
     if (cursor === parent) break;
     cursor = parent;

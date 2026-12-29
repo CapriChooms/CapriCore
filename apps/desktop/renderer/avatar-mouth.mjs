@@ -154,6 +154,28 @@ export class AvatarVisemes {
   }
 }
 
+// A clip can hold a pose for several samples. Compare the actual controls
+// (scalars and coordinate arrays), not the playback timestamp.
+function sameFace(previous, next) {
+  if (previous === next) return true;
+  if (!previous) return false;
+  const keys = Object.keys(next);
+  return (
+    keys.length === Object.keys(previous).length &&
+    keys.every((key) => {
+      const a = previous[key];
+      const b = next[key];
+      return (
+        a === b ||
+        (Array.isArray(a) &&
+          Array.isArray(b) &&
+          a.length === b.length &&
+          a.every((value, i) => value === b[i]))
+      );
+    })
+  );
+}
+
 /** Paint only the face rectangle in sprite coordinates. The CRT requests one texture. */
 export class AvatarMouthLayer {
   constructor(sprite, { className = 'avatar-mouth-plate', onReady } = {}) {
@@ -217,6 +239,18 @@ export class AvatarMouthLayer {
       return;
     }
     const patch = this.rig(image, frameId);
+    const face = avatarFaceState(frameId, expression, running && clip.id, age, shape);
+    if (
+      this.patch === patch &&
+      this.source?.[0] === image &&
+      this.source[1] === sprite.currentSrc &&
+      this.source[2] === frameId &&
+      sameFace(this.paintedFace, face)
+    ) {
+      this.source = source;
+      canvas.hidden = false;
+      return;
+    }
     canvas.avatarArtKey = key;
     const [x, y, width, height] = patch.bounds;
     if (this.patch !== patch) {
@@ -233,10 +267,11 @@ export class AvatarMouthLayer {
     }
     patch.paint(
       canvas.getContext('2d'),
-      avatarFaceState(frameId, expression, running && clip.id, age, shape),
+      face,
       !canvas.hidden &&
         this.source?.every((value, index) => index === 3 || value === source[index]),
     );
+    this.paintedFace = face;
     this.source = source;
     canvas.avatarTextureRevision = (canvas.avatarTextureRevision ?? 0) + 1;
     canvas.hidden = false;
@@ -300,8 +335,22 @@ export class AvatarMouthLayer {
     const ctx = texture.getContext('2d');
     ctx.clearRect(0, 0, faceSize, faceSize);
     ctx.drawImage(this.source[0], 0, 0);
-    const [x, y] = this.patch.bounds;
+    const [x, y, width, height] = this.patch.bounds;
     ctx.drawImage(canvas, x, y);
+    // This region's identity stays valid only while every pixel outside the
+    // face is unchanged, even if a consumer skipped intermediate revisions.
+    const base = [this.source[0], this.source[1], this.source[2], this.patch];
+    if (!this.textureBase?.every((value, i) => value === base[i])) {
+      this.textureBase = base;
+      texture.avatarTextureRegion =
+        this.patch.bounds.every(Number.isInteger) &&
+        x >= 0 &&
+        y >= 0 &&
+        x + width <= faceSize &&
+        y + height <= faceSize
+          ? { x, y, width, height }
+          : null;
+    }
     texture.avatarArtKey = canvas.avatarArtKey;
     texture.avatarTextureRevision = canvas.avatarTextureRevision;
     return texture;
@@ -309,10 +358,10 @@ export class AvatarMouthLayer {
 
   dispose() {
     this.loadingKey = this.rigKey = undefined;
-    this.rig = this.patch = this.source = null;
+    this.rig = this.patch = this.source = this.paintedFace = null;
     this.canvas.hidden = true;
     this.canvas.width = this.canvas.height = 1;
     if (this.texture) this.texture.width = this.texture.height = 1;
-    this.texture = null;
+    this.texture = this.textureBase = null;
   }
 }

@@ -348,6 +348,49 @@ test('a local model stuck repeating the same answer is stopped without retrying 
   assert.ok(cancelled && sent < 20);
 });
 
+test('a repeating local reply gets one text-only recovery without replaying the turn', async () => {
+  const fragment = 'The same answer is being repeated without making progress. ';
+  for (const outcome of ['recovered', 'loop', 'tool', 'unavailable', 'after-tool']) {
+    const calls = [];
+    const repeated = fragment.repeat(20);
+    const loop = () => {
+      calls.push('stream');
+      const prefix =
+        outcome === 'after-tool' ? 'data: {"choices":[{"delta":{"tool_calls":[{}]}}]}\n\n' : '';
+      return new Response(prefix + packet(fragment.repeat(4)) + packet(repeated), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    };
+    const service = client({
+      fetchImpl: async () => loop(),
+      directLocalDialogue: async (body) => {
+        if (body.stream !== false) return loop();
+        calls.push('retry');
+        assert.equal(body.tools, undefined);
+        assert.ok(body.max_tokens <= 160);
+        if (outcome === 'unavailable') throw new Error('offline');
+        const message = { content: outcome === 'loop' ? repeated : 'A short answer.' };
+        if (outcome === 'tool') message.tool_calls = [{}];
+        return Response.json({ choices: [{ message }] });
+      },
+    });
+    const events = [];
+    await service.send({ id: randomUUID(), text: 'How does Capri work?' }, (e) => events.push(e));
+    const last = events.at(-1);
+    assert.deepEqual(calls, outcome === 'after-tool' ? ['stream'] : ['stream', 'retry'], outcome);
+    if (outcome === 'recovered') {
+      assert.equal(last.type, 'turn.completed');
+      assert.equal(last.assistant.text, 'A short answer.');
+      assert.equal(service.store.snapshot().at(-1).text, 'A short answer.');
+    } else {
+      assert.equal(last.type, 'turn.failed');
+      assert.equal(service.lastFailure.code, 'CAPRI_REPLY_REPETITION');
+      assert.equal(service.lastFailure.sawToolCall, outcome === 'after-tool');
+      assert.ok(!JSON.stringify(service.lastFailure).includes(fragment));
+    }
+  }
+});
+
 test('built-in lore reaches ordinary chat by topic with owner memory disabled', async () => {
   const prompts = [];
   const service = client({

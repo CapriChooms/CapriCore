@@ -108,6 +108,33 @@ function nativeMessages(messages) {
   });
 }
 
+// Ignore generated call IDs across rounds, but require a matched result in
+// each pair. A different result or an intervening user turn is progress.
+function repeatedToolResult(messages) {
+  if (messages.length < 6) return false;
+  const last = messages.at(-2);
+  const fn = last.tool_calls?.[0]?.function;
+  const result = messages.at(-1).content;
+  if (!fn || typeof result !== 'string' || typeof last.content !== 'string') return false;
+  for (let i = messages.length - 6; i < messages.length; i += 2) {
+    const request = messages[i];
+    const reply = messages[i + 1];
+    const call = request.tool_calls?.[0];
+    if (
+      request.role !== 'assistant' ||
+      request.content !== last.content ||
+      request.tool_calls?.length !== 1 ||
+      call.function.name !== fn.name ||
+      call.function.arguments !== fn.arguments ||
+      reply.role !== 'tool' ||
+      reply.tool_call_id !== call.id ||
+      reply.content !== result
+    )
+      return false;
+  }
+  return true;
+}
+
 export function llamaChatBody(input, { legacy, config, model }) {
   const options = input.options ?? {};
   const sampling = isLfm3Model(model.name) ? LFM3_CHAT_SAMPLING : {};
@@ -119,6 +146,24 @@ export function llamaChatBody(input, { legacy, config, model }) {
     ...(Array.isArray(input.tools) && input.tools.length ? { tools: input.tools } : {}),
     ...(input.tool_choice !== undefined ? { tool_choice: input.tool_choice } : {}),
   };
+  // Change this inference request alone, keeping the complete transcript intact.
+  if (
+    legacy &&
+    !body.stream &&
+    body.tools &&
+    (body.tool_choice == null || body.tool_choice === 'auto') &&
+    repeatedToolResult(body.messages)
+  ) {
+    body.messages.splice(-4);
+    delete body.tools;
+    delete body.tool_choice;
+    const instruction =
+      'Make no more tool calls. Answer using the available results. Say what remains unresolved.';
+    const first = body.messages[0];
+    if (first.role === 'system' && typeof first.content === 'string')
+      first.content += '\n' + instruction;
+    else body.messages.unshift({ role: 'system', content: instruction });
+  }
   const max = options.num_predict ?? input.max_completion_tokens ?? input.max_tokens ?? 8192;
   if (Number.isInteger(max) && max > 0) body.max_tokens = Math.min(32768, max);
   for (const key of [

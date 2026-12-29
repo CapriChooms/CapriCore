@@ -130,7 +130,7 @@
     {
       "path": "README.md",
       "bytes": 29241,
-      "sha256": "cc87430c17c8f3538896868239b8006c7d607f24a9ca26b874fcb42fe4b1059d"
+      "sha256": "362a8f8a6e93ce02f9c491f83ca7c6208937845dc3e16a1ec145058ea957b740"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
@@ -204,8 +204,8 @@
     },
     {
       "path": "apps/desktop/avatar-catalog.mjs",
-      "bytes": 23476,
-      "sha256": "35dabd8f575457711fa56b130f32cf1df5f0f1315b3638dd69e5331bed17c7aa"
+      "bytes": 23980,
+      "sha256": "0ae12e06fa1d3745f12c26199f0f9004ad5399d30daafa9d702f206fee57eb09"
     },
     {
       "path": "apps/desktop/avatar-click-reactions.mjs",
@@ -339,8 +339,8 @@
     },
     {
       "path": "apps/desktop/chat-service.mjs",
-      "bytes": 149158,
-      "sha256": "298a430e08020fff25965a77697053c07d1f7e9f47c57bc982b17b972b8f54a8"
+      "bytes": 150070,
+      "sha256": "e2c74b559b30ac921c3b27262d405e93a29f05d2a48dc0922b02805f26464cb5"
     },
     {
       "path": "apps/desktop/chatgpt-plan-auth.mjs",
@@ -424,13 +424,13 @@
     },
     {
       "path": "apps/desktop/clip-editor/editor.css",
-      "bytes": 13855,
-      "sha256": "b67eb217f9e0749fc9a770b89ca1ac23a11f88550b0ea5ccec3eb1b8ca586055"
+      "bytes": 14113,
+      "sha256": "261e27802d8aa540223bf334e39d617c89b0427e739d655272d3db8be776865a"
     },
     {
       "path": "apps/desktop/clip-editor/editor.mjs",
-      "bytes": 23865,
-      "sha256": "7308e86fcf6ee7bcb25dec977dbcfd3312aefb859adb7a3a6ee1d1d7e1d02591"
+      "bytes": 23846,
+      "sha256": "d5c057b3f4a5f8e3846bccb2d49a3bc9408ded06861c0932864e095a0296f184"
     },
     {
       "path": "apps/desktop/clip-editor/playback.mjs",
@@ -1364,8 +1364,8 @@
     },
     {
       "path": "apps/desktop/main.mjs",
-      "bytes": 578290,
-      "sha256": "d18bf8dc4216b6b0df4285629fad4437fb5a77cd6cf9d4f35a2dc81066546370"
+      "bytes": 578536,
+      "sha256": "d50aa3c5993a07443ea5d6fc310e6e79e919a80d2bd7be58df3a0d752e7f763d"
     },
     {
       "path": "apps/desktop/main/access-ipc.mjs",
@@ -1909,8 +1909,8 @@
     },
     {
       "path": "apps/desktop/native/youtube-music.cs",
-      "bytes": 62032,
-      "sha256": "213a3cbb27e5e21fb5907034e1d1410d69eb456784b20f015f4d51cddb09be33"
+      "bytes": 62837,
+      "sha256": "038ff740f8bfb6f1708c8ba5d2dd5cde98db49c7cab0a59c16ef2ea750cd2834"
     },
     {
       "path": "apps/desktop/npu-setup-service.mjs",
@@ -1925,7 +1925,7 @@
     {
       "path": "apps/desktop/package.json",
       "bytes": 374,
-      "sha256": "9acfda0cdeadeb1faaeb329e243a1ee571b011fda889e68ecc7ae523b2b054cc"
+      "sha256": "2ae4d84b8b819e079eef0a27826cedb2424258023f3149d70253774ccccc9068"
     },
     {
       "path": "apps/desktop/patch-notes.mjs",
@@ -2259,8 +2259,8 @@
     },
     {
       "path": "apps/desktop/renderer/app.js",
-      "bytes": 182835,
-      "sha256": "649124f84e2588a0c28e8d282868db9f86e88a8708fc0e6936b5fa2f00fcbdc4"
+      "bytes": 183244,
+      "sha256": "cfa8367ee3cc95f7a77e4b618d48d2d4e2d46365d104f22b048cc9c6bc6967b1"
     },
     {
       "path": "apps/desktop/renderer/applications-panel.mjs",
@@ -2329,8 +2329,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-detach.mjs",
-      "bytes": 62059,
-      "sha256": "5aeb82d5e876dcfafe8a168453a2e63dae406d0724605b03a0f23753e9803db3"
+      "bytes": 62102,
+      "sha256": "c42965ccf7009f2c2c44dbea8e4b1465fd8f8c99ddf82b8cac67d8ea2aa83e33"
     },
     {
       "path": "apps/desktop/renderer/avatar-drag-tether.mjs",
@@ -2374,8 +2374,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-mouth.mjs",
-      "bytes": 9521,
-      "sha256": "d2705d655eba3aeb66188ad166480e8a2a1b25721c91a80ef34453476ba01797"
+      "bytes": 11115,
+      "sha256": "a1f1875ae718b44b759d521416dcab493967aef7b363c1008ae590b7deb87578"
     },
     {
       "path": "apps/desktop/renderer/avatar-observation.css",
@@ -2419,8 +2419,8 @@
     },
     {
       "path": "apps/desktop/renderer/avatar-teleport-sound.mjs",
-      "bytes": 3597,
-      "sha256": "c1a3060a27eb51451b81630c4c17fa5713d3f30ce885308a43dc2afcd8ce664e"
+      "bytes": 3815,
+      "sha256": "60030f117ce9f19650ee0f0417a0baf29d67653eba8fe372cf8207377df657ea"
     },
     {
       "path": "apps/desktop/renderer/avatar-tether.html",
@@ -2734,8 +2734,8 @@
     },
     {
       "path": "apps/desktop/renderer/crt-screen.mjs",
-      "bytes": 9595,
-      "sha256": "8e72d886b82da35b91f03c9ac89eeb7a97fede15c876c912abeb839605b85b96"
+      "bytes": 10880,
+      "sha256": "e1a054e7dfbc6280cd6b331c9b21216078a313b0cb89db8379bd3949a3bb1223"
     },
     {
       "path": "apps/desktop/renderer/cyberpunk.css",
@@ -2949,8 +2949,8 @@
     },
     {
       "path": "apps/desktop/renderer/memory-hud.mjs",
-      "bytes": 24245,
-      "sha256": "da230274a38cd0e26736b652248731a63fb944f801a61ab16a70696d95dbd671"
+      "bytes": 24479,
+      "sha256": "7f0778780059dabddfbda342e119061b5a9d99adb1f96e30f24e18bcc2d46631"
     },
     {
       "path": "apps/desktop/renderer/microphone-button.mjs",
@@ -3004,8 +3004,8 @@
     },
     {
       "path": "apps/desktop/renderer/music-animation.mjs",
-      "bytes": 14568,
-      "sha256": "648c810db20e185c36f33dd99098dae348af06a8b44e79dce1067d82a6c76a05"
+      "bytes": 14612,
+      "sha256": "1d196f20dfef2fcc21e41308f2944455eec7f770f9448700d480afb619cdbfd3"
     },
     {
       "path": "apps/desktop/renderer/music-beat-clock.mjs",
@@ -3069,8 +3069,8 @@
     },
     {
       "path": "apps/desktop/renderer/new-year/letter.mjs",
-      "bytes": 11397,
-      "sha256": "ad486384fa90ca6558f85d0054a3e7a7de33728100e06558f1edd3179aeefa01"
+      "bytes": 12153,
+      "sha256": "338c624a6feef380255752248fe83f6336b16165e300630810b2571f02eb4850"
     },
     {
       "path": "apps/desktop/renderer/new-year/lid.webp",
@@ -3084,8 +3084,8 @@
     },
     {
       "path": "apps/desktop/renderer/new-year/messages.mjs",
-      "bytes": 98247,
-      "sha256": "616a494157de1632a54e89bb912ca2e2d307e89529a8df36e594f2e70b23aada"
+      "bytes": 100286,
+      "sha256": "7ec894d430b2ac92b58b83d49666a38d4f24aef143b2687fc161fa27c875ccf2"
     },
     {
       "path": "apps/desktop/renderer/new-year/opened.webp",
@@ -3109,8 +3109,8 @@
     },
     {
       "path": "apps/desktop/renderer/new-year/santa.mjs",
-      "bytes": 3478,
-      "sha256": "a5759c1f5dd389324a72fb0ccb8ea91c39ad2354d38bd0f654ac452d0d5ab72e"
+      "bytes": 3886,
+      "sha256": "487edccefeb1c74a789a41a7e60a14fbd5e862112a6ebd6d55eba02bf02e530c"
     },
     {
       "path": "apps/desktop/renderer/new-year/season.mjs",
@@ -3369,8 +3369,8 @@
     },
     {
       "path": "apps/desktop/renderer/signal-fx.mjs",
-      "bytes": 18663,
-      "sha256": "89ca89cf0a9dac266b2272551058264c3f847cb8a7d3bf9d8a498b7408630b6c"
+      "bytes": 19890,
+      "sha256": "45e7aad4c910b4c676086f3781dd2b103a212831209d94dbe35c25195a7ec6ad"
     },
     {
       "path": "apps/desktop/renderer/skill-toolbar.mjs",
@@ -3414,8 +3414,8 @@
     },
     {
       "path": "apps/desktop/renderer/stopwatch-hud.mjs",
-      "bytes": 9236,
-      "sha256": "b8d887f27c7b90ced5bdfe3f77b1e738086ddaa90519d996a5833da7f31c12d6"
+      "bytes": 11050,
+      "sha256": "4ebe4d919edd16d0e9c7515c5a937f34164b08bb4c7050723718641fc4accc85"
     },
     {
       "path": "apps/desktop/renderer/styles.css",
@@ -3749,8 +3749,8 @@
     },
     {
       "path": "apps/desktop/update-service.mjs",
-      "bytes": 31126,
-      "sha256": "1c6b4810fdb4f913874133725a5418cc4750adf23d8a786f57495d724a0606c6"
+      "bytes": 32231,
+      "sha256": "2a6e3780aaefb8b91b37889dcba2824759c601f903e7d92901f499a24ff55278"
     },
     {
       "path": "apps/desktop/user-tools.mjs",
@@ -4305,7 +4305,7 @@
     {
       "path": "config/release.json",
       "bytes": 85,
-      "sha256": "93a1d59b08d1aa8cd8a183001d312891077f3042ca0e9dc7bdb49d39268c717d"
+      "sha256": "7a547dd1e42ab04eb0329ed772e5a368b9d9e6a3811da805632d8d83b69e48cb"
     },
     {
       "path": "config/request-router-corpus.json",
@@ -4960,52 +4960,52 @@
     {
       "path": "docs/readme/README.ar.md",
       "bytes": 31339,
-      "sha256": "d1964e78b90dd46f266515445698bf31c150095be183ea04f86e2a49d6cb3e54"
+      "sha256": "7dd61a46b30dc94d4d46a68e3d437cc8d88ef5eab35f79e67f2dfb0efecb3c70"
     },
     {
       "path": "docs/readme/README.de.md",
       "bytes": 29914,
-      "sha256": "bd99ca2a6a81f66ac8991adb926f613201172ae25793a59ad5a792ab268ff978"
+      "sha256": "9af8fde0aa259af220193f2f26b55cfdee7d910caff56c1c356bb49cd37ba2e0"
     },
     {
       "path": "docs/readme/README.es.md",
       "bytes": 29679,
-      "sha256": "c1cbf12dd8a59acce9db89560f574951028f27ef3e5de42ab340227e4e665618"
+      "sha256": "8b1c86ecc3719b473de575ca7cf77a189feed6f1398d61cee19113183da1e133"
     },
     {
       "path": "docs/readme/README.fr.md",
       "bytes": 30175,
-      "sha256": "311a17196b4106df3683f60565050e0cb6cffa35518937e93ef5512d1594682b"
+      "sha256": "7a24d9285a7b60e2f2ea97e2e03345421d475a62d64ef689b0735ece1e311bf4"
     },
     {
       "path": "docs/readme/README.hi.md",
       "bytes": 37646,
-      "sha256": "209d20abe57103d1d46343c735ef67e511b31d49feffa11a34cab95a246fcf41"
+      "sha256": "7953a5ebb438c596a30142b798e00b0e1fece12daee8c263dd771966d3481de1"
     },
     {
       "path": "docs/readme/README.ja.md",
       "bytes": 30339,
-      "sha256": "de027727dd9ba3495969776720ba61a0bf4a9ec095e27732b2511b3cd24e2cf8"
+      "sha256": "d3c24e1a1dfcf1c57cffc24171a19cd15b421efa60e13ea064232d78c26707d6"
     },
     {
       "path": "docs/readme/README.pt-BR.md",
       "bytes": 28445,
-      "sha256": "0508781eda7fcfac1e911a8dc746d87abf460ccba357b73c0e055f5121a6924c"
+      "sha256": "5e1e22932b915008ac1f2e00ced22b4ad6f76275e58db5fa05de56050c6c91f1"
     },
     {
       "path": "docs/readme/README.ru.md",
       "bytes": 34115,
-      "sha256": "d5bf398aed4355d47c1689c781a81b30d229363e392649862ad2f05022f8c523"
+      "sha256": "0d4915ae5988a33828d3d9b8420b333722df08762cb2849ae6ee9973e002de0f"
     },
     {
       "path": "docs/readme/README.zh-CN.md",
       "bytes": 25868,
-      "sha256": "c96c536a0439d9db0edc324083bb34f7ebf01c0f8f9c65160e6e18f41c78b37d"
+      "sha256": "95413ebf7df878d5d7c728a500203f0e9f21c4bb1cf41a864bd4163ae68c0ebf"
     },
     {
       "path": "docs/readme/android-qr.svg",
-      "bytes": 2920,
-      "sha256": "5e5194d8cc7096827b595bf639115c0addf6d535ed5f10aa3335b22cc4097cfa"
+      "bytes": 2921,
+      "sha256": "9e443a4ac3afdb5c3b0d5cf64f3a636c62c2fb714f2b4512cb18fc58e5141a70"
     },
     {
       "path": "docs/readme/android.svg",
@@ -6093,6 +6093,16 @@
       "sha256": "b6144e53081d22abe1fa7ffdb55200b5bd1c33ee1ee2af2cb757061b8f72606a"
     },
     {
+      "path": "docs/releases/1.5.2.md",
+      "bytes": 1013,
+      "sha256": "66008efa638e1c519db77b882fdb7badf9e42b4c0ac9cb07ba015d5af0c289d1"
+    },
+    {
+      "path": "docs/releases/1.5.2.ru.md",
+      "bytes": 1926,
+      "sha256": "d0a6d1e6db0ab748c3fc0dc19650dd56820f02e16a90457e610fa7d0b82ec1fe"
+    },
+    {
       "path": "docs/releases/v0.3.0.md",
       "bytes": 2645,
       "sha256": "9d95758a284e9a237445f674ed5802017ade4f2dc02a9ee4d519b49f811c2465"
@@ -6274,8 +6284,8 @@
     },
     {
       "path": "docs/updates.md",
-      "bytes": 9688,
-      "sha256": "34dd8cac1ce842c3921163e1d913a7a0ffb87876f3a69e410bc34957bea68166"
+      "bytes": 10296,
+      "sha256": "375ab8969acdc3c70f1a196786e6459fd5b073703491c087b8433aeefb1797cd"
     },
     {
       "path": "docs/upstream-compatibility.md",
@@ -6759,8 +6769,8 @@
     },
     {
       "path": "integrations/voice_runtime/chatterbox_wheels.py",
-      "bytes": 5098,
-      "sha256": "53b5c8255de3d45bdaa29ea38eb9a6c7e3655a620eee13238fb4d108d3d2b71a"
+      "bytes": 5706,
+      "sha256": "a5696b2004f4670c61995402aaa0ee131dd646ca26e76fd0ad11a1ee2f212bf4"
     },
     {
       "path": "integrations/voice_runtime/compatibility.py",
@@ -6959,8 +6969,8 @@
     },
     {
       "path": "integrations/youtube-music/service.mjs",
-      "bytes": 9997,
-      "sha256": "d9c7245d1d8f75edbf8561091ed75337547b6cd31c646120c57b36b16ac11c99"
+      "bytes": 10604,
+      "sha256": "789518224cdbeede6fee0c1e76db40dee30f2be029adfd91a167d3a22860d116"
     },
     {
       "path": "native/desktop-teleport/Cargo.lock",
@@ -7025,12 +7035,12 @@
     {
       "path": "package-lock.json",
       "bytes": 235847,
-      "sha256": "7ec114e46dd61596ca819f561cc2cc8aa358da0028374c7c8734d567933cddd9"
+      "sha256": "7a1ad1886a73135b65555dd752404a79281f47bca971b0d8bccba5ce0825fb53"
     },
     {
       "path": "package.json",
       "bytes": 6083,
-      "sha256": "b710152148058e1f1b33cbefb25ce6b28b8ea1f192a7ed3489fb47e61de1abcf"
+      "sha256": "40152328d579577a2faa5a569a6656f3b33b960ef3f427eb94e8522ddaa321ec"
     },
     {
       "path": "packages/characters/catalog.json",
@@ -7120,7 +7130,7 @@
     {
       "path": "packages/core/package.json",
       "bytes": 198,
-      "sha256": "280ebe5e5a1b8670e42534e6a564ef6bbd8a333683774bafafb9d0b815c569ca"
+      "sha256": "a387b257a6b7fe7cc2ce30aa6bafedbf54fdbe60a7392af1b7e958bffa0687f0"
     },
     {
       "path": "packages/core/src/index.mjs",
@@ -7179,8 +7189,8 @@
     },
     {
       "path": "packages/installer/src/installed-speech.mjs",
-      "bytes": 4700,
-      "sha256": "14b56e036926ff23339423ded1b983bb1fb1a0d0c989d4a4af5af631fa73a114"
+      "bytes": 5370,
+      "sha256": "224f4a32899e1bda1cc27eaf447bfe245811b42ffdf3632f11654c9a5dcca13d"
     },
     {
       "path": "packages/installer/src/lock.mjs",
@@ -7214,8 +7224,8 @@
     },
     {
       "path": "packages/installer/src/policy.mjs",
-      "bytes": 13255,
-      "sha256": "42ddc2150412b1fdfce413949776645c23ac1fde8a952a39963f8afaf24fa217"
+      "bytes": 13367,
+      "sha256": "28c15ca18d90c683a8aa881b2f545b7a4eb6fb40297a2c34e2ad88a9cd68a678"
     },
     {
       "path": "packages/installer/src/ports.mjs",
@@ -7289,8 +7299,8 @@
     },
     {
       "path": "packages/installer/windows/afterglow-loading.cs",
-      "bytes": 33543,
-      "sha256": "e7af360d8abb15d979fecf3cdb4b9e27fc13fb32c0f8902824c6ecc10bd1e5a1"
+      "bytes": 33558,
+      "sha256": "72fb347c12bb4d584c01d584d9851eae1747d0d865c7e85a2da4d31c991fe95e"
     },
     {
       "path": "packages/installer/windows/afterglow-model.ps1",
@@ -7404,8 +7414,8 @@
     },
     {
       "path": "packages/installer/windows/cyberpunk-theme.cs",
-      "bytes": 100874,
-      "sha256": "c60d7acb9c8d74b2bf19421a53adcc6a9143342694e817ea5a3801eaf27d3008"
+      "bytes": 102437,
+      "sha256": "a88343b3da5bbe3248517bc994464d2f2d410481ca7c8425b5663732dba77d01"
     },
     {
       "path": "packages/installer/windows/cyberpunk-theme.ps1",
@@ -7594,13 +7604,13 @@
     },
     {
       "path": "packages/installer/windows/verify-page-transitions.ps1",
-      "bytes": 14364,
-      "sha256": "b820565cd6eee48c43e36acc8cba93af4e491742978a344a4465433e4bde6ac4"
+      "bytes": 14809,
+      "sha256": "fca49407391955bb28f3deb70984688abda761ea29a63461bf30240bce9912f4"
     },
     {
       "path": "packages/installer/windows/wizard-ui.ps1",
-      "bytes": 69028,
-      "sha256": "dcf7069f67228479d39efcc68adc11f05098cfb360f958e8795d0fe37224a831"
+      "bytes": 69117,
+      "sha256": "fcfe0215c0c27866f4e67fc58f3d03e4a293c0af7f8ca2510bac2d710a749e64"
     },
     {
       "path": "packages/installer/windows/wizard.ps1",
@@ -7680,7 +7690,7 @@
     {
       "path": "packages/runtime/package.json",
       "bytes": 294,
-      "sha256": "9ce8556361b61354d1c39c732e62a4b512b5abd06395425361252f1a22929f39"
+      "sha256": "8d72797ec78986e08e0d18a5637e795c6582ecc270dcfd2d5879cfc602e6b24c"
     },
     {
       "path": "packages/runtime/src/atomic-json.mjs",
@@ -7934,8 +7944,8 @@
     },
     {
       "path": "packages/runtime/src/host/stop-windows-process.ps1",
-      "bytes": 3372,
-      "sha256": "8d6c9866440345a16e9ba80c0f43453fb54fa34aee3d82473aeba9cc4979d5e5"
+      "bytes": 3629,
+      "sha256": "0b4f1f086b7420b9359350f348a23a478bc668a0a7b714f0ea738273307f7809"
     },
     {
       "path": "packages/runtime/src/host/update-state.mjs",
@@ -8044,8 +8054,8 @@
     },
     {
       "path": "packages/runtime/src/providers/llama-bridge.mjs",
-      "bytes": 23404,
-      "sha256": "6ff51ac19a80d4af0682f611d20530da4e4ef816d151d449233136a57fa34968"
+      "bytes": 25075,
+      "sha256": "0601994958337144b57e6ae488a73b816cd88875271089580335d3e243c9d1e1"
     },
     {
       "path": "packages/runtime/src/providers/llama-embeddings.mjs",
@@ -8139,8 +8149,8 @@
     },
     {
       "path": "packages/runtime/src/response-timing-schema.mjs",
-      "bytes": 11257,
-      "sha256": "38373b050c74b03b00602183200cbcfc48f35b1909871dad6ed65e9662ad367f"
+      "bytes": 11283,
+      "sha256": "2bf71bcf2c9f844fc7b432ce640a9e6c1c00c9bb152b9cd9c72a98da95d9723a"
     },
     {
       "path": "packages/runtime/src/response-timing.mjs",
@@ -8180,7 +8190,7 @@
     {
       "path": "packages/skill-sdk/package.json",
       "bytes": 203,
-      "sha256": "14511ba35a95a761e510070e97438547f7eac884cbf2d8961fb9d9352713c03c"
+      "sha256": "343a47a9f0758bf4d808b2c6e0e823a7f7bb3e53a1d371213f6fc0149bddc2fb"
     },
     {
       "path": "packages/skill-sdk/src/index.mjs",
@@ -8190,7 +8200,7 @@
     {
       "path": "packages/skills/package.json",
       "bytes": 200,
-      "sha256": "6d857f6714c3aea0b1207bdcea75ee33eeb59b560d78746bdc732819a0b5e0c5"
+      "sha256": "247d0199d78e03ce53d3895c35c57db4359a69b615f36a568f7856d23ddccf7a"
     },
     {
       "path": "packages/skills/src/action-tools.mjs",
@@ -8369,8 +8379,8 @@
     },
     {
       "path": "packages/updater/src/cache.mjs",
-      "bytes": 6548,
-      "sha256": "c4e09e20819963beae1b118b9166d63bf39027aa559ecd81875e92b9bac6e22a"
+      "bytes": 6694,
+      "sha256": "7b5d9a595dafcd4d041e2c84935422bb9d5d631cc5b65edbfd3805585310b953"
     },
     {
       "path": "packages/updater/src/download.mjs",
@@ -8379,8 +8389,8 @@
     },
     {
       "path": "packages/updater/src/events.mjs",
-      "bytes": 1340,
-      "sha256": "bbbcf6af5ec1b54c83160b5c4fdbdcb59eb72988687c76f98688c51e635a98f2"
+      "bytes": 1404,
+      "sha256": "5518e2ed886e80bce4eb9ac34dd31bcace010e8c1be4477a92df406ca29f43b2"
     },
     {
       "path": "packages/updater/src/github.mjs",
@@ -8394,8 +8404,8 @@
     },
     {
       "path": "packages/updater/src/launcher.mjs",
-      "bytes": 1501,
-      "sha256": "4962679ae9e77b42c6d110acef5a3d02aaeea30d5add4196c77e9ac7a0e741ac"
+      "bytes": 1713,
+      "sha256": "b0dd450c715354b497428090eb0b45c7f29a68286322aab971fcac6b5198da83"
     },
     {
       "path": "packages/updater/src/linux-release.mjs",
@@ -8434,8 +8444,8 @@
     },
     {
       "path": "packages/updater/src/transaction.mjs",
-      "bytes": 20880,
-      "sha256": "509e7a1abd9b21b957166112de4d23dc4a84cbde65f13ec0b40312fb6121119b"
+      "bytes": 21243,
+      "sha256": "76ca67f5176737fb5e08a69562a3f5aad0b07443c8877d8e276daac2b69f7c77"
     },
     {
       "path": "packages/updater/windows/update-host.cs",
@@ -8444,8 +8454,8 @@
     },
     {
       "path": "packages/updater/windows/update.ps1",
-      "bytes": 9150,
-      "sha256": "19e7b14a0017106881ac94efc4bd465a38dece6ccb67f68dfaf5f89bce683a4f"
+      "bytes": 9266,
+      "sha256": "8684f6a23a6212704c82a8fa2feb492c7e37df604df6226edceea8f1cd20b65e"
     },
     {
       "path": "pyproject.toml",
@@ -8993,6 +9003,11 @@
       "sha256": "953e1bd1665118b5d79d450bf6190fb8ed4831dcee8e9ca6de3de12d5b5ed955"
     },
     {
+      "path": "tests/android-version.test.mjs",
+      "bytes": 3029,
+      "sha256": "ff8164acb9aa9a73b9a393c46d283ebd247f20e99144f9071aba9f22b3c6bec2"
+    },
+    {
       "path": "tests/api-contract.test.mjs",
       "bytes": 5902,
       "sha256": "eb8981cc759e1b66ab66f0a314874625a85933ce3952f0f216bcb30026ed7a88"
@@ -9158,6 +9173,11 @@
       "sha256": "2534df7507a1acbb4074ef4a8bf23808dc299725d0b8810fa19d62a304b94a24"
     },
     {
+      "path": "tests/avatar-teleport-sound.test.mjs",
+      "bytes": 1537,
+      "sha256": "87d4e3af7aae3b3afa0669ea8482b6bc4d30487acbc2feb223466c59957e8d59"
+    },
+    {
       "path": "tests/backend-062-cache.test.mjs",
       "bytes": 2149,
       "sha256": "5c004f1ed8f8bca2c3982ed62faad777a4bb3f9de6f6c3cc4e7866cb626da9c2"
@@ -9259,8 +9279,8 @@
     },
     {
       "path": "tests/character-avatar.test.mjs",
-      "bytes": 8611,
-      "sha256": "7d271cf7f051f8fae349e60d6cb2bc8531110274b1ebeaf832df3bcf40642882"
+      "bytes": 9557,
+      "sha256": "5010a85886c359b34977f26ba3e08c7ebc0c59da26821edf126f5bccfea45619"
     },
     {
       "path": "tests/character-manager.test.mjs",
@@ -9289,8 +9309,8 @@
     },
     {
       "path": "tests/chatterbox_wheels_test.py",
-      "bytes": 3163,
-      "sha256": "f95883c74b94345b84409477f57180b591757a837f003debb20bd94c840ca3fa"
+      "bytes": 4870,
+      "sha256": "22d3901e17b330ff7fd5dd56dae58c75ff69c5563c65a3fc8f0818ee468ce26a"
     },
     {
       "path": "tests/chess.test.mjs",
@@ -9614,8 +9634,8 @@
     },
     {
       "path": "tests/desktop-chat.test.mjs",
-      "bytes": 196902,
-      "sha256": "59d8419d28f9cd53d9f481cf8d04a8be71eb3b1b1ad881b0931b02cc3a1195ab"
+      "bytes": 198905,
+      "sha256": "0d0dca74ec2223f9a368c6b9a69105c175c1d78250a934265b97f3c36a7e39bb"
     },
     {
       "path": "tests/desktop-field-focus.test.mjs",
@@ -9629,8 +9649,8 @@
     },
     {
       "path": "tests/desktop-launcher.test.mjs",
-      "bytes": 14098,
-      "sha256": "7dc627b9d108d57567bd731c9110b5a047a5f75bc8ccd9997a22389869290155"
+      "bytes": 14394,
+      "sha256": "455e61705624b7d6a1e7d090dafb35eb411df6357b40671dc187b06104116f3c"
     },
     {
       "path": "tests/desktop-platform.test.mjs",
@@ -9646,6 +9666,11 @@
       "path": "tests/desktop-presence.test.mjs",
       "bytes": 6607,
       "sha256": "d4b0ed6387cdf9cd709e9f3e56b9f344a6137b08a10da0e0923df1198c0a931b"
+    },
+    {
+      "path": "tests/desktop-render-efficiency.test.mjs",
+      "bytes": 4803,
+      "sha256": "554567240fb01e0fb8366776037179eaae8e6d9a2fd0b3a1953a1d26c7ecca05"
     },
     {
       "path": "tests/desktop-screen-ipc.test.mjs",
@@ -9948,6 +9973,11 @@
       "sha256": "46e9db6309be6876c30eec00f9d8da78448842aebca66f680817519e21dd5308"
     },
     {
+      "path": "tests/installed-speech.test.mjs",
+      "bytes": 3208,
+      "sha256": "0f7276f47526432be311c8e766138a00bf3b1c8d6c16bb98c0668a910de4ccf9"
+    },
+    {
       "path": "tests/installer-app-control.test.mjs",
       "bytes": 3535,
       "sha256": "afec659302682407d330d5890e8ee5f9909a4ee97d322b5607ffae44ad7c0dc4"
@@ -10089,8 +10119,8 @@
     },
     {
       "path": "tests/llama-backend.test.mjs",
-      "bytes": 42007,
-      "sha256": "f9dd3271e166cef13588466b43cda2449df6e1f29b6ed906ca7487b1a9d5926d"
+      "bytes": 43781,
+      "sha256": "05f4570536dfbf01087e50713e8a9eced299dd4ac4b08ad193764b9c2a45c354"
     },
     {
       "path": "tests/llama-embeddings.test.mjs",
@@ -10344,8 +10374,8 @@
     },
     {
       "path": "tests/new-year-letter.test.mjs",
-      "bytes": 5007,
-      "sha256": "28d13e75b28abc19c07a49b28e00c17727f7192c0eb9abac73ff45a272a031b5"
+      "bytes": 9701,
+      "sha256": "29063359436d96497d538c1fd473cd8ab946e4b50b57c505f2cd1425ab3f5842"
     },
     {
       "path": "tests/november-reliability.test.mjs",
@@ -10474,8 +10504,8 @@
     },
     {
       "path": "tests/readme-links.test.mjs",
-      "bytes": 5464,
-      "sha256": "2cc9a5c08fa0f0dfe76ecb523e13addfaf5c04ffb5c9a752728a20b8f9f70c36"
+      "bytes": 6027,
+      "sha256": "3010206491d60e28831f25e1a5207102712bb6e5a2d924bf274064fbfc27fced"
     },
     {
       "path": "tests/realtime-advisor.test.mjs",
@@ -10649,8 +10679,8 @@
     },
     {
       "path": "tests/response-timing.test.mjs",
-      "bytes": 17291,
-      "sha256": "9bfd60e3daaa95a90b50f2c9e43160912824e1702699c250207070614bf3159e"
+      "bytes": 17760,
+      "sha256": "10f17805e2cd5753551e81c15c2d7eff51a0149e0715dd0ce4ab6a1ab38f92ff"
     },
     {
       "path": "tests/runtime-foundation.test.mjs",
@@ -10939,8 +10969,8 @@
     },
     {
       "path": "tests/time-hud.test.mjs",
-      "bytes": 4071,
-      "sha256": "5544845ee322bb98782bd63253cc1bb4f9cd43bbbd6cf523981d9991313ea7cc"
+      "bytes": 8912,
+      "sha256": "8c78dba3b7ee6341f5ecfe48bcf4dba89e46309ac78a3a67fc2b6f43164452c6"
     },
     {
       "path": "tests/time-service.test.mjs",
@@ -11004,8 +11034,8 @@
     },
     {
       "path": "tests/updater-installer-fallback.test.mjs",
-      "bytes": 10518,
-      "sha256": "b512369d9e4eeb5e09bdc44d3586a2a971b46f7dc8734312f24433195fd016a6"
+      "bytes": 10539,
+      "sha256": "92293a6283a8cff6846822a815a04675890e273074ce8d5f86b4321cd478d1e7"
     },
     {
       "path": "tests/updater-manifest-compat.test.mjs",
@@ -11024,8 +11054,8 @@
     },
     {
       "path": "tests/updater.test.mjs",
-      "bytes": 34148,
-      "sha256": "2bd5e97a9dfde304fdf9c679f69bcb0a7f1e0be6cf5a3782d351eed80aee7fe9"
+      "bytes": 37259,
+      "sha256": "63374435141b3f01cbe07a59f454eb096adda52777f077c38834f10545e0eb34"
     },
     {
       "path": "tests/user-tools-bridge.test.mjs",
@@ -11299,8 +11329,8 @@
     },
     {
       "path": "tests/youtube-music-service.test.mjs",
-      "bytes": 14336,
-      "sha256": "f06bd60e7d561b98e6e729395e8ad4d6a9bc1c0578c238143a32b41a3253211c"
+      "bytes": 16413,
+      "sha256": "e3f31f08fb53e1606f54f532b9ddc1e60b85d280a81ac1078ffa61289b5ba5a9"
     },
     {
       "path": "tests/zip-writer.test.mjs",
@@ -11648,6 +11678,11 @@
       "sha256": "791fb30f7139bb6f1e0e0c2381d7461417c776c11f718124f35e5ac40e643040"
     },
     {
+      "path": "tools/release/android-version.mjs",
+      "bytes": 2984,
+      "sha256": "9f075b79f3b136c630b7fb03a72e64f0b8f83817cc4786fce7c8b2f45c596786"
+    },
+    {
       "path": "tools/release/build-camera.mjs",
       "bytes": 4137,
       "sha256": "8a5f1cf436687037d2fcdf04d92266dc3e5b72c1c0237c2e2ed5bc9e9562b836"
@@ -11709,8 +11744,8 @@
     },
     {
       "path": "tools/release/update-readme-links.mjs",
-      "bytes": 13244,
-      "sha256": "dcc7c1460e17244c4fc5c4082a7c107e434459c029b39270bb26ca99a3bfb80a"
+      "bytes": 12559,
+      "sha256": "695ba68cdecbd7ff08ab105e206ccbfce10d2ac48ae6b1f3418ad37ef2c8b29c"
     },
     {
       "path": "tools/release/voice-pack-export.mjs",
@@ -12904,8 +12939,8 @@
     },
     {
       "path": "tools/verify/verify-youtube-music-tabs.mjs",
-      "bytes": 26983,
-      "sha256": "9f78bad937cdb8826b7f0aaf1931ed11c4eb877af2de323f6240bbede797abb6"
+      "bytes": 28044,
+      "sha256": "e397874f44ffa8475928572b41388e2e337876a79441e43d4ac7d5fce6026a7e"
     },
     {
       "path": "tools/verify/verify-youtube-navigation.mjs",

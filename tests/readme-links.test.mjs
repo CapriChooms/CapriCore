@@ -37,7 +37,11 @@ test('README uses only the requested channel, checks drafts read-only and verifi
   ];
   assert.ok(pages.length > 1);
   const qr = 'docs/readme/android-qr.svg';
-  for (const name of [tool, ...pages, qr]) {
+  const dependencies = [
+    'tools/release/android-version.mjs',
+    'packages/runtime/src/release-version.mjs',
+  ];
+  for (const name of [tool, ...dependencies, ...pages, qr]) {
     const target = path.join(temp, name);
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(root, name), target);
@@ -127,6 +131,15 @@ syncBuiltinESMExports();
     );
   }
   assert.notEqual(read(qr), before.at(-1));
+  releases['Capri/releases?per_page=100'].push(
+    release('mobile-v1.0.2-experimental.10', [
+      'CapriCore-Android-1.0.2E10.apk',
+      'CapriCore-Mobile-1.0.3E1-Prototype-99.apk',
+    ]),
+    release('v1.5.1-experimental.2', ['CapriCore-Android-1.0.2E2.apk']),
+  );
+  assert.match(run(['--private', '--write']), /Android 1\.0\.2E10/);
+  for (const page of pages) assert.ok(read(page).includes('Android 1.0.2E10'), page);
   assert.match(run(['--draft=v1.5.0'], 1), /Would update README.md/);
   run(['--write']);
   assert.deepEqual([...pages, qr].map(read), before);

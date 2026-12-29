@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { loadCharacterAvatar, requireCapriAvatar } from '../apps/desktop/avatar-catalog.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { temporaryFolders } from './temporary-folders.mjs';
+import {
+  loadCharacterAvatar,
+  loadDesktopImage,
+  requireCapriAvatar,
+} from '../apps/desktop/avatar-catalog.mjs';
 import { avatarBodyPartAt } from '../apps/desktop/avatar-body-regions.mjs';
 import { avatarPoseSegments } from '../apps/desktop/avatar-pose-motion.mjs';
 import {
@@ -20,6 +26,29 @@ import {
 } from '../apps/desktop/renderer/mannequin-face.mjs';
 import { root } from '../packages/runtime/src/host/paths.mjs';
 import { needsArtwork, SPRITE_SET } from './artwork.mjs';
+
+const imageFolder = temporaryFolders('capri-avatar-path-');
+test(
+  'Windows decodes long artwork paths from bytes and still detects missing files',
+  {
+    skip: process.platform !== 'win32',
+  },
+  () => {
+    const dir = path.join(imageFolder(), 'персонаж'.repeat(14), 'x'.repeat(100));
+    const file = path.join(dir, 'frame.png');
+    assert.ok(file.length >= 260);
+    mkdirSync(dir, { recursive: true });
+    const image = {
+      createFromPath: () => 'native',
+      createFromBuffer: (bytes) => bytes.toString(),
+      createEmpty: () => 'empty',
+    };
+    assert.equal(loadDesktopImage(image, 'frame.png'), 'native');
+    assert.equal(loadDesktopImage(image, file), 'empty');
+    writeFileSync(file, 'frame bytes');
+    assert.equal(loadDesktopImage(image, file), 'frame bytes');
+  },
+);
 
 test('neutral mode and damaged pack fallback leave text mode available without loading another character', () => {
   assert.equal(loadCharacterAvatar(null, root).rigKind, 'neutral');

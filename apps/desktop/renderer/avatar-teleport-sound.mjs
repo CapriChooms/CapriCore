@@ -4,6 +4,8 @@ export const TELEPORT_SOUND_PRESETS = Object.freeze(['spark', 'thunder', 'pulse'
 
 function playJohnnyArrival(context, start, onEnd) {
   const envelope = context.createGain();
+  // Guard the first sample if the source starts before the gain automation.
+  envelope.gain.value = 0.0001;
   const filter = context.createBiquadFilter();
   filter.type = 'bandpass';
   filter.Q.value = 2.1;
@@ -48,6 +50,8 @@ export function playTeleportSound(context, preset, delay = 0, onEnd) {
   if (preset === 'johnny') return playJohnnyArrival(context, start, onEnd);
   const duration = { spark: 0.16, thunder: 0.37, pulse: 0.26 }[preset];
   const envelope = context.createGain();
+  // Guard the first sample if the source starts before the gain automation.
+  envelope.gain.value = 0.0001;
   envelope.gain.setValueAtTime(0.0001, start);
   envelope.gain.exponentialRampToValueAtTime(preset === 'thunder' ? 0.14 : 0.085, start + 0.025);
   envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);

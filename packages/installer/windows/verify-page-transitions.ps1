@@ -18,6 +18,11 @@ public static class CapriSetupPageVerification {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint="GetClassLongPtrW")]
+    private static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
+    public static bool HasTaskbarIcons(IntPtr hwnd) {
+        return GetClassLongPtr(hwnd, -14) != IntPtr.Zero && GetClassLongPtr(hwnd, -34) != IntPtr.Zero;
+    }
     public static void ShowForVerification(IntPtr hwnd) { ShowWindow(hwnd, 8); } // SW_SHOWNA
     public static bool HasVisibleStyle(IntPtr hwnd) { return (GetWindowLong(hwnd, -16) & 0x10000000) != 0; }
     public static IntPtr ComboPopup(IntPtr hwnd) {
@@ -33,6 +38,9 @@ public static class CapriSetupPageVerification {
 if(-not [CapriSetupPageVerification]::IsWindowVisible($form.Handle)){
     [CapriSetupPageVerification]::ShowForVerification($form.Handle)
     [Windows.Forms.Application]::DoEvents()
+}
+if([IntPtr]::Size -eq 8 -and -not [CapriSetupPageVerification]::HasTaskbarIcons($form.Handle)){
+    throw 'Missing Setup taskbar icon fallback.'
 }
 $fixtureProcess=[Diagnostics.Process]::GetCurrentProcess()
 $interactiveTime=if($script:firstInteractiveAt){$script:firstInteractiveAt}else{[DateTime]::UtcNow}

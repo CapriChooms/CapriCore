@@ -24,6 +24,7 @@ const actions = new Set([
   'previous',
   'volume',
   'status',
+  'verify',
 ]);
 const receipts = new Set([
   'ready',
@@ -175,7 +176,19 @@ export class YouTubeMusicService {
     this.waiting++;
     const task = this.tail
       .catch(() => {})
-      .then(() => this.perform(command, running))
+      .then(async () => {
+        if (command.action !== 'verify') return this.perform(command, running);
+        const start = performance.now();
+        const afterLaunch = this.browserLaunchPendingUntil > start;
+        const result = await this.perform(command, running);
+        // Keep only the last check, never the tab binding, URL, query or song title.
+        this.lastVerification = {
+          status: result.status,
+          afterLaunch,
+          elapsedMs: Math.round(performance.now() - start),
+        };
+        return result;
+      })
       .finally(() => this.waiting--);
     this.tail = task;
     this.calls.set(callId, { fingerprint, task });
@@ -189,6 +202,7 @@ export class YouTubeMusicService {
     const { action, query } = command;
     const library = libraryPaths.get(command.collection);
     const mayNavigate = navigationActions.has(action);
+    const checking = action === 'verify';
     let helper;
     try {
       helper = await this.prepare(this.root, 'youtube-music', [
@@ -218,13 +232,14 @@ export class YouTubeMusicService {
       ) {
         this.binding = undefined;
         // Transport controls still belong to the tab where playback was established.
-        if (action === 'status' || mayNavigate) result = await this.run(helper, command, signal);
+        if (action === 'status' || checking || mayNavigate)
+          result = await this.run(helper, command, signal);
       }
       // The browser can accept the previous launch before its tab is visible to UI Automation.
       let remaining = this.browserLaunchPendingUntil - performance.now();
       const canOpenSearch = () => query && searchFallbackReceipts.has(result.status);
       while (
-        mayNavigate &&
+        (mayNavigate || checking) &&
         (result.status === 'tab_not_found' || canOpenSearch()) &&
         remaining > 0
       ) {
@@ -267,7 +282,7 @@ export class YouTubeMusicService {
         return { ok: false, status: 'playback_unverified' };
       return {
         ok: false,
-        status: action === 'status' ? 'helper_unavailable' : 'control_unverified',
+        status: action === 'status' || checking ? 'helper_unavailable' : 'control_unverified',
       };
     }
   }

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { messages } from './messages.mjs';
+import { hideForDay, messages } from './messages.mjs';
 import { letterSeason } from './season.mjs';
 
 const openedKey = 'capri.new-year.2027.opened';
-const hiddenKey = 'capri.new-year.2027.dismissed';
+const hiddenKey = 'capri.new-year.2027.hiddenUntil';
+const day = 24 * 60 * 60 * 1000;
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 
-function flag(store, key, set = false) {
+function stored(key, value) {
   try {
-    if (set) window[store].setItem(key, '1');
-    return window[store].getItem(key) === '1';
+    if (value === undefined) return window.localStorage.getItem(key);
+    window.localStorage.setItem(key, String(value));
   } catch {
     // The in-memory state still works when storage is disabled.
-    return false;
   }
 }
 
@@ -95,10 +95,11 @@ export function createLetter({
   const events = new AbortController();
   const options = { signal: events.signal };
   // A rehearsal never reads or writes the real envelope's flags.
-  let opened = !preview && flag('localStorage', openedKey);
-  let hidden = !preview && flag('sessionStorage', hiddenKey);
+  let opened = !preview && stored(openedKey) === '1';
+  let hiddenUntil = preview ? 0 : Number(stored(hiddenKey));
+  if (!Number.isSafeInteger(hiddenUntil) || hiddenUntil <= Date.now()) hiddenUntil = 0;
   const available = () => preview || letterSeason().active;
-  let locale, copy, username, gesture, timer;
+  let locale, copy, username, gesture, timer, returnTimer;
   let moving = false;
   function localize() {
     const lang = language() || 'en';
@@ -115,7 +116,7 @@ export function createLetter({
       body.replaceChildren();
       for (const paragraph of copy.paragraphs) element(body, 'p', 'paragraph', paragraph);
       close.ariaLabel = close.title = copy.fold;
-      dismiss.ariaLabel = dismiss.title = copy.hide;
+      dismiss.ariaLabel = dismiss.title = preview ? copy.hide : (hideForDay[lang] ?? hideForDay.en);
       dialog.ariaLabel = mini.ariaLabel = mini.title = copy.title + ' · Overyx';
       sheet.ariaLabel = copy.title;
     }
@@ -162,12 +163,24 @@ export function createLetter({
     onActive?.(false);
     dialog.removeAttribute('data-phase');
     moving = false;
-    dock.hidden = hidden;
+    dock.hidden = Boolean(hiddenUntil);
     onLayout();
   }
+  function refreshDismissal() {
+    if (preview || !hiddenUntil) return;
+    clearTimeout(returnTimer);
+    const remaining = hiddenUntil - Date.now();
+    if (remaining > 0) {
+      returnTimer = setTimeout(refreshDismissal, Math.min(remaining, day));
+      return;
+    }
+    hiddenUntil = 0;
+    if (available()) onLayout();
+  }
   function dismissDock() {
-    hidden = true;
-    if (!preview) flag('sessionStorage', hiddenKey, true);
+    hiddenUntil = Date.now() + day;
+    if (!preview) stored(hiddenKey, hiddenUntil);
+    refreshDismissal();
     dock.hidden = true;
     onLayout();
   }
@@ -192,7 +205,7 @@ export function createLetter({
   function openSeal() {
     if (opened || moving || !dialog.open || !available()) return;
     opened = true;
-    if (!preview) flag('localStorage', openedKey, true);
+    if (!preview) stored(openedKey, '1');
     localize();
     address();
     moving = true;
@@ -202,7 +215,7 @@ export function createLetter({
     timer = setTimeout(read, motion.matches ? 0 : 1510);
   }
   function expand() {
-    if (dialog.open || hidden || !available()) return;
+    if (dialog.open || hiddenUntil || !available()) return;
     const start = mini.getBoundingClientRect();
     dialog.dataset.phase = opened ? 'read' : 'sealed';
     dialog.showModal();
@@ -288,6 +301,9 @@ export function createLetter({
     });
   }
   window.addEventListener('blur', clearGesture, options);
+  window.addEventListener('focus', refreshDismissal, options);
+  document.addEventListener('visibilitychange', refreshDismissal, options);
+  refreshDismissal();
   dismiss.addEventListener('click', dismissDock);
   close.addEventListener('click', fold);
   dialog.addEventListener('cancel', (event) => {
@@ -301,7 +317,7 @@ export function createLetter({
       return dialog.open;
     },
     layout(visible, bounds) {
-      if (!visible || hidden || bounds.width <= 0 || bounds.height <= 0) {
+      if (!visible || hiddenUntil || bounds.width <= 0 || bounds.height <= 0) {
         if (dialog.open) fold();
         clearGesture();
         dock.hidden = true;
@@ -323,6 +339,7 @@ export function createLetter({
     },
     dispose() {
       events.abort();
+      clearTimeout(returnTimer);
       fold();
       dock.remove();
       dialog.remove();

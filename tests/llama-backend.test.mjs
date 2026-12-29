@@ -721,6 +721,47 @@ test(
   },
 );
 
+test('local auto tool selection stops only after three identical completed exchanges', () => {
+  const options = { legacy: true, config: {}, model: { name: 'local' } };
+  const make = () => ({
+    tools: [{ type: 'function', function: { name: 'lookup' } }],
+    stream: false,
+    messages: [
+      { role: 'system', content: 'Keep replies short.' },
+      { role: 'user', content: 'Check the result.' },
+      ...['a', 'b', 'c'].flatMap((id) => [
+        {
+          role: 'assistant',
+          tool_calls: [{ id, function: { name: 'lookup', arguments: { n: 1 } } }],
+        },
+        { role: 'tool', tool_call_id: id, content: 'same result' },
+      ]),
+    ],
+  });
+  const input = make();
+  const stopped = llamaChatBody(input, options);
+  assert.equal(stopped.tools, undefined);
+  assert.equal(stopped.messages.length, 4);
+  assert.equal(stopped.messages.at(-1).content, 'same result');
+  assert.match(stopped.messages[0].content, /^Keep replies short\.[\s\S]+no more tool calls/i);
+  assert.deepEqual(input, make());
+  for (const change of [
+    (item) => item.messages.splice(-2),
+    (item) => item.messages.push({ role: 'user', content: 'Check again' }),
+    (item) => (item.messages.at(-1).content = 'new result'),
+    (item) => (item.messages.at(-1).tool_call_id = 'unrelated'),
+    (item) => (item.messages.at(-2).tool_calls[0].function.arguments.n = 2),
+    (item) => (item.messages.at(-2).tool_calls[0].function.name = 'other'),
+    (item) => (item.messages.at(-2).content = 'progress'),
+    (item) => (item.tool_choice = 'required'),
+  ]) {
+    const item = make();
+    change(item);
+    assert.deepEqual(llamaChatBody(item, options).tools, input.tools);
+  }
+  assert.deepEqual(llamaChatBody(input, { ...options, legacy: false }).tools, input.tools);
+});
+
 test('llama.cpp receives local image data and stable tool IDs without network image URLs', () => {
   const config = { reasoningBudget: 64 };
   const model = { name: 'local' };

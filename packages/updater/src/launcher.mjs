@@ -11,7 +11,11 @@ import { runCommand } from '../../installer/src/commands.mjs';
 export async function prepareUpdateHost(root) {
   if (process.platform !== 'win32') throw Error('The update window requires Windows.');
   const source = fileURLToPath(new URL('../windows/update-host.cs', import.meta.url));
-  const hash = createHash('sha256').update(readFileSync(source)).digest('hex');
+  const icon = fileURLToPath(new URL('../../../assets/default/app.ico', import.meta.url));
+  const hash = createHash('sha256')
+    .update(readFileSync(source))
+    .update(readFileSync(icon))
+    .digest('hex');
   const folder = path.join(root, '.runtime/updates/host', hash.slice(0, 16));
   const executable = path.join(folder, 'Capri.Update.exe');
   noLinks(executable);
@@ -25,7 +29,14 @@ export async function prepareUpdateHost(root) {
         process.env.SystemRoot ?? 'C:\\Windows',
         'Microsoft.NET/Framework64/v4.0.30319/csc.exe',
       ),
-      ['/nologo', '/target:winexe', '/optimize+', '/out:' + executable, source],
+      [
+        '/nologo',
+        '/target:winexe',
+        '/optimize+',
+        '/win32icon:' + icon,
+        '/out:' + executable,
+        source,
+      ],
       { cwd: folder, env, windowsHide: true, timeoutMs: 30000 },
     );
   }

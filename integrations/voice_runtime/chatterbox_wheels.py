@@ -10,9 +10,12 @@ from integrations.model_download import _regular_path, download_verified, emit_i
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ('torch', 'torchaudio')
-SIZES = {
-    'legacy': (2532350702, 4163304),
-    'blackwell': (3273066072, 4660477),
+# Pin lengths to actual artifacts. A profile can change versions without changing its name.
+WHEEL_BYTES = {
+    'torch-2.6.0+cu124-cp311-cp311-win_amd64.whl': 2532350702,
+    'torchaudio-2.6.0+cu124-cp311-cp311-win_amd64.whl': 4163304,
+    'torch-2.10.0+cu128-cp311-cp311-win_amd64.whl': 2867372330,
+    'torchaudio-2.10.0+cu128-cp311-cp311-win_amd64.whl': 1950314,
 }
 
 
@@ -45,11 +48,18 @@ def prepare(root, profile_name, requirements, overrides=None, *, download=downlo
             raise ValueError('Invalid prepared Chatterbox dependency path.')
         locks[lock] = (root / template).read_text(encoding='utf-8').splitlines()
 
-    completed = 0
-    sizes = SIZES[profile_name]
-    total = sum(sizes)
-    for (package, pinned), size in zip(packages, sizes, strict=True):
+    wheels = []
+    total = 0
+    for package, pinned in packages:
         filename = f'{package}-{profile[package]}-cp311-cp311-win_amd64.whl'
+        size = WHEEL_BYTES.get(filename)
+        if size is None:
+            raise ValueError(f'Missing reviewed Chatterbox wheel size for {package}.')
+        wheels.append((package, pinned, filename, size))
+        total += size
+
+    completed = 0
+    for package, pinned, filename, size in wheels:
         location = f'/whl/{profile["backend"]}/{filename.replace("+", "%2B")}'
         alternate = 'https://download.pytorch.org' + location
         url, separator, digest = pinned.partition('#sha256=')
@@ -71,7 +81,8 @@ def prepare(root, profile_name, requirements, overrides=None, *, download=downlo
             if stage in ('connect', 'download'):
                 emit_installer_transfer(filename, received, size, (completed + received) / total, emit=emit)
 
-        emit(f'Downloading {package} ({size / 1e9:.2f} GB pinned wheel)', flush=True)
+        amount = f'{size / 1e9:.2f} GB' if size >= 10**9 else f'{size / 1e6:.2f} MB'
+        emit(f'Downloading {package} ({amount} pinned wheel)', flush=True)
         target = root / '.runtime/uv-cache/capri-chatterbox-wheels' / filename
         for candidate in (target, target.with_suffix('.whl.partial')):
             _regular_path(candidate)
@@ -98,7 +109,7 @@ def prepare(root, profile_name, requirements, overrides=None, *, download=downlo
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('profile', choices=SIZES)
+    parser.add_argument('profile', choices=('legacy', 'blackwell'))
     parser.add_argument('requirements', type=Path)
     parser.add_argument('--overrides', type=Path)
     args = parser.parse_args()

@@ -415,7 +415,7 @@ export function mountClipEditor(host, api, t) {
         drag.item.adjust(seconds);
         readout.hidden = false;
         readout.textContent = stamp(target[drag.item.side]);
-        readout.style.left = 'clamp(0px, ' + percent(drag.item.time()) + ', calc(100% - 32px))';
+        readout.style.setProperty('--position', drag.item.time() / duration);
       }
       node.onpointerdown = (e) => {
         if (e.button !== 0 || drag || replacing) return;

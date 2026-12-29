@@ -18,6 +18,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { privateAndroidRelease } from './android-version.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -208,31 +209,9 @@ if (values.private) {
       : original.replace('-' + v + '-', '-');
     await ensureAlias(latest, asset(original), name);
   }
-  const tests = get('Capri/releases?per_page=100')
-    .filter((r) => !r.draft && r.published_at)
-    .sort((a, b) => b.published_at.localeCompare(a.published_at));
-  mobile = tests
-    .flatMap((r) =>
-      r.assets.map((a) => ({
-        release: r,
-        version: a.name.match(
-          /^CapriCore-Mobile-(\d+\.\d+\.\d+(?:E[1-9]\d{0,3})?)-Android\.apk$/,
-        )?.[1],
-      })),
-    )
-    .filter(
-      (m) =>
-        m.version &&
-        /^(?:mobile-v\d+\.\d+\.\d+|v\d+\.\d+\.\d+-experimental\.\d+)$/.test(m.release.tag_name) &&
-        has(m.release, 'CapriCore-Mobile-' + m.version + '-Android.apk'),
-    )
-    .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0];
-  if (!desktop || !mobile) throw Error('No matching private desktop build or Android APK found.');
-  await ensureAlias(
-    desktop,
-    uploaded(mobile.release, 'CapriCore-Mobile-' + mobile.version + '-Android.apk'),
-    apk,
-  );
+  mobile = privateAndroidRelease(get('Capri/releases?per_page=100'));
+  if (!mobile) throw Error('No matching private Android APK found.');
+  await ensureAlias(desktop, mobile.asset, apk);
   const confirmed = get('Capri/releases/latest');
   if (confirmed.id !== desktop.id) throw Error('Latest changed. Run again.');
   if (!aliases.every((file) => uploaded(confirmed, file)) || !uploaded(confirmed, 'SHA256SUMS.txt'))

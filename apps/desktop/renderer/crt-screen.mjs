@@ -148,12 +148,45 @@ export class CRTScreen {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.source = '';
       this.textureImage = null;
+      this.textureRegion = null;
+      this.partialUploads = true;
       this.textureAvatar = null;
       this.ready = true;
       this.setMode('fallback');
     } catch {
       this.fail('initialization-failed');
     }
+  }
+  upload(image) {
+    const gl = this.gl;
+    const region = image.avatarTextureRegion;
+    if (
+      this.partialUploads &&
+      region &&
+      region === this.textureRegion &&
+      this.textureImage === image &&
+      this.source === this.sprite.src
+    ) {
+      // WebGL 1 can't select a source rectangle. Crop the final composite
+      // (including any overlap from accessories) without reading pixels to JS.
+      try {
+        const { x, y, width, height } = region;
+        const patch = (this.patch ??= document.createElement('canvas'));
+        if (patch.width !== width) patch.width = width;
+        if (patch.height !== height) patch.height = height;
+        const ctx = patch.getContext('2d');
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(image, x, y, width, height, 0, 0, width, height);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+        if (gl.getError() === gl.NO_ERROR) return gl.NO_ERROR;
+      } catch {
+        // Retry the same frame through the ordinary full upload below.
+      }
+      this.partialUploads = false;
+    }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    this.textureRegion = region;
+    return gl.getError();
   }
   draw({ now, frame, avatar, origin, ratio, glitch, reduced, visible }) {
     if (this.disabled) return;
@@ -211,8 +244,7 @@ export class CRTScreen {
           this.textureImage !== image ||
           this.textureRevision !== image.avatarTextureRevision
         ) {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-          const error = gl.getError();
+          const error = this.upload(image);
           if (error !== gl.NO_ERROR) return this.fail('texture-upload-failed', error);
           this.source = this.sprite.src;
           this.textureImage = image;
@@ -259,6 +291,7 @@ export class CRTScreen {
       this.gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     this.gl = this.texture = this.buffer = this.program = this.textureImage = null;
+    this.patch = this.textureRegion = null;
     this.canvas.width = this.canvas.height = 1;
   }
 }

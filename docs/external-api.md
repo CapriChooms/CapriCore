@@ -16,6 +16,12 @@ and enter `https://opencode.ai/inference/go/openai/v1` as the base URL. Enter
 your API key and a model ID available on your plan. CapriCore supplies the
 session header automatically. Connection tests use a separate session.
 
+For Atlas Cloud, use an Atlas Cloud key and a model ID from the
+[Atlas Cloud model list](https://www.atlascloud.ai/models?utm_source=github&utm_medium=link&utm_campaign=CapriCore),
+such as `deepseek-ai/deepseek-v4-flash`. The preset uses
+`https://api.atlascloud.ai/v1`.
+See the [Atlas Cloud documentation](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=CapriCore).
+
 Enable tool calls and images only if the selected model supports them.
 You can still save screenshots with a text-only model. To ask about the screen
 or start continuous observation, switch to a model that supports images, such

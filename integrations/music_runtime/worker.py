@@ -25,9 +25,11 @@ try:
     import onnxruntime as ort
 
     if __package__:
+        from .capribeat_backend import NativeTrackerError, create_tracker
         from .features import log_mel_patch, probabilities
         from .tempo import TempoTracker
     else:
+        from capribeat_backend import NativeTrackerError, create_tracker
         from features import log_mel_patch, probabilities
         from tempo import TempoTracker
 except ImportError:
@@ -83,6 +85,7 @@ class MusicClassifier:
         )
         if self.session.get_inputs()[0].shape != [1, 1, 96, 64]:
             raise ValueError("Music input shape verification failed")
+        self.use_capribeat = os.environ.get("CAPRI_MUSIC_TEMPO") == "capribeat"
         self.reset()
 
     def reset(self):
@@ -91,9 +94,24 @@ class MusicClassifier:
         self.samples = np.empty(0, dtype=np.float32)
         self.scores = deque(maxlen=3)
         self.since_inference = 0
-        self.tempo = TempoTracker()
+        self.tempo = create_tracker() if self.use_capribeat else TempoTracker()
 
     def process(self, packet):
+        try:
+            return self._process(packet)
+        except NativeTrackerError:
+            # The failed block may have been partly consumed. Never replay it
+            # or let an old anchor survive the switch to a fresh tracker.
+            self.tempo.close()
+            self.use_capribeat = False
+            self.reset()
+            return {
+                "type": "tempo-reset",
+                "sessionId": packet["sessionId"],
+                "sequence": packet["sequence"],
+            }
+
+    def _process(self, packet):
         if set(packet) != {"type", "sessionId", "sequence", "pcm"}:
             raise ValueError("Invalid music packet")
         session_id, sequence = packet["sessionId"], packet["sequence"]

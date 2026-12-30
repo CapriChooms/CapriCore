@@ -49,6 +49,13 @@ path is accepted. Do not build over a library in use.
     python -B tools/verify/music-detection/test_capribeat.py
     node --test tests/music-listening-service.test.mjs
 
+For an end-to-end check with the real desktop service, Python subprocess and
+verified ONNX fixture (no device access), pass the absolute path to the
+worker Python executable and the model directory:
+
+    node tools/verify/music-detection/capribeat-smoke.mjs <python> <model-directory>
+
+This checks synthetic 120 BPM, phase at packet end and a sequence gap.
 The worker test also needs the existing verified detector fixture and ONNX
 Runtime; other native tests need NumPy only. Use the repository Node version.
 The C sources adapt BTT under the adjacent MIT license; see the root

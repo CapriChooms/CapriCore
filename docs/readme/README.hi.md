@@ -35,6 +35,13 @@
 
 <p align="center"><sub>CapriCore 1.5.0E5 में बातचीत का उदाहरण। स्टूडियो B में साउंडचेक शाम 6:30 बजे शुरू होगा। · <a href="#कंप्यूटर-पर-नोट-देखें-और-फ़ोन-पर-रिमाइंडर-लगाएँ">उदाहरण आज़माएँ</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/hi-mobile.png">
+    <img src="./mozhenzhen/hi.png" width="100%" alt="CapriCore × Mozhenzhen। AI की कीमतों और कोडिंग प्लान की तुलना करें, मॉडल की असलियत जाँचें और मुफ़्त क्रेडिट खोजें।">
+  </picture>
+</a>
+
 ## शुरुआत करें
 
 1. **CapriCore इंस्टॉल करें।** ऊपर अपना सिस्टम चुनें, फिर किरदार और भाषा चुनें। [Windows सेटअप](../installation-wizard.md) · [Linux गाइड](../LINUX-PREVIEW.md) · [Mac गाइड](../macos.md)

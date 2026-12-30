@@ -35,6 +35,13 @@
 
 <p align="center"><sub>«Во сколько саундчек?» · Пример в 1.5.0E5 · <a href="#от-заметки-на-пк-до-напоминания-на-телефоне">Повторить пример</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/ru-mobile.png">
+    <img src="./mozhenzhen/ru.png" width="100%" alt="CapriCore × Mozhenzhen — сравните цены на API и тарифы для программирования, проверьте подлинность моделей и найдите бесплатные кредиты.">
+  </picture>
+</a>
+
 ## Как начать
 
 1. **Установите CapriCore.** Скачайте версию для своей системы, затем выберите персонажа и язык. [Установка на Windows](../installation-wizard.md) · [Linux](../LINUX-PREVIEW.md) · [macOS](../macos.md)

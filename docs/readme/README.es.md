@@ -35,6 +35,13 @@
 
 <p align="center"><sub>Conversación de ejemplo en CapriCore 1.5.0E5. La prueba de sonido empieza a las 18:30 en el estudio B. · <a href="#de-las-notas-del-estudio-al-recordatorio">Probar el ejemplo</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/es-mobile.png">
+    <img src="./mozhenzhen/es.png" width="100%" alt="CapriCore × Mozhenzhen — compara precios de API de IA y planes de programación, verifica modelos y encuentra créditos gratis para desarrollar.">
+  </picture>
+</a>
+
 ## Primeros pasos
 
 1. **Instala CapriCore.** Elige tu sistema arriba y luego selecciona un personaje y un idioma. [Instalación en Windows](../installation-wizard.md) · [Guía de Linux](../LINUX-PREVIEW.md) · [Guía de Mac](../macos.md)

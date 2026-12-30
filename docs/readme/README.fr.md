@@ -35,6 +35,13 @@
 
 <p align="center"><sub>Exemple de dialogue dans CapriCore 1.5.0E5. La balance commence à 18 h 30 au studio B. · <a href="#des-notes-de-studio-au-rappel-sur-android">Essayer cet exemple</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/fr-mobile.png">
+    <img src="./mozhenzhen/fr.png" width="100%" alt="CapriCore × Mozhenzhen — comparez les prix des API d’IA et des outils de programmation, vérifiez les modèles et trouvez des crédits gratuits.">
+  </picture>
+</a>
+
 ## Premiers pas
 
 1. **Installez CapriCore.** Choisissez votre système ci-dessus, puis un personnage et une langue. [Installation sous Windows](../installation-wizard.md) · [Guide Linux](../LINUX-PREVIEW.md) · [Guide Mac](../macos.md)

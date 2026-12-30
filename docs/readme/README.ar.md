@@ -35,6 +35,13 @@
 
 <p align="center"><sub>مثال لمحادثة في CapriCore 1.5.0E5. يبدأ اختبار الصوت في الاستوديو B الساعة 6:30 مساءً. · <a href="#من-ملاحظة-على-الكمبيوتر-إلى-تذكير-على-الهاتف">جرّب المثال</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/ar-mobile.png">
+    <img src="./mozhenzhen/ar.png" width="100%" alt="شراكة CapriCore وMozhenzhen لمقارنة أسعار خدمات الذكاء الاصطناعي والتحقّق من أصالة النماذج والعثور على أرصدة مجانية للمطوّرين.">
+  </picture>
+</a>
+
 ## البداية
 
 1. **ثبّت CapriCore.** اختر نظامك أعلاه ثم الشخصية واللغة. [تثبيت Windows](../installation-wizard.md) · [دليل Linux](../LINUX-PREVIEW.md) · [دليل Mac](../macos.md)

@@ -35,6 +35,13 @@
 
 <p align="center"><sub>Exemplo de conversa no CapriCore 1.5.0E5. A passagem de som começa às 18h30 no estúdio B. · <a href="#da-anotação-no-pc-ao-lembrete-no-celular">Testar o exemplo</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/pt-BR-mobile.png">
+    <img src="./mozhenzhen/pt-BR.png" width="100%" alt="CapriCore × Mozhenzhen — compare preços de APIs de IA e planos de programação, verifique modelos e encontre créditos grátis para desenvolver.">
+  </picture>
+</a>
+
 ## Primeiros passos
 
 1. **Instale o CapriCore.** Escolha seu sistema acima, depois o personagem e o idioma. [Instalação no Windows](../installation-wizard.md) · [Guia do Linux](../LINUX-PREVIEW.md) · [Guia do Mac](../macos.md)

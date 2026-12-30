@@ -23,7 +23,9 @@ changing backends. Remove the override and relaunch for the original tracker:
 The build produces a local, ignored library next to build.py. Build it for
 the worker architecture. No binary is shipped. Missing library or exports,
 or initialization failure, selects the original tracker. No custom library
-path is accepted. Do not build over a library in use.
+path is accepted. If the running library reports a processing failure, the
+worker drops that packet, clears the desktop beat anchor, and uses a fresh
+built-in tracker for the rest of the worker session. Do not build over a library in use.
 
 ## Contract
 

@@ -528,6 +528,24 @@ test('the service carries capture timing to both music listeners without retaini
   assert.equal(f.service.snapshot().beatAt, 0);
 });
 
+test('a tempo backend reset clears the held beat without stopping capture', async (t) => {
+  const f = fixture(t);
+  const { sessionId } = await f.start();
+  f.result({ type: 'ready' });
+  f.service.ready(sessionId);
+  for (let sequence = 0; sequence < 3; sequence++) {
+    f.packet(sessionId, sequence);
+    f.result({ type: 'classification', sessionId, sequence, ...score(), tempo: 120, tempoConfidence: 1 });
+  }
+  assert.equal(f.service.snapshot().tempo, 120);
+  f.packet(sessionId, 3);
+  f.result({ type: 'tempo-reset', sessionId, sequence: 3 });
+  assert.equal(f.service.snapshot().tempo, 0);
+  assert.equal(f.service.snapshot().beatAt, 0);
+  assert.equal(f.service.snapshot().phase, 'listening');
+  assert.equal(f.packet(sessionId, 4).accepted, true);
+});
+
 test('capture gaps and late results cannot restore an obsolete beat', async (t) => {
   const f = fixture(t),
     { sessionId } = await f.start();

@@ -13,6 +13,10 @@ else:
     from tempo import UNKNOWN, TempoTracker
 
 
+class NativeTrackerError(Exception):
+    """The native tracker rejected a validated block or failed to initialize."""
+
+
 def load_library():
     name = "capribeat.dll" if os.name == "nt" else (
         "libcapribeat.dylib" if sys.platform == "darwin" else "libcapribeat.so"
@@ -40,7 +44,7 @@ class CapriBeat:
             self.close()
         self.handle = self.lib.capri_create()
         if not self.handle:
-            raise MemoryError("CapriBeat initialization failed")
+            raise NativeTrackerError("CapriBeat initialization failed")
         self.close = weakref.finalize(self, self.lib.capri_destroy, self.handle)
         self.sample_count = self.period = self.nonmusic = 0
         self.beats = (ct.c_uint64 * 2)()
@@ -55,7 +59,7 @@ class CapriBeat:
             self.handle, np.ascontiguousarray(np.clip(pcm, -1, 1)), pcm.size, self.beats
         )
         if self.period < 0:
-            raise ValueError("Invalid CapriBeat block")
+            raise NativeTrackerError("Invalid CapriBeat block")
         self.sample_count += pcm.size
 
     def estimate(self, music=True, retain_history=False):
@@ -88,6 +92,6 @@ class CapriBeat:
 def create_tracker():
     try:
         return CapriBeat(load_library())
-    except (OSError, AttributeError, MemoryError):
+    except (OSError, AttributeError, MemoryError, NativeTrackerError):
         print("CapriBeat unavailable; using built-in tempo tracker", file=sys.stderr)
         return TempoTracker()

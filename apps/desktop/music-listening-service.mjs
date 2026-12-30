@@ -266,7 +266,7 @@ export class MusicListeningService {
       return;
     }
     if (
-      value.type !== 'classification' ||
+      (value.type !== 'classification' && value.type !== 'tempo-reset') ||
       !session.ready ||
       !session.capture ||
       value.sessionId !== session.id ||
@@ -281,6 +281,11 @@ export class MusicListeningService {
     const capturedAt = session.submitted.get(value.sequence);
     for (const sequence of session.submitted.keys())
       if (sequence <= value.sequence) session.submitted.delete(sequence);
+    if (value.type === 'tempo-reset') {
+      this.decision.resetTempo();
+      this.publish();
+      return;
+    }
     if (this.now() - capturedAt > this.staleMs) {
       this.decision.reset();
       this.publish();

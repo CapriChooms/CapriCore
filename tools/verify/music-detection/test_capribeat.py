@@ -67,6 +67,25 @@ class NativeTests(unittest.TestCase):
                 t.accept(sample)
 
     @unittest.skipUnless(MODEL_AVAILABLE, "requires verified music model")
+    def test_native_failure_discards_block_and_falls_back(self):
+        from integrations.music_runtime.worker import MusicClassifier
+
+        with patch.dict(os.environ, CAPRI_MUSIC_TEMPO="capribeat"):
+            worker = MusicClassifier(MODEL)
+            worker.process(packet(0))
+            native = worker.tempo
+            with patch.object(native.lib, "capri_feed", return_value=-1):
+                result = worker.process(packet(1))
+            self.assertEqual(result["type"], "tempo-reset")
+            self.assertFalse(native.close.alive)
+            self.assertIsInstance(worker.tempo, cb.TempoTracker)
+            self.assertEqual(worker.tempo.sample_count, 0)
+            self.assertEqual(worker.samples.size, 0)
+            self.assertIsNone(worker.process(packet(2)))
+            self.assertEqual(worker.tempo.sample_count, 8000)
+            self.assertEqual(worker.process(packet(3))["tempo"], 0)
+
+    @unittest.skipUnless(MODEL_AVAILABLE, "requires verified music model")
     def test_worker_session_reset(self):
         from integrations.music_runtime.worker import MusicClassifier
 

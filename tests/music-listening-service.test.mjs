@@ -218,6 +218,24 @@ test('cancelled preparation cannot spawn a worker or resurrect an old listening 
   assert(!JSON.stringify(f.events).includes('privatePath'));
 });
 
+test('only the explicit CapriBeat selection reaches the music worker', async (t) => {
+  const previous = process.env.CAPRI_MUSIC_TEMPO;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CAPRI_MUSIC_TEMPO;
+    else process.env.CAPRI_MUSIC_TEMPO = previous;
+  });
+  for (const value of ['capribeat', 'invalid']) {
+    process.env.CAPRI_MUSIC_TEMPO = value;
+    const f = fixture(t);
+    await f.start();
+    assert.equal(
+      f.spawns[0][2].env.CAPRI_MUSIC_TEMPO,
+      value === 'capribeat' ? value : undefined,
+    );
+    f.service.stop();
+  }
+});
+
 test('capture and worker readiness are separate; private PCM travels only over bounded worker stdio', async (t) => {
   const f = fixture(t),
     start = await f.start();

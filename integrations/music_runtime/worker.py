@@ -91,7 +91,14 @@ class MusicClassifier:
         self.samples = np.empty(0, dtype=np.float32)
         self.scores = deque(maxlen=3)
         self.since_inference = 0
-        self.tempo = TempoTracker()
+        if os.environ.get("CAPRI_MUSIC_TEMPO") == "capribeat":
+            if __package__:
+                from .capribeat_backend import create_tracker
+            else:
+                from capribeat_backend import create_tracker
+            self.tempo = create_tracker()
+        else:
+            self.tempo = TempoTracker()
 
     def process(self, packet):
         if set(packet) != {"type", "sessionId", "sequence", "pcm"}:

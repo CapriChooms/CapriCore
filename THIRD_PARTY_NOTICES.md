@@ -58,6 +58,14 @@ A publisher can explicitly build a setup executable with a separate trained voic
 
 Breeze TTS 2 is an optional local voice engine. Capri downloads the pinned [Breeze-TTS-2.cpp Windows release](https://github.com/HoppouAI/Breeze-TTS-2.cpp/releases/tag/v0.1.7) (Apache-2.0) and the Q4_K GGUF on request. The [BreezeBlue Research and Non-Commercial License](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) applies to the weights and their use. Users import their own voice profile locally.
 
+## Optional CapriBeat tempo backend
+
+CapriBeat adapts Michael Krzyzaniak's [Beat and Tempo Tracking](https://github.com/michaelkrzyzaniak/Beat-and-Tempo-Tracking/tree/c039090f1af771092d95c3ffc402e557940f7384)
+(MIT, copyright 2021 michaelkrzyzaniak). The vendored C sources are under
+[integrations/music_runtime/capribeat](integrations/music_runtime/capribeat/LICENSE).
+Local modifications include sparse tempo updates, cached weights, analysis-only
+magnitude computation, ring traversal and wide refractory counters.
+
 ## Optional music detector
 
 Music listening downloads the pinned official Qualcomm YAMNet ONNX float export

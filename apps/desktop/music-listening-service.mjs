@@ -208,6 +208,9 @@ export class MusicListeningService {
           .filter((key) => process.env[key])
           .map((key) => [key, process.env[key]]),
       );
+      if (process.env.CAPRI_MUSIC_TEMPO === 'capribeat') {
+        env.CAPRI_MUSIC_TEMPO = 'capribeat';
+      }
       Object.assign(env, {
         PYTHONUTF8: '1',
         PYTHONIOENCODING: 'utf-8',

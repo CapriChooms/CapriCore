@@ -35,6 +35,13 @@
 
 <p align="center"><sub>CapriCore 1.5.0E5 对话示例。B 录音室的试音时间是下午 6 点半。 · <a href="#从电脑上的笔记到手机上的提醒">试试这个示例</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/zh-CN-mobile.png">
+    <img src="./mozhenzhen/zh-CN.png" width="100%" alt="CapriCore × Mozhenzhen。对比 AI 真实价格和编程套餐，核验模型真伪，查找免费额度。">
+  </picture>
+</a>
+
 ## 快速上手
 
 1. **安装 CapriCore。** 在上方选择操作系统，安装时选择角色和语言。 [Windows 安装](../installation-wizard.md) · [Linux 指南](../LINUX-PREVIEW.md) · [Mac 指南](../macos.md)

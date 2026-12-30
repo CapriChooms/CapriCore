@@ -35,6 +35,13 @@
 
 <p align="center"><sub>“When does soundcheck start?” · Demo in 1.5.0E5 · <a href="#from-a-studio-note-to-a-phone-reminder">Try the example</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="docs/readme/mozhenzhen/en-mobile.png">
+    <img src="docs/readme/mozhenzhen/en.png" width="100%" alt="CapriCore × Mozhenzhen — compare AI API prices and coding plans, verify models and find free developer credits.">
+  </picture>
+</a>
+
 ## Quick installation
 
 1. **Install the desktop app.** Choose your character and language. [Windows](docs/installation-wizard.md) · [Linux](docs/LINUX-PREVIEW.md) · [macOS](docs/macos.md)

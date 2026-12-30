@@ -35,6 +35,13 @@
 
 <p align="center"><sub>CapriCore 1.5.0E5 での会話例。サウンドチェックは18時30分にスタジオBで始まります。 · <a href="#pcのメモを確認してスマホで通知を設定">例を試す</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/ja-mobile.png">
+    <img src="./mozhenzhen/ja.png" width="100%" alt="CapriCore × Mozhenzhen。AIの料金やコーディングプランを比較し、モデルの真偽や無料クレジットを確認できます。">
+  </picture>
+</a>
+
 ## はじめに
 
 1. **CapriCore をインストールします。** 上から OS を選び、キャラクターと言語を設定します。 [Windows の導入](../installation-wizard.md) · [Linux ガイド](../LINUX-PREVIEW.md) · [Mac ガイド](../macos.md)

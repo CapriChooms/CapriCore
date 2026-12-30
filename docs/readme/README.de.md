@@ -35,6 +35,13 @@
 
 <p align="center"><sub>Beispieldialog in CapriCore 1.5.0E5. Der Soundcheck beginnt um 18:30 Uhr in Studio B. · <a href="#von-der-studionotiz-zur-erinnerung">Beispiel ausprobieren</a></sub></p>
 
+<a href="https://mozhenzhen.com/go/capricore">
+  <picture>
+    <source media="(max-width: 700px)" srcset="./mozhenzhen/de-mobile.png">
+    <img src="./mozhenzhen/de.png" width="100%" alt="CapriCore × Mozhenzhen – vergleiche KI-API-Preise und Coding-Tarife, prüfe Modelle und finde kostenloses Guthaben für die Entwicklung.">
+  </picture>
+</a>
+
 ## Erste Schritte
 
 1. **Installiere CapriCore.** Wähle oben dein Betriebssystem aus, dann eine Figur und eine Sprache. [Windows-Installation](../installation-wizard.md) · [Linux-Anleitung](../LINUX-PREVIEW.md) · [Mac-Anleitung](../macos.md)

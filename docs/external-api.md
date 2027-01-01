@@ -58,6 +58,14 @@ shown. CapriCore adds `/chat/completions` automatically. Check the model’s
 supported features in the [Atlas Cloud documentation](https://www.atlascloud.ai/docs)
 before enabling tools or images, then select **Test connection**.
 
+### AI API (aiapi.network)
+
+Choose **AI API (aiapi.network)** to fill in `https://api.aiapi.network/v1`.
+Create a key on the [keys page](https://aiapi.network/keys) and copy the exact
+model ID from the [model list](https://aiapi.network/pricing.md) (for example,
+`gpt-6.1-terra`). Model IDs have no provider prefix. Check which features that
+model supports before enabling tools or images, then select **Test connection**.
+
 ### Google Gemini
 
 Choose **Google Gemini**, or **Custom** on an older build, with this base URL:

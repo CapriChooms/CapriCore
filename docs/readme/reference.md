@@ -125,6 +125,7 @@ to add, test and switch between saved connections.
 | Google Gemini                       | `https://generativelanguage.googleapis.com/v1beta/openai/` |
 | Hugging Face Inference Providers    | `https://router.huggingface.co/v1`                         |
 | airub                               | `https://api.airub.ru/v1`                                  |
+| AI API (aiapi.network)              | `https://api.aiapi.network/v1`                             |
 | Lemonade (local CPU/GPU/NPU server) | `http://127.0.0.1:13305/api/v1`                            |
 | Custom                              | Your OpenAI-compatible Chat Completions endpoint           |
 

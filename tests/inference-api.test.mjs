@@ -3118,6 +3118,7 @@ test('scoped provider fails closed on unsupported, disabled or unsafe native sel
 for (const [preset, name, host] of [
   ['airub', 'airub', 'api.airub.ru'],
   ['atlascloud', 'Atlas Cloud', 'api.atlascloud.ai'],
+  ['aiapi-network', 'AI API', 'api.aiapi.network'],
 ]) {
   test(name + ' preset displays its name and never borrows a key from another host', async (t) => {
     const { InferencePanel, renderInferenceLabel } =
